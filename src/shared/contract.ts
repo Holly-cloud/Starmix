@@ -10,6 +10,8 @@ export const IPC = {
   updateDownload: 'update:download',
   updateInstall: 'update:install',
   updateSaveSettings: 'update:save-settings',
+  updateCache: 'update:cache',
+  updateCacheClear: 'update:cache-clear',
   updatePickDir: 'update:pick-dir',
   projectsList: 'projects:list',
   episodesList: 'episodes:list',
@@ -778,7 +780,13 @@ export interface PromptSaveResult {
   source: 'builtin' | 'override';
 }
 
-export type RevealTarget = 'prompts' | 'config' | 'data' | 'media';
+export type RevealTarget = 'prompts' | 'config' | 'data' | 'media' | 'app' | 'cache';
+
+/** 更新缓存：electron-updater 下载安装包时用的临时目录，装完/清空后就该是空的 */
+export interface UpdateCacheInfo {
+  dir: string;
+  bytes: number;
+}
 
 /** preload 暴露给渲染进程的白名单接口 */
 
@@ -937,6 +945,9 @@ export interface StarmixApi {
   updateSaveSettings(input: UpdateSettingsInput): Promise<UpdateState>;
   /** 选发布目录（局域网线路用），取消返回 null */
   updatePickDir(): Promise<string | null>;
+  /** 更新缓存占了多少地方（下载下来的安装包会留在这里） */
+  updateCache(): Promise<UpdateCacheInfo>;
+  updateCacheClear(): Promise<UpdateCacheInfo>;
   /** 主进程推送的状态变化（检查中 / 有新版 / 下载进度 / 可安装） */
   onUpdateState(handler: (state: UpdateState) => void): () => void;
   getConfig(): Promise<ConfigView>;

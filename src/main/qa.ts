@@ -7,6 +7,7 @@
 import type { BrowserWindow } from 'electron';
 import { app } from 'electron';
 import { createServer } from 'node:http';
+import { createHash } from 'node:crypto';
 import { getDatabase } from './db';
 import { applyExtraction, extractAssets, mediaRoot } from './assets';
 import { saveProvider, setBinding } from './config';
@@ -1403,23 +1404,10 @@ export async function runUpdateQa(window: BrowserWindow): Promise<void> {
   const dir = path.join(userDataRoot(), 'qa-release');
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
-  const sha = 'A'.repeat(86) + '==';
-  writeFileSync(
-    path.join(dir, 'latest.yml'),
-    [
-      'version: 9.9.9',
-      'files:',
-      '  - url: fake-setup.exe',
-      `    sha512: ${sha}`,
-      '    size: 1024',
-      'path: fake-setup.exe',
-      `sha512: ${sha}`,
-      `releaseDate: ${new Date().toISOString()}`,
-      '',
-    ].join('\n'),
-    'utf8',
-  );
-  writeFileSync(path.join(dir, 'fake-setup.exe'), Buffer.alloc(1024, 0x41));
+  // 坏包：内容与声明的 sha512 故意不符，用来验证「装不上去」
+  const BAD_SHA = 'A'.repeat(86) + '==';
+  const badPayload = Buffer.alloc(1024, 0x41);
+  writeFakeRelease(dir, '9.9.9', badPayload, BAD_SHA);
 
   const port = await freePort();
   saveUpdateSettings({
@@ -1483,6 +1471,44 @@ export async function runUpdateQa(window: BrowserWindow): Promise<void> {
     ).includes(app.getVersion())}`,
   );
   await snapshot('qa-update-pane.png');
+
+  // 换成「校验和正确」的包再走一遍：下载应当成功、进入可安装，
+  // 并在更新缓存里留下一份安装包——那是唯一会悄悄长到上百 MB 的残留。
+  const good = Buffer.alloc(2 * 1024 * 1024, 0x42);
+  writeFakeRelease(dir, '9.9.9', good, createHash('sha512').update(good).digest('base64'));
+
+  await clickByText(window, '检查更新');
+  await waitFor(
+    window,
+    `Boolean([...document.querySelectorAll('.updatepanel__phase')].find((el) => (el.textContent || '').includes('9.9.9')))`,
+    15_000,
+  );
+  await clickByText(window, '下载这一版');
+  const readyOk = await waitFor(
+    window,
+    `Boolean([...document.querySelectorAll('.updatepanel__phase')].find((el) => (el.textContent || '').includes('可以安装')))`,
+    30_000,
+  );
+  const cached = JSON.parse(
+    await window.webContents.executeJavaScript(`window.starmix.updateCache().then((c) => JSON.stringify(c))`),
+  ) as { dir: string; bytes: number };
+  console.log(`[qa] 好包可安装 = ${readyOk}，缓存占用 = ${(cached.bytes / 1024 / 1024).toFixed(1)} MB`);
+  await snapshot('qa-update-ready.png');
+
+  // 界面上的「清空」要真能把缓存清掉
+  const cleared = JSON.parse(
+    await window.webContents.executeJavaScript(`window.starmix.updateCacheClear().then((c) => JSON.stringify(c))`),
+  ) as { dir: string; bytes: number };
+  console.log(`[qa] 清空缓存后 = ${cleared.bytes} 字节`);
+
+  // 换回坏包：最后一步要验证「校验不过就装不上去」
+  writeFakeRelease(dir, '9.9.9', badPayload, BAD_SHA);
+  await clickByText(window, '检查更新');
+  await waitFor(
+    window,
+    `Boolean([...document.querySelectorAll('.updatepanel__phase')].find((el) => (el.textContent || '').includes('9.9.9')))`,
+    15_000,
+  );
 
   // 换成「只当客户端」：填了服务器地址就应当停掉本机服务、地址指向对方。
   // 这里直接走主进程写配置再重挂面板——模拟键盘输入在自检里不稳定，
@@ -1571,6 +1597,26 @@ export async function runUpdateQa(window: BrowserWindow): Promise<void> {
   console.log('[qa] 坏包被拦住 =', failed);
   await delay(300);
   await snapshot('qa-update-error.png');
+}
+
+/** 写一份假的发布：latest.yml + 安装包。sha512 由调用方给定，用来区分「好包」与「坏包」 */
+function writeFakeRelease(dir: string, version: string, payload: Buffer, sha512: string): void {
+  writeFileSync(path.join(dir, 'fake-setup.exe'), payload);
+  writeFileSync(
+    path.join(dir, 'latest.yml'),
+    [
+      `version: ${version}`,
+      'files:',
+      '  - url: fake-setup.exe',
+      `    sha512: ${sha512}`,
+      `    size: ${payload.length}`,
+      'path: fake-setup.exe',
+      `sha512: ${sha512}`,
+      `releaseDate: ${new Date().toISOString()}`,
+      '',
+    ].join('\n'),
+    'utf8',
+  );
 }
 
 /** 拿一个空闲端口：先 listen(0) 拿到系统分配的，再关掉交给更新服务 */

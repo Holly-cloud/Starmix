@@ -91,6 +91,8 @@ const api: StarmixApi = {
   updateInstall: () => ipcRenderer.invoke(IPC.updateInstall),
   updateSaveSettings: (input) => ipcRenderer.invoke(IPC.updateSaveSettings, input),
   updatePickDir: () => ipcRenderer.invoke(IPC.updatePickDir),
+  updateCache: () => ipcRenderer.invoke(IPC.updateCache),
+  updateCacheClear: () => ipcRenderer.invoke(IPC.updateCacheClear),
   onUpdateState: (handler: (state: UpdateState) => void) => {
     const listener = (_event: IpcRendererEvent, state: UpdateState): void => handler(state);
     ipcRenderer.on(IPC.updateState, listener);

@@ -1154,3 +1154,83 @@ segments.combat            INTEGER NOT NULL DEFAULT 0      CHECK IN (0,1)
 - 互联网线路只实现了配置与地址推导，**没有配任何真实仓库**；等有仓库时装上 `owner/repo` 即可，代码不用改。
 - 局域网服务没有鉴权：同网段任何人拿到地址都能下载安装包。包本身是公开产物，不加密；如果以后要放私有内容，得再加 token。
 - 首次监听会弹 Windows 防火墙授权。
+
+---
+
+## 二十五、装到别人机器上到底留下什么（2026-11-03）
+
+用户要求：说清楚其他设备运行安装包后会部署什么，并且要有办法掌控残留。
+做法不是给一张猜出来的清单，而是**在这台机器上真装一次、真卸一次**，用实测数字回答。
+
+### 安装包会做的事
+
+| 位置 | 内容 | 实测体积 |
+|---|---|---|
+| `%LOCALAPPDATA%\Programs\织星Starmix`（可改） | 96 个文件：`织星Starmix.exe` 238MB、`Uninstall 织星Starmix.exe`、`locales\`、`resources\`（asar + better-sqlite3 + db + prompts）、各种 dll/pak | **346 MB** |
+| 桌面 | `织星Starmix.lnk` | 2.4 KB |
+| 开始菜单 | `开始菜单\Programs\织星Starmix\`（程序 + 卸载） | 2 个快捷方式 |
+| 注册表 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\6353f3e7-13e7-5580-92bb-c03e6939e9fa` | 1 项 |
+
+不是全机安装（`perMachine: false`），不需要管理员权限，也不写 `Program Files`。
+
+### 第一次运行后才出现的
+
+`%APPDATA%\starmix`（Electron 用包名，不是产品名）：
+
+| 内容 | 是什么 | 实测 |
+|---|---|---|
+| `starmix.db` | 全部项目、剧本、分镜、资产 | 随内容增长 |
+| `config.json` / `secrets.json` | 服务地址、密钥（明文） | < 1 KB |
+| `prompts/` | 你改过的提示词覆盖 | 0 KB 起 |
+| `media/` | 定妆图、参考图、生成的视频 | 随内容增长 |
+| `Cache` / `Code Cache` / `GPUCache` / `Dawn*Cache` / `ShaderCache` / `Dictionaries` | Chromium 自己的缓存，跟内容无关 | 约 37 MB |
+| `updater/app-update.yml` | 运行时按线路生成，供 electron-updater 读 | < 1 KB |
+| `.updaterId` | 更新用的匿名标识 | < 1 KB |
+
+### 最容易被忽略的一处：更新缓存
+
+`%LOCALAPPDATA%\starmix-updater\`。electron-updater 把下载下来的安装包放这里，
+文件名固定叫 `installer.exe`。**下载成功时会留下整整一份安装包**（实测 119.3 MB 的那个就是它）。
+下载失败时不留（实测只剩一个空的 `pending/`）。
+
+这是唯一会在用户不知情时悄悄长大一百多 MB 的地方，所以界面上必须能看见、能清。
+
+### 卸载后的残留
+
+实测（静默 `/S` 卸载）：
+
+| 项目 | 结果 |
+|---|---|
+| 安装目录 | 文件全删，**留一个空文件夹** |
+| 桌面快捷方式 | 删除 |
+| 开始菜单 | 删除 |
+| 注册表卸载项 | 删除 |
+| `%APPDATA%\starmix`（数据） | **保留**（`deleteAppDataOnUninstall: false`，故意的：卸载不该带走作品） |
+| `%LOCALAPPDATA%\starmix-updater`（缓存） | **保留** |
+
+要彻底清干净，卸载后再手动删这两个目录。
+
+### 给了哪些控制手段
+
+1. 「设置 → 通用」原来只列配置/密钥/提示词/数据/媒体五个目录，现在补两条：
+   - **程序目录**：安装位置，卸载程序也在这里，一键打开。
+   - **更新缓存**：直接显示占了多少（`119.3 MB` / `空的`），带「打开目录」与「清空」。
+2. 清空有保护：正在下载时拒绝（「正在下载，等它下完再清」），避免删到一半。
+3. 体积也顺手压了：`electronLanguages` 只保留 `zh-CN` / `en-US`，语言包从 49 MB 降到 1.2 MB。
+
+### 实测对比
+
+| 项目 | 之前 | 现在 |
+|---|---|---|
+| 安装包 | 120 MB | **112 MB** |
+| 安装后占用 | 394 MB | **346 MB** |
+| locales | 55 个 / 49 MB | 2 个 / 1.2 MB |
+| 卸载项 Publisher | 空 | 织星 Starmix（`package.json` 补了 `author`） |
+
+更新链路回归（打包版）：局域网起服务 / Range 206 / 越界 404 / 好包下到「可以安装」+ 缓存 2.0 MB / 清空后 0 字节 /
+坏包被拦住 / 客户端模式 / GitHub 空仓库拦截，全部为 true。
+
+### 已知限制
+
+- NSIS 卸载后那个空文件夹是 electron-builder 的默认行为，要连文件夹一起删需要自定义 NSIS 脚本；目前判断不值得为此引入自定义安装脚本。
+- `%APPDATA%\starmix` 里的 Chromium 缓存会随着使用缓慢增长（十几 MB 到几十 MB），目前没有做清理入口。

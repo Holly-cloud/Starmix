@@ -45,7 +45,15 @@ import {
 } from './assets';
 import { userDataRoot } from './app-paths';
 import { deleteProvider, getConfigView, saveProvider, saveUpdateSettings, setBinding } from './config';
-import { checkForUpdate, downloadUpdate, quitAndInstall, reloadUpdater, updateState } from './updater';
+import {
+  checkForUpdate,
+  clearUpdaterCache,
+  downloadUpdate,
+  quitAndInstall,
+  reloadUpdater,
+  updateState,
+  updaterCache,
+} from './updater';
 import { testProvider } from './providers';
 import {
   applySplit,
@@ -487,6 +495,14 @@ export function registerIpcHandlers(): void {
     return reloadUpdater();
   });
 
+  ipcMain.handle(IPC.updateCache, () => updaterCache());
+
+  ipcMain.handle(IPC.updateCacheClear, () => {
+    const current = updateState();
+    if (current.phase === 'downloading') throw new Error('正在下载，等它下完再清');
+    return clearUpdaterCache();
+  });
+
   ipcMain.handle(IPC.updatePickDir, async (): Promise<string | null> => {
     const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
     const result = await dialog.showOpenDialog(parent, {
@@ -544,6 +560,9 @@ export function registerIpcHandlers(): void {
       config: userDataRoot(),
       data: path.dirname(resolveDatabasePath()),
       media: mediaRoot(),
+      // 程序目录：安装版是安装目录，开发态是项目根（__dirname 指到 out/main）
+      app: app.isPackaged ? path.dirname(app.getPath('exe')) : app.getAppPath(),
+      cache: updaterCache().dir,
     };
     const targetPath = paths[resolved];
     void shell.openPath(existsSync(targetPath) ? targetPath : userDataRoot());

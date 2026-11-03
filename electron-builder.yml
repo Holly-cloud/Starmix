@@ -9,6 +9,12 @@ copyright: 保留所有权利
 # 国内直连 GitHub 下载不稳定，而且同一份二进制没必要下两遍。
 electronDist: node_modules/electron/dist
 
+# Electron 自带 55 份语言包，占 49MB。界面只有中文，
+# 只留简中与英文，安装体积直接少 45MB —— 装到别人机器上的东西越少越好。
+electronLanguages:
+  - zh-CN
+  - en-US
+
 directories:
   output: release
 

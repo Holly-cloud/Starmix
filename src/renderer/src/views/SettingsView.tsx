@@ -9,6 +9,7 @@ import type {
   ProviderTestResult,
   ProviderView,
   RevealTarget,
+  UpdateCacheInfo,
 } from '../../../shared/contract';
 import { ProviderDialog } from '../components/ProviderDialog';
 import { UpdatePane } from './UpdatePane';
@@ -70,6 +71,7 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
   const [promptDirty, setPromptDirty] = useState(false);
   const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [cache, setCache] = useState<UpdateCacheInfo | null>(null);
   const [savingPrompt, setSavingPrompt] = useState(false);
 
   const fail = useCallback((cause: unknown) => {
@@ -208,6 +210,22 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
 
   const reveal = (target: RevealTarget): void => {
     void window.starmix.revealPath(target).catch(fail);
+  };
+
+  // 通用页才显示缓存大小：每次进来重新算，别拿旧数字骗人
+  useEffect(() => {
+    if (tab !== 'general') return;
+    void window.starmix.updateCache().then(setCache).catch(fail);
+  }, [tab, fail]);
+
+  const clearCache = async (): Promise<void> => {
+    try {
+      setCache(await window.starmix.updateCacheClear());
+      setToast('更新缓存已清空');
+      window.setTimeout(() => setToast(null), 3000);
+    } catch (cause) {
+      fail(cause);
+    }
   };
 
   const bindingDirty = (binding: BindingView): boolean => {
@@ -625,6 +643,30 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
                     打开目录
                   </button>
                 </div>
+                <div className="pathrow">
+                  <span className="pathrow__label">程序目录</span>
+                  <span className="pathrow__value pathrow__value--muted">卸载程序也在这里</span>
+                  <button type="button" className="btn btn--small" onClick={() => reveal('app')}>
+                    打开目录
+                  </button>
+                </div>
+                <div className="pathrow">
+                  <span className="pathrow__label">更新缓存</span>
+                  <code className="pathrow__value">
+                    {cache ? (cache.bytes === 0 ? '空的' : formatBytes(cache.bytes)) : '读取中…'}
+                  </code>
+                  <button type="button" className="btn btn--small" onClick={() => reveal('cache')}>
+                    打开目录
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--small"
+                    disabled={!cache || cache.bytes === 0}
+                    onClick={() => void clearCache()}
+                  >
+                    清空
+                  </button>
+                </div>
               </div>
 
               <div className="notice">
@@ -656,4 +698,12 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
       {toast && <div className="toast">{toast}</div>}
     </div>
   );
+}
+
+/** 缓存大小：只给一位小数，超过 1GB 就别再精确到 KB 了 */
+function formatBytes(bytes: number): string {
+  if (bytes >= 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GB`;
+  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${bytes} B`;
 }

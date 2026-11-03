@@ -16,7 +16,7 @@
 import { autoUpdater } from 'electron-updater';
 import type { BrowserWindow } from 'electron';
 import { app } from 'electron';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_LAN_PORT, loadConfig } from './config';
 import type { UpdateSettings } from './config';
@@ -320,6 +320,49 @@ export async function downloadUpdate(): Promise<UpdateState> {
 /** 退出并安装。调用后应用立即退出，未保存的编辑会丢——按钮上要写清楚 */
 export function quitAndInstall(): void {
   autoUpdater.quitAndInstall(false, true);
+}
+
+/**
+ * electron-updater 的下载缓存目录。
+ * 规则来自它自己的 AppAdapter：Windows 是 %LOCALAPPDATA%，macOS 是 ~/Library/Caches，
+ * 再拼上 app-update.yml 里的 updaterCacheDirName。
+ * 这里手写一遍是为了在界面上能显示「它占了多少地方」——那是唯一会偷偷长到 100MB+ 的残留。
+ */
+export function updaterCacheDir(): string {
+  const home = app.getPath('home');
+  const base =
+    process.platform === 'win32'
+      ? process.env['LOCALAPPDATA'] || path.join(home, 'AppData', 'Local')
+      : process.platform === 'darwin'
+        ? path.join(home, 'Library', 'Caches')
+        : process.env['XDG_CACHE_HOME'] || path.join(home, '.cache');
+  return path.join(base, 'starmix-updater');
+}
+
+function sizeOf(dir: string): number {
+  if (!existsSync(dir)) return 0;
+  let total = 0;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    try {
+      total += entry.isDirectory() ? sizeOf(full) : statSync(full).size;
+    } catch {
+      // 正被下载线程占用的文件读不到大小，跳过就行
+    }
+  }
+  return total;
+}
+
+export function updaterCache(): { dir: string; bytes: number } {
+  const dir = updaterCacheDir();
+  return { dir, bytes: sizeOf(dir) };
+}
+
+/** 清空下载缓存。正在下载时不清——调用方要先挡掉。 */
+export function clearUpdaterCache(): { dir: string; bytes: number } {
+  const dir = updaterCacheDir();
+  rmSync(dir, { recursive: true, force: true });
+  return { dir, bytes: 0 };
 }
 
 /** 退出前收摊：服务不关会拖住进程 */
