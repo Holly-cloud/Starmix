@@ -38,11 +38,23 @@ export interface Binding {
   temperature: number | null;
 }
 
+export interface UpdateSettings {
+  /**
+   * 更新说明文件（latest.yml）所在目录的地址，例如
+   * https://download.example.com/starmix/ 。
+   * null = 没配，应用不检查更新，也不报错。
+   */
+  url: string | null;
+  /** 找到新版本后是否直接下载：false 时只提示，由人点「下载」 */
+  autoDownload: boolean;
+}
+
 export interface AppConfig {
   version: 2;
   providers: Provider[];
   bindings: Record<LlmTask, Binding>;
   general: { concurrency: number };
+  updates: UpdateSettings;
 }
 
 interface TaskMeta {
@@ -82,6 +94,7 @@ function emptyConfig(): AppConfig {
       'script-check': emptyBinding(),
     },
     general: { concurrency: 1 },
+    updates: { url: null, autoDownload: false },
   };
 }
 
@@ -224,6 +237,16 @@ function normalize(raw: unknown): AppConfig {
         temperature: cleanNumber(value.temperature, '温度', 0, 2),
       };
     }
+  }
+
+  if (item.updates && typeof item.updates === 'object') {
+    const raw = item.updates as Partial<UpdateSettings>;
+    const url = typeof raw.url === 'string' ? raw.url.trim().replace(/\/+$/, '') : '';
+    config.updates = {
+      // 只接受 http(s)：更新地址写错时应用要能报出来，而不是静默不检查
+      url: /^https?:\/\/[^\s/]+/i.test(url) ? url : null,
+      autoDownload: raw.autoDownload === true,
+    };
   }
 
   config.providers.sort((a, b) => a.createdAt - b.createdAt);
@@ -391,6 +414,24 @@ export function deleteProvider(providerId: string): ConfigView {
     saveSecrets(items);
   }
 
+  return getConfigView();
+}
+
+/**
+ * 保存更新设置。空地址 = 关掉自动更新（不是删配置，是回到「没配」状态）。
+ * 地址只接受 http(s)：写错时应用要能报出来，而不是每次静默跳过检查。
+ */
+export function saveUpdateSettings(input: {
+  url: string;
+  autoDownload: boolean;
+}): ConfigView {
+  const config = loadConfig();
+  const raw = typeof input.url === 'string' ? input.url.trim().replace(/\/+$/, '') : '';
+  if (raw && !/^https?:\/\/[^\s/]+/i.test(raw)) {
+    throw new Error('更新地址必须以 http:// 或 https:// 开头');
+  }
+  config.updates = { url: raw || null, autoDownload: input.autoDownload === true };
+  writeConfig(config);
   return getConfigView();
 }
 

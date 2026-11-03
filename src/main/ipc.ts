@@ -43,7 +43,8 @@ import {
   updateAssetVersion,
 } from './assets';
 import { userDataRoot } from './app-paths';
-import { deleteProvider, getConfigView, saveProvider, setBinding } from './config';
+import { deleteProvider, getConfigView, saveProvider, saveUpdateSettings, setBinding } from './config';
+import { checkForUpdate, downloadUpdate, quitAndInstall, updateState } from './updater';
 import { testProvider } from './providers';
 import {
   applySplit,
@@ -463,6 +464,19 @@ export function registerIpcHandlers(): void {
   // ---------------- 配置中心 ----------------
 
   ipcMain.handle(IPC.configGet, () => getConfigView());
+
+  // 更新：主动操作都返回最新状态，主进程也会在状态变化时推送
+  ipcMain.handle(IPC.updateState, () => updateState());
+  ipcMain.handle(IPC.updateCheck, () => checkForUpdate());
+  ipcMain.handle(IPC.updateDownload, () => downloadUpdate());
+  ipcMain.handle(IPC.updateInstall, () => quitAndInstall());
+  ipcMain.handle(IPC.updateSaveSettings, (_event, input: unknown) => {
+    const payload = (input ?? {}) as Record<string, unknown>;
+    return saveUpdateSettings({
+      url: typeof payload.url === 'string' ? payload.url : '',
+      autoDownload: payload.autoDownload === true,
+    });
+  });
 
   ipcMain.handle(IPC.configSaveProvider, (_event, input: unknown) => {
     const payload = (input ?? {}) as Record<string, unknown>;

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { closeDatabase, openDatabase } from './db';
 import { registerIpcHandlers } from './ipc';
+import { initUpdater, setUpdaterWindow } from './updater';
 import { runConfigQa, runExtractQa, runImportQa, runPromptQa, runScriptQa, runSettingsAddQa, runSettingsTabQa, runShotsBindQa, runShotsExportQa, runCanvasEmptyQa, runCanvasQa, runHomeCanvasQa, runImageGenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from './qa';
 import { mediaRoot } from './assets';
 
@@ -111,6 +112,10 @@ function createWindow(): BrowserWindow {
       })();
     });
   }
+
+  // 更新状态要能推到界面：先把窗口交给 updater，再走启动检查
+  setUpdaterWindow(window);
+  initUpdater();
 
   const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
   if (!app.isPackaged && devServerUrl) {

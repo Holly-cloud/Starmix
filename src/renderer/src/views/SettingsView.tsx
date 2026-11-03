@@ -11,14 +11,16 @@ import type {
   RevealTarget,
 } from '../../../shared/contract';
 import { ProviderDialog } from '../components/ProviderDialog';
+import { UpdatePane } from './UpdatePane';
 import { messageOf } from '../lib/errors';
 
-type Tab = 'providers' | 'bindings' | 'prompts' | 'general';
+type Tab = 'providers' | 'bindings' | 'prompts' | 'updates' | 'general';
 
 const TABS: Array<{ key: Tab; label: string }> = [
   { key: 'providers', label: '模型服务' },
   { key: 'bindings', label: '用途绑定' },
   { key: 'prompts', label: '提示词' },
+  { key: 'updates', label: '更新' },
   { key: 'general', label: '通用' },
 ];
 
@@ -573,6 +575,10 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
                 </div>
               )}
             </section>
+          )}
+
+          {tab === 'updates' && (
+            <UpdatePane />
           )}
 
           {tab === 'general' && (

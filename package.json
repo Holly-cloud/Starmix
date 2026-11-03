@@ -16,10 +16,13 @@
     "test:novel": "node scripts/test-novel.mjs",
     "test:split": "node scripts/test-split.mjs",
     "test:video": "node scripts/test-video.mjs",
-    "test:modes": "node scripts/test-modes.mjs"
+    "test:modes": "node scripts/test-modes.mjs",
+    "dist": "npm run build && electron-builder --win --publish never",
+    "release": "node scripts/release.mjs"
   },
   "dependencies": {
     "better-sqlite3": "^13.0.3",
+    "electron-updater": "^6.8.11",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
@@ -30,6 +33,7 @@
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.1.0",
     "electron": "^45.2.1",
+    "electron-builder": "^25.1.8",
     "electron-vite": "^6.0.0",
     "typescript": "^5.9.3",
     "vite": "^8.3.5"

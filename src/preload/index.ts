@@ -1,6 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { IpcRendererEvent } from 'electron';
-import type { CanvasProgress, ScreenplayProgress, StarmixApi } from '../shared/contract';
+import type {
+  CanvasProgress,
+  ScreenplayProgress,
+  StarmixApi,
+  UpdateState,
+} from '../shared/contract';
 import { IPC } from '../shared/contract';
 
 // 只暴露具体方法，不暴露 ipcRenderer 本身：
@@ -79,6 +84,16 @@ const api: StarmixApi = {
     return () => {
       ipcRenderer.removeListener(IPC.canvasProgress, listener);
     };
+  },
+  updateState: () => ipcRenderer.invoke(IPC.updateState),
+  updateCheck: () => ipcRenderer.invoke(IPC.updateCheck),
+  updateDownload: () => ipcRenderer.invoke(IPC.updateDownload),
+  updateInstall: () => ipcRenderer.invoke(IPC.updateInstall),
+  updateSaveSettings: (input) => ipcRenderer.invoke(IPC.updateSaveSettings, input),
+  onUpdateState: (handler: (state: UpdateState) => void) => {
+    const listener = (_event: IpcRendererEvent, state: UpdateState): void => handler(state);
+    ipcRenderer.on(IPC.updateState, listener);
+    return () => ipcRenderer.removeListener(IPC.updateState, listener);
   },
   getConfig: () => ipcRenderer.invoke(IPC.configGet),
   saveProvider: (input) => ipcRenderer.invoke(IPC.configSaveProvider, input),

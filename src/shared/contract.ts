@@ -5,6 +5,11 @@ import type { DialogueMode, PerformanceMode } from './modes.mjs';
 
 export const IPC = {
   appInfo: 'app:info',
+  updateState: 'update:state',
+  updateCheck: 'update:check',
+  updateDownload: 'update:download',
+  updateInstall: 'update:install',
+  updateSaveSettings: 'update:save-settings',
   projectsList: 'projects:list',
   episodesList: 'episodes:list',
   pickTextFile: 'dialog:pick-text',
@@ -620,6 +625,28 @@ export interface SplitJobDetail {
   applied: boolean;
 }
 
+/** 更新状态机：界面只认这几种相，不关心底层是哪个 updater */
+export type UpdatePhase = 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error' | 'unsupported';
+
+export interface UpdateState {
+  phase: UpdatePhase;
+  /** 配置里的更新地址；null = 没配 */
+  url: string | null;
+  currentVersion: string;
+  nextVersion: string | null;
+  releaseNotes: string | null;
+  /** 下载进度 0–100 */
+  percent: number;
+  message: string | null;
+  autoDownload: boolean;
+}
+
+export interface UpdateSettingsInput {
+  /** 空字符串 = 清除 */
+  url: string;
+  autoDownload: boolean;
+}
+
 // ---------------- 配置中心：服务、用途绑定、提示词 ----------------
 
 export type ProviderKind = 'llm' | 'image' | 'video';
@@ -868,6 +895,15 @@ export interface StarmixApi {
   selectCanvasOutput(outputId: string): Promise<CanvasBoard>;
   deleteCanvasOutput(outputId: string): Promise<CanvasBoard>;
   onCanvasProgress(handler: (progress: CanvasProgress) => void): () => void;
+  /** 当前更新状态；「检查更新」等主动操作都返回最新状态 */
+  updateState(): Promise<UpdateState>;
+  updateCheck(): Promise<UpdateState>;
+  updateDownload(): Promise<UpdateState>;
+  /** 退出并安装：未保存的编辑会丢，按钮上要写清楚 */
+  updateInstall(): void;
+  updateSaveSettings(input: UpdateSettingsInput): Promise<UpdateState>;
+  /** 主进程推送的状态变化（检查中 / 有新版 / 下载进度 / 可安装） */
+  onUpdateState(handler: (state: UpdateState) => void): () => void;
   getConfig(): Promise<ConfigView>;
   saveProvider(input: ProviderInput): Promise<ConfigView>;
   deleteProvider(providerId: string): Promise<ConfigView>;

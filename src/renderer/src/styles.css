@@ -3557,3 +3557,104 @@ button {
   white-space: nowrap;
   max-width: 60%;
 }
+
+/* ---------------- 设置 · 更新 ---------------- */
+
+.updatepanel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.updatepanel__status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.updatepanel__phase {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.updatepanel__phase--downloading,
+.updatepanel__phase--checking {
+  color: var(--accent);
+}
+
+.updatepanel__phase--ready {
+  color: var(--ok);
+}
+
+.updatepanel__phase--error {
+  color: var(--accent);
+}
+
+.updatepanel__phase--unsupported {
+  color: var(--ink-3);
+}
+
+.updatepanel__message {
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.updatepanel__bar {
+  flex: 1 0 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  overflow: hidden;
+}
+
+.updatepanel__bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 0.3s ease;
+}
+
+.updatepanel__actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.updatepanel__notes {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.settings__version {
+  font-size: 12.5px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.checkrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.settings__panefoot {
+  margin-top: 12px;
+}

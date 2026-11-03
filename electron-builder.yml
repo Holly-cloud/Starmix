@@ -1,0 +1,40 @@
+appId: com.starmix.workbench
+productName: 织星Starmix
+copyright: 保留所有权利
+
+# 只出 Windows 安装包：项目目前只有这一个目标平台
+# 需要 Linux / macOS 时再加 target，不要一次全开（签名与依赖都要另配）
+
+directories:
+  output: release
+
+files:
+  - out/**/*
+  - package.json
+  - '!**/*.map'
+  - '!node_modules/**/*'
+
+# 原生模块单独处理：better-sqlite3 是编译产物，必须原样带上
+asarUnpack:
+  - '**/node_modules/better-sqlite3/**'
+
+win:
+  target:
+    - target: nsis
+      arch: x64
+  artifactName: ${productName}-${version}-${arch}.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  # 覆盖安装时不要把人家的数据目录带走：应用数据在 AppData，安装目录只放程序
+  deleteAppDataOnUninstall: false
+  createDesktopShortcut: always
+
+# 更新元信息 latest.yml 由 electron-builder 自动生成，里面记录版本号、文件名、
+# 体积与 sha512。发布渠道不在这个文件里定——应用读配置中的 updates.url，
+# 所以同一个包既能放 GitHub，也能放自己的服务器，换渠道只改配置、不重新打包。
+#
+# 上传用 scripts/release.mjs：它把 release/ 里的安装包与 latest.yml 一起传到
+# 配置的地址。没有配地址时，release 脚本只打 tag 和本地打包，不上传。
