@@ -15,6 +15,8 @@ import type {
   ProviderKind,
   ProviderParams,
   ProviderView,
+  UpdateMode,
+  UpdateSettingsInput,
 } from '../shared/contract';
 import { userDataRoot } from './app-paths';
 import { writeFileAtomic } from './atomic';
@@ -40,14 +42,26 @@ export interface Binding {
 
 export interface UpdateSettings {
   /**
-   * 更新说明文件（latest.yml）所在目录的地址，例如
-   * https://download.example.com/starmix/ 。
-   * null = 没配，应用不检查更新，也不报错。
+   * 更新线路：off 不检查 / lan 本机当服务器给同网段用 / github 走仓库 Releases。
+   * 只存「线路 + 参数」，不存拼好的地址——地址由 resolveSourceUrl 推导，
+   * 换端口或换仓库不用改代码。
    */
-  url: string | null;
+  mode: UpdateMode;
   /** 找到新版本后是否直接下载：false 时只提示，由人点「下载」 */
   autoDownload: boolean;
+  lan: {
+    /** 本机监听的端口，别的设备按 http://<本机IP>:端口/ 访问 */
+    port: number;
+    /** 发布目录：latest.yml 与安装包放在这里；null = 还没选 */
+    dir: string | null;
+  };
+  github: { owner: string; repo: string };
 }
+
+/** 局域网默认端口：避开常用服务端口，也避开 1024 以下的特权端口 */
+export const DEFAULT_LAN_PORT = 8730;
+
+export const UPDATE_MODES: UpdateMode[] = ['off', 'lan', 'github'];
 
 export interface AppConfig {
   version: 2;
@@ -94,12 +108,23 @@ function emptyConfig(): AppConfig {
       'script-check': emptyBinding(),
     },
     general: { concurrency: 1 },
-    updates: { url: null, autoDownload: false },
+    updates: {
+      mode: 'off',
+      autoDownload: false,
+      lan: { port: DEFAULT_LAN_PORT, dir: null },
+      github: { owner: '', repo: '' },
+    },
   };
 }
 
 function newProviderId(): string {
   return `prv_${randomBytes(4).toString('hex')}`;
+}
+
+/** GitHub 的 owner / repo：去掉两端斜杠，限制长度；合法性在保存时校验 */
+function githubSlug(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  return value.trim().replace(/^\/+|\/+$/g, '').slice(0, 100);
 }
 
 // ------------------------------------------------------------ 校验
@@ -240,12 +265,22 @@ function normalize(raw: unknown): AppConfig {
   }
 
   if (item.updates && typeof item.updates === 'object') {
-    const raw = item.updates as Partial<UpdateSettings>;
-    const url = typeof raw.url === 'string' ? raw.url.trim().replace(/\/+$/, '') : '';
+    const raw = item.updates as Partial<UpdateSettings> & { url?: unknown };
+    const lan = (raw.lan ?? {}) as { port?: unknown; dir?: unknown };
+    const github = (raw.github ?? {}) as { owner?: unknown; repo?: unknown };
+    const port = Number(lan.port);
+    const dir = typeof lan.dir === 'string' && lan.dir.trim() ? path.resolve(lan.dir.trim()) : null;
+
     config.updates = {
-      // 只接受 http(s)：更新地址写错时应用要能报出来，而不是静默不检查
-      url: /^https?:\/\/[^\s/]+/i.test(url) ? url : null,
+      // 旧版只有 url 一个字段；现在线路由 mode 决定，旧 url 不再迁移，
+      // 升级后默认停在 off——静默接着用一个可能已经失效的地址更糟。
+      mode: UPDATE_MODES.includes(raw.mode as UpdateMode) ? (raw.mode as UpdateMode) : 'off',
       autoDownload: raw.autoDownload === true,
+      lan: {
+        port: Number.isInteger(port) && port >= 1024 && port <= 65535 ? port : DEFAULT_LAN_PORT,
+        dir,
+      },
+      github: { owner: githubSlug(github.owner), repo: githubSlug(github.repo) },
     };
   }
 
@@ -418,19 +453,48 @@ export function deleteProvider(providerId: string): ConfigView {
 }
 
 /**
- * 保存更新设置。空地址 = 关掉自动更新（不是删配置，是回到「没配」状态）。
- * 地址只接受 http(s)：写错时应用要能报出来，而不是每次静默跳过检查。
+ * 保存更新设置。
+ *
+ * 三件事必须在这里挡住，否则错误会拖到「检查更新」时才以底层报错的形式冒出来：
+ * - 线路只能是三种之一；
+ * - 局域网端口在 1024–65535（1024 以下是特权端口，选目录也不该占）；
+ * - 局域网选了目录就必须真的存在，否则起服务器时会 ENOENT。
  */
-export function saveUpdateSettings(input: {
-  url: string;
-  autoDownload: boolean;
-}): ConfigView {
+export function saveUpdateSettings(input: UpdateSettingsInput): ConfigView {
   const config = loadConfig();
-  const raw = typeof input.url === 'string' ? input.url.trim().replace(/\/+$/, '') : '';
-  if (raw && !/^https?:\/\/[^\s/]+/i.test(raw)) {
-    throw new Error('更新地址必须以 http:// 或 https:// 开头');
+
+  const mode = input.mode;
+  if (!UPDATE_MODES.includes(mode)) throw new Error('更新线路只能是关闭 / 局域网 / GitHub');
+
+  const port = Number(input.lanPort);
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+    throw new Error('端口要填 1024–65535 之间的整数');
   }
-  config.updates = { url: raw || null, autoDownload: input.autoDownload === true };
+
+  const dir = typeof input.lanDir === 'string' && input.lanDir.trim() ? path.resolve(input.lanDir.trim()) : null;
+  if (dir && !existsSync(dir)) throw new Error(`发布目录不存在：${dir}`);
+  if (mode === 'lan' && !dir) throw new Error('局域网线路要先选一个发布目录');
+
+  const owner = githubSlug(input.githubOwner);
+  const repo = githubSlug(input.githubRepo);
+  for (const [label, value] of [
+    ['仓库作者', owner],
+    ['仓库名', repo],
+  ] as const) {
+    if (value && !/^[\w.-]+$/.test(value)) {
+      throw new Error(`${label}只能包含字母、数字、点、下划线、连字符`);
+    }
+  }
+  if (mode === 'github' && (!owner || !repo)) {
+    throw new Error('GitHub 线路要填仓库作者和仓库名，例如 owner/starmix');
+  }
+
+  config.updates = {
+    mode,
+    autoDownload: input.autoDownload === true,
+    lan: { port, dir },
+    github: { owner, repo },
+  };
   writeConfig(config);
   return getConfigView();
 }

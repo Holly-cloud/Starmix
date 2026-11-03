@@ -10,6 +10,7 @@ export const IPC = {
   updateDownload: 'update:download',
   updateInstall: 'update:install',
   updateSaveSettings: 'update:save-settings',
+  updatePickDir: 'update:pick-dir',
   projectsList: 'projects:list',
   episodesList: 'episodes:list',
   pickTextFile: 'dialog:pick-text',
@@ -628,10 +629,32 @@ export interface SplitJobDetail {
 /** 更新状态机：界面只认这几种相，不关心底层是哪个 updater */
 export type UpdatePhase = 'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'ready' | 'error' | 'unsupported';
 
+/**
+ * 更新线路。
+ * off   = 不检查更新
+ * lan   = 本机开端口当更新服务器，同网段的设备从这台机器更新
+ * github= 从指定 GitHub 仓库的 Releases 更新
+ */
+export type UpdateMode = 'off' | 'lan' | 'github';
+
+export interface UpdateLanState {
+  port: number;
+  /** 发布目录：放 latest.yml 与安装包的地方 */
+  dir: string | null;
+  running: boolean;
+  /** 别的设备填这些地址之一就能更新 */
+  urls: string[];
+  /** 目录里认得的发布文件（只认 latest.yml / *.exe / *.exe.blockmap） */
+  files: string[];
+  /** 缺 latest.yml、端口被占、没网卡之类，一句话说清 */
+  problem: string | null;
+}
+
 export interface UpdateState {
   phase: UpdatePhase;
-  /** 配置里的更新地址；null = 没配 */
-  url: string | null;
+  mode: UpdateMode;
+  /** 本机检查更新用的地址；null = 当前线路还没配好 */
+  sourceUrl: string | null;
   currentVersion: string;
   nextVersion: string | null;
   releaseNotes: string | null;
@@ -639,12 +662,18 @@ export interface UpdateState {
   percent: number;
   message: string | null;
   autoDownload: boolean;
+  lan: UpdateLanState;
+  github: { owner: string; repo: string };
 }
 
 export interface UpdateSettingsInput {
-  /** 空字符串 = 清除 */
-  url: string;
+  mode: UpdateMode;
   autoDownload: boolean;
+  lanPort: number;
+  /** null = 还没选发布目录 */
+  lanDir: string | null;
+  githubOwner: string;
+  githubRepo: string;
 }
 
 // ---------------- 配置中心：服务、用途绑定、提示词 ----------------
@@ -902,6 +931,8 @@ export interface StarmixApi {
   /** 退出并安装：未保存的编辑会丢，按钮上要写清楚 */
   updateInstall(): void;
   updateSaveSettings(input: UpdateSettingsInput): Promise<UpdateState>;
+  /** 选发布目录（局域网线路用），取消返回 null */
+  updatePickDir(): Promise<string | null>;
   /** 主进程推送的状态变化（检查中 / 有新版 / 下载进度 / 可安装） */
   onUpdateState(handler: (state: UpdateState) => void): () => void;
   getConfig(): Promise<ConfigView>;

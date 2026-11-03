@@ -5,7 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { closeDatabase, openDatabase } from './db';
 import { registerIpcHandlers } from './ipc';
-import { initUpdater, setUpdaterWindow } from './updater';
+import { initUpdater, setUpdaterWindow, shutdownUpdater } from './updater';
 import { runConfigQa, runExtractQa, runUpdateQa, runImportQa, runPromptQa, runScriptQa, runSettingsAddQa, runSettingsTabQa, runShotsBindQa, runShotsExportQa, runCanvasEmptyQa, runCanvasQa, runHomeCanvasQa, runImageGenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from './qa';
 import { mediaRoot } from './assets';
 
@@ -171,5 +171,7 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  // 局域网更新服务不关会拖住进程，退出前先收掉
+  shutdownUpdater();
   closeDatabase();
 });

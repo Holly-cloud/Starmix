@@ -18,6 +18,7 @@ import type {
   SaveScriptResult,
   SegmentSaveInput,
   ShotAssetInput,
+  UpdateMode,
   SplitItemInput,
   ExtractionResult,
 } from '../shared/contract';
@@ -44,7 +45,7 @@ import {
 } from './assets';
 import { userDataRoot } from './app-paths';
 import { deleteProvider, getConfigView, saveProvider, saveUpdateSettings, setBinding } from './config';
-import { checkForUpdate, downloadUpdate, quitAndInstall, updateState } from './updater';
+import { checkForUpdate, downloadUpdate, quitAndInstall, reloadUpdater, updateState } from './updater';
 import { testProvider } from './providers';
 import {
   applySplit,
@@ -470,15 +471,29 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC.updateCheck, () => checkForUpdate());
   ipcMain.handle(IPC.updateDownload, () => downloadUpdate());
   ipcMain.handle(IPC.updateInstall, () => quitAndInstall());
-  ipcMain.handle(IPC.updateSaveSettings, (_event, input: unknown) => {
+  ipcMain.handle(IPC.updateSaveSettings, async (_event, input: unknown) => {
     const payload = (input ?? {}) as Record<string, unknown>;
     saveUpdateSettings({
-      url: typeof payload.url === 'string' ? payload.url : '',
+      mode: (payload.mode === 'lan' || payload.mode === 'github' ? payload.mode : 'off') as UpdateMode,
       autoDownload: payload.autoDownload === true,
+      lanPort: Number(payload.lanPort),
+      lanDir: typeof payload.lanDir === 'string' && payload.lanDir ? payload.lanDir : null,
+      githubOwner: typeof payload.githubOwner === 'string' ? payload.githubOwner : '',
+      githubRepo: typeof payload.githubRepo === 'string' ? payload.githubRepo : '',
     });
-    // 界面拿这个返回值直接 setState，必须是「更新状态」而不是配置对象，
-    // 否则保存完面板上的版本号会变成 undefined。
-    return updateState();
+    // 存完立刻生效：切线路要起停服务，界面拿返回值直接 setState，
+    // 所以这里必须是「更新状态」而不是配置对象。
+    return reloadUpdater();
+  });
+
+  ipcMain.handle(IPC.updatePickDir, async (): Promise<string | null> => {
+    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+    const result = await dialog.showOpenDialog(parent, {
+      title: '选择发布目录（放 latest.yml 与安装包）',
+      properties: ['openDirectory'],
+    });
+    if (result.canceled || result.filePaths.length === 0) return null;
+    return result.filePaths[0];
   });
 
   ipcMain.handle(IPC.configSaveProvider, (_event, input: unknown) => {

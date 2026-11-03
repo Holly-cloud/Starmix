@@ -1,9 +1,13 @@
 // 自动更新：检查 → 下载 → 退出安装。
 //
+// 两条线路，同一套代码：
+// - 局域网：本机开一个只读 HTTP 服务（见 upserver.ts），同网段的设备把地址
+//   填成 http://<本机IP>:<端口>/ 就能从这台机器更新。本机自己也用它自检。
+// - 互联网：指向指定 GitHub 仓库的 Releases，地址由 owner/repo 推导。
+//
 // 三条设计约束：
-// 1. 渠道只由配置里的 updates.url 决定，代码不绑定任何厂商。
-//    同一个安装包放 GitHub 还是自己的服务器，用户那边只差一个地址。
-// 2. 没配地址就什么都不做，也不弹错误——不是每个使用者都想接更新。
+// 1. 渠道只由配置里的线路决定，代码不绑定任何厂商，也不写死任何地址。
+// 2. 线路是 off 就什么都不做，也不弹错误——不是每个使用者都想接更新。
 // 3. 下载完成前不碰任何文件。electron-updater 下载到临时目录，
 //    只有用户点了「重启安装」才退出并替换。
 //
@@ -14,42 +18,33 @@ import type { BrowserWindow } from 'electron';
 import { app } from 'electron';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { loadConfig } from './config';
+import { DEFAULT_LAN_PORT, loadConfig } from './config';
+import type { UpdateSettings } from './config';
+import type { UpdateLanState, UpdateState } from '../shared/contract';
 import { userDataRoot } from './app-paths';
+import { idleState, shutdownUpdateServer, startUpdateServer, stopUpdateServer, updateServerState } from './upserver';
 
 export type UpdatePhase = 'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'ready' | 'error' | 'unsupported';
 
-export interface UpdateState {
-  phase: UpdatePhase;
-  /** 配置里的更新地址；null 表示没配 */
-  url: string | null;
-  currentVersion: string;
-  /** 有新版本时的版本号 */
-  nextVersion: string | null;
-  /** 发布说明，可能为空 */
-  releaseNotes: string | null;
-  /** 下载进度 0–100 */
-  percent: number;
-  /** 给人看的一句话：错误原因、已下载字节等 */
-  message: string | null;
-  autoDownload: boolean;
-}
-
 const state: UpdateState = {
   phase: 'idle',
-  url: null,
+  mode: 'off',
+  sourceUrl: null,
   currentVersion: app.getVersion(),
   nextVersion: null,
   releaseNotes: null,
   percent: 0,
   message: null,
   autoDownload: false,
+  lan: idleState(DEFAULT_LAN_PORT, null),
+  github: { owner: '', repo: '' },
 };
 
 /** 开发模式下没有安装包，autoUpdater 会抛错；统一降级成「不支持」 */
 const packaged = app.isPackaged;
 
 let mainWindow: BrowserWindow | null = null;
+let eventsBound = false;
 
 function emit(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -73,24 +68,68 @@ function humanize(message: string): string {
     return '安装包校验失败：下载下来的文件与发布方声明的不一致，多半是没下完整。重试一次；反复失败说明发布端传坏了包。';
   }
   if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|net::/i.test(message)) {
-    return '连不上更新服务器：先确认「更新地址」填对了，再看这台机器能不能访问它。';
+    return '连不上更新服务器：局域网线路要确认服务已启动、这台机器和服务器在同一网段；GitHub 线路要确认能访问 github.com。';
   }
   if (/404/.test(message) || /latest\.yml.*ENOENT|ENOENT.*latest\.yml/i.test(message)) {
-    return '更新服务器上找不到 latest.yml：地址填对了，但那个目录里没有这个文件。';
+    return '更新服务器上找不到 latest.yml：看发布目录里是否放了这个文件。';
   }
   return message;
 }
 
-/** 更新地址没配时不给用户看「检查更新」的结果，这里挡在前面 */
-export function updateState(): UpdateState {
+/**
+ * 由线路推导出「本机检查更新」用的地址。
+ * 局域网用回环地址：服务器就在本机，没必要绕一圈网卡。
+ * GitHub 用 releases/latest/download：这个路径永远指向最新一次正式发布。
+ */
+export function resolveSourceUrl(updates: UpdateSettings): string | null {
+  if (updates.mode === 'lan') return `http://127.0.0.1:${updates.lan.port}/`;
+  if (updates.mode === 'github' && updates.github.owner && updates.github.repo) {
+    return `https://github.com/${updates.github.owner}/${updates.github.repo}/releases/latest/download/`;
+  }
+  return null;
+}
+
+function currentLan(): UpdateLanState {
+  const running = updateServerState();
+  if (running) return running;
   const config = loadConfig();
-  state.url = config.updates.url;
-  state.autoDownload = config.updates.autoDownload;
-  if (!config.updates.url && state.phase !== 'error') {
+  return idleState(config.updates.lan.port, config.updates.lan.dir);
+}
+
+/**
+ * 把配置落到运行时：该起服务就起，该停就停，然后算地址。
+ * 保存设置、切换线路、应用启动都走这里，只有一处真相。
+ */
+async function applyMode(): Promise<void> {
+  const config = loadConfig();
+  const updates = config.updates;
+
+  state.mode = updates.mode;
+  state.autoDownload = updates.autoDownload;
+  state.github = { ...updates.github };
+
+  if (updates.mode === 'lan' && updates.lan.dir) {
+    try {
+      state.lan = await startUpdateServer(updates.lan.port, updates.lan.dir);
+    } catch (error) {
+      // 起不来不是致命错误：状态里带一句原因，界面照常能用
+      state.lan = {
+        ...idleState(updates.lan.port, updates.lan.dir),
+        problem: error instanceof Error ? error.message : String(error),
+      };
+    }
+  } else {
+    await stopUpdateServer();
+    state.lan = idleState(updates.lan.port, updates.lan.dir);
+  }
+
+  state.sourceUrl = resolveSourceUrl(updates);
+  if (state.mode === 'off') {
     state.phase = 'idle';
+    state.nextVersion = null;
     state.message = null;
   }
-  return { ...state };
+  emit();
 }
 
 export function setUpdaterWindow(window: BrowserWindow | null): void {
@@ -98,7 +137,7 @@ export function setUpdaterWindow(window: BrowserWindow | null): void {
 }
 
 /**
- * 把配置里的地址变成 electron-updater 能读懂的运行时配置。
+ * 把地址变成 electron-updater 能读懂的运行时配置。
  *
  * 为什么要在用户数据目录自己写一份 app-update.yml：electron-updater 下载阶段
  * 会读它拿 updaterCacheDirName（决定临时目录），而 app-update.yml 只有走
@@ -121,16 +160,13 @@ function useChannel(url: string): void {
   autoUpdater.setFeedURL({ provider: 'generic', url: `${base}/` });
 }
 
-/** 每次应用启动时调一次：有配地址就按设置决定是否自动下载 */
-export function initUpdater(): void {
-  const config = loadConfig();
-  if (!config.updates.url || !packaged) return;
+function bindEvents(): void {
+  if (eventsBound) return;
+  eventsBound = true;
 
-  autoUpdater.autoDownload = config.updates.autoDownload;
   autoUpdater.autoInstallOnAppQuit = true;
   // 允许降级安装：手动放一个旧版本上去时也能装上
   autoUpdater.allowDowngrade = false;
-  useChannel(config.updates.url);
 
   autoUpdater.on('checking-for-update', () => {
     state.phase = 'checking';
@@ -179,54 +215,108 @@ export function initUpdater(): void {
   });
 
   autoUpdater.on('error', (error: Error) => {
-    fail(`检查更新失败：${error.message}`);
+    fail(`更新出错：${error.message}`);
   });
-
-  // 启动后延迟几秒再查：不跟窗口加载抢带宽，也不打扰刚打开的人
-  setTimeout(() => {
-    void autoUpdater.checkForUpdates().catch((error: Error) => fail(`检查更新失败：${error.message}`));
-  }, 4000);
 }
 
-/** 「检查更新」按钮：不管有没有配地址，都给人一个明确结果 */
-export async function checkForUpdate(): Promise<UpdateState> {
+/** 每次应用启动时调一次：按线路决定是否起服务、是否自动检查 */
+export function initUpdater(): void {
+  bindEvents();
   const config = loadConfig();
+  if (config.updates.mode === 'off' || !packaged) {
+    void applyMode();
+    return;
+  }
+
+  void applyMode().then(() => {
+    if (!state.sourceUrl) return;
+    autoUpdater.autoDownload = config.updates.autoDownload;
+    useChannel(state.sourceUrl);
+    // 启动后延迟几秒再查：不跟窗口加载抢带宽，也不打扰刚打开的人
+    setTimeout(() => {
+      void autoUpdater.checkForUpdates().catch((error: Error) => fail(`检查更新失败：${error.message}`));
+    }, 4000);
+  });
+}
+
+export function updateState(): UpdateState {
+  const config = loadConfig();
+  state.mode = config.updates.mode;
+  state.autoDownload = config.updates.autoDownload;
+  state.github = { ...config.updates.github };
+  state.sourceUrl = resolveSourceUrl(config.updates);
+  state.lan = currentLan();
+  return { ...state, lan: { ...state.lan } };
+}
+
+/** 保存后立刻生效：切线路、起停服务、地址重算都在这里 */
+export async function reloadUpdater(): Promise<UpdateState> {
+  await applyMode();
+  return updateState();
+}
+
+/** 「检查更新」按钮：不管哪种线路，都给人一个明确结果 */
+export async function checkForUpdate(): Promise<UpdateState> {
+  await applyMode();
+
   if (!packaged) {
     state.phase = 'unsupported';
-    state.message = `开发模式（${app.getVersion()}）不检查更新，打包后才有`;
+    // 别在文案里重复状态标签上的「开发模式」四个字
+    state.message = `当前跑的是源码（${app.getVersion()}），打包成安装版后才检查更新`;
     emit();
-    return { ...state };
+    return updateState();
   }
-  if (!config.updates.url) {
+
+  const config = loadConfig();
+  if (config.updates.mode === 'off') {
     state.phase = 'idle';
-    state.message = '还没配更新地址';
+    state.message = '当前线路是「关闭」，先在上面选一种';
     emit();
-    return { ...state };
+    return updateState();
+  }
+  if (config.updates.mode === 'lan') {
+    if (!state.lan.running) {
+      fail(state.lan.problem ?? '局域网服务没起来，先看下面那一行的原因');
+      return updateState();
+    }
+    if (state.lan.problem) {
+      fail(state.lan.problem);
+      return updateState();
+    }
+  }
+  if (!state.sourceUrl) {
+    fail('这条线路还没配全，先把缺失的项补上');
+    return updateState();
   }
 
   autoUpdater.autoDownload = config.updates.autoDownload;
-  useChannel(config.updates.url);
+  useChannel(state.sourceUrl);
 
   try {
     await autoUpdater.checkForUpdates();
   } catch (error) {
     fail(`检查更新失败：${error instanceof Error ? error.message : String(error)}`);
   }
-  return { ...state };
+  return updateState();
 }
 
 /** 找到新版本但没开自动下载时，由人点这一下 */
 export async function downloadUpdate(): Promise<UpdateState> {
-  if (!packaged) return { ...state };
+  if (!packaged) return updateState();
   try {
     await autoUpdater.downloadUpdate();
   } catch (error) {
     fail(`下载失败：${error instanceof Error ? error.message : String(error)}`);
   }
-  return { ...state };
+  return updateState();
 }
 
 /** 退出并安装。调用后应用立即退出，未保存的编辑会丢——按钮上要写清楚 */
 export function quitAndInstall(): void {
   autoUpdater.quitAndInstall(false, true);
+}
+
+/** 退出前收摊：服务不关会拖住进程 */
+export function shutdownUpdater(): void {
+  shutdownUpdateServer();
 }

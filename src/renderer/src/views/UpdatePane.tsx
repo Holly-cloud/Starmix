@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { JSX } from 'react';
-import type { UpdateState } from '../../../shared/contract';
+import type { UpdateMode, UpdateState } from '../../../shared/contract';
 import { messageOf } from '../lib/errors';
 
 const PHASE_TEXT: Record<UpdateState['phase'], string> = {
@@ -14,15 +14,28 @@ const PHASE_TEXT: Record<UpdateState['phase'], string> = {
   unsupported: '开发模式',
 };
 
+const MODE_TEXT: Record<UpdateMode, string> = {
+  off: '关闭',
+  lan: '局域网',
+  github: '互联网（GitHub）',
+};
+
 /**
- * 更新面板：当前版本、检查更新、下载与安装。
+ * 更新面板：当前版本、线路选择、检查 / 下载 / 安装。
+ *
+ * 线路只有两种真实来源（局域网自建服务、GitHub 仓库），地址由主进程推导，
+ * 界面上不让人手写 URL——手写 URL 是最容易填错、也最难排查的一项。
  *
  * 「退出并安装」会直接关掉应用，所以放在最后一步，并且按钮上写明
  * 未保存的编辑会丢——这个提示不能省，省了就是数据事故。
  */
 export function UpdatePane(): JSX.Element {
   const [state, setState] = useState<UpdateState | null>(null);
-  const [url, setUrl] = useState('');
+  const [mode, setMode] = useState<UpdateMode>('off');
+  const [port, setPort] = useState('8730');
+  const [dir, setDir] = useState<string | null>(null);
+  const [owner, setOwner] = useState('');
+  const [repo, setRepo] = useState('');
   const [autoDownload, setAutoDownload] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -32,16 +45,23 @@ export function UpdatePane(): JSX.Element {
     setError(messageOf(cause));
   }, []);
 
+  const adopt = useCallback((next: UpdateState) => {
+    setState(next);
+    setMode(next.mode);
+    setPort(String(next.lan.port));
+    setDir(next.lan.dir);
+    setOwner(next.github.owner);
+    setRepo(next.github.repo);
+    setAutoDownload(next.autoDownload);
+  }, []);
+
   const refresh = useCallback(async () => {
     try {
-      const next = await window.starmix.updateState();
-      setState(next);
-      setUrl(next.url ?? '');
-      setAutoDownload(next.autoDownload);
+      adopt(await window.starmix.updateState());
     } catch (cause) {
       fail(cause);
     }
-  }, [fail]);
+  }, [adopt, fail]);
 
   useEffect(() => {
     void refresh();
@@ -52,18 +72,39 @@ export function UpdatePane(): JSX.Element {
     return window.starmix.onUpdateState((next) => setState(next));
   }, []);
 
+  const flash = (text: string): void => {
+    setToast(text);
+    window.setTimeout(() => setToast(null), 3000);
+  };
+
   const save = async (): Promise<void> => {
     setBusy(true);
     setError(null);
     try {
-      const next = await window.starmix.updateSaveSettings({ url, autoDownload });
-      setState(next);
-      setToast(next.url ? '更新地址已保存' : '已关闭自动更新');
-      window.setTimeout(() => setToast(null), 3000);
+      const next = await window.starmix.updateSaveSettings({
+        mode,
+        autoDownload,
+        lanPort: Number(port),
+        lanDir: dir,
+        githubOwner: owner,
+        githubRepo: repo,
+      });
+      adopt(next);
+      flash(next.mode === 'lan' && next.lan.running ? '已保存，局域网服务已启动' : '更新设置已保存');
     } catch (cause) {
       fail(cause);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const pickDir = async (): Promise<void> => {
+    setError(null);
+    try {
+      const picked = await window.starmix.updatePickDir();
+      if (picked) setDir(picked);
+    } catch (cause) {
+      fail(cause);
     }
   };
 
@@ -138,26 +179,119 @@ export function UpdatePane(): JSX.Element {
           )}
         </div>
 
-        {state.releaseNotes && (
-          <pre className="updatepanel__notes">{state.releaseNotes}</pre>
-        )}
+        {state.releaseNotes && <pre className="updatepanel__notes">{state.releaseNotes}</pre>}
       </div>
 
       <div className="settings__panehead">
         <div>
-          <h3>更新地址</h3>
+          <h3>更新线路</h3>
         </div>
       </div>
 
-      <div className="formrow">
-        <span>latest.yml 所在目录</span>
-        <input
-          type="text"
-          value={url}
-          placeholder="https://download.example.com/starmix"
-          onChange={(event) => setUrl(event.target.value)}
-        />
+      <div className="modeswitch" role="radiogroup" aria-label="更新线路">
+        {(Object.keys(MODE_TEXT) as UpdateMode[]).map((key) => (
+          <button
+            key={key}
+            type="button"
+            role="radio"
+            aria-checked={mode === key}
+            className={`modeswitch__item${mode === key ? ' modeswitch__item--on' : ''}`}
+            onClick={() => setMode(key)}
+          >
+            <span className="modeswitch__label">{MODE_TEXT[key]}</span>
+          </button>
+        ))}
       </div>
+
+      {mode === 'lan' && (
+        <>
+          <div className="formrow">
+            <span>监听端口</span>
+            <input
+              type="number"
+              min={1024}
+              max={65535}
+              value={port}
+              onChange={(event) => setPort(event.target.value)}
+            />
+          </div>
+
+          <div className="formrow">
+            <span>发布目录</span>
+            <div className="formrow__row">
+              <input type="text" readOnly value={dir ?? ''} placeholder="还没选" />
+              <button type="button" className="btn" onClick={() => void pickDir()}>
+                选择目录
+              </button>
+            </div>
+          </div>
+
+          <div className={`lanstate${state.lan.running ? ' lanstate--on' : ''}`}>
+            <span className="lanstate__dot" />
+            <span>{state.lan.running ? `服务运行中 · 端口 ${state.lan.port}` : '服务未启动'}</span>
+            {state.lan.running && state.lan.urls.length > 0 && (
+              <span className="lanstate__urls">
+                其他设备填：
+                {state.lan.urls.map((url) => (
+                  <code key={url}>{url}</code>
+                ))}
+              </span>
+            )}
+          </div>
+
+          {state.lan.problem && <div className="alert alert--warn">{state.lan.problem}</div>}
+
+          <div className="lanfiles">
+            {state.lan.files.length === 0 ? (
+              <span>目录里还没有可发布的文件</span>
+            ) : (
+              state.lan.files.map((name) => (
+                <span key={name} className="lanfiles__item">
+                  {name}
+                </span>
+              ))
+            )}
+          </div>
+        </>
+      )}
+
+      {mode === 'github' && (
+        <>
+          <div className="formrow">
+            <span>仓库作者</span>
+            <input
+              type="text"
+              value={owner}
+              placeholder="owner"
+              onChange={(event) => setOwner(event.target.value)}
+            />
+          </div>
+          <div className="formrow">
+            <span>仓库名</span>
+            <input
+              type="text"
+              value={repo}
+              placeholder="starmix"
+              onChange={(event) => setRepo(event.target.value)}
+            />
+          </div>
+          <div className="formrow">
+            <span>更新地址</span>
+            <input
+              type="text"
+              readOnly
+              value={
+                owner && repo
+                  ? `https://github.com/${owner}/${repo}/releases/latest/download/`
+                  : '填好作者与仓库名后自动生成'
+              }
+            />
+          </div>
+          {!owner || !repo ? (
+            <div className="alert alert--warn">这条线路还没配仓库，检查更新会直接报错。先填作者和仓库名。</div>
+          ) : null}
+        </>
+      )}
 
       <label className="checkrow">
         <input
@@ -169,20 +303,9 @@ export function UpdatePane(): JSX.Element {
       </label>
 
       <div className="settings__panefoot">
-        <button type="button" className="btn" disabled={busy} onClick={() => void save()}>
-          保存地址
+        <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void save()}>
+          {busy ? '处理中…' : '保存线路'}
         </button>
-      </div>
-
-      <div className="notice">
-        <h4>发布一次新版要做什么</h4>
-        <p>
-          改 <code>package.json</code> 里的 <code>version</code> → 跑 <code>npm run release</code>。
-          它会打一个 <code>v</code> 开头的 tag、用 electron-builder 打出安装包，并在{' '}
-          <code>release/</code> 里生成 <code>latest.yml</code>（版本号、文件名、体积、校验和）。
-          上传由你决定：把 <code>release/</code> 里的文件放到上面这个地址对应的目录即可。
-          <b>release 只在你自己要求时执行，不会自动发版。</b>
-        </p>
       </div>
 
       {error && <div className="alert">{error}</div>}

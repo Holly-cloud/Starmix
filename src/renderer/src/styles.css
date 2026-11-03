@@ -3658,3 +3658,104 @@ button {
 .settings__panefoot {
   margin-top: 12px;
 }
+
+/* 更新线路三选一：一个格子一个线路，选中用主色描边 */
+.modeswitch {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.modeswitch__item {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-2);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.modeswitch__item:hover {
+  border-color: var(--line-strong);
+}
+
+.modeswitch__item--on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.modeswitch__label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.modeswitch__item--on .modeswitch__label {
+  color: var(--accent-ink);
+}
+
+.formrow__row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.formrow__row input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* 局域网服务状态：一个圆点 + 一句话 + 可复制的地址 */
+.lanstate {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.lanstate__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink-3);
+  flex: none;
+}
+
+.lanstate--on {
+  color: var(--ok);
+}
+
+.lanstate--on .lanstate__dot {
+  background: var(--ok);
+}
+
+.lanstate__urls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  color: var(--ink-2);
+}
+
+.lanstate__urls code,
+.lanfiles__item {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+
+.lanfiles {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--ink-3);
+}

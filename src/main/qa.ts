@@ -15,10 +15,13 @@ import { listPrompts } from './prompts';
 import { buildShotsMarkdown, applySplit } from './shots';
 import { prepareSplit, splitSegment } from './split';
 import { saveUpdateSettings } from './config';
+import { reloadUpdater } from './updater';
+import { userDataRoot } from './app-paths';
 import { startSplitJob } from './splitjob';
 import { previewSegmentPrompt } from './videogen';
 import { convertScreenplay } from './screenplay';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer as createNetServer } from 'node:net';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -1388,20 +1391,59 @@ export async function runImageGenQa(window: BrowserWindow): Promise<void> {
 }
 
 /**
- * 更新链路自检：假发布服务器报一个高版本，走「检查 → 发现新版 → 下载 → 校验失败」。
- * 故意让安装包内容与声明的 sha512 不符：验证坏包会被拦住，而不是装上去。
+ * 更新链路自检：真的走局域网线路——本机起服务、自己从自己这里检查更新。
+ *
+ * 三步都要过：
+ * 1. 服务直连：latest.yml 能取到、Range 请求回 206（electron-updater 的差分下载靠它）；
+ * 2. 界面链路：选线路 → 保存 → 检查，应当读到 9.9.9；
+ * 3. 坏包拦截：安装包内容与声明的 sha512 故意不符，下载必须失败而不是装上去。
  * 必须在**打包后**的应用上跑（dev 模式 autoUpdater 不可用）。
  */
 export async function runUpdateQa(window: BrowserWindow): Promise<void> {
-  const server = createUpdateServer();
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const port = (server.address() as { port: number }).port;
+  const dir = path.join(userDataRoot(), 'qa-release');
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  const sha = 'A'.repeat(86) + '==';
+  writeFileSync(
+    path.join(dir, 'latest.yml'),
+    [
+      'version: 9.9.9',
+      'files:',
+      '  - url: fake-setup.exe',
+      `    sha512: ${sha}`,
+      '    size: 1024',
+      'path: fake-setup.exe',
+      `sha512: ${sha}`,
+      `releaseDate: ${new Date().toISOString()}`,
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+  writeFileSync(path.join(dir, 'fake-setup.exe'), Buffer.alloc(1024, 0x41));
 
-  const saved = saveUpdateSettings({
-    url: `http://127.0.0.1:${port}`,
+  const port = await freePort();
+  saveUpdateSettings({
+    mode: 'lan',
     autoDownload: false,
+    lanPort: port,
+    lanDir: dir,
+    githubOwner: '',
+    githubRepo: '',
   });
-  console.log('[qa] 更新地址已写入 =', saved.warnings.length === 0);
+  const applied = await reloadUpdater();
+  console.log(`[qa] 局域网服务 = ${applied.lan.running}，端口 ${applied.lan.port}，地址 ${applied.lan.urls.join(' ') || '（无）'}`);
+
+  // 直连服务：不必等界面，先把「文件发得出去」这件事钉死
+  const yml = await fetch(`http://127.0.0.1:${port}/latest.yml`);
+  const ymlText = await yml.text();
+  const ranged = await fetch(`http://127.0.0.1:${port}/fake-setup.exe`, { headers: { range: 'bytes=0-99' } });
+  const rangedBytes = (await ranged.arrayBuffer()).byteLength;
+  const denied = await fetch(`http://127.0.0.1:${port}/../config.json`);
+  console.log(
+    `[qa] 服务直连 = ${yml.status === 200 && ymlText.includes('9.9.9')}，Range 206 = ${
+      ranged.status === 206 && rangedBytes === 100
+    }，越界拒绝 = ${denied.status === 404}`,
+  );
 
   const snapshot = async (name: string): Promise<void> => {
     const image = await window.webContents.capturePage();
@@ -1420,19 +1462,52 @@ export async function runUpdateQa(window: BrowserWindow): Promise<void> {
   console.log(`[qa] 标签栏就绪 = ${tabsReady}，点「更新」= ${opened}，面板出现 = ${panel}`);
   await delay(300);
 
-  // 走一遍界面上的「保存地址」：验证 IPC 回来的是更新状态而不是配置对象
-  await clickByText(window, '保存地址');
+  // 走一遍界面的「保存线路」：验证 IPC 回来的是更新状态、且服务由主进程拉起
+  await clickByText(window, '保存线路');
   const savedToast = await waitFor(
     window,
-    `Boolean([...document.querySelectorAll('.toast')].find((el) => (el.textContent || '').includes('更新地址已保存')))`,
-    6000,
+    `Boolean([...document.querySelectorAll('.toast')].find((el) => (el.textContent || '').includes('局域网服务已启动')))`,
+    8000,
+  );
+  const lanOn = await waitFor(window, `Boolean(document.querySelector('.lanstate--on'))`, 6000);
+  const shotUrl = await window.webContents.executeJavaScript(
+    `[...document.querySelectorAll('.lanstate__urls code')].map((el) => el.textContent).join(' ')`,
   );
   const versionShown = await window.webContents.executeJavaScript(
     `(document.querySelector('.settings__version') || {}).textContent || ''`,
   );
-  console.log(`[qa] 界面保存地址 = ${savedToast}，版本仍显示 = ${String(versionShown).includes(app.getVersion())}`);
-
+  console.log(
+    `[qa] 界面保存 = ${savedToast}，服务运行中 = ${lanOn}，分享地址 = ${shotUrl || '（无）'}，版本仍显示 = ${String(
+      versionShown,
+    ).includes(app.getVersion())}`,
+  );
   await snapshot('qa-update-pane.png');
+
+  // 互联网线路：只验证「地址由仓库推导」与「没填就存不进去」，不发真实请求。
+  // 放在打包判断之前，开发模式也能覆盖这段纯界面逻辑。
+  await clickByText(window, '互联网（GitHub）');
+  await delay(250);
+  const preview = await window.webContents.executeJavaScript(
+    `(document.querySelector('.settings__pane .formrow input[readonly]') || {}).value || ''`,
+  );
+  await clickByText(window, '保存线路');
+  const guarded = await waitFor(
+    window,
+    // 只认红框（保存失败），别把常驻的黄色提示当成错误
+    `Boolean([...document.querySelectorAll('.alert:not(.alert--warn)')].find((el) => (el.textContent || '').includes('仓库')))`,
+    6000,
+  );
+  console.log(`[qa] GitHub 地址待填 = ${String(preview).includes('填好作者')}，空仓库被拦 = ${guarded}`);
+  // 错误框在页面底部，截图前滚到它，否则证据里看不到
+  await window.webContents.executeJavaScript(
+    `(() => { const el = document.querySelector('.alert:not(.alert--warn)'); if (el) el.scrollIntoView({ block: 'center' }); return true; })()`,
+  );
+  await delay(250);
+  await snapshot('qa-update-github.png');
+
+  // 回到局域网，后面的检查更新仍按局域网线路跑
+  await clickByText(window, '局域网');
+  await delay(200);
 
   await clickByText(window, '检查更新');
   const available = await waitFor(
@@ -1445,10 +1520,7 @@ export async function runUpdateQa(window: BrowserWindow): Promise<void> {
   await snapshot('qa-update-available.png');
 
   // 开发模式没有 autoUpdater：没有「下载这一版」按钮，后面的下载校验跳过
-  if (!available) {
-    server.close();
-    return;
-  }
+  if (!available) return;
 
   // 下载：内容与校验和不符，应当报错而不是装坏包
   await clickByText(window, '下载这一版');
@@ -1460,38 +1532,16 @@ export async function runUpdateQa(window: BrowserWindow): Promise<void> {
   console.log('[qa] 坏包被拦住 =', failed);
   await delay(300);
   await snapshot('qa-update-error.png');
-
-  server.close();
 }
 
-/** 假发布服务器：latest.yml 报 9.9.9，安装包内容与声明校验和不符 */
-function createUpdateServer(): ReturnType<typeof createServer> {
-  const sha = 'A'.repeat(86) + '==';
-  const yml = [
-    'version: 9.9.9',
-    'files:',
-    '  - url: fake-setup.exe',
-    `    sha512: ${sha}`,
-    '    size: 1024',
-    'path: fake-setup.exe',
-    `sha512: ${sha}`,
-    `releaseDate: ${new Date().toISOString()}`,
-  ].join('\n') + '\n';
-
-  return createServer((req, res) => {
-    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-    if (url.pathname === '/latest.yml') {
-      res.writeHead(200, { 'content-type': 'text/yaml' });
-      res.end(yml);
-      return;
-    }
-    if (url.pathname === '/fake-setup.exe') {
-      res.writeHead(200, { 'content-type': 'application/octet-stream' });
-      res.end(Buffer.alloc(1024, 0x41));
-      return;
-    }
-    res.writeHead(404);
-    res.end('not found');
+/** 拿一个空闲端口：先 listen(0) 拿到系统分配的，再关掉交给更新服务 */
+function freePort(): Promise<number> {
+  return new Promise((resolve) => {
+    const probe = createNetServer();
+    probe.listen(0, '127.0.0.1', () => {
+      const address = probe.address() as { port: number };
+      probe.close(() => resolve(address.port));
+    });
   });
 }
 
