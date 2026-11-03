@@ -58,6 +58,10 @@ Var /GLOBAL starmixUpdating
   ; 它不是作品，不论选哪种都要删。
   RMDir /r "$LOCALAPPDATA\starmix-updater"
 
+  ; 任务栏固定的图标：Windows 不会随卸载自动清掉，会留下一个点不开的图标。
+  ; 只删同名快捷方式，不动别人的。
+  Delete "$APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\${SHORTCUT_NAME}.lnk"
+
   ${If} $starmixPurge == "1"
     ; userData：项目库、素材、密钥、设置、Chromium 缓存全在里面。
     ; 两个名字都删：打包版取 package.json 的 name，开发态与旧版可能用产品名。

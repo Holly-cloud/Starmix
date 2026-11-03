@@ -1279,6 +1279,7 @@ segments.combat            INTEGER NOT NULL DEFAULT 0      CHECK IN (0,1)
 | `%APPDATA%\starmix`（项目库、素材、密钥、设置、Chromium 缓存） | 选「是」或 `/PURGE` |
 | `%APPDATA%\织星Starmix`、`%LOCALAPPDATA%\starmix`、`%LOCALAPPDATA%\织星Starmix` | 同上（覆盖旧版/便携用法） |
 | 桌面快捷方式、开始菜单项、`HKCU\...\Uninstall\<GUID>` | 总是（electron-builder 模板负责） |
+| 任务栏固定的图标 `...\User Pinned\TaskBar\织星Starmix.lnk` | 总是（Windows 不会随卸载清掉，会留一个点不开的图标） |
 | 局域网更新服务的防火墙入站规则 | 选「是」时尝试删；没有管理员权限会失败，不阻塞卸载 |
 
 ### 两个必须绕开的坑
@@ -1290,7 +1291,7 @@ segments.combat            INTEGER NOT NULL DEFAULT 0      CHECK IN (0,1)
 
 | 场景 | 结果 |
 |---|---|
-| `/S` 保留数据 | 安装目录 96 个文件全删且**不留空文件夹**；`starmix.db`、`media/` 仍在；更新缓存已删 |
+| `/S` 保留数据 | 安装目录 96 个文件全删且**不留空文件夹**；`starmix.db`、`media/` 仍在；更新缓存已删；任务栏固定图标删掉，别的软件的图标不受影响 |
 | `/S /PURGE` 彻底抹除 | 安装目录、`%APPDATA%\starmix`、`%APPDATA%\织星Starmix`、更新缓存、桌面快捷方式、开始菜单、注册表项 —— 全部不存在 |
 | 交互弹窗 | 中文完整无乱码，三按钮为 是(Y)/否(N)/取消，焦点在「否」 |
 | 真实数据安全 | 测试全程把真实数据目录改名备份，测完还原，文件数 3686 → 3686 |
