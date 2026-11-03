@@ -12,7 +12,10 @@
 import { autoUpdater } from 'electron-updater';
 import type { BrowserWindow } from 'electron';
 import { app } from 'electron';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { loadConfig } from './config';
+import { userDataRoot } from './app-paths';
 
 export type UpdatePhase = 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error' | 'unsupported';
 
@@ -55,8 +58,27 @@ function emit(): void {
 
 function fail(message: string): void {
   state.phase = 'error';
-  state.message = message;
+  state.message = humanize(message);
+  console.error('[update]', message);
   emit();
+}
+
+/**
+ * electron-updater 抛的是英文底层错误（sha512 那一串 base64 有 88 个字符），
+ * 直接贴到界面上没人看得懂，也不告诉你下一步做什么。这里翻译成一句人话：
+ * 是什么问题 + 该动哪里。认不出来的保留原文，免得把真正的原因吃掉。
+ */
+function humanize(message: string): string {
+  if (/checksum mismatch/i.test(message)) {
+    return '安装包校验失败：下载下来的文件与发布方声明的不一致，多半是没下完整。重试一次；反复失败说明发布端传坏了包。';
+  }
+  if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|net::/i.test(message)) {
+    return '连不上更新服务器：先确认「更新地址」填对了，再看这台机器能不能访问它。';
+  }
+  if (/404/.test(message) || /latest\.yml.*ENOENT|ENOENT.*latest\.yml/i.test(message)) {
+    return '更新服务器上找不到 latest.yml：地址填对了，但那个目录里没有这个文件。';
+  }
+  return message;
 }
 
 /** 更新地址没配时不给用户看「检查更新」的结果，这里挡在前面 */
@@ -75,6 +97,30 @@ export function setUpdaterWindow(window: BrowserWindow | null): void {
   mainWindow = window;
 }
 
+/**
+ * 把配置里的地址变成 electron-updater 能读懂的运行时配置。
+ *
+ * 为什么要在用户数据目录自己写一份 app-update.yml：electron-updater 下载阶段
+ * 会读它拿 updaterCacheDirName（决定临时目录），而 app-update.yml 只有走
+ * electron-builder 的 publish 流程才会被打进 resources。
+ * 我们不发到任何应用商店，渠道完全由配置决定，所以在这里按配置生成一份，
+ * 再把 updateConfigPath 指过去。换服务器只改配置，不用重新打包。
+ */
+function useChannel(url: string): void {
+  const base = url.replace(/\/+$/, '');
+  const dir = path.join(userDataRoot(), 'updater');
+  mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'app-update.yml');
+  writeFileSync(
+    file,
+    ['provider: generic', `url: ${base}/`, 'updaterCacheDirName: starmix-updater', ''].join('\n'),
+    'utf8',
+  );
+
+  autoUpdater.updateConfigPath = file;
+  autoUpdater.setFeedURL({ provider: 'generic', url: `${base}/` });
+}
+
 /** 每次应用启动时调一次：有配地址就按设置决定是否自动下载 */
 export function initUpdater(): void {
   const config = loadConfig();
@@ -84,10 +130,7 @@ export function initUpdater(): void {
   autoUpdater.autoInstallOnAppQuit = true;
   // 允许降级安装：手动放一个旧版本上去时也能装上
   autoUpdater.allowDowngrade = false;
-  autoUpdater.setFeedURL({
-    provider: 'generic',
-    url: `${config.updates.url.replace(/\/+$/, '')}/`,
-  });
+  useChannel(config.updates.url);
 
   autoUpdater.on('checking-for-update', () => {
     state.phase = 'checking';
@@ -160,10 +203,7 @@ export async function checkForUpdate(): Promise<UpdateState> {
   }
 
   autoUpdater.autoDownload = config.updates.autoDownload;
-  autoUpdater.setFeedURL({
-    provider: 'generic',
-    url: `${config.updates.url.replace(/\/+$/, '')}/`,
-  });
+  useChannel(config.updates.url);
 
   try {
     await autoUpdater.checkForUpdates();

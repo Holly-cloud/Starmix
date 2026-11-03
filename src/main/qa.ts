@@ -13,6 +13,7 @@ import { testProvider } from './providers';
 import { listPrompts } from './prompts';
 import { buildShotsMarkdown, applySplit } from './shots';
 import { prepareSplit, splitSegment } from './split';
+import { saveUpdateSettings } from './config';
 import { startSplitJob } from './splitjob';
 import { previewSegmentPrompt } from './videogen';
 import { convertScreenplay } from './screenplay';
@@ -1383,6 +1384,101 @@ export async function runImageGenQa(window: BrowserWindow): Promise<void> {
   console.log('[qa] Esc 关闭大图 =', escaped);
 
   server.close();
+}
+
+/**
+ * 更新链路自检：假发布服务器报一个高版本，走「检查 → 发现新版 → 下载 → 校验失败」。
+ * 故意让安装包内容与声明的 sha512 不符：验证坏包会被拦住，而不是装上去。
+ * 必须在**打包后**的应用上跑（dev 模式 autoUpdater 不可用）。
+ */
+export async function runUpdateQa(window: BrowserWindow): Promise<void> {
+  const server = createUpdateServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const port = (server.address() as { port: number }).port;
+
+  const saved = saveUpdateSettings({
+    url: `http://127.0.0.1:${port}`,
+    autoDownload: false,
+  });
+  console.log('[qa] 更新地址已写入 =', saved.warnings.length === 0);
+
+  const snapshot = async (name: string): Promise<void> => {
+    const image = await window.webContents.capturePage();
+    await writeFile(path.join(process.cwd(), 'data', name), image.toPNG());
+  };
+
+  // 必须先等标签栏出现：did-finish-load 时 React 还没挂载，直接点会点空
+  const tabsReady = await waitFor(window, `Boolean(document.querySelector('.settings__tabs'))`, 8000);
+  const opened = await window.webContents.executeJavaScript(`(() => {
+    const tab = [...document.querySelectorAll('.settings__tabs button')].find((el) => (el.textContent || '').trim() === '更新');
+    if (!tab) return 'no-tab';
+    tab.click();
+    return 'clicked';
+  })()`);
+  const panel = await waitFor(window, `Boolean(document.querySelector('.updatepanel'))`, 8000);
+  console.log(`[qa] 标签栏就绪 = ${tabsReady}，点「更新」= ${opened}，面板出现 = ${panel}`);
+  await delay(300);
+  await snapshot('qa-update-pane.png');
+
+  await clickByText(window, '检查更新');
+  const available = await waitFor(
+    window,
+    `Boolean([...document.querySelectorAll('.updatepanel__phase')].find((el) => (el.textContent || '').includes('9.9.9')))`,
+    15_000,
+  );
+  console.log('[qa] 检查到新版 =', available);
+  await delay(300);
+  await snapshot('qa-update-available.png');
+
+  // 开发模式没有 autoUpdater：没有「下载这一版」按钮，后面的下载校验跳过
+  if (!available) {
+    server.close();
+    return;
+  }
+
+  // 下载：内容与校验和不符，应当报错而不是装坏包
+  await clickByText(window, '下载这一版');
+  const failed = await waitFor(
+    window,
+    `Boolean([...document.querySelectorAll('.updatepanel__phase')].find((el) => (el.textContent || '').includes('失败')))`,
+    20_000,
+  );
+  console.log('[qa] 坏包被拦住 =', failed);
+  await delay(300);
+  await snapshot('qa-update-error.png');
+
+  server.close();
+}
+
+/** 假发布服务器：latest.yml 报 9.9.9，安装包内容与声明校验和不符 */
+function createUpdateServer(): ReturnType<typeof createServer> {
+  const sha = 'A'.repeat(86) + '==';
+  const yml = [
+    'version: 9.9.9',
+    'files:',
+    '  - url: fake-setup.exe',
+    `    sha512: ${sha}`,
+    '    size: 1024',
+    'path: fake-setup.exe',
+    `sha512: ${sha}`,
+    `releaseDate: ${new Date().toISOString()}`,
+  ].join('\n') + '\n';
+
+  return createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    if (url.pathname === '/latest.yml') {
+      res.writeHead(200, { 'content-type': 'text/yaml' });
+      res.end(yml);
+      return;
+    }
+    if (url.pathname === '/fake-setup.exe') {
+      res.writeHead(200, { 'content-type': 'application/octet-stream' });
+      res.end(Buffer.alloc(1024, 0x41));
+      return;
+    }
+    res.writeHead(404);
+    res.end('not found');
+  });
 }
 
 // ------------------------------------------------------------

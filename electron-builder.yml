@@ -5,16 +5,36 @@ copyright: 保留所有权利
 # 只出 Windows 安装包：项目目前只有这一个目标平台
 # 需要 Linux / macOS 时再加 target，不要一次全开（签名与依赖都要另配）
 
+# 直接用 npm 依赖里已下载的 Electron，不从 GitHub 拉 158MB 的 zip：
+# 国内直连 GitHub 下载不稳定，而且同一份二进制没必要下两遍。
+electronDist: node_modules/electron/dist
+
 directories:
   output: release
 
 files:
   - out/**/*
+  - node_modules/**/*
   - package.json
   - '!**/*.map'
-  - '!node_modules/**/*'
+  - '!node_modules/**/*.md'
+  - '!node_modules/**/*.ts'
 
-# 原生模块单独处理：better-sqlite3 是编译产物，必须原样带上
+# 这两样是运行时要读的文本，不进 asar：主进程按 process.resourcesPath 找它们。
+# 漏了它们的后果不是「功能少一点」，是安装版一启动就抛「找不到迁移目录」。
+# 路径必须与 src/main/db.ts、src/main/prompts.ts 里的拼接逐字一致。
+extraResources:
+  - from: db/migrations
+    to: db/migrations
+  - from: prompts
+    to: prompts
+
+# better-sqlite3 用的是 N-API：二进制与 Node/Electron 的 ABI 无关，
+# 所以不要为 Electron 重建（重建要装整套 Visual Studio 生成工具）。
+# prebuilds/win32-x64.node 原样打进包里即可。
+npmRebuild: false
+
+# 原生模块不能塞进 asar：.node 文件没法从压缩包里 mmap
 asarUnpack:
   - '**/node_modules/better-sqlite3/**'
 
@@ -23,6 +43,12 @@ win:
     - target: nsis
       arch: x64
   artifactName: ${productName}-${version}-${arch}.${ext}
+  # 没有代码签名证书：跳过签名，不去下载 winCodeSign（国内拉不到 GitHub 发行包）。
+  # 代价是用户首次安装会看到「未知发布者」的 SmartScreen 提示。
+  # 将来买了证书，在这里加 certificateSubjectName / certificateSha1 即可，
+  # 不用改其他任何地方。
+  signAndEditExecutable: false
+  forceCodeSigning: false
 
 nsis:
   oneClick: false

@@ -14,7 +14,8 @@ node_modules/
 dist/
 dist-electron/
 out/
-release/
+# 打包产物：release/ 是正式目录，release2 这类是临时试打（都别入库）
+release*/
 
 # 系统与编辑器
 .DS_Store

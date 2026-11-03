@@ -980,3 +980,62 @@ segments.combat            INTEGER NOT NULL DEFAULT 0      CHECK IN (0,1)
 | 大图 | `data/qa-lightbox.png`：遮罩、标题、计数、图片、路径齐全 |
 | 回归 | `shots-split-apply` / `tasks-running` / `canvas` 三个流程零失败；canvas 末尾任务页跳转四键全真 |
 | 单元测试 | 13/13 + 39/39 + 22/22 + 14/14 + 数据库 37/37 |
+
+---
+
+## 二十三、Git、发版与自动更新（2026-11-03）
+
+用户要求：给整个项目加 git；能发 release（**只在明确要求时才发**）；给应用加更新功能。
+
+### 一、git
+
+- 初始化在 `C:/Users/Holly/Documents/Starmix`，两个提交：`初始提交：织星 Starmix · AI 短剧生产工作台`、`版本与更新：打包脚本、自动更新、设置页「更新」面板`。
+- 入库的：源码、`db/migrations`、`prompts`、文档、自检截图（`data/qa-*.png`、`preview-*.png`）。
+- 不入库的：`node_modules/`、`out/`、`release*/`、`data/*.db`、`data/media/`、`.workbuddy/`、`*.log`。
+- **敏感文件**：`userData/config.json` 与 `secrets.json` 不在仓库里（它们在用户数据目录，本就不在项目内）。
+
+### 二、发版：`npm run release`
+
+脚本 `scripts/release.mjs`，四道闸，任一不过直接退出：
+
+1. 工作区必须干净 —— 带着未提交的改动发版，装上去的代码和 tag 不是一回事。
+2. `v<version>` 不能已存在 —— 同版本发两次，用户永远只会拿到第一次的包。
+3. 先跑 `npm test`（单测 + 数据库体检），坏了不发版。
+4. 打包 → 自算 `latest.yml` → 打 tag（`--push` 才推远端）。
+
+**没有 CI、没有 git hook、应用启动也不会自己发版。** 版本号由 `package.json` 决定，所以「发版」永远是：先改版本号 → 再手动跑脚本。
+
+为什么自己写 `latest.yml`：`--publish never` 不会产出它，而没有它 electron-updater 找不到新版本。sha512 必须是 **base64**（不是 hex），字段顺序与 electron-builder 生成的完全一致。
+
+### 三、更新功能
+
+- 走 electron-updater 的 generic provider，**渠道只由配置里的 `updates.url` 决定**：同一个包放 GitHub、对象存储还是自己的服务器，用户那边只差一个地址，不用重新打包。
+- 没配地址 → 不检查、不报错、不打扰。「设置 → 更新」里能看到当前版本、检查、下载、退出并安装。
+- 默认不自动下载；勾了「自动下载」也只是下到临时目录，**必须人点「退出并安装」才替换文件**。按钮上写明「未保存的编辑会丢」。
+- 下载完不静默安装：安装要退出应用，这个决定不能替用户做。
+- 错误信息翻成人话：`sha512 checksum mismatch, expected AAAA…==, got bO7e…` → 「安装包校验失败：下载下来的文件与发布方声明的不一致，多半是没下完整。重试一次；反复失败说明发布端传坏了包。」；连不上服务器 / 找不到 latest.yml 各有对应说法。原文仍打在主进程日志里，方便排查。
+
+### 四、打包踩到的四个坑（都已修）
+
+| 坑 | 现象 | 处理 |
+|---|---|---|
+| `electron-builder` 从 GitHub 拉 158MB 的 Electron zip | 国内下载超时，打包失败 | `electronDist: node_modules/electron/dist`，直接用已下载的 |
+| `npmRebuild` 默认给 Electron 重建 better-sqlite3 | 要装整套 Visual Studio 生成工具 | `npmRebuild: false`：better-sqlite3 是 N-API，二进制与 ABI 无关 |
+| 无签名证书时去下载 winCodeSign | 拉不到 GitHub 发行包，打包失败 | `signAndEditExecutable: false` + `forceCodeSigning: false`；代价是首装会有 SmartScreen 提示 |
+| `db/migrations` 与 `prompts` 没进包 | **安装版一启动就弹「数据库启动失败：找不到迁移目录」** | `extraResources` 把两者放到 `resources/`，路径与 `db.ts` / `prompts.ts` 的拼接逐字对应 |
+
+另外 electron-updater 下载阶段会读 `resources/app-update.yml` 拿 `updaterCacheDirName`，而这个文件只有走 publish 流程才生成。处理办法：按配置在用户数据目录写一份，再把 `updateConfigPath` 指过去 —— 渠道仍然只由配置决定，包里不写死任何 URL。
+
+### 五、实测
+
+自检 `STARMIX_QA=update-check` 起一个假发布服务器：`latest.yml` 报 9.9.9，安装包内容与声明的 sha512 故意不符。**在打包版应用上跑**（dev 模式 autoUpdater 不可用）。
+
+| 项目 | 结果 |
+|---|---|
+| 打标签 → 面板 | 标签栏就绪 / 点「更新」/ 面板出现 = 全 true |
+| 检查更新 | 「有新版本 · 9.9.9」+「下载这一版」按钮（`data/qa-update-available.png`） |
+| 坏包拦截 | 下载后校验失败，停在「检查失败 · 9.9.9」，给出中文原因，**没有安装**（`data/qa-update-error.png`） |
+| 打包版启动 | 迁移 0001–0005 全部应用，登录无报错；`resources/` 下有 db 与 prompts |
+| 单测 | 13/13 + 39/39 + 22/22 + 14/14 + 数据库 37/37 |
+
+**注意**：在当前这台机器上跑打包版自检，必须去掉 `ELECTRON_RUN_AS_NODE=1`（某些终端会预设），否则 exe 会退化成纯 Node，表现为「一启动就退出、什么都不做」。

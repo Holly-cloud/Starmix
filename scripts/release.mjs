@@ -15,7 +15,8 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -64,12 +65,17 @@ const releaseDir = path.join(ROOT, 'release');
 rmSync(releaseDir, { recursive: true, force: true });
 run('npx', ['electron-builder', '--win', '--publish', 'never']);
 
+// 5. 生成 latest.yml。
+// `--publish never` 不会产出它，而没有它 electron-updater 找不到新版本；
+// 自己算 sha512 与体积，字段与 electron-builder 生成的完全一致。
+writeLatestYml(releaseDir, version);
+
 if (DRY) {
   console.log('\n（--dry：跳过打 tag 与推送）');
   process.exit(0);
 }
 
-// 5. 打 tag
+// 6. 打 tag
 console.log('\n— 打 tag —');
 run('git', ['tag', '-a', tag, '-m', `织星 Starmix ${version}`]);
 if (PUSH) {
@@ -78,7 +84,7 @@ if (PUSH) {
   console.log(`tag ${tag} 已打在本地。要推送：git push origin ${tag}`);
 }
 
-// 6. 告诉人该传什么
+// 7. 告诉人该传什么
 if (!existsSync(releaseDir)) {
   console.error('release/ 目录不存在，打包可能失败了');
   process.exit(1);
@@ -108,3 +114,38 @@ console.log(`
 缺任何一个，用户那边要么检查不到新版本，要么下载下来装不上。
 上传完成后，应用里点「检查更新」就能看到 ${version}。
 `);
+
+
+/**
+ * 写 latest.yml：electron-updater 检查更新时读的唯一文件。
+ * 字段固定：version / files[] / path / sha512 / blockMapSize / releaseDate。
+ * sha512 用 base64（不是 hex）——这是 updater 的既定格式，改了它认不出。
+ */
+function writeLatestYml(dir, version) {
+  const installer = readdirSync(dir).find((name) => name.endsWith('.exe'));
+  if (!installer) {
+    console.error('release/ 里没有安装包，无法生成 latest.yml');
+    process.exit(1);
+  }
+  const exePath = path.join(dir, installer);
+  const blockmapPath = `${exePath}.blockmap`;
+
+  const sha512 = createHash('sha512').update(readFileSync(exePath)).digest('base64');
+  const size = statSync(exePath).size;
+  const blockMapSize = existsSync(blockmapPath) ? statSync(blockmapPath).size : null;
+
+  const lines = [
+    `version: ${version}`,
+    'files:',
+    `  - url: ${installer}`,
+    `    sha512: ${sha512}`,
+    `    size: ${size}`,
+  ];
+  if (blockMapSize) lines.push(`    blockMapSize: ${blockMapSize}`);
+  lines.push(`path: ${installer}`, `sha512: ${sha512}`);
+  if (blockMapSize) lines.push(`blockMapSize: ${blockMapSize}`);
+  lines.push(`releaseDate: ${new Date().toISOString()}`);
+
+  writeFileSync(path.join(dir, 'latest.yml'), `${lines.join('\n')}\n`, 'utf8');
+  console.log(`\n已生成 latest.yml（${installer}）`);
+}
