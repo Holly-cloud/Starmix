@@ -4,7 +4,8 @@
  *
  * 铁律：**只在本脚本被显式执行时才发版**。不做 git hook、不做 CI 定时任务，
  * 也不在应用启动时检查「该不该发版」。版本号由 package.json 决定，
- * 所以「发版」这个动作永远是人先改版本号、再跑这个脚本。
+ * 而版本号的任何变化都必须先由用户批准，并登记进 version-approvals.json——
+ * 没登记的版本，本脚本第一道闸就拒绝。
  *
  * 用法：
  *   npm run release          打包并打 tag（不上传）
@@ -19,6 +20,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkVersion, explain } from './check-version.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUSH = process.argv.includes('--push');
@@ -59,6 +61,14 @@ if (!/^\d+\.\d+\.\d+/.test(version)) {
   process.exit(1);
 }
 const tag = `v${version}`;
+
+// 0. 版本号必须已获用户批准：这是用户立的规矩，不能靠记性守
+const approval = checkVersion(version);
+if (!approval.ok) {
+  console.error(`\n${explain(version)}`);
+  process.exit(1);
+}
+console.log(`版本号 ${version} 已获批准（${approval.entry.approvedAt}）`);
 
 // 1. 工作区必须干净：带着未提交的改动发版，装上去的代码和 tag 不是一回事
 const dirty = git(['status', '--porcelain']);
