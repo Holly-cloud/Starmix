@@ -19,6 +19,7 @@ import type {
   UpdateSettingsInput,
 } from '../shared/contract';
 import { userDataRoot } from './app-paths';
+import { isLocalHost } from './host-identity';
 import { writeFileAtomic } from './atomic';
 import { promptsOverrideDir } from './prompts';
 import { hintKey, loadSecrets, saveSecrets, secretsPath } from './secrets';
@@ -488,8 +489,11 @@ export function saveUpdateSettings(input: UpdateSettingsInput): ConfigView {
     throw new Error('端口要填 1024–65535 之间的整数');
   }
 
-  const host = lanHostSlug(input.lanHost);
-  if (host && !/^[\w.-]+$/.test(host)) throw new Error('服务器地址只能填 IP 或主机名，不要带 http:// 或路径');
+  const typed = lanHostSlug(input.lanHost);
+  if (typed && !/^[\w.-]+$/.test(typed)) throw new Error('服务器地址只能填 IP 或主机名，不要带 http:// 或路径');
+  // 填的是本机名/本机 IP 时按「留空」存：否则会变成「只当客户端」，
+  // 本机服务被停掉又去连自己，永远连不上。
+  const host = isLocalHost(typed) ? '' : typed;
 
   const dir = typeof input.lanDir === 'string' && input.lanDir.trim() ? path.resolve(input.lanDir.trim()) : null;
   if (dir && !existsSync(dir)) throw new Error(`发布目录不存在：${dir}`);

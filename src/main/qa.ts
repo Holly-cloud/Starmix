@@ -23,6 +23,7 @@ import { previewSegmentPrompt } from './videogen';
 import { convertScreenplay } from './screenplay';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createNetServer } from 'node:net';
+import { hostname } from 'node:os';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -1547,6 +1548,24 @@ export async function runUpdateQa(window: BrowserWindow): Promise<void> {
   });
   const restored = await reloadUpdater();
   console.log('[qa] 复位成服务器 =', restored.lan.running);
+
+  // 填自己的机器名：必须按「本机当服务器」处理，而不是变成连自己的客户端。
+  // 这是真机踩过的坑——用户把本机名填进「服务器地址」，服务被停掉，永远连不上。
+  saveUpdateSettings({
+    mode: 'lan',
+    autoDownload: false,
+    lanHost: hostname(),
+    lanPort: port,
+    lanDir: dir,
+    githubOwner: '',
+    githubRepo: '',
+  });
+  const asSelf = await reloadUpdater();
+  console.log(
+    `[qa] 填本机名 ${hostname()} = 服务启动 ${asSelf.lan.running}，存下来的 host = ${JSON.stringify(
+      asSelf.lan.host,
+    )}（应为空）`,
+  );
 
   // 互联网线路：只验证「地址由仓库推导」与「没填就存不进去」，不发真实请求。
   // 放在打包判断之前，开发模式也能覆盖这段纯界面逻辑。

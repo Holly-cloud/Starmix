@@ -42,6 +42,9 @@ export function UpdatePane(): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
+  // 只认已保存的 host：输入框里刚敲的字还没落盘，不能拿它当「已经生效」
+  const activeHost = state?.lan.host ?? '';
+
   const fail = useCallback((cause: unknown): void => {
     setError(messageOf(cause));
   }, []);
@@ -83,6 +86,7 @@ export function UpdatePane(): JSX.Element {
     setBusy(true);
     setError(null);
     try {
+      const typedHost = host.trim();
       const next = await window.starmix.updateSaveSettings({
         mode,
         autoDownload,
@@ -93,7 +97,12 @@ export function UpdatePane(): JSX.Element {
         githubRepo: repo,
       });
       adopt(next);
-      flash(next.mode === 'lan' && next.lan.running ? '已保存，局域网服务已启动' : '更新设置已保存');
+      if (typedHost && next.lan.host === '') {
+        // 主进程把本机名/本机 IP 归一成了「留空」，这里说清楚，免得以为填丢了
+        flash(`已保存：${typedHost} 是本机，按本机服务器处理`);
+      } else {
+        flash(next.mode === 'lan' && next.lan.running ? '已保存，局域网服务已启动' : '更新设置已保存');
+      }
     } catch (cause) {
       fail(cause);
     } finally {
@@ -219,7 +228,7 @@ export function UpdatePane(): JSX.Element {
           </div>
 
           <div className="formrow">
-            <span>{host ? '服务器端口' : '监听端口'}</span>
+            <span>{activeHost ? '服务器端口' : '监听端口'}</span>
             <input
               type="number"
               min={1024}
@@ -229,7 +238,7 @@ export function UpdatePane(): JSX.Element {
             />
           </div>
 
-          {!host && (
+          {!activeHost && (
             <div className="formrow">
               <span>发布目录</span>
               <div className="formrow__row">
@@ -241,12 +250,12 @@ export function UpdatePane(): JSX.Element {
             </div>
           )}
 
-          {host ? (
+          {activeHost ? (
             <div className="lanstate">
               <span className="lanstate__dot" />
-              <span>从 {host} 更新</span>
+              <span>从 {activeHost} 更新</span>
               <span className="lanstate__urls">
-                <code>{`http://${host}:${state.lan.port}/`}</code>
+                <code>{`http://${activeHost}:${state.lan.port}/`}</code>
               </span>
             </div>
           ) : (
@@ -266,7 +275,7 @@ export function UpdatePane(): JSX.Element {
 
           {state.lan.problem && <div className="alert alert--warn">{state.lan.problem}</div>}
 
-          {!host && (
+          {!activeHost && (
             <div className="lanfiles">
               {state.lan.files.length === 0 ? (
                 <span>目录里还没有可发布的文件</span>

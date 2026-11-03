@@ -19,6 +19,7 @@ import { app } from 'electron';
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_LAN_PORT, loadConfig } from './config';
+import { isLocalHost } from './host-identity';
 import type { UpdateSettings } from './config';
 import type { UpdateLanState, UpdateState } from '../shared/contract';
 import { userDataRoot } from './app-paths';
@@ -83,8 +84,8 @@ function humanize(message: string): string {
  */
 export function resolveSourceUrl(updates: UpdateSettings): string | null {
   if (updates.mode === 'lan') {
-    // host 为空 = 本机就是服务器，走回环；填了地址 = 连别人的机器
-    const host = updates.lan.host || '127.0.0.1';
+    // 本机（含误填的本机名/IP）走回环；填了别的机器才发到那个地址
+    const host = isLocalHost(updates.lan.host) ? '127.0.0.1' : updates.lan.host;
     return `http://${host}:${updates.lan.port}/`;
   }
   if (updates.mode === 'github' && updates.github.owner && updates.github.repo) {
@@ -112,8 +113,10 @@ async function applyMode(): Promise<void> {
   state.autoDownload = updates.autoDownload;
   state.github = { ...updates.github };
 
-  // 填了服务器地址 = 只当客户端，不在本机起服务（端口是别人的端口）
-  const asServer = updates.mode === 'lan' && !updates.lan.host && Boolean(updates.lan.dir);
+  // 填了别人的地址 = 只当客户端，不在本机起服务（端口是别人的端口）。
+  // 本机名/本机 IP 不算「别人」，仍按本机服务器处理。
+  const remote = !isLocalHost(updates.lan.host);
+  const asServer = updates.mode === 'lan' && !remote && Boolean(updates.lan.dir);
   if (asServer) {
     try {
       state.lan = await startUpdateServer(updates.lan.port, updates.lan.dir as string);
@@ -280,7 +283,7 @@ export async function checkForUpdate(): Promise<UpdateState> {
     emit();
     return updateState();
   }
-  if (config.updates.mode === 'lan' && !config.updates.lan.host) {
+  if (config.updates.mode === 'lan' && isLocalHost(config.updates.lan.host)) {
     if (!state.lan.running) {
       fail(state.lan.problem ?? '局域网服务没起来，先看下面那一行的原因');
       return updateState();

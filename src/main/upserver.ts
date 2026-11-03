@@ -13,6 +13,7 @@ import { createServer, type Server } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import path from 'node:path';
 import type { UpdateLanState } from '../shared/contract';
+import { isLocalHost } from './host-identity';
 
 /** 认得的发布文件：更新说明 + 安装包 + 差分包索引 */
 export function publishableFiles(dir: string | null): string[] {
@@ -56,8 +57,8 @@ export function idleState(port: number, dir: string | null, host = ''): UpdateLa
 }
 
 function problemOf(dir: string | null, files: string[], port: number, host = ''): string | null {
-  // 纯客户端：目录与网卡都跟它无关，唯一要检查的是地址填得对不对
-  if (host) return null;
+  // 纯客户端：目录与网卡都跟它无关。本机名/本机 IP 不算客户端，仍按服务器检查。
+  if (!isLocalHost(host)) return null;
   if (!dir) return '还没选发布目录';
   if (!existsSync(dir)) return `发布目录不存在：${dir}`;
   if (!files.includes('latest.yml')) return '这个目录里没有 latest.yml，别的设备检查更新会 404';
