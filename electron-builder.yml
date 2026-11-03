@@ -60,9 +60,11 @@ nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
-  # 覆盖安装时不要把人家的数据目录带走：应用数据在 AppData，安装目录只放程序
+  # 这一项保持 false：数据删不删由卸载器弹窗问用户，不在这里一刀切。
+  # 具体逻辑在 build/installer.nsh：选「彻底抹除」才会删数据与缓存。
   deleteAppDataOnUninstall: false
   createDesktopShortcut: always
+  include: build/installer.nsh
 
 # 更新元信息 latest.yml 由 electron-builder 自动生成，里面记录版本号、文件名、
 # 体积与 sha512。发布渠道不在这个文件里定——应用读配置中的 updates.url，
