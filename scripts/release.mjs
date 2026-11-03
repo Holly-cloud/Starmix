@@ -24,8 +24,27 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUSH = process.argv.includes('--push');
 const DRY = process.argv.includes('--dry');
 
+/**
+ * Windows 上 npm / npx 是 .cmd 批处理，execFileSync 直接调会 ENOENT
+ * （CreateProcess 不认 .cmd），只有它们需要经 cmd.exe 走一遍。
+ * git 是真 exe，直接调——绕开 cmd 也就绕开了它那套引号规则。
+ */
+const isWin = process.platform === 'win32';
+
 function run(command, args, options = {}) {
   console.log(`\n$ ${command} ${args.join(' ')}`);
+  const shim = isWin && (command === 'npm' || command === 'npx');
+  if (shim) {
+    // 经 cmd.exe 传递时参数里的空格会被拆开，与其猜引号不如直接拒绝
+    const spaced = args.find((arg) => /\s/.test(arg));
+    if (spaced) throw new Error(`不能把带空格的参数交给 ${command}：${spaced}`);
+    execFileSync('cmd.exe', ['/d', '/s', '/c', [command, ...args].join(' ')], {
+      cwd: ROOT,
+      stdio: 'inherit',
+      ...options,
+    });
+    return;
+  }
   execFileSync(command, args, { cwd: ROOT, stdio: 'inherit', ...options });
 }
 
@@ -62,7 +81,17 @@ run('npm', ['test']);
 // 4. 打包
 console.log('\n— 打包 —');
 const releaseDir = path.join(ROOT, 'release');
-rmSync(releaseDir, { recursive: true, force: true });
+try {
+  rmSync(releaseDir, { recursive: true, force: true });
+} catch (error) {
+  // Windows 上最常见的原因：上一次打包的 release/win-unpacked 正在运行，
+  // app.asar 被进程占着。这时候继续打包只会得到 EBUSY 的一堆栈，看不懂。
+  console.error(
+    `\n清不掉 release/：${error instanceof Error ? error.message : String(error)}\n` +
+      '如果之前从 release/win-unpacked 里启动过应用，先把它关掉；杀毒软件正在扫描也会占用。',
+  );
+  process.exit(1);
+}
 run('npx', ['electron-builder', '--win', '--publish', 'never']);
 
 // 5. 生成 latest.yml。
