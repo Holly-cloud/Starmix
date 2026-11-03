@@ -1,0 +1,737 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { JSX } from 'react';
+import type {
+  SegmentDetail,
+  SegmentSummary,
+  ShotAssetView,
+  ShotsBoard,
+  ShotView,
+} from '../../../shared/contract';
+import { AssetBindDialog } from '../components/AssetBindDialog';
+import { SplitDialog } from '../components/SplitDialog';
+import { isDefaultModes, modeSummary } from '../../../shared/modes.mjs';
+import { messageOf } from '../lib/errors';
+
+interface ShotDraft {
+  key: string;
+  id?: string;
+  durationMs: number;
+  shotSize: string;
+  camera: string;
+  action: string;
+  dialogue: string;
+  sfx: string;
+  assets: ShotAssetView[];
+}
+
+interface SegmentDraft {
+  title: string;
+  durationTarget: number;
+  carryIn: string;
+  carryOut: string;
+  shots: ShotDraft[];
+}
+
+const TARGETS = [15, 20, 30];
+const DURATIONS = [2000, 2500, 3000, 3500, 4000];
+
+function expectedOf(target: number): number {
+  return target === 15 ? 5 : target === 20 ? 7 : 10;
+}
+
+function seconds(ms: number): string {
+  return ms % 1000 === 0 ? `${ms / 1000}` : `${(ms / 1000).toFixed(1)}`;
+}
+
+function toDraft(detail: SegmentDetail): SegmentDraft {
+  return {
+    title: detail.title,
+    durationTarget: detail.durationTarget,
+    carryIn: detail.carryIn ?? '',
+    carryOut: detail.carryOut ?? '',
+    shots: detail.shots.map((shot) => ({
+      key: shot.id,
+      id: shot.id,
+      durationMs: shot.durationMs,
+      shotSize: shot.shotSize ?? '',
+      camera: shot.camera ?? '',
+      action: shot.action,
+      dialogue: shot.dialogue ?? '',
+      sfx: shot.sfx ?? '',
+      assets: shot.assets,
+    })),
+  };
+}
+
+function emptyShot(): ShotDraft {
+  return {
+    key: `new_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    durationMs: 3000,
+    shotSize: '',
+    camera: '',
+    action: '',
+    dialogue: '',
+    sfx: '',
+    assets: [],
+  };
+}
+
+export function ShotsView({
+  episodeId,
+  projectId,
+  onBack,
+  onChanged,
+  onDirtyChange,
+  onOpenSettings,
+  onOpenAssets,
+}: {
+  episodeId: string;
+  projectId: string;
+  onBack: () => void;
+  onChanged: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
+  onOpenSettings: () => void;
+  /** 缺资产提示的「去素材库补建」：跳到素材页建人 */
+  onOpenAssets: () => void;
+}): JSX.Element {
+  const [board, setBoard] = useState<ShotsBoard | null>(null);
+  const [duration, setDuration] = useState<number | null>(null);
+  const durationRef = useRef<number | null>(null);
+  const [activeId, setActiveId] = useState('');
+  const [detail, setDetail] = useState<SegmentDetail | null>(null);
+  const [draft, setDraft] = useState<SegmentDraft | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [pendingSeg, setPendingSeg] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [bindingShot, setBindingShot] = useState<ShotView | null>(null);
+  const [backConfirm, setBackConfirm] = useState(false);
+  const [splitOpen, setSplitOpen] = useState(false);
+
+  const fail = useCallback((cause: unknown) => {
+    setError(messageOf(cause));
+  }, []);
+
+  const loadBoard = useCallback(
+    async (prefer?: string, wanted?: number | null) => {
+      // 没指定档就沿用当前档；首次加载时 ref 是 null，由主进程挑一档（默认档或第一个非空档）
+      const next = await window.starmix.getShotsBoard(
+        episodeId,
+        wanted === undefined ? durationRef.current : wanted,
+      );
+      durationRef.current = next.durationTarget;
+      setDuration(next.durationTarget);
+      setBoard(next);
+      setActiveId((prev) => {
+        const wantedId = prefer ?? prev;
+        return next.segments.some((item) => item.id === wantedId) ? wantedId : (next.segments[0]?.id ?? '');
+      });
+      return next;
+    },
+    [episodeId],
+  );
+
+  useEffect(() => {
+    void loadBoard().catch(fail);
+  }, [loadBoard, fail]);
+
+  useEffect(() => {
+    if (!activeId) {
+      setDetail(null);
+      setDraft(null);
+      setDirty(false);
+      return;
+    }
+    let cancelled = false;
+    window.starmix
+      .getSegmentDetail(activeId)
+      .then((next) => {
+        if (cancelled || !next) return;
+        setDetail(next);
+        setDraft(toDraft(next));
+        setDirty(false);
+        setConfirmDelete(false);
+      })
+      .catch(fail);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeId, fail]);
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 3200);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  const totalShots = useMemo(
+    () => (board ? board.segments.reduce((sum, segment) => sum + segment.shotCount, 0) : 0),
+    [board],
+  );
+
+  const targetMs = (draft?.durationTarget ?? 30) * 1000;
+  const expected = expectedOf(draft?.durationTarget ?? 30);
+  const totalMs = draft ? draft.shots.reduce((sum, shot) => sum + shot.durationMs, 0) : 0;
+  const countOk = Boolean(draft) && (draft?.shots.length ?? 0) === expected;
+  const sumOk = Boolean(draft) && totalMs === targetMs;
+  const valid = countOk && sumOk;
+
+  const patchShot = (key: string, patch: Partial<ShotDraft>): void => {
+    setDraft((prev) =>
+      prev ? { ...prev, shots: prev.shots.map((shot) => (shot.key === key ? { ...shot, ...patch } : shot)) } : prev,
+    );
+    setDirty(true);
+  };
+
+  const applyDetail = (next: SegmentDetail): void => {
+    setDetail(next);
+    setDraft(toDraft(next));
+    setDirty(false);
+    void loadBoard(next.id).catch(fail);
+    onChanged();
+  };
+
+  const save = async (): Promise<void> => {
+    if (!draft || !detail) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await window.starmix.saveSegment(detail.id, {
+        title: draft.title,
+        durationTarget: draft.durationTarget,
+        carryIn: draft.carryIn || null,
+        carryOut: draft.carryOut || null,
+        shots: draft.shots.map((shot) => ({
+          id: shot.id,
+          durationMs: shot.durationMs,
+          shotSize: shot.shotSize || null,
+          camera: shot.camera || null,
+          action: shot.action,
+          dialogue: shot.dialogue || null,
+          sfx: shot.sfx || null,
+          prompt: null,
+        })),
+      });
+      applyDetail(next);
+      setToast(next.isValid ? `已保存：${next.shotCount} 镜 · ${seconds(next.totalMs)} 秒` : '已保存，但校验未通过');
+    } catch (cause) {
+      fail(cause);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const addSegment = async (): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await window.starmix.createSegment(
+        episodeId,
+        duration ?? board?.defaultDuration ?? 30,
+      );
+      setActiveId(next.id);
+      await loadBoard(next.id);
+      setToast('已新增段落');
+      onChanged();
+    } catch (cause) {
+      fail(cause);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const switchDuration = (next: number): void => {
+    if (next === duration) return;
+    if (dirty) {
+      setToast('先保存本段，再切换段长');
+      return;
+    }
+    void loadBoard('', next).catch(fail);
+  };
+
+  const removeSegment = async (): Promise<void> => {
+    if (!detail) return;
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await window.starmix.deleteSegment(detail.id);
+      setConfirmDelete(false);
+      setActiveId('');
+      await loadBoard('');
+      setToast('段落已删除');
+      onChanged();
+    } catch (cause) {
+      fail(cause);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exportMarkdown = async (): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await window.starmix.exportShotsMarkdown(episodeId, duration ?? board?.durationTarget ?? 30);
+      if (result.filePath) {
+        const name = result.filePath.split(/[\\/]/).pop() ?? result.filePath;
+        setToast(`已导出：${name}`);
+      }
+    } catch (cause) {
+      fail(cause);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const selectSegment = (id: string): void => {
+    if (id === activeId) return;
+    if (dirty && pendingSeg !== id) {
+      setPendingSeg(id);
+      return;
+    }
+    setPendingSeg(null);
+    setActiveId(id);
+  };
+
+  const handleBack = (): void => {
+    if (dirty && !backConfirm) {
+      setBackConfirm(true);
+      setToast('有未保存修改，再点一次返回');
+      return;
+    }
+    onBack();
+  };
+
+  return (
+    <div className="view view--fill">
+      <header className="view__head">
+        <div className="view__title">
+          <div className="view__eyebrow">镜 · 分镜</div>
+          <h2>
+            第 {board?.episodeSeq ?? '—'} 集 · {board?.episodeTitle ?? '—'}
+          </h2>
+        </div>
+        <div className="view__actions">
+          <span className="shotcount">
+            {board ? `${board.segments.length} 段 · ${totalShots} 镜` : '—'}
+          </span>
+          <button
+            type="button"
+            className="btn btn--ghost"
+            disabled={busy || !board || board.segments.length === 0 || dirty}
+            onClick={() => void exportMarkdown()}
+          >
+            导出 Markdown
+          </button>
+          <button
+            type="button"
+            className="btn btn--primary"
+            disabled={busy || dirty}
+            title={dirty ? '先保存本段' : '按剧本自动拆段'}
+            onClick={() => setSplitOpen(true)}
+          >
+            自动拆分
+          </button>
+          <button type="button" className="btn" disabled={busy || dirty} onClick={() => void addSegment()}>
+            新增段落
+          </button>
+          <button type="button" className="btn btn--ghost" onClick={handleBack}>
+            {backConfirm && dirty ? '放弃并返回' : '← 返回'}
+          </button>
+        </div>
+      </header>
+
+      {board && (
+        <div className="view__tabs">
+          <div className="segdur">
+            {TARGETS.map((value) => {
+              const set = board.durationSets.find((item) => item.durationTarget === value);
+              const active = board.durationTarget === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  className={`segdur__item${active ? ' segdur__item--active' : ''}`}
+                  disabled={busy || (dirty && !active)}
+                  title={`${value} 秒版：${set?.segmentCount ?? 0} 段${
+                    set?.videoCount ? ` · ${set.videoCount} 条视频` : ''
+                  }`}
+                  onClick={() => switchDuration(value)}
+                >
+                  {value} 秒 · {set?.segmentCount ?? 0} 段
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {error && (
+        <div className="alert">
+          <strong>操作失败</strong>
+          <span>{error}</span>
+        </div>
+      )}
+
+      {!board ? (
+        <div className="placeholder">读取分镜…</div>
+      ) : board.segments.length === 0 ? (
+        <div className="empty">
+          <div className="empty__title">{board.durationTarget} 秒这一档还没有段落</div>
+          <p className="empty__text">一个段落 = 一次 15 / 20 / 30 秒的生成单元。</p>
+          <button type="button" className="btn btn--primary" disabled={busy} onClick={() => setSplitOpen(true)}>
+            按剧本自动拆分
+          </button>
+          <button type="button" className="btn" disabled={busy} onClick={() => void addSegment()}>
+            手写一段
+          </button>
+        </div>
+      ) : (
+        <div className="shots">
+          <aside className="seglist">
+            {board.segments.map((segment) => (
+              <SegmentItem
+                key={segment.id}
+                segment={segment}
+                active={segment.id === activeId}
+                onClick={() => selectSegment(segment.id)}
+              />
+            ))}
+          </aside>
+
+          <section className="shots__editor">
+            {!detail || !draft ? (
+              <div className="placeholder">读取段落…</div>
+            ) : (
+              <>
+                <div className="shots__meta">
+                  <input
+                    className="segtitle"
+                    value={draft.title}
+                    data-field="title"
+                    onChange={(event) => {
+                      setDraft({ ...draft, title: event.target.value });
+                      setDirty(true);
+                    }}
+                  />
+
+                  <span className="seglen">{draft.durationTarget} 秒</span>
+
+                  <button
+                    type="button"
+                    className={`btn btn--small${confirmDelete ? ' btn--danger' : ' btn--ghost'}`}
+                    disabled={busy}
+                    onClick={() => void removeSegment()}
+                  >
+                    {confirmDelete ? '确认删除' : '删除段落'}
+                  </button>
+                  {confirmDelete && (
+                    <button type="button" className="btn btn--small" onClick={() => setConfirmDelete(false)}>
+                      取消
+                    </button>
+                  )}
+                </div>
+
+                {!isDefaultModes(detail) && (
+                  <div className="shots__modes">模式 {modeSummary(detail)}</div>
+                )}
+
+                {detail.missingAssets.length > 0 && (
+                  <div className="shots__missing">
+                    缺资产：{detail.missingAssets.join('、')}
+                    <button
+                      type="button"
+                      className="btn btn--small btn--ghost"
+                      disabled={busy}
+                      onClick={() => {
+                        setSplitOpen(false);
+                        onOpenAssets();
+                      }}
+                    >
+                      去素材库补建
+                    </button>
+                  </div>
+                )}
+
+                <div className="shots__carry">
+                  <label className="formrow">
+                    <span>承上</span>
+                    <textarea
+                      rows={2}
+                      value={draft.carryIn}
+                      data-field="carryIn"
+                      placeholder="上一段结束时的可见状态或声音"
+                      onChange={(event) => {
+                        setDraft({ ...draft, carryIn: event.target.value });
+                        setDirty(true);
+                      }}
+                    />
+                  </label>
+                  <label className="formrow">
+                    <span>衔接下一段</span>
+                    <textarea
+                      rows={2}
+                      value={draft.carryOut}
+                      data-field="carryOut"
+                      placeholder="下一段从什么状态接上"
+                      onChange={(event) => {
+                        setDraft({ ...draft, carryOut: event.target.value });
+                        setDirty(true);
+                      }}
+                    />
+                  </label>
+                </div>
+
+                <div className={`validate${valid ? ' validate--ok' : ' validate--warn'}`}>
+                  <span className="validate__main">
+                    {draft.shots.length}/{expected} 镜 · {sumOk ? `${seconds(totalMs)} 秒` : `${seconds(totalMs)} / ${draft.durationTarget} 秒`}
+                  </span>
+                  <span className="validate__detail">
+                    {valid
+                      ? '校验通过'
+                      : !countOk && !sumOk
+                        ? `镜数不对、总时长差 ${seconds(Math.abs(targetMs - totalMs))} 秒`
+                        : !countOk
+                          ? draft.shots.length < expected
+                            ? `少 ${expected - draft.shots.length} 镜`
+                            : `多 ${draft.shots.length - expected} 镜`
+                          : `总时长差 ${seconds(Math.abs(targetMs - totalMs))} 秒`}
+                  </span>
+                  <div className="validate__actions">
+                    <button
+                      type="button"
+                      className="btn btn--small"
+                      disabled={!dirty || busy}
+                      onClick={() => {
+                        setDraft(detail ? toDraft(detail) : draft);
+                        setDirty(false);
+                      }}
+                    >
+                      撤销
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn--small btn--primary"
+                      disabled={!dirty || busy}
+                      onClick={() => void save()}
+                    >
+                      {busy ? '保存中…' : '保存本段'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="shotlist">
+                  {draft.shots.map((shot, index) => (
+                    <article className="shotcard" key={shot.key} data-shot={shot.key}>
+                      <div className="shotcard__top">
+                        <span className="shotcard__seq">{String(index + 1).padStart(2, '0')}</span>
+
+                        <label className="shotfield shotfield--dur">
+                          <span>时长</span>
+                          <select
+                            value={shot.durationMs}
+                            data-field="duration"
+                            onChange={(event) => patchShot(shot.key, { durationMs: Number(event.target.value) })}
+                          >
+                            {DURATIONS.map((value) => (
+                              <option key={value} value={value}>
+                                {seconds(value)} 秒
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
+                        <label className="shotfield">
+                          <span>景别</span>
+                          <input
+                            value={shot.shotSize}
+                            data-field="shotSize"
+                            placeholder="中景"
+                            onChange={(event) => patchShot(shot.key, { shotSize: event.target.value })}
+                          />
+                        </label>
+
+                        <label className="shotfield shotfield--grow">
+                          <span>机位 / 运动</span>
+                          <input
+                            value={shot.camera}
+                            data-field="camera"
+                            placeholder="固定 / 缓推 / 跟拍"
+                            onChange={(event) => patchShot(shot.key, { camera: event.target.value })}
+                          />
+                        </label>
+
+                        <button
+                          type="button"
+                          className="btn btn--small btn--ghost shotcard__del"
+                          onClick={() => {
+                            setDraft({ ...draft, shots: draft.shots.filter((item) => item.key !== shot.key) });
+                            setDirty(true);
+                          }}
+                        >
+                          删除
+                        </button>
+                      </div>
+
+                      <label className="shotfield shotfield--block">
+                        <span>画面与动作</span>
+                        <textarea
+                          rows={2}
+                          value={shot.action}
+                          data-field="action"
+                          placeholder="这一镜里发生什么"
+                          onChange={(event) => patchShot(shot.key, { action: event.target.value })}
+                        />
+                      </label>
+
+                      <div className="shotcard__line">
+                        <label className="shotfield">
+                          <span>对白</span>
+                          <input
+                            value={shot.dialogue}
+                            data-field="dialogue"
+                            placeholder="没有就留空"
+                            onChange={(event) => patchShot(shot.key, { dialogue: event.target.value })}
+                          />
+                        </label>
+                        <label className="shotfield">
+                          <span>音效</span>
+                          <input
+                            value={shot.sfx}
+                            data-field="sfx"
+                            placeholder="雨声 / 脚步"
+                            onChange={(event) => patchShot(shot.key, { sfx: event.target.value })}
+                          />
+                        </label>
+                      </div>
+
+                      <div className="shotcard__assets">
+                        {shot.assets.length === 0 ? (
+                          <span className="assetchip assetchip--empty">未绑定资产</span>
+                        ) : (
+                          shot.assets.map((asset) => (
+                            <span
+                              className={`assetchip${asset.stale ? ' assetchip--stale' : ''}`}
+                              key={`${asset.versionId}:${asset.role}`}
+                            >
+                              {asset.assetName} · {asset.versionLabel}
+                            </span>
+                          ))
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn--small"
+                          disabled={dirty || !shot.id}
+                          title={dirty ? '先保存本段' : shot.id ? '绑定资产' : '先保存本段'}
+                          onClick={() => {
+                            const target = detail.shots.find((item) => item.id === shot.id);
+                            if (target) setBindingShot(target);
+                          }}
+                        >
+                          绑定资产
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  className="btn btn--block"
+                  onClick={() => {
+                    setDraft({ ...draft, shots: [...draft.shots, emptyShot()] });
+                    setDirty(true);
+                  }}
+                >
+                  + 添加镜头
+                </button>
+              </>
+            )}
+          </section>
+        </div>
+      )}
+
+      {bindingShot && (
+        <AssetBindDialog
+          projectId={projectId}
+          shot={bindingShot}
+          onClose={() => setBindingShot(null)}
+          onSaved={(next) => {
+            applyDetail(next);
+            setBindingShot(null);
+            setToast('资产已绑定');
+          }}
+        />
+      )}
+
+      {splitOpen && (
+        <SplitDialog
+          episodeId={episodeId}
+          defaultDuration={board?.durationTarget ?? 30}
+          onClose={() => setSplitOpen(false)}
+          onBackground={() => {
+            setSplitOpen(false);
+            setToast('已转入后台，进度去「任务」里看');
+          }}
+          onOpenSettings={() => {
+            setSplitOpen(false);
+            onOpenSettings();
+          }}
+          onApplied={(result) => {
+            setSplitOpen(false);
+            setToast(
+              `已覆盖 ${result.durationTarget} 秒档：新写 ${result.created} 段${
+                result.deleted > 0 ? `，删掉旧段 ${result.deleted} 段` : ''
+              }${result.deletedVideos > 0 ? `、视频 ${result.deletedVideos} 条` : ''}`,
+            );
+            void loadBoard('', result.durationTarget).catch(fail);
+            onChanged();
+          }}
+        />
+      )}
+
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  );
+}
+
+function SegmentItem({
+  segment,
+  active,
+  onClick,
+}: {
+  segment: SegmentSummary;
+  active: boolean;
+  onClick: () => void;
+}): JSX.Element {
+  const badge = segment.isValid ? `${segment.shotCount}/${segment.expectedShots}` : `${segment.shotCount}/${segment.expectedShots} 待修`;
+  return (
+    <button
+      type="button"
+      className={`segitem${active ? ' segitem--active' : ''}`}
+      onClick={onClick}
+    >
+      <span className="segitem__head">
+        <span className="segitem__seq">{String(segment.seq).padStart(2, '0')}</span>
+        <span className="segitem__title">{segment.title}</span>
+        {segment.stale && <span className="dot dot--warn" />}
+      </span>
+      <span className="segitem__meta">
+        <span className={segment.isValid ? 'segitem__ok' : 'segitem__bad'}>{badge}</span>
+        <span>{segment.durationTarget} 秒</span>
+        {segment.assetCount > 0 && <span>{segment.assetCount} 资产</span>}
+      </span>
+    </button>
+  );
+}

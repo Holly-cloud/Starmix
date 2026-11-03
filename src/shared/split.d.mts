@@ -1,0 +1,72 @@
+export const CHARS_PER_SECOND: number;
+export const DIALOGUE_CHARS_PER_SECOND: number;
+export const DIALOGUE_CAPACITY: { 15: number; 20: number; 30: number };
+export const SHOT_LINE_BUDGET: number;
+export const TARGETS: number[];
+export const DURATION_STEPS: number[];
+
+export interface ScriptBlock {
+  index: number;
+  chars: number;
+  /** 这一块里的台词字数（剧本稿才有，原文切块为 0） */
+  dialogueChars: number;
+  estimateMs: number;
+  preview: string;
+  text: string;
+}
+
+export interface DialogueLine {
+  speaker: string;
+  text: string;
+  mark: 'kept' | 'rewritten' | 'added';
+  chars: number;
+}
+
+export interface ScreenplayStatsRaw {
+  scenes: number;
+  dialogueLines: number;
+  dialogueChars: number;
+  actionChars: number;
+  dialogueRatio: number;
+  avgLineChars: number;
+  longestLineChars: number;
+  longLines: number;
+  marks: Record<'kept' | 'rewritten' | 'added', number>;
+}
+
+export interface ScreenplayScene {
+  index: number;
+  title: string;
+  lines: string[];
+  dialogueChars: number;
+  actionChars: number;
+  load: number;
+}
+
+export function expectedShots(target: number): number;
+export function capacityOf(target: number): number;
+export function recommendSegments(dialogueChars: number, targetSeconds: number): number;
+export function spokenChars(text: string): number;
+export function isSpeaker(prefix: string): boolean;
+export function parseDialogueLine(line: string): DialogueLine | null;
+export function parseScreenplay(text: string): { scenes: ScreenplayScene[]; stats: ScreenplayStatsRaw };
+export function splitScript(
+  script: string,
+  targetSeconds?: number,
+  segmentCount?: number,
+): { blocks: ScriptBlock[]; totalMs: number; chars: number };
+export function splitScreenplay(
+  text: string,
+  targetSeconds?: number,
+  segmentCount?: number,
+): { blocks: ScriptBlock[]; totalMs: number; chars: number; stats: ScreenplayStatsRaw };
+export function fitDurations(values: number[], targetSeconds: number): number[] | null;
+export function toMillis(value: unknown): number | null;
+export function composeSplitSystem(base: string, extra: string | null | undefined): string;
+export const MAX_CAST_PER_SHOT: number;
+export const MAX_MISSING_PER_SEGMENT: number;
+export function normalizeCast(
+  raw: unknown,
+  allowed: Iterable<string> | null | undefined,
+): { cast: string[]; unknown: string[] };
+export function mergeMissing(explicit: unknown, unknown: unknown): string[];

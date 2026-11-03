@@ -1,0 +1,401 @@
+// 模型自检：跑一遍迁移 + 演示数据，然后验证「约束真的生效」「标黄真的黄得准」。
+// 这不是单元测试框架，是给数据模型用的体检脚本——每次改迁移都跑一次。
+//
+// 用法：node --experimental-sqlite db/verify.mjs
+
+import { openDatabase, applyMigrations } from './migrate.mjs';
+import { seedDemo } from './seed.mjs';
+import { hashText, assetVersionHash, segmentHash } from './lib/hash.mjs';
+
+const db = openDatabase(':memory:');
+applyMigrations(db);
+seedDemo(db);
+
+let pass = 0;
+const failures = [];
+
+function check(name, fn) {
+  try {
+    fn();
+    pass += 1;
+    console.log(`  ok   ${name}`);
+  } catch (error) {
+    failures.push({ name, message: error.message });
+    console.log(`  FAIL ${name}\n         ${error.message}`);
+  }
+}
+
+const assert = (condition, message) => {
+  if (!condition) throw new Error(message);
+};
+const eq = (actual, expected, message) => {
+  if (actual !== expected) throw new Error(`${message}：期望 ${JSON.stringify(expected)}，实际 ${JSON.stringify(actual)}`);
+};
+const throws = (fn, pattern, message) => {
+  try {
+    fn();
+  } catch (error) {
+    if (pattern && !String(error.message).includes(pattern)) {
+      throw new Error(`${message}：抛错信息不符，实际「${error.message}」`);
+    }
+    return;
+  }
+  throw new Error(`${message}：本应抛错但没有`);
+};
+const one = (sql, ...params) => db.prepare(sql).get(...params);
+const all = (sql, ...params) => db.prepare(sql).all(...params);
+const run = (sql, ...params) => db.prepare(sql).run(...params);
+
+// ------------------------------------------------------------
+console.log('\n[1] 结构');
+// ------------------------------------------------------------
+check('迁移可重复执行（第二次无待执行项）', () => {
+  eq(applyMigrations(db).length, 0, '重复执行迁移');
+});
+
+check('12 张业务表齐备', () => {
+  const tables = all(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name <> '_migrations'`)
+    .map((r) => r.name)
+    .sort();
+  const expected = ['asset_images', 'asset_versions', 'assets', 'chapters', 'episodes', 'import_batches',
+    'jobs', 'outputs', 'projects', 'segments', 'shot_assets', 'shots', 'source_documents'];
+  eq(tables.join(','), expected.join(','), '表清单');
+});
+
+check('指纹算法对换行与全角差异稳定', () => {
+  eq(hashText('林深\r\n站在门前'), hashText('林深\n站在门前'), 'CRLF 归一');
+  eq(hashText('  林深  '), hashText('林深'), '首尾空白');
+  eq(hashText('林深 '), hashText('林深'), '行尾空白');
+});
+
+// ------------------------------------------------------------
+console.log('\n[2] 演示数据与分镜硬约束');
+// ------------------------------------------------------------
+check('1 集 / 3 资产 / 1 段 / 10 镜', () => {
+  eq(one('SELECT COUNT(*) n FROM episodes').n, 1, '集数');
+  eq(one('SELECT COUNT(*) n FROM assets').n, 3, '资产数');
+  eq(one('SELECT COUNT(*) n FROM segments').n, 1, '段落数');
+  eq(one('SELECT COUNT(*) n FROM shots').n, 10, '镜头数');
+});
+
+check('30 秒段 = 10 镜 × 3 秒，校验通过', () => {
+  const row = one('SELECT * FROM v_segment_validation');
+  eq(row.expected_shots, 10, '应为 10 镜');
+  eq(row.shot_count, 10, '实际镜数');
+  eq(row.total_ms, 30000, '总时长');
+  eq(row.is_valid, 1, 'is_valid');
+});
+
+check('首页状态推导为 rendered', () => {
+  const state = one('SELECT * FROM v_episode_state');
+  eq(state.stage, 'rendered', '阶段');
+  eq(state.has_script, 1, '有剧本');
+  eq(state.has_video, 1, '有视频');
+});
+
+check('单镜 1.5 秒被拒绝（CHECK 2–4 秒）', () => {
+  throws(
+    () => run(`UPDATE shots SET duration_ms = 1500 WHERE id = 'sht_demo_01_01'`),
+    'CHECK',
+    '1.5 秒镜头',
+  );
+});
+
+check('单镜 4.5 秒被拒绝', () => {
+  throws(
+    () => run(`UPDATE shots SET duration_ms = 4500 WHERE id = 'sht_demo_01_02'`),
+    'CHECK',
+    '4.5 秒镜头',
+  );
+});
+
+check('加到 11 镜 → 校验视图报 shot_count', () => {
+  run(
+    `INSERT INTO shots (id, segment_id, seq, duration_ms, action, created_at, updated_at)
+     VALUES ('sht_tmp_11', 'seg_demo_01_01', 11, 3000, '测试多余镜头', 0, 0)`,
+  );
+  const row = one('SELECT * FROM v_segment_validation');
+  eq(row.shot_count, 11, '镜数');
+  eq(row.violation, 'shot_count', '违规类型');
+  eq(row.is_valid, 0, 'is_valid');
+  run(`DELETE FROM shots WHERE id = 'sht_tmp_11'`);
+});
+
+check('镜数对但总时长 29 秒 → 报 duration_sum', () => {
+  run(`UPDATE shots SET duration_ms = 2000 WHERE id = 'sht_demo_01_10'`);
+  const row = one('SELECT * FROM v_segment_validation');
+  eq(row.shot_count, 10, '镜数');
+  eq(row.total_ms, 29000, '总时长');
+  eq(row.violation, 'duration_sum', '违规类型');
+  run(`UPDATE shots SET duration_ms = 3000 WHERE id = 'sht_demo_01_10'`);
+  eq(one('SELECT is_valid FROM v_segment_validation').is_valid, 1, '复原后应重新合法');
+});
+
+// ------------------------------------------------------------
+console.log('\n[2b] 多模式参数（COCO-30 / 31 / 32）');
+// ------------------------------------------------------------
+check('老段落自动落到默认值：正常 / 原词锁定 / 武戏关', () => {
+  const row = one('SELECT performance_mode, dialogue_mode, combat FROM segments LIMIT 1');
+  eq(row.performance_mode, 'normal', '表演模式');
+  eq(row.dialogue_mode, 'locked', '台词模式');
+  eq(row.combat, 0, '武戏');
+});
+
+check('表演模式只认三档', () => {
+  throws(() => run(`UPDATE segments SET performance_mode = 'qban'`), 'CHECK', '第四种表演模式');
+});
+
+check('台词模式只认两档', () => {
+  throws(() => run(`UPDATE segments SET dialogue_mode = 'free'`), 'CHECK', '第三种台词模式');
+});
+
+check('武戏只能是 0 / 1', () => {
+  throws(() => run(`UPDATE segments SET combat = 2`), 'CHECK', '越界武戏值');
+});
+
+check('换表演模式会换掉段落指纹（旧视频随之标黄）', () => {
+  const segment = one('SELECT * FROM segments LIMIT 1');
+  const shots = all('SELECT * FROM shots WHERE segment_id = ?', segment.id);
+  const before = segmentHash(segment, shots, []);
+  const after = segmentHash({ ...segment, performance_mode: 'chibi' }, shots, []);
+  assert(before !== after, '换模式后指纹应变化');
+});
+
+check('缺资产清单：默认空数组，读得出、写得出', () => {
+  const column = all("PRAGMA table_info(segments)").find((item) => item.name === 'missing_assets');
+  assert(column, 'segments 应有 missing_assets 列');
+  eq(column.dflt_value, "'[]'", '默认值是空数组');
+  const segment = one('SELECT id FROM segments ORDER BY seq LIMIT 1');
+  run(`UPDATE segments SET missing_assets = '["狱警甲"]' WHERE id = '${segment.id}'`);
+  eq(one('SELECT missing_assets FROM segments WHERE id = ?', segment.id).missing_assets, '["狱警甲"]', '能写入');
+  run(`UPDATE segments SET missing_assets = '[]' WHERE id = '${segment.id}'`);
+});
+
+
+// ------------------------------------------------------------
+console.log('\n[2c] 分镜按段长分档（2026-11-02）');
+// ------------------------------------------------------------
+const insertSegment = (id, seq, duration) =>
+  run(
+    `INSERT INTO segments (id, episode_id, seq, title, duration_target, source_script_hash, created_at, updated_at)
+     VALUES (?, 'ep_demo_01', ?, ?, ?, 'sha256-demo', 0, 0)`,
+    id,
+    seq,
+    `${duration} 秒版第 ${seq} 段`,
+    duration,
+  );
+
+check('同一集的两档可以有各自的第 1 段', () => {
+  insertSegment('seg_demo_15_01', 1, 15);
+  eq(one(`SELECT COUNT(*) n FROM segments WHERE episode_id = 'ep_demo_01'`).n, 2, '两档共存');
+  eq(
+    one(`SELECT COUNT(*) n FROM segments WHERE episode_id = 'ep_demo_01' AND seq = 1`).n,
+    2,
+    '同 seq 允许跨档',
+  );
+});
+
+check('同档同 seq 仍然被拒绝', () => {
+  throws(() => insertSegment('seg_demo_15_dup', 1, 15), 'UNIQUE', '同档重复序号');
+});
+
+check('删掉 15 秒档，30 秒档不受影响', () => {
+  run(`DELETE FROM segments WHERE duration_target = 15`);
+  eq(
+    one(`SELECT COUNT(*) n FROM segments WHERE episode_id = 'ep_demo_01' AND duration_target = 30`).n,
+    1,
+    '30 秒档应还在',
+  );
+  eq(
+    one(`SELECT COUNT(*) n FROM segments WHERE episode_id = 'ep_demo_01' AND duration_target = 15`).n,
+    0,
+    '15 秒档应清空',
+  );
+});
+
+// ------------------------------------------------------------
+console.log('\n[3] 任务与资产完整性');
+// ------------------------------------------------------------
+check('request_key 重复被拒绝（防重复扣费）', () => {
+  throws(
+    () => run(
+      `INSERT INTO jobs (id, project_id, episode_id, target_type, target_id, kind, request_key, status, progress, created_at)
+       VALUES ('job_dup', 'prj_demo', 'ep_demo_01', 'segment', 'seg_demo_01_01', 'video_gen', 'demo:video:seg_demo_01_01:v1', 'queued', 0, 0)`,
+    ),
+    'UNIQUE',
+    '重复 request_key',
+  );
+});
+
+check('任务状态不接受 recoverable（已否决项不得回流）', () => {
+  throws(
+    () => run(
+      `INSERT INTO jobs (id, project_id, episode_id, target_type, target_id, kind, request_key, status, progress, created_at)
+       VALUES ('job_bad', 'prj_demo', 'ep_demo_01', 'segment', 'seg_demo_01_01', 'video_gen', 'demo:video:bad', 'recoverable', 0, 0)`,
+    ),
+    'CHECK',
+    'recoverable 状态',
+  );
+});
+
+check('active_version_id 不能指向别的资产的版本', () => {
+  throws(
+    () => run(`UPDATE assets SET active_version_id = 'av_warehouse_01' WHERE id = 'ast_lin_shen'`),
+    'active_version_id must belong',
+    '跨资产指向',
+  );
+});
+
+check('删除版本后 active 指针自动清空', () => {
+  run(
+    `INSERT INTO asset_versions (id, asset_id, label, seq, description, content_hash, created_at, updated_at)
+     VALUES ('av_tmp', 'ast_pocket_watch', '临时', 99, '临时版本', 'sha256-tmp', 0, 0)`,
+  );
+  run(`UPDATE assets SET active_version_id = 'av_tmp' WHERE id = 'ast_pocket_watch'`);
+  eq(one(`SELECT active_version_id v FROM assets WHERE id = 'ast_pocket_watch'`).v, 'av_tmp', '设置成功');
+  run(`DELETE FROM asset_versions WHERE id = 'av_tmp'`);
+  eq(one(`SELECT active_version_id v FROM assets WHERE id = 'ast_pocket_watch'`).v, null, '删除后应清空');
+});
+
+check('5/7/10 以外的段长被拒绝', () => {
+  throws(
+    () => run(
+      `INSERT INTO segments (id, episode_id, seq, title, duration_target, source_script_hash, content_hash, created_at, updated_at)
+       VALUES ('seg_bad', 'ep_demo_01', 9, '非法段长', 25, 'x', '', 0, 0)`,
+    ),
+    'CHECK',
+    '段长 25',
+  );
+});
+
+// ------------------------------------------------------------
+console.log('\n[4] 标黄：改上游，下游必须变黄');
+// ------------------------------------------------------------
+const ORIGINAL_SCRIPT_HASH = one(`SELECT script_hash h FROM episodes WHERE id = 'ep_demo_01'`).h;
+const ORIGINAL_VERSION = one(`SELECT description, content_hash FROM asset_versions WHERE id = 'av_lin_shen_01'`);
+
+check('初始状态全绿', () => {
+  eq(one('SELECT COUNT(*) n FROM v_stale_assets').n, 0, '资产');
+  eq(one('SELECT COUNT(*) n FROM v_stale_segments').n, 0, '段落');
+  eq(one('SELECT COUNT(*) n FROM v_stale_shots').n, 0, '镜头');
+  eq(one('SELECT COUNT(*) n FROM v_stale_images').n, 0, '参考图');
+  eq(one('SELECT COUNT(*) n FROM v_stale_outputs').n, 0, '产物');
+});
+
+check('改剧本 → 资产、段落、已生成视频传达标黄，镜头不误报', () => {
+  run(`UPDATE episodes SET script_text = script_text || '（补写一句）', script_hash = 'sha256-dirty-script' WHERE id = 'ep_demo_01'`);
+  eq(one('SELECT COUNT(*) n FROM v_stale_assets').n, 3, '资产标黄数');
+  eq(one('SELECT COUNT(*) n FROM v_stale_segments').n, 1, '段落标黄数');
+  eq(one(`SELECT reason FROM v_stale_segments`).reason, 'script_changed', '段落标黄原因');
+  // 剧本变了但段落内容还没变，视频必须因为“上游已脏”而标黄，不能显示最新
+  eq(one('SELECT COUNT(*) n FROM v_stale_outputs').n, 1, '视频应传递标黄');
+  eq(one(`SELECT reason FROM v_stale_outputs`).reason, 'upstream_changed', '视频标黄原因');
+  eq(one('SELECT COUNT(*) n FROM v_stale_shots').n, 0, '镜头只受资产影响，不应误报');
+});
+
+check('剧本复原 → 黄色自动消失（不存在“清除标记”的逻辑）', () => {
+  run(`UPDATE episodes SET script_hash = ? WHERE id = 'ep_demo_01'`, ORIGINAL_SCRIPT_HASH);
+  eq(one('SELECT COUNT(*) n FROM v_stale_assets').n, 0, '资产');
+  eq(one('SELECT COUNT(*) n FROM v_stale_segments').n, 0, '段落');
+  eq(one('SELECT COUNT(*) n FROM v_stale_outputs').n, 0, '视频');
+});
+
+check('改资产描述 → 6 个镜头 + 2 张图标黄，段落与视频传递标黄', () => {
+  const version = one(`SELECT * FROM asset_versions WHERE id = 'av_lin_shen_01'`);
+  const changed = { ...version, description: version.description + '，左手戴一枚银戒。' };
+  run(`UPDATE asset_versions SET description = ?, content_hash = ? WHERE id = 'av_lin_shen_01'`,
+    changed.description, assetVersionHash(changed));
+
+  eq(one(`SELECT COUNT(*) n FROM v_stale_shots WHERE asset_version_id = 'av_lin_shen_01'`).n, 6, '镜头标黄数');
+  eq(one(`SELECT COUNT(*) n FROM v_stale_images WHERE asset_version_id = 'av_lin_shen_01'`).n, 2, '参考图标黄数');
+  eq(one(`SELECT reason FROM v_stale_segments`).reason, 'asset_changed', '段落标黄原因');
+  eq(one('SELECT COUNT(*) n FROM v_stale_outputs').n, 1, '视频应传递标黄');
+});
+
+check('锁定版本照样提示「图与文字不一致」，由人决定是否解锁', () => {
+  const row = one(`SELECT is_locked FROM v_stale_images WHERE asset_version_id = 'av_lin_shen_01' LIMIT 1`);
+  eq(row.is_locked, 1, '该版本已锁定，仍应出现在视图里');
+});
+
+check('资产复原 → 镜头、参考图、段落、视频全部转绿', () => {
+  run(`UPDATE asset_versions SET description = ?, content_hash = ? WHERE id = 'av_lin_shen_01'`,
+    ORIGINAL_VERSION.description, ORIGINAL_VERSION.content_hash);
+  eq(one('SELECT COUNT(*) n FROM v_stale_shots').n, 0, '镜头');
+  eq(one('SELECT COUNT(*) n FROM v_stale_images').n, 0, '参考图');
+  eq(one('SELECT COUNT(*) n FROM v_stale_segments').n, 0, '段落');
+  eq(one('SELECT COUNT(*) n FROM v_stale_outputs').n, 0, '视频');
+});
+
+check('改段落 → 已生成的视频标黄', () => {
+  run(`UPDATE segments SET content_hash = 'sha256-changed' WHERE id = 'seg_demo_01_01'`);
+  eq(one('SELECT COUNT(*) n FROM v_stale_outputs').n, 1, '视频标黄数');
+  eq(one(`SELECT reason FROM v_stale_outputs`).reason, 'segment_changed', '视频标黄原因');
+});
+
+check('重新生成（写回新指纹）后黄色自动消失', () => {
+  const segment = one(`SELECT * FROM segments WHERE id = 'seg_demo_01_01'`);
+  run(`UPDATE outputs SET source_hash = ? WHERE segment_id = ?`, segment.content_hash, segment.id);
+  eq(one('SELECT COUNT(*) n FROM v_stale_outputs').n, 0, '视频应转绿');
+  eq(one('SELECT COUNT(*) n FROM v_stale_segments').n, 0, '段落应保持绿');
+});
+
+// ------------------------------------------------------------
+console.log('\n[4b] 剧本稿：生效稿变了才标黄');
+// ------------------------------------------------------------
+check('段落跟的是剧本稿 → 不标黄', () => {
+  run(
+    `UPDATE episodes SET screenplay_text = '【场景1】屋内 · 夜 · 内\n\n陆景行：走吧。',
+            screenplay_hash = 'sha256-sp-1', screenplay_source_hash = script_hash
+      WHERE id = 'ep_demo_01'`,
+  );
+  run(`UPDATE segments SET source_script_hash = 'sha256-sp-1' WHERE episode_id = 'ep_demo_01'`);
+  eq(one('SELECT COUNT(*) n FROM v_stale_segments').n, 0, '跟上了剧本稿');
+});
+
+check('改剧本稿 → 段落标黄', () => {
+  run(`UPDATE episodes SET screenplay_hash = 'sha256-sp-2' WHERE id = 'ep_demo_01'`);
+  eq(one('SELECT COUNT(*) n FROM v_stale_segments').n, 1, '段落标黄数');
+});
+
+check('改原文但剧本稿没动 → 段落不标黄', () => {
+  run(`UPDATE segments SET source_script_hash = 'sha256-sp-2' WHERE episode_id = 'ep_demo_01'`);
+  run(`UPDATE episodes SET script_text = script_text || '（补一笔）', script_hash = 'sha256-dirty-novel' WHERE id = 'ep_demo_01'`);
+  eq(one('SELECT COUNT(*) n FROM v_stale_segments').n, 0, '原文改动不影响剧本稿口径');
+  eq(
+    one(`SELECT screenplay_source_hash <> script_hash AS v FROM episodes WHERE id = 'ep_demo_01'`).v,
+    1,
+    '剧本稿应被判定为「基于旧原文」',
+  );
+});
+
+check('清空剧本稿 → 从它拆的段落标黄（上游没了）', () => {
+  run(`UPDATE episodes SET screenplay_text = '', screenplay_hash = NULL WHERE id = 'ep_demo_01'`);
+  run(`UPDATE episodes SET script_hash = ? WHERE id = 'ep_demo_01'`, ORIGINAL_SCRIPT_HASH);
+  eq(one('SELECT COUNT(*) n FROM v_stale_segments').n, 1, '剧本稿被清空，段落应标黄');
+  // 按原文重拆一遍就转绿：指纹回到原文
+  run(`UPDATE segments SET source_script_hash = ? WHERE episode_id = 'ep_demo_01'`, ORIGINAL_SCRIPT_HASH);
+  eq(one('SELECT COUNT(*) n FROM v_stale_segments').n, 0, '重拆后转绿');
+});
+
+check('删除项目 → 全库级联清空（被镜头引用的资产版本不阻塞）', () => {
+  run('DELETE FROM projects WHERE id = ?', 'prj_demo');
+  const left = one(`SELECT
+    (SELECT COUNT(*) FROM episodes) AS e,
+    (SELECT COUNT(*) FROM assets) AS a,
+    (SELECT COUNT(*) FROM asset_versions) AS av,
+    (SELECT COUNT(*) FROM shots) AS s,
+    (SELECT COUNT(*) FROM shot_assets) AS sa,
+    (SELECT COUNT(*) FROM outputs) AS o`);
+  eq(left.e + left.a + left.av + left.s + left.sa + left.o, 0, '派生数据应全部清空');
+});
+
+// ------------------------------------------------------------
+const total = pass + failures.length;
+console.log(`\n${'='.repeat(48)}`);
+console.log(`通过 ${pass}/${total}`);
+if (failures.length) {
+  console.log('失败项：');
+  for (const f of failures) console.log(`  · ${f.name}`);
+}
+db.close();
+process.exit(failures.length ? 1 : 0);

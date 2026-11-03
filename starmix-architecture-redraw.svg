@@ -1,0 +1,88 @@
+<svg viewBox="0 0 2126 1128" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" font-family="ui-sans-serif, -apple-system, system-ui, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">
+  <title>织星 Starmix · 手绘结构图 1:1 矢量重绘</title>
+  <desc>首页四大按钮（文/图/镜/画）与四个功能模块的结构草图，按原图像素坐标 1:1 还原。</desc>
+
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M2 1.6L7.8 5L2 8.4" fill="none" stroke="context-stroke" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <rect width="2126" height="1128" fill="#FFFFFF"/>
+
+  <!-- ============ 框体（坐标来自原图测绘） ============ -->
+  <g fill="#FFFFFF" stroke="#DE3B3B" stroke-width="2.2">
+    <rect x="587" y="9" width="756" height="245" rx="22"/>
+    <rect x="587" y="272" width="1001" height="336" rx="22"/>
+    <rect x="587" y="641" width="1177" height="223" rx="22"/>
+    <rect x="599" y="909" width="890" height="182" rx="22"/>
+  </g>
+  <rect x="9" y="438" width="329" height="367" rx="22" fill="#FDF4F4" stroke="#DE3B3B" stroke-width="2.6"/>
+
+  <!-- ============ 导航箭头（原图四条斜线，走向与端点照原图） ============ -->
+  <g fill="none" stroke="#DE3B3B" stroke-width="2.2" stroke-linecap="round">
+    <path d="M338 491 L620 122" marker-end="url(#ah)"/>
+    <path d="M338 601 L620 408" marker-end="url(#ah)"/>
+    <path d="M338 688 L620 732" marker-end="url(#ah)"/>
+    <path d="M338 786 L626 1040" marker-end="url(#ah)"/>
+  </g>
+
+  <!-- ============ 首页（入口） ============ -->
+  <g font-size="18.6" fill="#CB3F3F">
+    <text x="90" y="497" fill="#4F4F4F" font-weight="500">首页（四大按钮）</text>
+    <text x="48" y="547">大按钮“文”（管理剧本文本）</text>
+    <text x="48" y="618">大按钮“图”（管理提取的资产）</text>
+    <text x="50" y="693">大按钮“镜”（管理分镜提示词）</text>
+    <text x="51" y="763">大按钮“画”（管理视频生成）</text>
+  </g>
+
+  <!-- ============ 一、剧本管理 ============ -->
+  <g font-size="18.6" fill="#CB3F3F">
+    <text x="629" y="50" fill="#4F4F4F" font-weight="500">一、剧本管理</text>
+    <text x="627" y="81">支持将小说文本直接按照原章节数划分多个集数并导入，导入后也可手工编辑。</text>
+    <text x="627" y="106">可选择追加导入或覆盖导入（默认覆盖）。</text>
+    <text x="627" y="131">使用LLM以低token消耗方式进行集数划分处的敲定，</text>
+    <text x="627" y="156">然后交给脚本执行划分，最后再由LLM以低token消耗方式进行快速验证。</text>
+    <g fill="#2A6EA6">
+      <text x="628" y="186">由于本功能涉及大模型参与，</text>
+      <text x="627" y="211">需提供界面展示提示词、skill等对大模型有指导作用的内容。</text>
+      <text x="626" y="236">便于未来调试。</text>
+    </g>
+  </g>
+
+  <!-- ============ 二、资产管理 ============ -->
+  <g font-size="18.6" fill="#CB3F3F">
+    <text x="626" y="302" fill="#4F4F4F" font-weight="500">二、资产管理</text>
+    <text x="628" y="336">全面分析剧本，将所有会在生成的视频中出现形象的角色、道具、场景全部列出并存为资产。</text>
+    <text x="628" y="386">每个资产都有这些属性：</text>
+    <text x="629" y="411">资产名称、</text>
+    <text x="629" y="436">资产编号、</text>
+    <text x="629" y="461">资产介绍（必须完全源于剧本文本，包含剧本中对此资产的全部形象描述，禁止在任何情况编造内容。）、</text>
+    <text x="629" y="486">生图提示词（生图提示词由LLM基于资产介绍的内容编写提示词。）</text>
+    <g fill="#2A6EA6">
+      <text x="632" y="537">由于本功能涉及大模型参与，</text>
+      <text x="631" y="562">需提供界面展示提示词、skill等对大模型有指导作用的内容。</text>
+      <text x="630" y="587">便于未来调试。</text>
+    </g>
+  </g>
+
+  <!-- ============ 三、分镜管理 ============ -->
+  <g font-size="18.6" fill="#CB3F3F">
+    <text x="634" y="675" fill="#4F4F4F" font-weight="500">三、分镜管理</text>
+    <text x="634" y="723">全面分析对应集数的剧本，同时阅读前两集的剧本内容（如果有）确保剧情或资产设定符合情节，拆分对应集数的分镜提示词。</text>
+    <text x="636" y="748">并且列出该集分镜所需纳入的资产，确保分镜资产名和资产管理中的资产名完全一致。</text>
+    <g fill="#2A6EA6">
+      <text x="637" y="794">由于本功能涉及大模型参与，</text>
+      <text x="636" y="819">需提供界面展示提示词、skill等对大模型有指导作用的内容。</text>
+      <text x="635" y="844">便于未来调试。</text>
+    </g>
+  </g>
+
+  <!-- ============ 四、无限画布 ============ -->
+  <g font-size="18.6" fill="#CB3F3F">
+    <text x="638" y="945" fill="#4F4F4F" font-weight="500">四、无限画布</text>
+    <text x="636" y="987">基于开源画布项目（暂未挑选）</text>
+    <text x="636" y="1035">可将指定集数的分镜提示词、指定集数涉及到的全部资产一键注入进画布</text>
+    <text x="648" y="1062">（创建相关节点，如分镜提示词就创建视频节点并将分镜提示词填入，资产就创建图片节点。）</text>
+  </g>
+</svg>

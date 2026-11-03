@@ -1,0 +1,201 @@
+// 任务页：后台生成的东西都在这里。
+//
+// 只读 jobs 表，不自己记状态；running 的时候每 2 秒刷一次，跑完就停。
+// 拆镜结果点「查看结果」会打开原来的确认对话框，写入仍走 applySplit。
+
+import { useCallback, useEffect, useState } from 'react';
+import type { JSX } from 'react';
+import type { TaskBoard, TaskStatus, TaskView as TaskRow } from '../../../shared/contract';
+import { SplitDialog } from '../components/SplitDialog';
+import { messageOf } from '../lib/errors';
+
+const STATUS_LABEL: Record<TaskStatus, string> = {
+  queued: '排队中',
+  running: '进行中',
+  succeeded: '已完成',
+  failed: '失败',
+  cancelled: '已取消',
+};
+
+const KIND_LABEL: Record<string, string> = {
+  shot_split: '拆镜',
+  video_gen: '视频',
+  image_gen: '定妆图',
+};
+
+function timeOf(ms: number): string {
+  const date = new Date(ms);
+  const now = new Date();
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  const clock = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+  if (sameDay) return `今天 ${clock}`;
+  return `${date.getMonth() + 1} 月 ${date.getDate()} 日 ${clock}`;
+}
+
+export function TasksView({
+  onOpenCanvas,
+  onOpenShots,
+  onOpenSettings,
+}: {
+  onOpenCanvas: (episodeId: string, segmentId: string, durationTarget: number | null) => void;
+  onOpenShots: (episodeId: string, message?: string) => void;
+  onOpenSettings: () => void;
+}): JSX.Element {
+  const [board, setBoard] = useState<TaskBoard | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [review, setReview] = useState<TaskRow | null>(null);
+
+  const load = useCallback(async (): Promise<void> => {
+    try {
+      const next = await window.starmix.listTasks();
+      setBoard(next);
+      setError(null);
+    } catch (cause) {
+      setError(messageOf(cause));
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // 固定每 2 秒刷一次：任务可能从别的页面起（比如拆镜转后台），
+  // 只在自己「有运行中任务」时才轮询会漏掉刚起的那一个
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      void load();
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [load]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  const refresh = async (): Promise<void> => {
+    setBusy(true);
+    await load();
+    setBusy(false);
+  };
+
+  const cancel = async (task: TaskRow): Promise<void> => {
+    try {
+      await window.starmix.cancelTask(task.id);
+      setToast(`已取消：${task.title}`);
+      await load();
+    } catch (cause) {
+      setError(messageOf(cause));
+    }
+  };
+
+  const open = (task: TaskRow): void => {
+    if (task.kind === 'shot_split') {
+      setReview(task);
+      return;
+    }
+    if (task.kind === 'video_gen' && task.episodeId && task.segmentId) {
+      onOpenCanvas(task.episodeId, task.segmentId, task.durationTarget);
+    }
+  };
+
+  return (
+    <div className="tasks">
+      <header className="view__head">
+        <div className="view__title">
+          <div className="view__eyebrow">后台</div>
+          <h2>任务</h2>
+        </div>
+        <div className="view__actions">
+          {board && board.running > 0 && <span className="shotcount">{board.running} 个进行中</span>}
+          <button type="button" className="btn" onClick={() => void refresh()} disabled={busy}>
+            {busy ? '刷新中' : '刷新'}
+          </button>
+        </div>
+      </header>
+
+      {error && (
+        <div className="alert">
+          <strong>操作失败</strong>
+          <span>{error}</span>
+        </div>
+      )}
+
+      {!board ? (
+        <div className="placeholder">读取中…</div>
+      ) : board.tasks.length === 0 ? (
+        <div className="empty">
+          <div className="empty__title">还没有任务</div>
+          <p className="empty__text">拆镜、定妆图、视频生成开始后都会出现在这里，关掉页面也会继续跑。</p>
+        </div>
+      ) : (
+        <div className="tasklist">
+          {board.tasks.map((task) => {
+            const active = task.status === 'running' || task.status === 'queued';
+            return (
+              <article className={`taskcard taskcard--${task.status}`} key={task.id}>
+                <div className="taskcard__kind">{KIND_LABEL[task.kind] ?? '任务'}</div>
+
+                <div className="taskcard__main">
+                  <div className="taskcard__title">{task.title}</div>
+                  <div className="taskcard__meta">
+                    <span className={`taskcard__status taskcard__status--${task.status}`}>
+                      {STATUS_LABEL[task.status]}
+                    </span>
+                    {task.detail && <span>{task.detail}</span>}
+                    <span>{timeOf(task.createdAt)}</span>
+                  </div>
+                  {active && (
+                    <div className="taskcard__bar">
+                      <span style={{ width: `${Math.max(2, task.progress)}%` }} />
+                    </div>
+                  )}
+                </div>
+
+                <div className="taskcard__actions">
+                  {task.canCancel && (
+                    <button type="button" className="btn btn--small btn--ghost" onClick={() => void cancel(task)}>
+                      取消
+                    </button>
+                  )}
+                  {task.canOpen && (
+                    <button type="button" className="btn btn--small" onClick={() => open(task)}>
+                      {task.kind === 'shot_split' ? '查看结果' : '去画页'}
+                    </button>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {toast && <div className="toast">{toast}</div>}
+
+      {review && review.episodeId && (
+        <SplitDialog
+          episodeId={review.episodeId}
+          defaultDuration={review.durationTarget ?? 30}
+          reviewJobId={review.id}
+          onClose={() => setReview(null)}
+          onApplied={(result) => {
+            const episodeId = review.episodeId as string;
+            setReview(null);
+            void load();
+            onOpenShots(
+              episodeId,
+              `已写入 ${result.created} 段${result.deleted > 0 ? `，删掉旧段 ${result.deleted} 段` : ''}`,
+            );
+          }}
+          onOpenSettings={onOpenSettings}
+        />
+      )}
+    </div>
+  );
+}

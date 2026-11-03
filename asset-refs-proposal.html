@@ -1,0 +1,661 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>分镜里的 @资产 · 四条待批建议</title>
+<style>
+  :root {
+    --paper: #f7f3ec;
+    --surface: #fffdf9;
+    --surface-2: #fcfaf4;
+    --ink: #221f1a;
+    --ink-2: #5b554b;
+    --ink-3: #928b7e;
+    --line: #e5ded2;
+    --line-strong: #d3c9b8;
+    --accent: #a64b2a;
+    --accent-ink: #7e3520;
+    --accent-soft: #f7e8e0;
+    --ok: #4b7358;
+    --ok-soft: #e9f0ea;
+    --warn: #a97c22;
+    --warn-soft: #fbf1dc;
+    --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    --font-mono: "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 40px 32px 72px;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+
+  .eyebrow {
+    font-size: 12px;
+    letter-spacing: 0.14em;
+    color: var(--ink-3);
+    text-transform: uppercase;
+    margin-bottom: 10px;
+  }
+  h1 {
+    margin: 0 0 12px;
+    font-size: 30px;
+    line-height: 1.25;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .lede {
+    margin: 0 0 8px;
+    max-width: 720px;
+    font-size: 15px;
+    color: var(--ink-2);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.92em;
+    background: #f1ebe1;
+    border-radius: 3px;
+    padding: 1px 4px;
+    color: #6d4a30;
+  }
+
+  /* ---------- 链路 ---------- */
+  .chain {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0;
+    margin: 30px 0 44px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+    overflow: hidden;
+  }
+  .chain__node {
+    display: block;
+    padding: 16px 16px 14px;
+    border-right: 1px solid var(--line);
+    position: relative;
+    color: inherit;
+    text-decoration: none;
+    transition: background 0.15s ease;
+  }
+  .chain__node:hover { background: #fdf9f2; }
+  .chain__node:last-child { border-right: 0; }
+  .chain__step {
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    color: var(--ink-3);
+    margin-bottom: 6px;
+  }
+  .chain__name { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+  .chain__fact { font-size: 13px; color: var(--ink-2); }
+  .chain__node::after {
+    content: "";
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 3px;
+    background: var(--accent);
+    opacity: 0.85;
+  }
+  .chain__node--fixed::after { background: var(--ok); }
+  .chain__badge {
+    display: inline-block;
+    margin-top: 10px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---------- 卡片 ---------- */
+  .card {
+    scroll-margin-top: 24px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 26px 26px 24px;
+    margin-bottom: 22px;
+  }
+  .card__head {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    margin-bottom: 6px;
+  }
+  .card__no {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--accent);
+    border: 1px solid #e6cdc0;
+    background: var(--accent-soft);
+    border-radius: 5px;
+    padding: 2px 6px;
+    flex: 0 0 auto;
+    transform: translateY(-2px);
+  }
+  .card__title { font-size: 19px; font-weight: 600; margin: 0; }
+  .card__what {
+    margin: 0 0 20px;
+    font-size: 14.5px;
+    color: var(--ink-2);
+    max-width: 830px;
+  }
+
+  .pair {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 16px;
+  }
+  .side {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface-2);
+    padding: 14px;
+    min-width: 0;
+  }
+  .side--after {
+    border-color: #e2c3b2;
+    background: #fffdfa;
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+  .side__tag {
+    font-size: 11.5px;
+    letter-spacing: 0.08em;
+    color: var(--ink-3);
+    margin-bottom: 10px;
+  }
+  .side--after .side__tag { color: var(--accent); }
+
+  /* ---------- 仿镜头卡片 ---------- */
+  .shot {
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--surface);
+    padding: 11px 12px;
+  }
+  .shot__head {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin-bottom: 7px;
+  }
+  .shot__seq {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--ink-3);
+  }
+  .shot__spec {
+    font-size: 12px;
+    color: var(--ink-2);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 1px 5px;
+  }
+  .shot__ms {
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--ink-3);
+  }
+  .shot__action { font-size: 13.5px; margin-bottom: 6px; }
+  .shot__line { font-size: 12.5px; color: var(--ink-2); margin-bottom: 9px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: 1px solid var(--line-strong);
+    border-radius: 5px;
+    background: #fff;
+    padding: 2px 7px;
+    font-size: 12px;
+  }
+  .chip--empty { border-style: dashed; color: var(--ink-3); background: transparent; }
+  .chip--on { border-color: #c7d6cb; background: var(--ok-soft); color: #2f5540; }
+  .chip__v { font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-3); }
+  .chip--on .chip__v { color: #5d7d68; }
+  .chip--warn { border-color: #e3cfa2; background: var(--warn-soft); color: #7d5a14; }
+  .btn-ghost {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--line-strong);
+    border-radius: 5px;
+    background: transparent;
+    color: var(--ink-2);
+    padding: 2px 8px;
+    font-size: 12px;
+  }
+
+  /* ---------- 代码 ---------- */
+  pre {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.75;
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: #2c2822;
+  }
+  .code {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #fbf8f1;
+    padding: 11px 12px;
+    overflow-x: auto;
+  }
+  .k { color: #8a5a3b; }
+  .s { color: #4b7059; }
+  .n { color: #8d5b2a; }
+  .c { color: #a29a8c; }
+  .hl { background: #f3e2d8; border-radius: 3px; padding: 0 3px; margin: 0 -3px; }
+  .gone { color: #b8b0a3; text-decoration: line-through; }
+
+  .cap {
+    font-size: 12.5px;
+    color: var(--ink-2);
+    margin: 10px 0 6px;
+  }
+
+  /* ---------- 请求体两栏 ---------- */
+  .reqwrap { display: grid; grid-template-columns: minmax(0, 1fr) 118px; gap: 12px; align-items: start; }
+  .refcard {
+    border: 1px solid #dcc7ba;
+    border-radius: 8px;
+    background: #fff;
+    padding: 6px;
+    text-align: center;
+    align-self: start;
+  }
+  .refcard__img {
+    border-radius: 5px;
+    background: linear-gradient(160deg, #e8ded1 0%, #d9cbbb 100%);
+    aspect-ratio: 9 / 16;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .refcard__name {
+    margin-top: 6px;
+    font-size: 11.5px;
+    color: var(--ink-2);
+  }
+  .refcard__name b { font-weight: 600; color: var(--ink); }
+
+  /* ---------- 提示词块 ---------- */
+  .promptline {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.9;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .promptline .tag { color: var(--accent); }
+
+  /* ---------- 结论行 ---------- */
+  .verdict {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    margin-top: 18px;
+    padding-top: 16px;
+    border-top: 1px dashed var(--line-strong);
+  }
+  .verdict__col { display: flex; gap: 9px; align-items: flex-start; }
+  .mark {
+    flex: 0 0 auto;
+    width: 18px; height: 18px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    margin-top: 2px;
+  }
+  .mark--yes { background: var(--ok-soft); color: var(--ok); }
+  .mark--no { background: #efe8e2; color: var(--ink-3); }
+  .verdict__text { font-size: 13.5px; color: var(--ink-2); }
+  .verdict__text b { color: var(--ink); font-weight: 600; }
+
+  /* ---------- 预览行（37） ---------- */
+  .rowprev {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    padding: 9px 11px;
+    font-size: 12.5px;
+  }
+  .rowprev__seq { font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-3); }
+  .rowprev__title { font-weight: 500; }
+  .rowprev__meta { margin-left: auto; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+  .rowprev--warn { border-color: #e3cfa2; background: #fffaf0; }
+
+  /* ---------- 尾注 ---------- */
+  .foot {
+    margin-top: 34px;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+  }
+  .foot h3 { margin: 0 0 8px; font-size: 14.5px; font-weight: 600; }
+  .foot p { margin: 0; font-size: 13.5px; color: var(--ink-2); }
+  .order { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .order span {
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 12.5px;
+    background: var(--surface);
+  }
+
+  @media (max-width: 880px) {
+    body { padding: 28px 18px 56px; }
+    .chain { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .chain__node:nth-child(2) { border-right: 0; }
+    .chain__node:nth-child(1), .chain__node:nth-child(2) { border-bottom: 1px solid var(--line); }
+    .pair, .verdict, .foot { grid-template-columns: minmax(0, 1fr); }
+    .reqwrap { grid-template-columns: minmax(0, 1fr); }
+    .refcard { max-width: 120px; }
+    h1 { font-size: 24px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="eyebrow">镜 · 资产引用</div>
+  <h1>分镜里为什么关联不上资产图</h1>
+  <p class="lede">
+    不是少写一行 <code>@资产</code>，是从拆镜到发请求，中间有四处没有接上。下面四条建议各补一处，全部用第 1 集第 2 段「林深进仓库」的同一批镜头举例。
+  </p>
+
+  <!-- 链路 -->
+  <section class="chain">
+    <a class="chain__node" href="#c34">
+      <div class="chain__step">第 1 环</div>
+      <div class="chain__name">拆镜产出</div>
+      <div class="chain__fact">每镜只有动作、台词，没有写谁在画面里</div>
+      <span class="chain__badge">COCO-34 补这里</span>
+    </a>
+    <a class="chain__node" href="#c34">
+      <div class="chain__step">第 2 环</div>
+      <div class="chain__name">写进分镜库</div>
+      <div class="chain__fact">镜头资产表一条不写，每镜显示未绑定</div>
+      <span class="chain__badge">COCO-34 · 37 补这里</span>
+    </a>
+    <a class="chain__node" href="#c35">
+      <div class="chain__step">第 3 环</div>
+      <div class="chain__name">拼成提示词</div>
+      <div class="chain__fact">所有资产压成一句话，不知谁在哪一镜</div>
+      <span class="chain__badge">COCO-35 补这里</span>
+    </a>
+    <a class="chain__node" href="#c36">
+      <div class="chain__step">第 4 环</div>
+      <div class="chain__name">发给视频模型</div>
+      <div class="chain__fact">请求里没有 <code>images</code>，定妆图从未发出</div>
+      <span class="chain__badge">COCO-36 补这里</span>
+    </a>
+  </section>
+
+  <!-- COCO-34 -->
+  <section class="card" id="c34">
+    <div class="card__head">
+      <span class="card__no">COCO-34</span>
+      <h2 class="card__title">每镜带「@谁」——拆镜时就把资产绑好</h2>
+    </div>
+    <p class="card__what">
+      拆镜时让模型顺手给每个镜头写一份名单：这一镜有谁、在哪个地方、手里拿什么。写库时拿名单去素材库对名字，对上就自动绑当前生效的版本，不用你逐镜去点。
+    </p>
+
+    <div class="pair">
+      <div class="side">
+        <div class="side__tag">现在</div>
+        <div class="shot">
+          <div class="shot__head">
+            <span class="shot__seq">04</span>
+            <span class="shot__spec">近景 · 缓推</span>
+            <span class="shot__ms">3000ms</span>
+          </div>
+          <div class="shot__action">林深推门探头，手电扫过货架。</div>
+          <div class="shot__line">台词：有人吗？</div>
+          <div class="chips">
+            <span class="chip chip--empty">未绑定资产</span>
+            <span class="btn-ghost">绑定资产</span>
+          </div>
+        </div>
+        <p class="cap">「林深」这三个字只躺在动作文本里，没人知道它对应素材库的哪条资产。</p>
+      </div>
+
+      <div class="side side--after">
+        <div class="side__tag">建议后</div>
+        <div class="shot">
+          <div class="shot__head">
+            <span class="shot__seq">04</span>
+            <span class="shot__spec">近景 · 缓推</span>
+            <span class="shot__ms">3000ms</span>
+          </div>
+          <div class="shot__action">林深推门探头，手电扫过货架。</div>
+          <div class="shot__line">台词：有人吗？</div>
+          <div class="chips">
+            <span class="chip chip--on">林深 <span class="chip__v">v2</span></span>
+            <span class="chip chip--on">旧仓库 <span class="chip__v">v1</span></span>
+            <span class="chip chip--on">手电 <span class="chip__v">v1</span></span>
+          </div>
+        </div>
+        <p class="cap">拆完就已经是这个样子，没有再点过任何一次。</p>
+      </div>
+    </div>
+
+    <p class="cap">模型在 JSON 里多写的就是这一行：</p>
+    <div class="code"><pre><span class="c">// 第 1 集第 2 段 · 第 4 镜</span>
+{
+  <span class="k">"seq"</span>: <span class="n">4</span>,
+  <span class="k">"action"</span>: <span class="s">"林深推门探头，手电扫过货架"</span>,
+  <span class="k">"cast"</span>: [<span class="s">"林深"</span>, <span class="s">"旧仓库"</span>, <span class="s">"手电"</span>]   <span class="c">← 新增</span>
+}</pre></div>
+
+    <p class="cap">导出成稿子时，那一行末尾会多出这几个字，你在稿子上也看得见：</p>
+    <div class="code"><pre><span class="n">4.</span> 2–5 秒｜近景 · 缓推｜林深推门探头，手电扫过货架 <span class="hl">@林深 @旧仓库 @手电</span></pre></div>
+
+    <div class="verdict">
+      <div class="verdict__col">
+        <span class="mark mark--yes">✓</span>
+        <div class="verdict__text"><b>批了：</b>一份 6 段约 50 镜的稿子，省掉 50 次「绑定资产」点击；画页提示词立刻有造型描述。代价是每镜多一个字段，模型偶尔写成「男主」「林深老师」时那一条绑不上，会在预览里标出来。</div>
+      </div>
+      <div class="verdict__col">
+        <span class="mark mark--no">—</span>
+        <div class="verdict__text"><b>不批：</b>每段拆完仍要从第 1 镜点到第 10 镜；漏点的那几镜，生成时画面里就会出现一个没有造型依据的人。</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- COCO-35 -->
+  <section class="card" id="c35">
+    <div class="card__head">
+      <span class="card__no">COCO-35</span>
+      <h2 class="card__title">提示词里的资产区，拆成三段并标出镜号</h2>
+    </div>
+    <p class="card__what">
+      拼给视频模型的那句话，现在把所有资产压成一长条；改成按角色 / 场景 / 道具分三行，并在括号里注明这个人出现在第几镜，模型才不会在第 2 镜里也把他画上去。
+    </p>
+
+    <div class="pair">
+      <div class="side">
+        <div class="side__tag">现在</div>
+        <div class="promptline"><span class="tag">【出场角色与场景】</span>林深（角色：28 岁男性，短发，深灰西装）；旧仓库（场景：水泥地、铁门、天窗漏光）；手电（道具：黑色铝合金，光斑偏黄）</div>
+        <p class="cap">一句话十三个逗号，模型分不清谁在第几镜，也分不清哪些是背景。</p>
+      </div>
+
+      <div class="side side--after">
+        <div class="side__tag">建议后</div>
+        <div class="promptline"><span class="tag">【角色】</span>林深：28 岁男性，短发，深灰西装（第 1、3、5 镜）
+<span class="tag">【场景】</span>旧仓库：水泥地、铁门、天窗漏光
+<span class="tag">【道具】</span>手电：黑色铝合金，光斑偏黄（第 4 镜）</div>
+        <p class="cap">三条分开，谁在哪一镜写清楚，第 2 镜就只剩货架。</p>
+      </div>
+    </div>
+
+    <div class="verdict">
+      <div class="verdict__col">
+        <span class="mark mark--yes">✓</span>
+        <div class="verdict__text"><b>批了：</b>30 秒里出现两个林深、或者第 2 镜冒出一个不该在的人，这类问题会明显减少。提示词只多两三行，几乎不影响成本。</div>
+      </div>
+      <div class="verdict__col">
+        <span class="mark mark--no">—</span>
+        <div class="verdict__text"><b>不批：</b>模型只能理解「这一段有林深」，于是每一镜都可能画他。</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- COCO-36 -->
+  <section class="card" id="c36">
+    <div class="card__head">
+      <span class="card__no">COCO-36</span>
+      <h2 class="card__title">把定妆图真的发给视频模型</h2>
+    </div>
+    <p class="card__what">
+      这条是四条里最关键的一条。协议本身支持在请求里带参考图（公网地址或 base64），我们一直传的是空数组，所以定妆图从来没有到过视频模型眼前。
+    </p>
+
+    <div class="pair">
+      <div class="side">
+        <div class="side__tag">现在</div>
+        <div class="reqwrap">
+          <div class="code"><pre>{
+  <span class="k">"model"</span>: <span class="s">"minimax-..."</span>,
+  <span class="k">"prompt"</span>: <span class="s">"写实电影短剧…"</span>,
+  <span class="k">"duration"</span>: <span class="n">30</span>,
+  <span class="k">"resolution"</span>: <span class="s">"768p"</span>,
+  <span class="k">"aspectRatio"</span>: <span class="s">"portrait"</span>
+}</pre></div>
+          <div class="refcard">
+            <div class="refcard__img">
+              <svg width="46" height="72" viewBox="0 0 46 72" aria-hidden="true">
+                <circle cx="23" cy="22" r="11" fill="#b7a48e"/>
+                <path d="M4 72c0-13 8.5-22 19-22s19 9 19 22z" fill="#b7a48e"/>
+              </svg>
+            </div>
+            <div class="refcard__name"><b>林深</b> v2 主图</div>
+          </div>
+        </div>
+        <p class="cap">右边这张图存在本机素材库里，请求里没有它的位置。</p>
+      </div>
+
+      <div class="side side--after">
+        <div class="side__tag">建议后</div>
+        <div class="reqwrap">
+          <div class="code"><pre>{
+  <span class="k">"model"</span>: <span class="s">"minimax-..."</span>,
+  <span class="k">"prompt"</span>: <span class="s">"写实电影短剧…"</span>,
+  <span class="hl"><span class="k">"images"</span>: [<span class="s">"data:image/png;base64,iVBOR…"</span>]</span>,
+  <span class="k">"duration"</span>: <span class="n">30</span>,
+  <span class="k">"resolution"</span>: <span class="s">"768p"</span>,
+  <span class="k">"aspectRatio"</span>: <span class="s">"portrait"</span>
+}</pre></div>
+          <div class="refcard">
+            <div class="refcard__img">
+              <svg width="46" height="72" viewBox="0 0 46 72" aria-hidden="true">
+                <circle cx="23" cy="22" r="11" fill="#a9927a"/>
+                <path d="M4 72c0-13 8.5-22 19-22s19 9 19 22z" fill="#a9927a"/>
+              </svg>
+            </div>
+            <div class="refcard__name"><b>林深</b> v2 主图</div>
+          </div>
+        </div>
+        <p class="cap">画页上会写一行「已带 1 张参考图」，是哪张、有没有被丢掉，都看得见。</p>
+      </div>
+    </div>
+
+    <p class="cap">这条要实测才敢开：一张 1K 的 png 约 1–2MB，转成 base64 还要再大三成。所以会限成「最多 3 张、单张超过 1.5MB 不传、整段超过 6MB 不传」，被丢掉的会在画页写明原因，不会悄悄少传。</p>
+
+    <div class="verdict">
+      <div class="verdict__col">
+        <span class="mark mark--yes">✓</span>
+        <div class="verdict__text"><b>批了：</b>一致性从「一段文字描述」变成「照着这张脸生成」。这是唯一能让脸真正对齐的办法。</div>
+      </div>
+      <div class="verdict__col">
+        <span class="mark mark--no">—</span>
+        <div class="verdict__text"><b>不批：</b>@ 写得再准，脸每一段都不一样，定妆图等于白做。</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- COCO-37 -->
+  <section class="card" id="c37">
+    <div class="card__head">
+      <span class="card__no">COCO-37</span>
+      <h2 class="card__title">没建资产的名字，在预览里标出来</h2>
+    </div>
+    <p class="card__what">
+      拆镜写到了「狱警甲」「老周」，但素材库里没有这两个人。现在这件事完全看不出来，要等到画页生成、发现画面里没人有定妆，才会回头找。
+    </p>
+
+    <div class="pair">
+      <div class="side">
+        <div class="side__tag">现在</div>
+        <div class="rowprev">
+          <span class="rowprev__seq">03</span>
+          <span class="rowprev__title">审讯室对峙</span>
+          <span class="rowprev__meta">10/10 镜 · 30 秒</span>
+        </div>
+        <p class="cap">看上去一切正常，这一段里其实有两个角色根本没建。</p>
+      </div>
+
+      <div class="side side--after">
+        <div class="side__tag">建议后</div>
+        <div class="rowprev rowprev--warn">
+          <span class="rowprev__seq">03</span>
+          <span class="rowprev__title">审讯室对峙</span>
+          <span class="chip chip--warn">未建资产：狱警甲、老周</span>
+          <span class="rowprev__meta">10/10 镜 · 30 秒</span>
+        </div>
+        <p class="cap">想建就点一下去素材库，不想建也不拦你写入——一次性的配角本来就不需要定妆。</p>
+      </div>
+    </div>
+
+    <div class="verdict">
+      <div class="verdict__col">
+        <span class="mark mark--yes">✓</span>
+        <div class="verdict__text"><b>批了：</b>写完分镜就知道缺谁，补资产和拆镜可以一起做，不用等生成时才发现。</div>
+      </div>
+      <div class="verdict__col">
+        <span class="mark mark--no">—</span>
+        <div class="verdict__text"><b>不批：</b>漏了看不出来，只有生成出来画面里的人在换脸时才知道。</div>
+      </div>
+    </div>
+  </section>
+
+  <div class="foot">
+    <div>
+      <h3>建议顺序</h3>
+      <p>COCO-34 是地基：没有名单，后面三条都无从谈起。COCO-35 跟它一起改最省事。COCO-36 要先拿一张真图去试服务商，确认 base64 吃得下再全量接。COCO-37 收尾。</p>
+      <div class="order">
+        <span>34 每镜带 @</span>
+        <span>→ 35 资产区三段</span>
+        <span>→ 36 传定妆图</span>
+        <span>→ 37 未建标出</span>
+      </div>
+      <p style="margin-top:14px">要批哪几条，直接说编号就行。</p>
+    </div>
+    <div>
+      <h3>没有一并搬的</h3>
+      <p>可可的三通道参考（角色 / 风格 / 深度）加权重，需要你逐个调数值，短剧一段戏用不上，先只传主图；九宫格分镜参考板是给生图做预览的，我们已经有分镜表，不重复。</p>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,168 @@
+import { app, BrowserWindow, dialog, net, protocol, shell } from 'electron';
+import { writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { closeDatabase, openDatabase } from './db';
+import { registerIpcHandlers } from './ipc';
+import { runConfigQa, runExtractQa, runImportQa, runPromptQa, runScriptQa, runSettingsAddQa, runSettingsTabQa, runShotsBindQa, runShotsExportQa, runCanvasEmptyQa, runCanvasQa, runHomeCanvasQa, runImageGenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from './qa';
+import { mediaRoot } from './assets';
+
+function createWindow(): BrowserWindow {
+  const window = new BrowserWindow({
+    width: 1280,
+    height: 840,
+    minWidth: 1040,
+    minHeight: 700,
+    show: false,
+    backgroundColor: '#FAF8F4',
+    autoHideMenuBar: true,
+    title: '织星 Starmix',
+    webPreferences: {
+      preload: path.join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      // better-sqlite3 只在主进程用，渲染进程依旧是隔离的
+      sandbox: false,
+    },
+  });
+
+  window.once('ready-to-show', () => window.show());
+
+  // 外链一律交给系统浏览器，应用内不开新窗口
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+
+  const qaFlow = process.env['STARMIX_QA'];
+  const initialView = process.env['STARMIX_VIEW'] ?? (qaFlow === 'tasks-running' ? 'tasks' : qaFlow === 'import' || qaFlow === 'import-apply' ? 'import' : qaFlow === 'script-save' ? 'script' : qaFlow === 'extract-apply' || qaFlow === 'asset-gen' ? 'assets' : qaFlow === 'config-test' || qaFlow === 'prompt-edit' || qaFlow === 'settings-tab' || qaFlow === 'settings-add' ? 'settings' : qaFlow?.startsWith('screenplay') ? 'script' : qaFlow === 'shots-save' || qaFlow === 'shots-bind' || qaFlow === 'shots-export' || qaFlow === 'shots-split' || qaFlow === 'shots-split-apply' || qaFlow === 'shots-split-empty' || qaFlow === 'shots-split-screenplay' || qaFlow === 'shots-split-modes' || qaFlow === 'shots-split-modes-ui' || qaFlow === 'shots-split-badjson' || qaFlow === 'shots-split-custom' ? 'shots' : qaFlow === 'canvas' || qaFlow === 'canvas-cancel' || qaFlow === 'canvas-empty' ? 'canvas' : undefined);
+  const query = initialView ? `?view=${encodeURIComponent(initialView)}` : '';
+
+  // 视觉自检：设置 STARMIX_SHOT=<png 路径> 时截图后自动退出（开发用）
+  const shotPath = process.env['STARMIX_SHOT'];
+  if (shotPath) {
+    window.webContents.once('did-finish-load', () => {
+      void (async () => {
+        try {
+          if (qaFlow === 'import' || qaFlow === 'import-apply') {
+            await runImportQa(window, qaFlow === 'import-apply');
+          } else if (qaFlow === 'script-save') {
+            await runScriptQa(window);
+          } else if (qaFlow === 'extract-apply') {
+            await runExtractQa(window);
+          } else if (qaFlow === 'asset-gen') {
+            await runImageGenQa(window);
+          } else if (qaFlow === 'canvas') {
+            await runCanvasQa(window);
+          } else if (qaFlow === 'canvas-cancel') {
+            await runCanvasQa(window, 'cancel');
+          } else if (qaFlow === 'canvas-empty') {
+            await runCanvasEmptyQa(window);
+          } else if (qaFlow === 'home-canvas') {
+            await runHomeCanvasQa(window);
+          } else if (qaFlow === 'config-test') {
+            await runConfigQa(window);
+          } else if (qaFlow === 'prompt-edit') {
+            await runPromptQa(window);
+          } else if (qaFlow === 'settings-tab') {
+            await runSettingsTabQa(window, process.env['STARMIX_SETTINGS_TAB'] ?? '模型服务');
+          } else if (qaFlow === 'settings-add') {
+            await runSettingsAddQa(window);
+          } else if (qaFlow === 'shots-save') {
+            await runShotsQa(window);
+          } else if (qaFlow === 'shots-bind') {
+            await runShotsBindQa(window);
+          } else if (qaFlow === 'shots-export') {
+            await runShotsExportQa();
+          } else if (qaFlow === 'screenplay') {
+            await runScreenplayQa(window);
+          } else if (qaFlow === 'screenplay-progress') {
+            await runScreenplayQa(window, 'progress');
+          } else if (qaFlow === 'screenplay-fallback') {
+            await runScreenplayQa(window, 'fallback');
+          } else if (qaFlow === 'screenplay-timeout') {
+            await runScreenplayQa(window, 'timeout');
+          } else if (qaFlow === 'shots-split-empty') {
+            await runSplitEmptyQa(window);
+          } else if (qaFlow === 'shots-split-screenplay') {
+            await runSplitQa(window, false, true);
+          } else if (qaFlow === 'shots-split-modes') {
+            await runSplitModesQa();
+          } else if (qaFlow === 'shots-split-modes-ui') {
+            await runSplitQa(window, false, false, true);
+          } else if (qaFlow === 'shots-split-badjson') {
+            await runSplitQa(window, false, false, false, true);
+          } else if (qaFlow === 'shots-split-custom') {
+            await runSplitQa(window, false, false, false, false, '所有镜头都用固定机位，不要推拉');
+          } else if (qaFlow === 'shots-split' || qaFlow === 'shots-split-apply') {
+            await runSplitQa(window, qaFlow === 'shots-split-apply');
+          } else if (qaFlow === 'tasks-running') {
+            await runTasksQa(window);
+          }
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          const image = await window.webContents.capturePage();
+          await writeFile(shotPath, image.toPNG());
+        } catch (error) {
+          console.error('[qa] 自检失败：', error);
+        } finally {
+          app.quit();
+        }
+      })();
+    });
+  }
+
+  const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
+  if (!app.isPackaged && devServerUrl) {
+    void window.loadURL(`${devServerUrl}${query}`);
+  } else {
+    void window.loadFile(path.join(__dirname, '../renderer/index.html'), query ? { query: { view: initialView! } } : undefined);
+  }
+
+  return window;
+}
+
+// 参考图走自定义协议：既不用把二进制塞进 IPC，也不用关掉 CSP 放行 file://
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'starmix-media', privileges: { standard: true, secure: true, stream: true } },
+]);
+
+app.whenReady().then(() => {
+  try {
+    const handle = openDatabase();
+    for (const file of handle.migrated) console.log(`[db] 已应用迁移 ${file}`);
+    console.log(`[db] ${handle.path}`);
+    registerIpcHandlers();
+
+    const root = path.resolve(mediaRoot());
+    protocol.handle('starmix-media', (request) => {
+      const url = new URL(request.url);
+      const relative = decodeURIComponent(url.pathname).replace(/^\/+/, '');
+      const absolute = path.resolve(root, relative);
+      // 防目录穿越：任何解析后跑出 media 根目录的请求一律拒绝
+      if (absolute !== root && !absolute.startsWith(root + path.sep)) {
+        return new Response('forbidden', { status: 403 });
+      }
+      if (!existsSync(absolute)) return new Response('not found', { status: 404 });
+      return net.fetch(pathToFileURL(absolute).toString());
+    });
+  } catch (error) {
+    dialog.showErrorBox('数据库启动失败', error instanceof Error ? error.message : String(error));
+    app.quit();
+    return;
+  }
+
+  createWindow();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});
+
+app.on('before-quit', () => {
+  closeDatabase();
+});

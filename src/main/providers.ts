@@ -1,0 +1,197 @@
+// 把「用途」翻译成「一次真实请求需要的全部参数」，并提供连通性测试。
+// 只有这里知道 bindings 怎么解析；业务代码只传 task。
+
+import type { LlmTask, ProviderTestResult } from '../shared/contract';
+import { TASK_META, defaultProviderId, loadConfig } from './config';
+import { loadSecrets } from './secrets';
+
+export interface ResolvedLlm {
+  providerId: string;
+  providerName: string;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  temperature: number;
+  maxTokens: number | null;
+  timeoutMs: number;
+}
+
+export function resolveLlm(task: LlmTask): ResolvedLlm {
+  const config = loadConfig();
+  if (!TASK_META.some((meta) => meta.task === task)) throw new Error('未知的模型用途');
+
+  const binding = config.bindings[task];
+  const effectiveId = binding.providerId ?? defaultProviderId(config);
+  if (!effectiveId) {
+    throw new Error('还没有配置模型服务。打开「设置 → 模型服务」添加一个，再回来试');
+  }
+
+  const provider = config.providers.find((item) => item.id === effectiveId);
+  if (!provider) {
+    throw new Error('这个用途指向的服务已被删除，去「设置 → 用途绑定」重新选一个');
+  }
+  if (provider.kind !== 'llm') throw new Error(`「${provider.name}」不是 LLM 服务`);
+
+  const apiKey = loadSecrets()[provider.id] ?? '';
+  if (!apiKey) {
+    throw new Error(`「${provider.name}」还没有填 API Key，去「设置 → 模型服务」补上`);
+  }
+
+  return {
+    providerId: provider.id,
+    providerName: provider.name,
+    baseUrl: provider.baseUrl,
+    apiKey,
+    model: binding.model ?? provider.model,
+    temperature: binding.temperature ?? provider.params.temperature ?? 0.2,
+    maxTokens: provider.params.maxTokens,
+    timeoutMs: provider.params.timeoutMs ?? 180_000,
+  };
+}
+
+/** 报错信息里可能带回显的密钥，任何要显示或记录的文字都过这里 */
+export function sanitize(text: string, apiKey: string): string {
+  let out = text;
+  if (apiKey) out = out.split(apiKey).join('***');
+  out = out.replace(/sk-[A-Za-z0-9_-]{8,}/g, 'sk-***');
+  return out.length > 240 ? `${out.slice(0, 240)}…` : out;
+}
+
+const TEST_TIMEOUT = 15_000;
+
+export async function testProvider(providerId: string): Promise<ProviderTestResult> {
+  const config = loadConfig();
+  const provider = config.providers.find((item) => item.id === providerId);
+  if (!provider) throw new Error('这个服务不存在');
+
+  const apiKey = loadSecrets()[provider.id] ?? '';
+  if (!apiKey) {
+    return { ok: false, latencyMs: null, message: '还没有填 API Key', detail: null };
+  }
+
+  if (provider.kind === 'image') return testMediaProvider(provider, apiKey, '未实际出图');
+  if (provider.kind === 'video') return testMediaProvider(provider, apiKey, '未实际出片');
+
+  const endpoint = `${provider.baseUrl.replace(/\/+$/, '')}/chat/completions`;
+  const started = Date.now();
+  let response: Response;
+
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({
+        model: provider.model,
+        temperature: 0,
+        stream: false,
+        messages: [{ role: 'user', content: '只回复 pong' }],
+      }),
+      signal: AbortSignal.timeout(TEST_TIMEOUT),
+    });
+  } catch (error) {
+    const timeout = error instanceof Error && error.name === 'TimeoutError';
+    return {
+      ok: false,
+      latencyMs: null,
+      message: timeout ? `超过 ${TEST_TIMEOUT / 1000} 秒没有响应，检查网络或代理` : '连不上这个地址，检查网络或代理',
+      detail: sanitize(error instanceof Error ? error.message : String(error), apiKey),
+    };
+  }
+
+  const latencyMs = Date.now() - started;
+  const text = await response.text().catch(() => '');
+
+  if (!response.ok) {
+    const hint =
+      response.status === 400
+        ? '请求被拒绝，常见原因是模型名不对，或该模型不支持对话接口'
+        : response.status === 401
+          ? '密钥无效'
+          : response.status === 403
+            ? '密钥没有该模型的权限'
+            : response.status === 404
+              ? '接口地址或模型名不对'
+              : response.status === 429
+                ? '被限流，或额度已用尽'
+                : response.status >= 500
+                  ? '服务端出错，稍后再试'
+                  : '请求失败';
+    return {
+      ok: false,
+      latencyMs,
+      message: `${hint}（HTTP ${response.status}）`,
+      detail: sanitize(text, apiKey),
+    };
+  }
+
+  let payload: { model?: string; choices?: Array<{ message?: { content?: unknown } }> };
+  try {
+    payload = JSON.parse(text) as typeof payload;
+  } catch {
+    return { ok: false, latencyMs, message: '接口能连通，但返回的不是 JSON', detail: sanitize(text, apiKey) };
+  }
+
+  const content = payload.choices?.[0]?.message?.content;
+  if (typeof content !== 'string') {
+    return {
+      ok: false,
+      latencyMs,
+      message: '接口能连通，但返回的不是 Chat Completions 格式',
+      detail: sanitize(text, apiKey),
+    };
+  }
+
+  return {
+    ok: true,
+    latencyMs,
+    message: `通过 · ${latencyMs} ms · ${payload.model ?? provider.model}`,
+    detail: null,
+  };
+}
+
+/**
+ * 图像 / 视频服务只做「鉴权 + 可达」探测：查一个不存在的任务 id，不花钱也不出片。
+ * 目前只认 Grsai 的 /v1/api/result，别的厂商会在 404 这一支被明确告知。
+ */
+async function testMediaProvider(
+  provider: { baseUrl: string; model: string },
+  apiKey: string,
+  suffix: string,
+): Promise<ProviderTestResult> {
+  const base = provider.baseUrl.replace(/\/+$/, '');
+  const started = Date.now();
+  let response: Response;
+  try {
+    response = await fetch(`${base}/v1/api/result?id=ping`, {
+      headers: { authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(TEST_TIMEOUT),
+    });
+  } catch (error) {
+    const timeout = error instanceof Error && error.name === 'TimeoutError';
+    return {
+      ok: false,
+      latencyMs: null,
+      message: timeout ? `超过 ${TEST_TIMEOUT / 1000} 秒没有响应，检查网络或代理` : '连不上这个地址，检查网络或代理',
+      detail: null,
+    };
+  }
+
+  const latencyMs = Date.now() - started;
+  if (response.status === 401 || response.status === 403) {
+    return { ok: false, latencyMs, message: '密钥无效（HTTP 401 / 403）', detail: null };
+  }
+  if (response.status === 404) {
+    return {
+      ok: false,
+      latencyMs,
+      message: '这个地址没有 /v1/api/result，目前只支持 Grsai 兼容的服务',
+      detail: null,
+    };
+  }
+  return {
+    ok: true,
+    latencyMs,
+    message: `接口可达 · ${latencyMs} ms · ${provider.model}（${suffix}）`,
+    detail: null,
+  };
+}

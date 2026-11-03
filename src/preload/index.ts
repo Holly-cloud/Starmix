@@ -1,0 +1,95 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import type { IpcRendererEvent } from 'electron';
+import type { CanvasProgress, ScreenplayProgress, StarmixApi } from '../shared/contract';
+import { IPC } from '../shared/contract';
+
+// 只暴露具体方法，不暴露 ipcRenderer 本身：
+// 渲染进程拿不到任意通道，也就无法调用未注册的能力。
+const api: StarmixApi = {
+  getAppInfo: () => ipcRenderer.invoke(IPC.appInfo),
+  listProjects: () => ipcRenderer.invoke(IPC.projectsList),
+  listEpisodes: (projectId: string) => ipcRenderer.invoke(IPC.episodesList, projectId),
+  pickTextFile: () => ipcRenderer.invoke(IPC.pickTextFile),
+  parseNovel: (input) => ipcRenderer.invoke(IPC.importParse, input),
+  planImport: (input) => ipcRenderer.invoke(IPC.importPlan, input),
+  applyImport: (input) => ipcRenderer.invoke(IPC.importApply, input),
+  getEpisodeDetail: (episodeId: string) => ipcRenderer.invoke(IPC.episodeDetail, episodeId),
+  saveEpisodeScript: (episodeId: string, text: string) =>
+    ipcRenderer.invoke(IPC.episodeSaveScript, episodeId, text),
+  listAssets: (projectId: string) => ipcRenderer.invoke(IPC.assetsList, projectId),
+  getAssetDetail: (assetId: string) => ipcRenderer.invoke(IPC.assetDetail, assetId),
+  createAsset: (input) => ipcRenderer.invoke(IPC.assetCreate, input),
+  renameAsset: (assetId: string, name: string) => ipcRenderer.invoke(IPC.assetRename, assetId, name),
+  deleteAsset: (assetId: string) => ipcRenderer.invoke(IPC.assetDelete, assetId),
+  createAssetVersion: (assetId: string, label: string) =>
+    ipcRenderer.invoke(IPC.assetVersionCreate, assetId, label),
+  updateAssetVersion: (versionId: string, input) =>
+    ipcRenderer.invoke(IPC.assetVersionUpdate, versionId, input),
+  deleteAssetVersion: (versionId: string) => ipcRenderer.invoke(IPC.assetVersionDelete, versionId),
+  setActiveAssetVersion: (assetId: string, versionId: string) =>
+    ipcRenderer.invoke(IPC.assetSetActiveVersion, assetId, versionId),
+  addAssetImage: (versionId: string) => ipcRenderer.invoke(IPC.assetImageAdd, versionId),
+  generateAssetImage: (versionId: string) => ipcRenderer.invoke(IPC.assetImageGenerate, versionId),
+  removeAssetImage: (imageId: string) => ipcRenderer.invoke(IPC.assetImageRemove, imageId),
+  setPrimaryAssetImage: (imageId: string) => ipcRenderer.invoke(IPC.assetImagePrimary, imageId),
+  extractAssets: (episodeId: string) => ipcRenderer.invoke(IPC.assetExtract, episodeId),
+  listAssetVersions: (projectId: string) => ipcRenderer.invoke(IPC.assetVersions, projectId),
+  getShotsBoard: (episodeId: string, durationTarget: number | null) =>
+    ipcRenderer.invoke(IPC.shotsBoard, episodeId, durationTarget),
+  getSegmentDetail: (segmentId: string) => ipcRenderer.invoke(IPC.segmentDetail, segmentId),
+  createSegment: (episodeId: string, durationTarget: number) =>
+    ipcRenderer.invoke(IPC.segmentCreate, episodeId, durationTarget),
+  saveSegment: (segmentId: string, input) => ipcRenderer.invoke(IPC.segmentSave, segmentId, input),
+  deleteSegment: (segmentId: string) => ipcRenderer.invoke(IPC.segmentDelete, segmentId),
+  setShotAssets: (shotId: string, assets) => ipcRenderer.invoke(IPC.shotAssetsSet, shotId, assets),
+  exportShotsMarkdown: (episodeId: string, durationTarget: number) =>
+    ipcRenderer.invoke(IPC.shotsExport, episodeId, durationTarget),
+  prepareSplit: (episodeId: string, durationTarget: number, segmentCount: number | null) =>
+    ipcRenderer.invoke(IPC.splitPrepare, episodeId, durationTarget, segmentCount),
+  splitSegment: (input) => ipcRenderer.invoke(IPC.splitSegment, input),
+  applySplit: (input) => ipcRenderer.invoke(IPC.splitApply, input),
+  listTasks: () => ipcRenderer.invoke(IPC.tasksList),
+  cancelTask: (jobId: string) => ipcRenderer.invoke(IPC.taskCancel, jobId),
+  startSplitJob: (input) => ipcRenderer.invoke(IPC.splitJobStart, input),
+  getSplitJob: (jobId: string) => ipcRenderer.invoke(IPC.splitJobGet, jobId),
+  markSplitJobApplied: (jobId: string) => ipcRenderer.invoke(IPC.splitJobApplied, jobId),
+  getScreenplay: (episodeId: string) => ipcRenderer.invoke(IPC.screenplayGet, episodeId),
+  saveScreenplay: (episodeId: string, text: string) =>
+    ipcRenderer.invoke(IPC.screenplaySave, episodeId, text),
+  convertScreenplay: (episodeId: string, overwrite: boolean) =>
+    ipcRenderer.invoke(IPC.screenplayConvert, episodeId, overwrite),
+  cancelScreenplay: (episodeId: string) => ipcRenderer.invoke(IPC.screenplayCancel, episodeId),
+  onScreenplayProgress: (handler) => {
+    const listener = (_event: IpcRendererEvent, payload: ScreenplayProgress): void => handler(payload);
+    ipcRenderer.on(IPC.screenplayProgress, listener);
+    return () => {
+      ipcRenderer.removeListener(IPC.screenplayProgress, listener);
+    };
+  },
+  getCanvasBoard: (episodeId: string, durationTarget: number | null) =>
+    ipcRenderer.invoke(IPC.canvasBoard, episodeId, durationTarget),
+  previewSegmentPrompt: (segmentId: string) => ipcRenderer.invoke(IPC.canvasPrompt, segmentId),
+  generateSegmentVideo: (segmentId: string) => ipcRenderer.invoke(IPC.canvasGenerate, segmentId),
+  cancelSegmentVideo: (segmentId: string) => ipcRenderer.invoke(IPC.canvasCancel, segmentId),
+  selectCanvasOutput: (outputId: string) => ipcRenderer.invoke(IPC.canvasSelectOutput, outputId),
+  deleteCanvasOutput: (outputId: string) => ipcRenderer.invoke(IPC.canvasDeleteOutput, outputId),
+  onCanvasProgress: (handler) => {
+    const listener = (_event: IpcRendererEvent, payload: CanvasProgress): void => handler(payload);
+    ipcRenderer.on(IPC.canvasProgress, listener);
+    return () => {
+      ipcRenderer.removeListener(IPC.canvasProgress, listener);
+    };
+  },
+  getConfig: () => ipcRenderer.invoke(IPC.configGet),
+  saveProvider: (input) => ipcRenderer.invoke(IPC.configSaveProvider, input),
+  deleteProvider: (providerId: string) => ipcRenderer.invoke(IPC.configDeleteProvider, providerId),
+  testProvider: (providerId: string) => ipcRenderer.invoke(IPC.configTestProvider, providerId),
+  setBinding: (input) => ipcRenderer.invoke(IPC.configSetBinding, input),
+  listPrompts: () => ipcRenderer.invoke(IPC.promptsList),
+  readPrompt: (id: string) => ipcRenderer.invoke(IPC.promptsRead, id),
+  savePrompt: (id: string, text: string) => ipcRenderer.invoke(IPC.promptsSave, id, text),
+  resetPrompt: (id: string) => ipcRenderer.invoke(IPC.promptsReset, id),
+  revealPath: (target) => ipcRenderer.invoke(IPC.configReveal, target),
+};
+
+contextBridge.exposeInMainWorld('starmix', api);

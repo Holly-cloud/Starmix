@@ -1,0 +1,27 @@
+# 本地数据库（每次迁移或造数据都会重建，不入库）
+data/*.db
+data/*.db-shm
+data/*.db-wal
+
+# 本地素材：定妆图、生成的视频都放在这里，体积大且属于用户数据
+data/media/
+
+# 工具的工作数据（AI 会话记忆、自检中间产物），不属于应用本身
+.workbuddy/
+
+# 依赖与构建产物
+node_modules/
+dist/
+dist-electron/
+out/
+release/
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# 日志
+*.log

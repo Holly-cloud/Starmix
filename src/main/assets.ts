@@ -1,0 +1,578 @@
+// 「图」：资产、造型版本、参考图、剧本抽取。
+//
+// 两个刻意的取舍：
+// 1. 资产是项目级的（角色跨集复用），origin_episode_id 只记「从哪一集抽出来」。
+// 2. 可编辑的文字在「版本」上，不在资产主描述上。主描述是抽取时的原始依据，留档不改；
+//    要改就改当前造型的 description——它一变，图与分镜自然标黄。
+
+import { BrowserWindow, app, dialog } from 'electron';
+import { randomUUID } from 'node:crypto';
+import { copyFile, mkdir, rm } from 'node:fs/promises';
+import path from 'node:path';
+import { getDatabase } from './db';
+import { assetVersionHash, canonicalKey } from '../../db/lib/hash.mjs';
+import { loadPrompt, renderPrompt } from './prompts';
+import { chatJson } from './llm';
+import type {
+  AssetDetail,
+  AssetImageView,
+  AssetListItem,
+  AssetType,
+  AssetVersionView,
+  ExtractionResult,
+} from '../shared/contract';
+
+const TYPES: AssetType[] = ['character', 'prop', 'scene'];
+
+export function mediaRoot(): string {
+  // 自检必须能指到临时目录，否则会往真实的素材库里灌假图、假视频
+  const override = process.env['STARMIX_MEDIA_DIR'];
+  if (override) return path.resolve(override);
+  return app.isPackaged ? path.join(app.getPath('userData'), 'media') : path.join(app.getAppPath(), 'data', 'media');
+}
+
+export function toMediaUrl(filePath: string): string {
+  return `starmix-media://local/${filePath.split(path.sep).join('/')}`;
+}
+
+function normalizeType(value: unknown): AssetType | null {
+  if (typeof value === 'string' && (TYPES as string[]).includes(value)) return value as AssetType;
+  if (value === '角色') return 'character';
+  if (value === '道具') return 'prop';
+  if (value === '场景') return 'scene';
+  return null;
+}
+
+interface AssetRow {
+  id: string;
+  asset_type: AssetType;
+  name: string;
+  description: string;
+  origin_episode_id: string | null;
+  active_version_id: string | null;
+  version_count: number;
+  image_count: number;
+  is_locked: number | null;
+  stale: number;
+}
+
+const LIST_SQL = `
+  SELECT a.id, a.asset_type, a.name, a.description, a.origin_episode_id, a.active_version_id,
+         (SELECT COUNT(*) FROM asset_versions v WHERE v.asset_id = a.id) AS version_count,
+         (SELECT COUNT(*) FROM asset_images i
+            JOIN asset_versions v ON v.id = i.asset_version_id
+           WHERE v.asset_id = a.id) AS image_count,
+         (SELECT v.is_locked FROM asset_versions v WHERE v.id = a.active_version_id) AS is_locked,
+         EXISTS(SELECT 1 FROM v_stale_assets s WHERE s.asset_id = a.id) AS stale
+  FROM assets a
+`;
+
+function mapListRow(row: AssetRow): AssetListItem {
+  return {
+    id: row.id,
+    type: row.asset_type,
+    name: row.name,
+    description: row.description,
+    versionCount: row.version_count,
+    imageCount: row.image_count,
+    isLocked: row.is_locked === 1,
+    stale: row.stale === 1,
+    originEpisodeId: row.origin_episode_id,
+  };
+}
+
+export function listAssets(projectId: string): AssetListItem[] {
+  const rows = getDatabase()
+    .prepare(
+      `${LIST_SQL} WHERE a.project_id = ?
+       ORDER BY CASE a.asset_type WHEN 'character' THEN 0 WHEN 'scene' THEN 1 ELSE 2 END, a.name`,
+    )
+    .all(projectId) as AssetRow[];
+  return rows.map(mapListRow);
+}
+
+export function getAssetDetail(assetId: string): AssetDetail | null {
+  const db = getDatabase();
+  const row = db.prepare(`${LIST_SQL} WHERE a.id = ?`).get(assetId) as AssetRow | undefined;
+  if (!row) return null;
+
+  const meta = db
+    .prepare('SELECT source_quote, prompt_version, updated_at FROM assets WHERE id = ?')
+    .get(assetId) as { source_quote: string | null; prompt_version: string | null; updated_at: number };
+
+  const versions = db
+    .prepare(
+      `SELECT v.id, v.label, v.seq, v.description, v.gen_prompt, v.content_hash, v.is_locked, v.prompt_version,
+              (SELECT COUNT(*) FROM asset_images i WHERE i.asset_version_id = v.id) AS image_count,
+              (SELECT COUNT(*) FROM v_stale_images s WHERE s.asset_version_id = v.id) AS stale_images
+       FROM asset_versions v WHERE v.asset_id = ? ORDER BY v.seq`,
+    )
+    .all(assetId) as Array<{
+    id: string;
+    label: string;
+    seq: number;
+    description: string;
+    gen_prompt: string | null;
+    content_hash: string;
+    is_locked: number;
+    prompt_version: string | null;
+    image_count: number;
+    stale_images: number;
+  }>;
+
+  const images = db
+    .prepare(
+      `SELECT i.id, i.asset_version_id, i.role, i.file_path, i.is_primary, i.created_at
+       FROM asset_images i
+       JOIN asset_versions v ON v.id = i.asset_version_id
+       WHERE v.asset_id = ?
+       ORDER BY i.is_primary DESC, i.created_at`,
+    )
+    .all(assetId) as Array<{
+    id: string;
+    asset_version_id: string;
+    role: string;
+    file_path: string;
+    is_primary: number;
+    created_at: number;
+  }>;
+
+  return {
+    ...mapListRow(row),
+    sourceQuote: meta.source_quote,
+    promptVersion: meta.prompt_version,
+    activeVersionId: row.active_version_id,
+    updatedAt: meta.updated_at,
+    versions: versions.map<AssetVersionView>((version) => ({
+      id: version.id,
+      label: version.label,
+      seq: version.seq,
+      description: version.description,
+      genPrompt: version.gen_prompt,
+      contentHash: version.content_hash,
+      isLocked: version.is_locked === 1,
+      promptVersion: version.prompt_version,
+      imageCount: version.image_count,
+      staleImages: version.stale_images,
+    })),
+    images: images.map<AssetImageView>((image) => ({
+      id: image.id,
+      versionId: image.asset_version_id,
+      role: image.role,
+      url: toMediaUrl(image.file_path),
+      filePath: image.file_path,
+      isPrimary: image.is_primary === 1,
+      createdAt: image.created_at,
+    })),
+  };
+}
+
+interface CreateAssetInput {
+  projectId: string;
+  episodeId: string;
+  type: AssetType;
+  name: string;
+  description: string;
+  sourceQuote?: string | null;
+  genPrompt?: string | null;
+  promptVersion?: string | null;
+  sourceScriptHash?: string | null;
+}
+
+function insertAsset(input: CreateAssetInput): string {
+  const db = getDatabase();
+  const now = Date.now();
+  const assetId = `ast_${randomUUID()}`;
+  const versionId = `av_${randomUUID()}`;
+  const hash = assetVersionHash({ description: input.description, gen_prompt: input.genPrompt ?? null });
+
+  db.prepare(
+    `INSERT INTO assets (id, project_id, origin_episode_id, asset_type, name, canonical_key, description,
+                         source_quote, active_version_id, source_script_hash, prompt_version, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    assetId,
+    input.projectId,
+    input.episodeId,
+    input.type,
+    input.name,
+    canonicalKey(input.name),
+    input.description,
+    input.sourceQuote ?? null,
+    // 先留空：active_version_id 有触发器校验归属，此时造型还没插入
+    null,
+    input.sourceScriptHash ?? null,
+    input.promptVersion ?? null,
+    now,
+    now,
+  );
+
+  db.prepare(
+    `INSERT INTO asset_versions (id, asset_id, label, seq, description, gen_prompt, content_hash,
+                                 is_locked, locked_at, prompt_version, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(versionId, assetId, '常态', 1, input.description, input.genPrompt ?? null, hash, 0, null, input.promptVersion ?? null, now, now);
+
+  db.prepare('UPDATE assets SET active_version_id = ? WHERE id = ?').run(versionId, assetId);
+
+  return assetId;
+}
+
+export function createAsset(input: {
+  projectId: string;
+  episodeId: string;
+  type: AssetType;
+  name: string;
+  description: string;
+}): string {
+  const name = input.name.trim();
+  const description = input.description.trim();
+  if (!name) throw new Error('资产名称不能为空');
+  if (!TYPES.includes(input.type)) throw new Error('资产类型不合法');
+  if (!description) throw new Error('资产描述不能为空');
+
+  const episode = getDatabase()
+    .prepare('SELECT script_hash FROM episodes WHERE id = ?')
+    .get(input.episodeId) as { script_hash: string | null } | undefined;
+
+  try {
+    return insertAsset({
+      ...input,
+      name,
+      description,
+      sourceQuote: null,
+      genPrompt: null,
+      promptVersion: null,
+      sourceScriptHash: episode?.script_hash ?? null,
+    });
+  } catch (error) {
+    if (String(error).includes('UNIQUE')) throw new Error(`已经有同名${input.type === 'character' ? '角色' : '资产'}「${name}」`);
+    throw error;
+  }
+}
+
+export function renameAsset(assetId: string, name: string): void {
+  const trimmed = name.trim();
+  if (!trimmed) throw new Error('资产名称不能为空');
+  try {
+    getDatabase()
+      .prepare('UPDATE assets SET name = ?, canonical_key = ?, updated_at = ? WHERE id = ?')
+      .run(trimmed, canonicalKey(trimmed), Date.now(), assetId);
+  } catch (error) {
+    if (String(error).includes('UNIQUE')) throw new Error(`已经有同名资产「${trimmed}」`);
+    throw error;
+  }
+}
+
+export function deleteAsset(assetId: string): void {
+  const db = getDatabase();
+  const images = db
+    .prepare(
+      `SELECT i.file_path FROM asset_images i JOIN asset_versions v ON v.id = i.asset_version_id WHERE v.asset_id = ?`,
+    )
+    .all(assetId) as Array<{ file_path: string }>;
+
+  try {
+    db.prepare('DELETE FROM assets WHERE id = ?').run(assetId);
+  } catch (error) {
+    if (String(error).includes('FOREIGN KEY')) {
+      throw new Error('这个资产已经被分镜引用，先在分镜里解绑再删');
+    }
+    throw error;
+  }
+
+  for (const image of images) {
+    void rm(path.join(mediaRoot(), image.file_path), { force: true });
+  }
+}
+
+export function createAssetVersion(assetId: string, label: string): string {
+  const db = getDatabase();
+  const asset = db.prepare('SELECT id FROM assets WHERE id = ?').get(assetId) as { id: string } | undefined;
+  if (!asset) throw new Error('资产不存在');
+
+  const base = db
+    .prepare(
+      `SELECT COALESCE(MAX(seq), 0) AS seq FROM asset_versions WHERE asset_id = ?`,
+    )
+    .get(assetId) as { seq: number };
+  const active = db
+    .prepare(
+      `SELECT description, gen_prompt FROM asset_versions
+       WHERE asset_id = ? ORDER BY (id = (SELECT active_version_id FROM assets WHERE id = ?)) DESC, seq LIMIT 1`,
+    )
+    .get(assetId, assetId) as { description: string; gen_prompt: string | null } | undefined;
+
+  const versionId = `av_${randomUUID()}`;
+  const seq = Number(base.seq) + 1;
+  const description = active?.description ?? '';
+  const genPrompt = active?.gen_prompt ?? null;
+  const now = Date.now();
+
+  db.prepare(
+    `INSERT INTO asset_versions (id, asset_id, label, seq, description, gen_prompt, content_hash,
+                                 is_locked, locked_at, prompt_version, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL, NULL, ?, ?)`,
+  ).run(
+    versionId,
+    assetId,
+    label.trim() || `造型 ${seq}`,
+    seq,
+    description,
+    genPrompt,
+    assetVersionHash({ description, gen_prompt: genPrompt }),
+    now,
+    now,
+  );
+
+  return versionId;
+}
+
+export function updateAssetVersion(
+  versionId: string,
+  input: { label?: string; description?: string; genPrompt?: string | null; isLocked?: boolean },
+): void {
+  const db = getDatabase();
+  const row = db
+    .prepare('SELECT asset_id, label, description, gen_prompt, is_locked, locked_at FROM asset_versions WHERE id = ?')
+    .get(versionId) as
+    | {
+        asset_id: string;
+        label: string;
+        description: string;
+        gen_prompt: string | null;
+        is_locked: number;
+        locked_at: number | null;
+      }
+    | undefined;
+  if (!row) throw new Error('这个造型不存在');
+
+  const label = (input.label ?? row.label).trim();
+  if (!label) throw new Error('造型名称不能为空');
+  const description = (input.description ?? row.description).trim();
+  if (!description) throw new Error('描述不能为空');
+  const genPrompt = input.genPrompt === undefined ? row.gen_prompt : input.genPrompt;
+  const isLocked = input.isLocked ?? row.is_locked === 1;
+  const now = Date.now();
+
+  db.prepare(
+    `UPDATE asset_versions
+        SET label = ?, description = ?, gen_prompt = ?, content_hash = ?, is_locked = ?, locked_at = ?, updated_at = ?
+      WHERE id = ?`,
+  ).run(
+    label,
+    description,
+    genPrompt,
+    assetVersionHash({ description, gen_prompt: genPrompt }),
+    isLocked ? 1 : 0,
+    isLocked ? (row.locked_at ?? now) : null,
+    now,
+    versionId,
+  );
+
+  db.prepare('UPDATE assets SET updated_at = ? WHERE id = ?').run(now, row.asset_id);
+}
+
+export function deleteAssetVersion(versionId: string): void {
+  const db = getDatabase();
+  const row = db.prepare('SELECT asset_id FROM asset_versions WHERE id = ?').get(versionId) as
+    | { asset_id: string }
+    | undefined;
+  if (!row) return;
+
+  const count = db.prepare('SELECT COUNT(*) AS n FROM asset_versions WHERE asset_id = ?').get(row.asset_id) as { n: number };
+  if (count.n <= 1) throw new Error('至少要留一个造型');
+
+  const images = db
+    .prepare('SELECT file_path FROM asset_images WHERE asset_version_id = ?')
+    .all(versionId) as Array<{ file_path: string }>;
+
+  try {
+    db.prepare('DELETE FROM asset_versions WHERE id = ?').run(versionId);
+  } catch (error) {
+    if (String(error).includes('FOREIGN KEY')) throw new Error('这个造型已经被分镜引用，先在分镜里解绑');
+    throw error;
+  }
+
+  for (const image of images) {
+    void rm(path.join(mediaRoot(), image.file_path), { force: true });
+  }
+}
+
+export function setActiveAssetVersion(assetId: string, versionId: string): void {
+  getDatabase()
+    .prepare('UPDATE assets SET active_version_id = ?, updated_at = ? WHERE id = ?')
+    .run(versionId, Date.now(), assetId);
+}
+
+export async function addAssetImages(versionId: string): Promise<number> {
+  const db = getDatabase();
+  const version = db
+    .prepare(
+      `SELECT v.id, v.asset_id, v.content_hash FROM asset_versions v WHERE v.id = ?`,
+    )
+    .get(versionId) as { id: string; asset_id: string; content_hash: string } | undefined;
+  if (!version) throw new Error('这个造型不存在');
+
+  const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+  const picked = await dialog.showOpenDialog(parent, {
+    title: '选择参考图',
+    filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
+    properties: ['openFile', 'multiSelections'],
+  });
+  if (picked.canceled || picked.filePaths.length === 0) return 0;
+
+  const dir = path.join(mediaRoot(), 'assets', version.asset_id);
+  await mkdir(dir, { recursive: true });
+
+  const hasPrimary = (
+    db.prepare('SELECT COUNT(*) AS n FROM asset_images WHERE asset_version_id = ? AND is_primary = 1').get(versionId) as {
+      n: number;
+    }
+  ).n;
+
+  let added = 0;
+  for (const [index, source] of picked.filePaths.entries()) {
+    const ext = path.extname(source).toLowerCase() || '.png';
+    const fileName = `${randomUUID()}${ext}`;
+    const absolute = path.join(dir, fileName);
+    await copyFile(source, absolute);
+
+    const relative = path.join('assets', version.asset_id, fileName).split(path.sep).join('/');
+    db.prepare(
+      `INSERT INTO asset_images (id, asset_version_id, role, file_path, source, is_primary,
+                                 version_content_hash, job_id, created_at)
+       VALUES (?, ?, 'other', ?, 'uploaded', ?, ?, NULL, ?)`,
+    ).run(
+      `img_${randomUUID()}`,
+      versionId,
+      relative,
+      hasPrimary === 0 && index === 0 ? 1 : 0,
+      version.content_hash,
+      Date.now(),
+    );
+    added += 1;
+  }
+  return added;
+}
+
+export function removeAssetImage(imageId: string): void {
+  const db = getDatabase();
+  const row = db.prepare('SELECT file_path FROM asset_images WHERE id = ?').get(imageId) as
+    | { file_path: string }
+    | undefined;
+  if (!row) return;
+  db.prepare('DELETE FROM asset_images WHERE id = ?').run(imageId);
+  void rm(path.join(mediaRoot(), row.file_path), { force: true });
+}
+
+export function setPrimaryAssetImage(imageId: string): void {
+  const db = getDatabase();
+  const row = db.prepare('SELECT asset_version_id FROM asset_images WHERE id = ?').get(imageId) as
+    | { asset_version_id: string }
+    | undefined;
+  if (!row) return;
+  db.prepare('UPDATE asset_images SET is_primary = 0 WHERE asset_version_id = ?').run(row.asset_version_id);
+  db.prepare('UPDATE asset_images SET is_primary = 1 WHERE id = ?').run(imageId);
+}
+
+/** 把模型返回的 JSON 落库。与网络调用分开，便于用固定样本测试解析与去重。 */
+export function applyExtraction(episodeId: string, payload: unknown, promptVersion: string): ExtractionResult {
+  const db = getDatabase();
+  const episode = db
+    .prepare('SELECT id, project_id, script_hash FROM episodes WHERE id = ?')
+    .get(episodeId) as { id: string; project_id: string; script_hash: string | null } | undefined;
+  if (!episode) throw new Error('这一集不存在');
+
+  const list = (payload as { assets?: unknown })?.assets;
+  if (!Array.isArray(list)) throw new Error('模型返回里没有 assets 数组');
+
+  const skipped: Array<{ name: string; reason: string }> = [];
+  let created = 0;
+
+  const run = db.transaction(() => {
+    const seen = new Set<string>();
+    for (const raw of list) {
+      const item = raw as Record<string, unknown>;
+      const name = String(item?.name ?? '').trim();
+      const description = String(item?.description ?? '').trim();
+      const type = normalizeType(item?.type);
+
+      if (!type) {
+        skipped.push({ name: name || '未命名', reason: '类型不是 character / prop / scene' });
+        continue;
+      }
+      if (!name || name.length > 40) {
+        skipped.push({ name: name || '未命名', reason: '名称缺失或过长' });
+        continue;
+      }
+      if (description.length < 8) {
+        skipped.push({ name, reason: '描述太短，无法作为出图依据' });
+        continue;
+      }
+
+      const key = canonicalKey(name);
+      if (seen.has(`${type}:${key}`)) {
+        skipped.push({ name, reason: '模型重复输出了同一个资产' });
+        continue;
+      }
+      seen.add(`${type}:${key}`);
+
+      const exists = db
+        .prepare('SELECT id FROM assets WHERE project_id = ? AND asset_type = ? AND canonical_key = ?')
+        .get(episode.project_id, type, key) as { id: string } | undefined;
+      if (exists) {
+        skipped.push({ name, reason: '项目里已有同名资产' });
+        continue;
+      }
+
+      insertAsset({
+        projectId: episode.project_id,
+        episodeId,
+        type,
+        name,
+        description,
+        sourceQuote: typeof item?.sourceQuote === 'string' ? item.sourceQuote.slice(0, 200) : null,
+        genPrompt: typeof item?.genPrompt === 'string' ? item.genPrompt.trim() : null,
+        promptVersion,
+        sourceScriptHash: episode.script_hash,
+      });
+      created += 1;
+    }
+  });
+
+  run();
+  return { created, skipped, promptVersion };
+}
+
+export async function extractAssets(episodeId: string): Promise<ExtractionResult> {
+  const db = getDatabase();
+  const episode = db
+    .prepare('SELECT id, project_id, title, script_text FROM episodes WHERE id = ?')
+    .get(episodeId) as { id: string; project_id: string; title: string; script_text: string } | undefined;
+  if (!episode) throw new Error('这一集不存在');
+  if (!episode.script_text.trim()) throw new Error('这一集还没有剧本，先导入或编写剧本');
+
+  const prompt = loadPrompt('asset-extract');
+  const existing = db
+    .prepare(
+      `SELECT name, asset_type FROM assets WHERE project_id = ?
+       ORDER BY CASE asset_type WHEN 'character' THEN 0 WHEN 'scene' THEN 1 ELSE 2 END, name`,
+    )
+    .all(episode.project_id) as Array<{ name: string; asset_type: AssetType }>;
+
+  const existingText =
+    existing.length === 0
+      ? '（还没有任何资产）'
+      : existing.map((item) => `- ${item.name}（${item.asset_type === 'character' ? '角色' : item.asset_type === 'prop' ? '道具' : '场景'}）`).join('\n');
+
+  const user = renderPrompt(prompt.text, { existing: existingText, script: episode.script_text });
+
+  const payload = await chatJson({
+    task: 'asset-extract',
+    system: '你是短剧资产抽取器。只输出 JSON 对象，不要解释。',
+    user,
+  });
+
+  return applyExtraction(episodeId, payload, prompt.version);
+}

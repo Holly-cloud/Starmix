@@ -1,0 +1,37 @@
+{
+  "name": "starmix",
+  "version": "0.1.0",
+  "private": true,
+  "description": "织星 Starmix · AI 短剧生产工作台",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "node scripts/launch.mjs dev",
+    "build": "npm run typecheck && electron-vite build",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "start": "node scripts/launch.mjs preview",
+    "db:migrate": "node --experimental-sqlite db/migrate.mjs",
+    "db:seed": "node --experimental-sqlite db/seed.mjs",
+    "db:verify": "node --experimental-sqlite db/verify.mjs",
+    "test": "npm run test:novel && npm run test:split && npm run test:video && npm run test:modes && npm run db:verify",
+    "test:novel": "node scripts/test-novel.mjs",
+    "test:split": "node scripts/test-split.mjs",
+    "test:video": "node scripts/test-video.mjs",
+    "test:modes": "node scripts/test-modes.mjs"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.0.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^24.10.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.1.0",
+    "electron": "^45.2.1",
+    "electron-vite": "^6.0.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.3.5"
+  }
+}
