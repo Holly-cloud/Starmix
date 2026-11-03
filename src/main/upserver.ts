@@ -42,19 +42,22 @@ export function lanUrls(port: number): string[] {
 }
 
 /** 目录与端口都合规但还没起服务时的状态：界面照样能显示目录里有什么 */
-export function idleState(port: number, dir: string | null): UpdateLanState {
+export function idleState(port: number, dir: string | null, host = ''): UpdateLanState {
   const files = publishableFiles(dir);
   return {
+    host,
     port,
     dir,
     running: false,
     urls: lanUrls(port),
     files,
-    problem: problemOf(dir, files, port),
+    problem: problemOf(dir, files, port, host),
   };
 }
 
-function problemOf(dir: string | null, files: string[], port: number): string | null {
+function problemOf(dir: string | null, files: string[], port: number, host = ''): string | null {
+  // 纯客户端：目录与网卡都跟它无关，唯一要检查的是地址填得对不对
+  if (host) return null;
   if (!dir) return '还没选发布目录';
   if (!existsSync(dir)) return `发布目录不存在：${dir}`;
   if (!files.includes('latest.yml')) return '这个目录里没有 latest.yml，别的设备检查更新会 404';
@@ -70,12 +73,13 @@ export function updateServerState(): UpdateLanState | null {
   if (!server || !serving) return null;
   const files = publishableFiles(serving.dir);
   return {
+    host: '',
     port: serving.port,
     dir: serving.dir,
     running: true,
     urls: lanUrls(serving.port),
     files,
-    problem: problemOf(serving.dir, files, serving.port),
+    problem: problemOf(serving.dir, files, serving.port, ''),
   };
 }
 

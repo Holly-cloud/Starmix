@@ -32,6 +32,7 @@ const MODE_TEXT: Record<UpdateMode, string> = {
 export function UpdatePane(): JSX.Element {
   const [state, setState] = useState<UpdateState | null>(null);
   const [mode, setMode] = useState<UpdateMode>('off');
+  const [host, setHost] = useState('');
   const [port, setPort] = useState('8730');
   const [dir, setDir] = useState<string | null>(null);
   const [owner, setOwner] = useState('');
@@ -48,6 +49,7 @@ export function UpdatePane(): JSX.Element {
   const adopt = useCallback((next: UpdateState) => {
     setState(next);
     setMode(next.mode);
+    setHost(next.lan.host);
     setPort(String(next.lan.port));
     setDir(next.lan.dir);
     setOwner(next.github.owner);
@@ -84,6 +86,7 @@ export function UpdatePane(): JSX.Element {
       const next = await window.starmix.updateSaveSettings({
         mode,
         autoDownload,
+        lanHost: host,
         lanPort: Number(port),
         lanDir: dir,
         githubOwner: owner,
@@ -206,7 +209,17 @@ export function UpdatePane(): JSX.Element {
       {mode === 'lan' && (
         <>
           <div className="formrow">
-            <span>监听端口</span>
+            <span>服务器地址</span>
+            <input
+              type="text"
+              value={host}
+              placeholder="留空 = 本机当服务器"
+              onChange={(event) => setHost(event.target.value)}
+            />
+          </div>
+
+          <div className="formrow">
+            <span>{host ? '服务器端口' : '监听端口'}</span>
             <input
               type="number"
               min={1024}
@@ -216,42 +229,56 @@ export function UpdatePane(): JSX.Element {
             />
           </div>
 
-          <div className="formrow">
-            <span>发布目录</span>
-            <div className="formrow__row">
-              <input type="text" readOnly value={dir ?? ''} placeholder="还没选" />
-              <button type="button" className="btn" onClick={() => void pickDir()}>
-                选择目录
-              </button>
+          {!host && (
+            <div className="formrow">
+              <span>发布目录</span>
+              <div className="formrow__row">
+                <input type="text" readOnly value={dir ?? ''} placeholder="还没选" />
+                <button type="button" className="btn" onClick={() => void pickDir()}>
+                  选择目录
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
-          <div className={`lanstate${state.lan.running ? ' lanstate--on' : ''}`}>
-            <span className="lanstate__dot" />
-            <span>{state.lan.running ? `服务运行中 · 端口 ${state.lan.port}` : '服务未启动'}</span>
-            {state.lan.running && state.lan.urls.length > 0 && (
+          {host ? (
+            <div className="lanstate">
+              <span className="lanstate__dot" />
+              <span>从 {host} 更新</span>
               <span className="lanstate__urls">
-                其他设备填：
-                {state.lan.urls.map((url) => (
-                  <code key={url}>{url}</code>
-                ))}
+                <code>{`http://${host}:${state.lan.port}/`}</code>
               </span>
-            )}
-          </div>
+            </div>
+          ) : (
+            <div className={`lanstate${state.lan.running ? ' lanstate--on' : ''}`}>
+              <span className="lanstate__dot" />
+              <span>{state.lan.running ? `服务运行中 · 端口 ${state.lan.port}` : '服务未启动'}</span>
+              {state.lan.running && state.lan.urls.length > 0 && (
+                <span className="lanstate__urls">
+                  其他设备填：
+                  {state.lan.urls.map((url) => (
+                    <code key={url}>{url}</code>
+                  ))}
+                </span>
+              )}
+            </div>
+          )}
 
           {state.lan.problem && <div className="alert alert--warn">{state.lan.problem}</div>}
 
-          <div className="lanfiles">
-            {state.lan.files.length === 0 ? (
-              <span>目录里还没有可发布的文件</span>
-            ) : (
-              state.lan.files.map((name) => (
-                <span key={name} className="lanfiles__item">
-                  {name}
-                </span>
-              ))
-            )}
-          </div>
+          {!host && (
+            <div className="lanfiles">
+              {state.lan.files.length === 0 ? (
+                <span>目录里还没有可发布的文件</span>
+              ) : (
+                state.lan.files.map((name) => (
+                  <span key={name} className="lanfiles__item">
+                    {name}
+                  </span>
+                ))
+              )}
+            </div>
+          )}
         </>
       )}
 

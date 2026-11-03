@@ -1425,6 +1425,7 @@ export async function runUpdateQa(window: BrowserWindow): Promise<void> {
   saveUpdateSettings({
     mode: 'lan',
     autoDownload: false,
+    lanHost: '',
     lanPort: port,
     lanDir: dir,
     githubOwner: '',
@@ -1482,6 +1483,44 @@ export async function runUpdateQa(window: BrowserWindow): Promise<void> {
     ).includes(app.getVersion())}`,
   );
   await snapshot('qa-update-pane.png');
+
+  // 换成「只当客户端」：填了服务器地址就应当停掉本机服务、地址指向对方。
+  // 这里直接走主进程写配置再重挂面板——模拟键盘输入在自检里不稳定，
+  // 真正要验证的是「客户端模式下服务会停、界面显示对方地址」。
+  saveUpdateSettings({
+    mode: 'lan',
+    autoDownload: false,
+    lanHost: '10.1.2.3',
+    lanPort: port,
+    lanDir: dir,
+    githubOwner: '',
+    githubRepo: '',
+  });
+  const client = await reloadUpdater();
+  await clickByText(window, '提示词');
+  await delay(250);
+  await clickByText(window, '更新');
+  await delay(400);
+  const asClient = await waitFor(
+    window,
+    `Boolean([...document.querySelectorAll('.lanstate')].find((el) => (el.textContent || '').includes('从 10.1.2.3 更新')))`,
+    8000,
+  );
+  console.log(`[qa] 客户端模式 = ${asClient}，本机服务已停 = ${!client.lan.running}，host = ${client.lan.host}`);
+  await snapshot('qa-update-client.png');
+
+  // 复位成「本机当服务器」：后面的检查更新还要靠它
+  saveUpdateSettings({
+    mode: 'lan',
+    autoDownload: false,
+    lanHost: '',
+    lanPort: port,
+    lanDir: dir,
+    githubOwner: '',
+    githubRepo: '',
+  });
+  const restored = await reloadUpdater();
+  console.log('[qa] 复位成服务器 =', restored.lan.running);
 
   // 互联网线路：只验证「地址由仓库推导」与「没填就存不进去」，不发真实请求。
   // 放在打包判断之前，开发模式也能覆盖这段纯界面逻辑。

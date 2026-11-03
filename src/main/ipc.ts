@@ -476,6 +476,7 @@ export function registerIpcHandlers(): void {
     saveUpdateSettings({
       mode: (payload.mode === 'lan' || payload.mode === 'github' ? payload.mode : 'off') as UpdateMode,
       autoDownload: payload.autoDownload === true,
+      lanHost: typeof payload.lanHost === 'string' ? payload.lanHost : '',
       lanPort: Number(payload.lanPort),
       lanDir: typeof payload.lanDir === 'string' && payload.lanDir ? payload.lanDir : null,
       githubOwner: typeof payload.githubOwner === 'string' ? payload.githubOwner : '',

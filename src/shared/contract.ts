@@ -638,6 +638,8 @@ export type UpdatePhase = 'idle' | 'checking' | 'latest' | 'available' | 'downlo
 export type UpdateMode = 'off' | 'lan' | 'github';
 
 export interface UpdateLanState {
+  /** 空 = 本机当服务器；非空 = 只当客户端，连这台机器 */
+  host: string;
   port: number;
   /** 发布目录：放 latest.yml 与安装包的地方 */
   dir: string | null;
@@ -669,6 +671,8 @@ export interface UpdateState {
 export interface UpdateSettingsInput {
   mode: UpdateMode;
   autoDownload: boolean;
+  /** 空 = 本机当服务器 */
+  lanHost: string;
   lanPort: number;
   /** null = 还没选发布目录 */
   lanDir: string | null;

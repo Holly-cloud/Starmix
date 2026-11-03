@@ -36,7 +36,7 @@ const state: UpdateState = {
   percent: 0,
   message: null,
   autoDownload: false,
-  lan: idleState(DEFAULT_LAN_PORT, null),
+  lan: idleState(DEFAULT_LAN_PORT, null, ''),
   github: { owner: '', repo: '' },
 };
 
@@ -82,7 +82,11 @@ function humanize(message: string): string {
  * GitHub 用 releases/latest/download：这个路径永远指向最新一次正式发布。
  */
 export function resolveSourceUrl(updates: UpdateSettings): string | null {
-  if (updates.mode === 'lan') return `http://127.0.0.1:${updates.lan.port}/`;
+  if (updates.mode === 'lan') {
+    // host 为空 = 本机就是服务器，走回环；填了地址 = 连别人的机器
+    const host = updates.lan.host || '127.0.0.1';
+    return `http://${host}:${updates.lan.port}/`;
+  }
   if (updates.mode === 'github' && updates.github.owner && updates.github.repo) {
     return `https://github.com/${updates.github.owner}/${updates.github.repo}/releases/latest/download/`;
   }
@@ -93,7 +97,7 @@ function currentLan(): UpdateLanState {
   const running = updateServerState();
   if (running) return running;
   const config = loadConfig();
-  return idleState(config.updates.lan.port, config.updates.lan.dir);
+  return idleState(config.updates.lan.port, config.updates.lan.dir, config.updates.lan.host);
 }
 
 /**
@@ -108,19 +112,21 @@ async function applyMode(): Promise<void> {
   state.autoDownload = updates.autoDownload;
   state.github = { ...updates.github };
 
-  if (updates.mode === 'lan' && updates.lan.dir) {
+  // 填了服务器地址 = 只当客户端，不在本机起服务（端口是别人的端口）
+  const asServer = updates.mode === 'lan' && !updates.lan.host && Boolean(updates.lan.dir);
+  if (asServer) {
     try {
-      state.lan = await startUpdateServer(updates.lan.port, updates.lan.dir);
+      state.lan = await startUpdateServer(updates.lan.port, updates.lan.dir as string);
     } catch (error) {
       // 起不来不是致命错误：状态里带一句原因，界面照常能用
       state.lan = {
-        ...idleState(updates.lan.port, updates.lan.dir),
+        ...idleState(updates.lan.port, updates.lan.dir, ''),
         problem: error instanceof Error ? error.message : String(error),
       };
     }
   } else {
     await stopUpdateServer();
-    state.lan = idleState(updates.lan.port, updates.lan.dir);
+    state.lan = idleState(updates.lan.port, updates.lan.dir, updates.lan.host);
   }
 
   state.sourceUrl = resolveSourceUrl(updates);
@@ -274,7 +280,7 @@ export async function checkForUpdate(): Promise<UpdateState> {
     emit();
     return updateState();
   }
-  if (config.updates.mode === 'lan') {
+  if (config.updates.mode === 'lan' && !config.updates.lan.host) {
     if (!state.lan.running) {
       fail(state.lan.problem ?? '局域网服务没起来，先看下面那一行的原因');
       return updateState();

@@ -50,6 +50,11 @@ export interface UpdateSettings {
   /** 找到新版本后是否直接下载：false 时只提示，由人点「下载」 */
   autoDownload: boolean;
   lan: {
+    /**
+     * 局域网服务器的地址：留空 = 本机既当服务器又当客户端（默认）。
+     * 只当客户端时填宿主机，例如 192.168.1.20——这时本机不起服务。
+     */
+    host: string;
     /** 本机监听的端口，别的设备按 http://<本机IP>:端口/ 访问 */
     port: number;
     /** 发布目录：latest.yml 与安装包放在这里；null = 还没选 */
@@ -111,7 +116,7 @@ function emptyConfig(): AppConfig {
     updates: {
       mode: 'off',
       autoDownload: false,
-      lan: { port: DEFAULT_LAN_PORT, dir: null },
+      lan: { host: '', port: DEFAULT_LAN_PORT, dir: null },
       github: { owner: '', repo: '' },
     },
   };
@@ -119,6 +124,17 @@ function emptyConfig(): AppConfig {
 
 function newProviderId(): string {
   return `prv_${randomBytes(4).toString('hex')}`;
+}
+
+/** 局域网服务器地址：只留主机名或 IP，去掉协议与端口，合法性在保存时校验 */
+function lanHostSlug(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  return value
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/.*$/, '')
+    .replace(/:\d+$/, '')
+    .slice(0, 100);
 }
 
 /** GitHub 的 owner / repo：去掉两端斜杠，限制长度；合法性在保存时校验 */
@@ -266,7 +282,7 @@ function normalize(raw: unknown): AppConfig {
 
   if (item.updates && typeof item.updates === 'object') {
     const raw = item.updates as Partial<UpdateSettings> & { url?: unknown };
-    const lan = (raw.lan ?? {}) as { port?: unknown; dir?: unknown };
+    const lan = (raw.lan ?? {}) as { host?: unknown; port?: unknown; dir?: unknown };
     const github = (raw.github ?? {}) as { owner?: unknown; repo?: unknown };
     const port = Number(lan.port);
     const dir = typeof lan.dir === 'string' && lan.dir.trim() ? path.resolve(lan.dir.trim()) : null;
@@ -277,6 +293,7 @@ function normalize(raw: unknown): AppConfig {
       mode: UPDATE_MODES.includes(raw.mode as UpdateMode) ? (raw.mode as UpdateMode) : 'off',
       autoDownload: raw.autoDownload === true,
       lan: {
+        host: lanHostSlug(lan.host),
         port: Number.isInteger(port) && port >= 1024 && port <= 65535 ? port : DEFAULT_LAN_PORT,
         dir,
       },
@@ -471,9 +488,13 @@ export function saveUpdateSettings(input: UpdateSettingsInput): ConfigView {
     throw new Error('端口要填 1024–65535 之间的整数');
   }
 
+  const host = lanHostSlug(input.lanHost);
+  if (host && !/^[\w.-]+$/.test(host)) throw new Error('服务器地址只能填 IP 或主机名，不要带 http:// 或路径');
+
   const dir = typeof input.lanDir === 'string' && input.lanDir.trim() ? path.resolve(input.lanDir.trim()) : null;
   if (dir && !existsSync(dir)) throw new Error(`发布目录不存在：${dir}`);
-  if (mode === 'lan' && !dir) throw new Error('局域网线路要先选一个发布目录');
+  // 只有「本机当服务器」才需要发布目录；纯客户端只填地址
+  if (mode === 'lan' && !host && !dir) throw new Error('局域网线路要先选一个发布目录');
 
   const owner = githubSlug(input.githubOwner);
   const repo = githubSlug(input.githubRepo);
@@ -492,7 +513,7 @@ export function saveUpdateSettings(input: UpdateSettingsInput): ConfigView {
   config.updates = {
     mode,
     autoDownload: input.autoDownload === true,
-    lan: { port, dir },
+    lan: { host, port, dir },
     github: { owner, repo },
   };
   writeConfig(config);
