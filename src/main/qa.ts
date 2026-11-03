@@ -5,6 +5,7 @@
 // 用法：STARMIX_QA=import STARMIX_SHOT=out.png npx electron .
 
 import type { BrowserWindow } from 'electron';
+import { app } from 'electron';
 import { createServer } from 'node:http';
 import { getDatabase } from './db';
 import { applyExtraction, extractAssets, mediaRoot } from './assets';
@@ -1418,6 +1419,19 @@ export async function runUpdateQa(window: BrowserWindow): Promise<void> {
   const panel = await waitFor(window, `Boolean(document.querySelector('.updatepanel'))`, 8000);
   console.log(`[qa] 标签栏就绪 = ${tabsReady}，点「更新」= ${opened}，面板出现 = ${panel}`);
   await delay(300);
+
+  // 走一遍界面上的「保存地址」：验证 IPC 回来的是更新状态而不是配置对象
+  await clickByText(window, '保存地址');
+  const savedToast = await waitFor(
+    window,
+    `Boolean([...document.querySelectorAll('.toast')].find((el) => (el.textContent || '').includes('更新地址已保存')))`,
+    6000,
+  );
+  const versionShown = await window.webContents.executeJavaScript(
+    `(document.querySelector('.settings__version') || {}).textContent || ''`,
+  );
+  console.log(`[qa] 界面保存地址 = ${savedToast}，版本仍显示 = ${String(versionShown).includes(app.getVersion())}`);
+
   await snapshot('qa-update-pane.png');
 
   await clickByText(window, '检查更新');

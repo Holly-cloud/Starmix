@@ -17,7 +17,7 @@ import path from 'node:path';
 import { loadConfig } from './config';
 import { userDataRoot } from './app-paths';
 
-export type UpdatePhase = 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error' | 'unsupported';
+export type UpdatePhase = 'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'ready' | 'error' | 'unsupported';
 
 export interface UpdateState {
   phase: UpdatePhase;
@@ -152,8 +152,10 @@ export function initUpdater(): void {
   });
 
   autoUpdater.on('update-not-available', () => {
-    state.phase = 'idle';
-    state.message = '已经是最新版本';
+    // 单独一个 latest：idle 是「还没查过」，不能一进来就宣称已是最新
+    state.phase = 'latest';
+    state.nextVersion = null;
+    state.message = null;
     emit();
   });
 

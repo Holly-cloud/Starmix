@@ -472,10 +472,13 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC.updateInstall, () => quitAndInstall());
   ipcMain.handle(IPC.updateSaveSettings, (_event, input: unknown) => {
     const payload = (input ?? {}) as Record<string, unknown>;
-    return saveUpdateSettings({
+    saveUpdateSettings({
       url: typeof payload.url === 'string' ? payload.url : '',
       autoDownload: payload.autoDownload === true,
     });
+    // 界面拿这个返回值直接 setState，必须是「更新状态」而不是配置对象，
+    // 否则保存完面板上的版本号会变成 undefined。
+    return updateState();
   });
 
   ipcMain.handle(IPC.configSaveProvider, (_event, input: unknown) => {

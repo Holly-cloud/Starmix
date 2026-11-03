@@ -4,12 +4,13 @@ import type { UpdateState } from '../../../shared/contract';
 import { messageOf } from '../lib/errors';
 
 const PHASE_TEXT: Record<UpdateState['phase'], string> = {
-  idle: '已是最新版本',
+  idle: '还没检查',
   checking: '正在检查…',
+  latest: '已是最新版本',
   available: '有新版本',
   downloading: '正在下载',
   ready: '可以安装',
-  error: '检查失败',
+  error: '更新失败',
   unsupported: '开发模式',
 };
 

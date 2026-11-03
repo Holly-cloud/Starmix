@@ -626,7 +626,7 @@ export interface SplitJobDetail {
 }
 
 /** 更新状态机：界面只认这几种相，不关心底层是哪个 updater */
-export type UpdatePhase = 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error' | 'unsupported';
+export type UpdatePhase = 'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'ready' | 'error' | 'unsupported';
 
 export interface UpdateState {
   phase: UpdatePhase;
