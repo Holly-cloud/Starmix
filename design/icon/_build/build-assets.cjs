@@ -6,7 +6,7 @@
  * 缩放在 16/24 这种尺寸会把 1 像素的线糊成半透明灰边，看不出真实效果。
  * 这里按目标尺寸重新矢量化，小尺寸长什么样就是什么样。
  */
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, nativeImage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -76,7 +76,38 @@ async function render(win, size, options) {
   return image.toPNG();
 }
 
-/** 组一个多尺寸 ICO：每个条目直接塞 PNG（Vista 以后都认） */
+/**
+ * 一张图 -> ICO 里的一条 DIB（BMP + AND 掩码）。
+ * 不能用「PNG 塞进 ICO」的写法：Windows 显示没问题，但 rcedit
+ * （electron-builder 写 exe 图标用的就是它）只认 DIB，遇到 PNG 会静默跳过，
+ * 结果是版本信息写进去了、图标却没变，很难查。
+ */
+function dibEntry(pngBuffer, size) {
+  const image = nativeImage.createFromBuffer(pngBuffer);
+  const { width, height } = image.getSize();
+  if (width !== size || height !== size) throw new Error(`尺寸不符：期望 ${size}，实际 ${width}x${height}`);
+  const bgra = image.toBitmap();
+
+  const header = Buffer.alloc(40);
+  header.writeUInt32LE(40, 0);
+  header.writeInt32LE(size, 4);
+  header.writeInt32LE(size * 2, 8);
+  header.writeUInt16LE(1, 12);
+  header.writeUInt16LE(32, 14);
+  header.writeUInt32LE(0, 16);
+  header.writeUInt32LE(size * size * 4, 20);
+
+  const pixels = Buffer.alloc(size * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    bgra.copy(pixels, y * size * 4, (size - 1 - y) * size * 4, (size - y) * size * 4);
+  }
+
+  const maskRow = Math.ceil(size / 32) * 4;
+  const mask = Buffer.alloc(maskRow * size);
+
+  return { size, data: Buffer.concat([header, pixels, mask]) };
+}
+
 function buildIco(entries) {
   const header = Buffer.alloc(6);
   header.writeUInt16LE(0, 0);
@@ -93,12 +124,12 @@ function buildIco(entries) {
     dir.writeUInt8(0, at + 3);
     dir.writeUInt16LE(1, at + 4);
     dir.writeUInt16LE(32, at + 6);
-    dir.writeUInt32LE(entry.png.length, at + 8);
+    dir.writeUInt32LE(entry.data.length, at + 8);
     dir.writeUInt32LE(offset, at + 12);
-    offset += entry.png.length;
+    offset += entry.data.length;
   });
 
-  return Buffer.concat([header, dir, ...entries.map((e) => e.png)]);
+  return Buffer.concat([header, dir, ...entries.map((e) => e.data)]);
 }
 
 app.disableHardwareAcceleration();
@@ -120,7 +151,7 @@ app.whenReady().then(async () => {
   fs.writeFileSync(path.join(OUT, 'starmix-icon-512.png'), pngs[512]);
 
   // 多尺寸 ico：16/24/32/48/64/128/256
-  const ico = buildIco([16, 24, 32, 48, 64, 128, 256].map((size) => ({ size, png: pngs[size] })));
+  const ico = buildIco([16, 24, 32, 48, 64, 128, 256].map((size) => dibEntry(pngs[size], size)));
   fs.writeFileSync(path.join(OUT, 'starmix.ico'), ico);
   console.log(`[icon] ico ${ico.length} bytes -> ${path.join(OUT, 'starmix.ico')}`);
 

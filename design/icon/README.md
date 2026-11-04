@@ -59,7 +59,23 @@
 | `starmix-icon-1024-night.png`、`-512-night.png` | 备用配色「夜墨银」 |
 | `_build/` | 过程文件：生成脚本、草图、验收图、各尺寸散图 |
 
-## 六、怎么改
+## 六、.ico 为什么是 364KB
+
+`.ico` 里存的是**传统 DIB 条目**（BMP + 透明掩码），不是常见的「PNG 塞进 ICO」。
+Windows 两种都认，但 electron-builder 写 exe 图标用的 rcedit **只认 DIB**：给它 PNG 条目，
+它会静默跳过——版本信息照样写进去了，图标却没变，而且构建日志一句错都不报。
+
+同一个坑还有两处：
+
+- `electron-builder.yml` 里**不能**用 `signAndEditExecutable: false` 来「跳过签名」。它跳过的是
+  整个 rcedit 步骤，图标、产品名、文件版本都不会写进 exe。没有证书时 electron-builder 本来
+  就不会签名（日志里是 `no signing info identified`），所以保持默认即可。
+- 首次打包会下载 winCodeSign（5.6MB）。这份包里有 macOS 的符号链接，普通权限解压会失败
+  （`Cannot create symbolic link`），构建直接报错。解决办法是把解压好的目录放到
+  `%LOCALAPPDATA%\electron-builder\Cache\winCodeSign\winCodeSign-2.6.0`，或者以管理员身份
+  跑一次打包。
+
+## 七、怎么改
 
 1. 色值在 `_build/build-assets.cjs` 顶部的 `BG / INK / ACCENT` 三行；
 2. 几何参数在同文件的 `LINE / BIG / SMALL / A / B`；
@@ -70,11 +86,14 @@ cd design/icon/_build
 env -u ELECTRON_RUN_AS_NODE ../../../node_modules/electron/dist/electron.exe build-assets.cjs
 ```
 
-会重写 1024、512、`starmix.ico` 与 `_build/sizes/` 下的散图。
+会重写 1024、512、`starmix.ico`（DIB 七档）与 `_build/sizes/` 下的散图。
 
 > 终端里如果预设了 `ELECTRON_RUN_AS_NODE=1`，必须去掉，否则 exe 会退化成纯 Node，什么都不做。
 
-## 七、还没做的
+## 八、接进应用的方式（已完成）
 
-**没有接进应用**。`electron-builder.yml` 还没引用 `starmix.ico`，窗口与任务栏也还是 Electron
-默认图标。按当前约定，集成与发版等后续规划，本次只交付设计物本身。
+`electron-builder.yml` 的 `win.icon` 指向 `design/icon/starmix.ico`，安装包与程序 exe 共用这一个文件；
+开发态窗口图标在 `src/main/index.ts` 里按 `app.isPackaged` 取 `starmix-icon-512.png`。
+
+验证方法：打包后用 `app.getFileIcon()` 读 exe 的图标，比对是否是设计稿——
+比看任务栏截图可靠，因为任务栏有图标缓存。

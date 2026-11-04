@@ -19,6 +19,11 @@ function createWindow(): BrowserWindow {
     backgroundColor: '#FAF8F4',
     autoHideMenuBar: true,
     title: '织星 Starmix',
+    // 开发态从项目里取图标；打包后窗口图标由 exe 内嵌资源提供，
+    // 再传一个 asar 里的路径反而可能读不到。
+    ...(app.isPackaged
+      ? {}
+      : { icon: path.join(app.getAppPath(), 'design', 'icon', 'starmix-icon-512.png') }),
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,

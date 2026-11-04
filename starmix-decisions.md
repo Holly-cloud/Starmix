@@ -1417,3 +1417,38 @@ hook 在 `.git/hooks` 里，不进仓库，换台机器 clone 下来就没了；
 
 **未接进应用**：`electron-builder.yml` 没有引用 `.ico`，窗口与任务栏仍是 Electron 默认图标。
 按用户要求，集成与发版等后续规划。
+
+---
+
+## 三十、图标接进应用：三个坑（2026-11-04）
+
+`electron-builder.yml` 的 `win.icon` 指向 `design/icon/starmix.ico`；开发态窗口图标在 `src/main/index.ts`
+里按 `app.isPackaged` 取 512 PNG。打包后 exe 与安装包的图标都已核对为设计稿，版本信息也一并写入。
+
+### 坑一：`signAndEditExecutable: false` 会连图标一起跳过
+
+这个字段的名字像「只跳过签名」，实际跳过的是整个 rcedit 步骤——图标、ProductName、
+FileDescription、FileVersion 全都不会写进 exe。之前为了躲 winCodeSign 下载把它设成 false，
+结果装出来的是 Electron 默认图标。
+
+改回默认值即可：没有证书时 electron-builder 本来就不签名，日志里是
+`no signing info identified, signing is skipped`。
+
+### 坑二：ICO 必须是 DIB 条目，PNG 条目会被 rcedit 静默忽略
+
+第一版 ico 用的是「PNG 塞进 ICO」的现代写法，Windows 能显示，但 rcedit 不认：
+构建成功、退出码 0、版本信息写进去了，唯独图标没变。单独拿 rcedit 测同一个文件才确认。
+改成传统 DIB（BITMAPINFOHEADER + BGRA 像素 + AND 掩码）后立刻生效。
+
+### 坑三：winCodeSign 在这台机器上解压失败
+
+首次打包会下载 winCodeSign 2.6.0（5.6MB），包里有 macOS 的符号链接，普通权限解压报
+`Cannot create symbolic link`，重试三次后构建失败。处理办法：把已解压目录放到
+`%LOCALAPPDATA%\electron-builder\Cache\winCodeSign\winCodeSign-2.6.0`（本次就是这么做的），
+或管理员身份跑一次。换机器打包要注意这一点。
+
+### 验证方式
+
+不看任务栏截图（有图标缓存，容易误判），改用 `app.getFileIcon()` 读 exe 内嵌图标，
+再和设计稿比对。结果：`win-unpacked\织星Starmix.exe` 与 `织星Starmix-0.1.0-x64.exe`
+取出的图标字节一致，且为设计稿。打包版启动正常，数据库能打开（冒烟 10 秒无异常退出）。

@@ -49,11 +49,15 @@ win:
     - target: nsis
       arch: x64
   artifactName: ${productName}-${version}-${arch}.${ext}
-  # 没有代码签名证书：跳过签名，不去下载 winCodeSign（国内拉不到 GitHub 发行包）。
-  # 代价是用户首次安装会看到「未知发布者」的 SmartScreen 提示。
-  # 将来买了证书，在这里加 certificateSubjectName / certificateSha1 即可，
-  # 不用改其他任何地方。
-  signAndEditExecutable: false
+  # 应用图标与安装器图标都取这一个文件（内含 16–256 七档）。
+  # 相对路径按项目根解析；放在 design/icon 下，方便和源码一起版本管理。
+  icon: design/icon/starmix.ico
+  # 注意：不能用 signAndEditExecutable: false 来「跳过签名」。
+  # 它跳过的是整个 rcedit 步骤——图标、产品名、文件版本都不会写进 exe，
+  # 装出来的程序会是 Electron 默认图标。没有证书时 electron-builder 本来
+  # 也不会去签名（cscInfo 为空会直接返回），所以保持默认 true。
+  # 代价只是用户首次安装会看到「未知发布者」的 SmartScreen 提示。
+  # 将来买了证书，在这里加 certificateSubjectName / certificateSha1 即可。
   forceCodeSigning: false
 
 nsis:
