@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { overflow: hidden; }
+  body {
+    width: 2072px;
+    background: #E3DED3;
+    padding: 80px;
+    font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+    color: #2A2723;
+  }
+  .grid { display: grid; grid-template-columns: repeat(3, 600px); gap: 56px; }
+  .cell { background: #FBF8F1; border-radius: 20px; padding: 36px 36px 32px; }
+  .big { width: 528px; height: 528px; border-radius: 116px; overflow: hidden; }
+  .big svg { display: block; width: 100%; height: 100%; }
+  .sizes { display: flex; align-items: flex-end; gap: 24px; margin-top: 28px; height: 100px; }
+  .sizes svg { display: block; border-radius: 24px; }
+  .meta { margin-top: 24px; }
+  .meta .n { font-size: 26px; color: #8A8378; letter-spacing: 0.14em; }
+  .meta .name { font-size: 32px; font-weight: 600; margin-top: 6px; letter-spacing: 0.04em; }
+  .meta .desc { font-size: 25px; color: #6E675D; margin-top: 10px; line-height: 1.55; }
+</style>
+</head>
+<body>
+<div class="grid" id="grid"></div>
+<script>
+const INK = '#1A1917';
+const PAPER = '#F6F2E9';
+
+function sparkle(cx, cy, rx, ry = rx, k = 0.2) {
+  const ax = rx * k;
+  const ay = ry * k;
+  return `M ${cx} ${cy - ry}
+    C ${cx + ax} ${cy - ry * 0.4} ${cx + rx * 0.4} ${cy - ay} ${cx + rx} ${cy}
+    C ${cx + rx * 0.4} ${cy + ay} ${cx + ax} ${cy + ry * 0.4} ${cx} ${cy + ry}
+    C ${cx - ax} ${cy + ry * 0.4} ${cx - rx * 0.4} ${cy + ay} ${cx - rx} ${cy}
+    C ${cx - rx * 0.4} ${cy - ay} ${cx - ax} ${cy - ry * 0.4} ${cx} ${cy - ry} Z`;
+}
+
+const icons = [
+  {
+    n: '19', name: '斜贯',
+    desc: '线从左下角一直拉到右上角、两端跑出画面，两颗星串在这根线上',
+    svg: `<path d="M -60 1084 L 1084 -60" stroke="${INK}" stroke-width="34"/>
+      <path fill="${INK}" d="${sparkle(330, 706, 190)}"/>
+      <path fill="${INK}" d="${sparkle(716, 320, 120)}"/>`,
+  },
+  {
+    n: '20', name: '横贯 · 等大',
+    desc: '一根横线穿过整张画布，两颗一样大的星停在线上',
+    svg: `<path d="M -60 512 L 1084 512" stroke="${INK}" stroke-width="34"/>
+      <path fill="${INK}" d="${sparkle(336, 512, 176)}"/>
+      <path fill="${INK}" d="${sparkle(724, 512, 176)}"/>`,
+  },
+  {
+    n: '21', name: '弧贯',
+    desc: '线是弯的，像一根轻轻下垂的线，两颗星挂在不同高度',
+    svg: `<path d="M -60 560 Q 512 656 1084 470" fill="none" stroke="${INK}" stroke-width="30"/>
+      <path fill="${INK}" d="${sparkle(291, 590, 180)}"/>
+      <path fill="${INK}" d="${sparkle(733, 554, 116)}"/>`,
+  },
+  {
+    n: '22', name: '两股线',
+    desc: '两条线并行穿过画面，两颗星压在两条线之间',
+    svg: `<path d="M -60 1052 L 1064 -92" stroke="${INK}" stroke-width="24"/>
+      <path d="M 40 1084 L 1084 -32" stroke="${INK}" stroke-width="24"/>
+      <path fill="${INK}" d="${sparkle(360, 676, 190)}"/>
+      <path fill="${INK}" d="${sparkle(726, 310, 116)}"/>`,
+  },
+  {
+    n: '23', name: '竖贯',
+    desc: '线从上边垂到下边，两颗星一上一下串着，线不终止在任何一颗星上',
+    svg: `<path d="M 512 -60 L 512 1084" stroke="${INK}" stroke-width="34"/>
+      <path fill="${INK}" d="${sparkle(512, 300, 172)}"/>
+      <path fill="${INK}" d="${sparkle(512, 740, 116)}"/>`,
+  },
+  {
+    n: '24', name: '三星贯',
+    desc: '同一根线上串三颗星，大中小排开，有节奏',
+    svg: `<path d="M -60 512 L 1084 512" stroke="${INK}" stroke-width="32"/>
+      <path fill="${INK}" d="${sparkle(246, 512, 118)}"/>
+      <path fill="${INK}" d="${sparkle(512, 512, 172)}"/>
+      <path fill="${INK}" d="${sparkle(786, 512, 84)}"/>`,
+  },
+];
+
+const icon = (v, size) => `<svg width="${size}" height="${size}" viewBox="0 0 1024 1024" style="background:${PAPER}">
+  ${v.svg}
+</svg>`;
+
+document.getElementById('grid').innerHTML = icons.map((v) => `
+  <div class="cell">
+    <div class="big">${icon(v, 528)}</div>
+    <div class="sizes">${icon(v, 96)}${icon(v, 64)}</div>
+    <div class="meta">
+      <div class="n">${v.n}</div>
+      <div class="name">${v.name}</div>
+      <div class="desc">${v.desc}</div>
+    </div>
+  </div>
+`).join('');
+</script>
+</body>
+</html>

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { overflow: hidden; }
+  body {
+    width: 2072px;
+    background: #E3DED3;
+    padding: 80px;
+    font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+    color: #2A2723;
+  }
+  .grid { display: grid; grid-template-columns: repeat(3, 600px); gap: 56px; }
+  .cell { background: #FBF8F1; border-radius: 20px; padding: 36px 36px 32px; }
+  .big { width: 528px; height: 528px; border-radius: 116px; overflow: hidden; }
+  .big svg { display: block; width: 100%; height: 100%; }
+  .sizes { display: flex; align-items: flex-end; gap: 24px; margin-top: 28px; height: 100px; }
+  .sizes svg { display: block; border-radius: 24px; }
+  .meta { margin-top: 24px; }
+  .meta .n { font-size: 26px; color: #8A8378; letter-spacing: 0.14em; }
+  .meta .name { font-size: 32px; font-weight: 600; margin-top: 6px; letter-spacing: 0.04em; }
+  .meta .desc { font-size: 25px; color: #6E675D; margin-top: 10px; line-height: 1.55; }
+</style>
+</head>
+<body>
+<div class="grid" id="grid"></div>
+<script>
+const INK = '#1A1917';
+const PAPER = '#F6F2E9';
+
+/** 四角星；k 控制胖瘦：0.12 尖锐，0.22 圆润 */
+function sparkle(cx, cy, rx, ry = rx, k = 0.2) {
+  const ax = rx * k;
+  const ay = ry * k;
+  return `M ${cx} ${cy - ry}
+    C ${cx + ax} ${cy - ry * 0.4} ${cx + rx * 0.4} ${cy - ay} ${cx + rx} ${cy}
+    C ${cx + rx * 0.4} ${cy + ay} ${cx + ax} ${cy + ry * 0.4} ${cx} ${cy + ry}
+    C ${cx - ax} ${cy + ry * 0.4} ${cx - rx * 0.4} ${cy + ay} ${cx - rx} ${cy}
+    C ${cx - rx * 0.4} ${cy - ay} ${cx - ax} ${cy - ry * 0.4} ${cx} ${cy - ry} Z`;
+}
+
+const line = (x1, y1, x2, y2, w) =>
+  `<path d="M ${x1} ${y1} L ${x2} ${y2}" stroke="${INK}" stroke-width="${w}" stroke-linecap="round"/>`;
+
+const arc = (x1, y1, cx, cy, x2, y2, w) =>
+  `<path d="M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}" fill="none" stroke="${INK}" stroke-width="${w}" stroke-linecap="round"/>`;
+
+const icons = [
+  {
+    n: '13', name: '等大 · 粗线',
+    desc: '两颗一样大的星，中间一段粗线；没有剑柄与剑尖之分',
+    svg: `${line(300, 720, 724, 296, 52)}
+      <path fill="${INK}" d="${sparkle(300, 720, 178)}"/>
+      <path fill="${INK}" d="${sparkle(724, 296, 178)}"/>`,
+  },
+  {
+    n: '14', name: '一大一小 · 线不入星',
+    desc: '两颗星一大一小，线只搭在边上，不穿进星里',
+    svg: `${line(452, 636, 626, 424, 40)}
+      <path fill="${INK}" d="${sparkle(318, 786, 196)}"/>
+      <path fill="${INK}" d="${sparkle(742, 300, 116)}"/>`,
+  },
+  {
+    n: '15', name: '垂线',
+    desc: '线从上面的星垂下来，下面那颗星坠在线尾，微微偏一点',
+    svg: `${arc(470, 330, 486, 560, 556, 700, 42)}
+      <path fill="${INK}" d="${sparkle(470, 318, 150)}"/>
+      <path fill="${INK}" d="${sparkle(560, 730, 172)}"/>`,
+  },
+  {
+    n: '16', name: '断口',
+    desc: '两颗星之间留着一小段没接上的线头，像正要连起来',
+    svg: `${line(446, 610, 610, 442, 40)}
+      <path fill="${INK}" d="${sparkle(300, 736, 180)}"/>
+      <path fill="${INK}" d="${sparkle(756, 316, 180)}"/>`,
+  },
+  {
+    n: '17', name: '三星折线',
+    desc: '线上多一颗小星，线在它那里拐了个弯',
+    svg: `<path d="M 246 720 L 512 470 L 790 300" fill="none" stroke="${INK}" stroke-width="38"
+        stroke-linecap="round" stroke-linejoin="round"/>
+      <path fill="${INK}" d="${sparkle(238, 728, 148)}"/>
+      <path fill="${INK}" d="${sparkle(516, 464, 92)}"/>
+      <path fill="${INK}" d="${sparkle(798, 292, 124)}"/>`,
+  },
+  {
+    n: '18', name: '一线贯穿',
+    desc: '一根线横穿整张画布，两颗星串在线上，线两端跑出画面',
+    svg: `<path d="M -40 512 L 1064 512" stroke="${INK}" stroke-width="34"/>
+      <path fill="${INK}" d="${sparkle(352, 512, 176)}"/>
+      <path fill="${INK}" d="${sparkle(730, 512, 112)}"/>`,
+  },
+];
+
+const icon = (v, size) => `<svg width="${size}" height="${size}" viewBox="0 0 1024 1024" style="background:${PAPER}">
+  ${v.svg}
+</svg>`;
+
+document.getElementById('grid').innerHTML = icons.map((v) => `
+  <div class="cell">
+    <div class="big">${icon(v, 528)}</div>
+    <div class="sizes">${icon(v, 96)}${icon(v, 64)}</div>
+    <div class="meta">
+      <div class="n">${v.n}</div>
+      <div class="name">${v.name}</div>
+      <div class="desc">${v.desc}</div>
+    </div>
+  </div>
+`).join('');
+</script>
+</body>
+</html>

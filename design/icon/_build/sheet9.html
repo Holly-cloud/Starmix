@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { overflow: hidden; }
+  body { width: 1800px; background: #DCD7CB; padding: 48px; font-family: "Microsoft YaHei", sans-serif; }
+  .row { display: flex; gap: 40px; margin-bottom: 32px; }
+  .zoom { width: 520px; height: 420px; overflow: hidden; position: relative; border-radius: 10px; background: #F3EFE4; flex: none; }
+  .zoom svg { position: absolute; }
+  .cap { font-size: 26px; color: #2A2723; width: 640px; line-height: 1.6; }
+  .cap b { font-size: 30px; }
+</style>
+</head>
+<body>
+<div id="rows"></div>
+<script>
+const BG = '#F3EFE4', INK = '#1B1A18', ACCENT = '#B08542';
+const LINE = 500, BIG = 166, SMALL = 104, DX = 202, Z = 4;
+
+function sparkle(cx, cy, rx, ry = rx, k = 0.2) {
+  const ax = rx * k, ay = ry * k;
+  return `M ${cx} ${cy - ry}
+    C ${cx + ax} ${cy - ry * 0.4} ${cx + rx * 0.4} ${cy - ay} ${cx + rx} ${cy}
+    C ${cx + rx * 0.4} ${cy + ay} ${cx + ax} ${cy + ry * 0.4} ${cx} ${cy + ry}
+    C ${cx - ax} ${cy + ry * 0.4} ${cx - rx * 0.4} ${cy + ay} ${cx - rx} ${cy}
+    C ${cx - rx * 0.4} ${cy - ay} ${cx - ax} ${cy - ry * 0.4} ${cx} ${cy - ry} Z`;
+}
+
+// 只看右下那颗星与线的交点附近：原图 x 620..750, y 430..535
+const CROP = { x: 600, y: 420, w: 130, h: 105 };
+
+function art(dy) {
+  const top = LINE - dy, bottom = LINE + dy;
+  return `
+    <rect width="1024" height="1024" fill="${BG}"/>
+    <path d="M -60 ${LINE} L 1084 ${LINE}" stroke="${INK}" stroke-width="40"/>
+    <path fill="${INK}" d="${sparkle(512 - DX, top, BIG)}"/>
+    <path fill="${INK}" d="${sparkle(512 + DX, bottom, BIG)}"/>
+    <path fill="${ACCENT}" d="${sparkle(512, LINE, SMALL)}"/>`;
+}
+
+const variants = [
+  { name: '尖抵线边（tip 在线上缘 y=480）', dy: 186 },
+  { name: '尖埋入半格（tip 在带中线 y=500）', dy: 164 },
+  { name: '尖穿过线（tip 到 y=546）', dy: 120 },
+];
+
+document.getElementById('rows').innerHTML = variants.map((v) => {
+  const size = 1024 * Z;
+  const left = -CROP.x * Z;
+  const top = -CROP.y * Z;
+  return `
+  <div class="row">
+    <div class="zoom">
+      <svg width="${size}" height="${size}" viewBox="0 0 1024 1024" style="left:${left}px;top:${top}px">
+        ${art(v.dy)}
+      </svg>
+    </div>
+    <div class="cap"><b>${v.name}</b><br>放大 4 倍，取右下那颗星与横线相接的位置。</div>
+  </div>`;
+}).join('');
+</script>
+</body>
+</html>

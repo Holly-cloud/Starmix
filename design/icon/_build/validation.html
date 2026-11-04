@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { overflow: hidden; }
+  body {
+    width: 1680px;
+    background: #DCD7CB;
+    padding: 40px;
+    font-family: "Microsoft YaHei", sans-serif;
+    color: #2A2723;
+  }
+  h1 { font-size: 30px; font-weight: 600; letter-spacing: 0.04em; margin-bottom: 8px; }
+  .sub { font-size: 21px; color: #6A6359; margin-bottom: 22px; }
+  .panels { display: grid; grid-template-columns: repeat(6, 250px); gap: 20px; }
+  .panel { border-radius: 14px; overflow: hidden; }
+  .panel .art { width: 250px; height: 250px; }
+  .panel .art svg { display: block; width: 100%; height: 100%; }
+  .panel .cap { font-size: 19px; padding: 10px 2px 0; color: #4A443B; }
+  .section { margin-top: 26px; font-size: 23px; font-weight: 600; }
+  .bar {
+    margin-top: 12px; height: 88px; border-radius: 12px; background: #1C1C1C;
+    display: flex; align-items: center; gap: 14px; padding: 0 26px;
+  }
+  .bar .tile { width: 44px; height: 44px; border-radius: 10px; background: #35322E; }
+  .bar .sep { width: 1px; height: 44px; background: #3A3A3A; margin: 0 6px; }
+  .ladder { display: flex; align-items: flex-end; gap: 22px; margin-top: 14px; }
+  .ladder figure { text-align: center; }
+  .ladder svg { display: block; border-radius: 8px; }
+  .ladder figcaption { font-size: 17px; color: #6A6359; margin-top: 8px; }
+</style>
+</head>
+<body>
+<h1>织星 Starmix · 图标验收</h1>
+<div class="sub">纸墨金 ｜ 1024 基准 ｜ 两颗大星严格点对称</div>
+<div class="panels" id="panels"></div>
+
+<div class="section">任务栏实况（32px，深色任务栏）</div>
+<div class="bar" id="bar"></div>
+
+<div class="section">尺寸阶梯</div>
+<div class="ladder" id="ladder"></div>
+
+<script>
+const BG = '#F3EFE4', INK = '#1B1A18', ACCENT = '#B08542';
+const LINE = 500, BIG = 166, SMALL = 104, DX = 202;
+
+function sparkle(cx, cy, rx, ry = rx, k = 0.2) {
+  const ax = rx * k, ay = ry * k;
+  return `M ${cx} ${cy - ry}
+    C ${cx + ax} ${cy - ry * 0.4} ${cx + rx * 0.4} ${cy - ay} ${cx + rx} ${cy}
+    C ${cx + rx * 0.4} ${cy + ay} ${cx + ax} ${cy + ry * 0.4} ${cx} ${cy + ry}
+    C ${cx - ax} ${cy + ry * 0.4} ${cx - rx * 0.4} ${cy + ay} ${cx - rx} ${cy}
+    C ${cx - rx * 0.4} ${cy - ay} ${cx - ax} ${cy - ry * 0.4} ${cx} ${cy - ry} Z`;
+}
+
+const art = (bg, ink, accent, size) => `<svg width="${size}" height="${size}" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" fill="${bg}"/>
+  <path d="M -60 ${LINE} L 1084 ${LINE}" stroke="${ink}" stroke-width="40"/>
+  <path fill="${ink}" d="${sparkle(512 - DX, LINE - 164, BIG)}"/>
+  <path fill="${ink}" d="${sparkle(512 + DX, LINE + 164, BIG)}"/>
+  <path fill="${accent}" d="${sparkle(512, LINE, SMALL)}"/>
+</svg>`;
+
+/** 红绿色盲（deuteranopia）近似矩阵，用来检查点睛色是否还能区分 */
+function simDeut(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const nr = Math.round(0.625 * r + 0.375 * g);
+  const ng = Math.round(0.7 * r + 0.3 * g);
+  const nb = Math.round(0.3 * g + 0.7 * b);
+  return `rgb(${nr},${ng},${nb})`;
+}
+
+
+/** 32px 及以下换用光学尺寸版：线 56、星 178、中间改圆点 */
+function artSized(size) {
+  if (size > 32) return art(BG, INK, ACCENT, size);
+  return `<svg width="${size}" height="${size}" viewBox="0 0 1024 1024">
+    <rect width="1024" height="1024" fill="${BG}"/>
+    <path d="M -60 ${LINE} L 1084 ${LINE}" stroke="${INK}" stroke-width="56"/>
+    <path fill="${INK}" d="${sparkle(512 - DX, LINE - 164, 178)}"/>
+    <path fill="${INK}" d="${sparkle(512 + DX, LINE + 164, 178)}"/>
+    <circle cx="512" cy="${LINE}" r="124" fill="${ACCENT}"/>
+  </svg>`;
+}
+
+const lightInk = '#F3EFE4';
+const panels = [
+  { cap: '浅底 · 本色', bg: BG, ink: INK, accent: ACCENT },
+  { cap: '深底', bg: '#15191E', ink: '#E8E3D6', accent: '#C0A46A' },
+  { cap: '中性灰底', bg: '#8C8880', ink: '#151412', accent: ACCENT },
+  { cap: '单色（只有墨）', bg: BG, ink: INK, accent: INK },
+  { cap: '反白', bg: INK, ink: BG, accent: ACCENT },
+  { cap: '色觉模拟', bg: simDeut(BG), ink: simDeut(INK), accent: simDeut(ACCENT) },
+];
+
+document.getElementById('panels').innerHTML = panels.map((p) => `
+  <div class="panel">
+    <div class="art" style="background:${p.bg}">${art(p.bg, p.ink, p.accent, 250)}</div>
+    <div class="cap">${p.cap}</div>
+  </div>
+`).join('');
+
+document.getElementById('bar').innerHTML =
+  `${'<span class="tile"></span>'.repeat(2)}<span class="sep"></span>` +
+  `${artSized(44).replace('<svg', '<svg style="border-radius:10px"')}` +
+  `<span class="sep"></span>${'<span class="tile"></span>'.repeat(3)}`;
+
+document.getElementById('ladder').innerHTML = [128, 96, 64, 48, 32, 24, 16]
+  .map((s) => `<figure>${artSized(s)}<figcaption>${s}</figcaption></figure>`)
+  .join('');
+</script>
+</body>
+</html>

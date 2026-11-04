@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+  /* 整张对比表按 2 倍尺寸出图，不依赖 DPI 缩放 */
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { overflow: hidden; }
+  body {
+    width: 2072px;
+    background: #E3DED3;
+    padding: 80px;
+    font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+    color: #2A2723;
+  }
+  .grid { display: grid; grid-template-columns: repeat(3, 600px); gap: 56px; }
+  .cell { background: #FBF8F1; border-radius: 20px; padding: 36px 36px 32px; }
+  .big { width: 528px; height: 528px; border-radius: 116px; overflow: hidden; }
+  .big svg { display: block; width: 100%; height: 100%; }
+  .sizes { display: flex; align-items: flex-end; gap: 24px; margin-top: 28px; height: 100px; }
+  .sizes svg { display: block; border-radius: 24px; }
+  .meta { margin-top: 24px; }
+  .meta .n { font-size: 26px; color: #8A8378; letter-spacing: 0.14em; }
+  .meta .name { font-size: 32px; font-weight: 600; margin-top: 6px; letter-spacing: 0.04em; }
+  .meta .desc { font-size: 25px; color: #6E675D; margin-top: 10px; line-height: 1.55; }
+</style>
+</head>
+<body>
+<div class="grid" id="grid"></div>
+<script>
+const INK = '#1A1917';
+const PAPER = '#F6F2E9';
+const C = 512;
+
+/** 四角星：四片花瓣，侧边内凹。rx / ry 分开给，方便做「竖向拉长、下缘切出画布」 */
+function sparkle(cx, cy, rx, ry = rx, k = 0.22) {
+  const ax = rx * k;
+  const ay = ry * k;
+  return `M ${cx} ${cy - ry}
+    C ${cx + ax} ${cy - ry * 0.4} ${cx + rx * 0.4} ${cy - ay} ${cx + rx} ${cy}
+    C ${cx + rx * 0.4} ${cy + ay} ${cx + ax} ${cy + ry * 0.4} ${cx} ${cy + ry}
+    C ${cx - ax} ${cy + ry * 0.4} ${cx - rx * 0.4} ${cy + ay} ${cx - rx} ${cy}
+    C ${cx - rx * 0.4} ${cy - ay} ${cx - ax} ${cy - ry * 0.4} ${cx} ${cy - ry} Z`;
+}
+
+function bar(cx, cy, len, w) {
+  return `<rect x="${cx - len / 2}" y="${cy - w / 2}" width="${len}" height="${w}" rx="${w * 0.14}" fill="${INK}"/>`;
+}
+
+const icons = [
+  {
+    n: '01', name: '八角交织',
+    desc: '四根线在正中交织，横竖长、斜向短，长成一颗八角星',
+    svg: `<g>
+      <g transform="rotate(45 ${C} 500)">${bar(C, 500, 520, 56)}</g>
+      <g transform="rotate(135 ${C} 500)">${bar(C, 500, 520, 56)}</g>
+      ${bar(C, 500, 770, 56)}
+      <g transform="rotate(90 ${C} 500)">${bar(C, 500, 770, 56)}</g>
+    </g>`,
+  },
+  {
+    n: '02', name: '星出画',
+    desc: '一颗星从画布底部生长出来，下半截切在画面之外，只留下一个平口',
+    svg: `<path fill="${INK}" d="${sparkle(512, 760, 410, 520)}"/>`,
+  },
+  {
+    n: '03', name: '墨轮藏星',
+    desc: '一轮墨色的圆压到底边，星是从圆里挖出来的空白',
+    svg: `<circle cx="512" cy="680" r="400" fill="${INK}"/>
+      <path fill="${PAPER}" d="${sparkle(566, 468, 150, 158)}"/>`,
+  },
+  {
+    n: '04', name: '梭',
+    desc: '一把斜置的织梭，两端收成尖，斜着穿过画面',
+    svg: `<g transform="rotate(-18 512 520)">
+        <path fill="${INK}" d="M 152 520 Q 512 384 872 520 Q 512 656 152 520 Z"/>
+      </g>
+`,
+  },
+  {
+    n: '05', name: '断线成星',
+    desc: '一条线在中间断开，断口处正好长出一颗星',
+    svg: `<rect x="120" y="492" width="240" height="40" rx="8" fill="${INK}"/>
+      <rect x="664" y="492" width="240" height="40" rx="8" fill="${INK}"/>
+      <path fill="${INK}" d="${sparkle(512, 512, 118)}"/>`,
+  },
+  {
+    n: '06', name: '星轨',
+    desc: '一条没合拢的环，缺口处停着一颗星',
+    svg: `<path d="M 737 244 A 350 350 0 1 1 392 183" fill="none" stroke="${INK}" stroke-width="44" stroke-linecap="round"/>
+      <path fill="${INK}" d="${sparkle(573, 167, 82)}"/>`,
+  },
+];
+
+const icon = (v, size) => `<svg width="${size}" height="${size}" viewBox="0 0 1024 1024" style="background:${PAPER}">
+  ${v.svg}
+</svg>`;
+
+document.getElementById('grid').innerHTML = icons.map((v) => `
+  <div class="cell">
+    <div class="big">${icon(v, 528)}</div>
+    <div class="sizes">${icon(v, 96)}${icon(v, 64)}</div>
+    <div class="meta">
+      <div class="n">${v.n}</div>
+      <div class="name">${v.name}</div>
+      <div class="desc">${v.desc}</div>
+    </div>
+  </div>
+`).join('');
+</script>
+</body>
+</html>

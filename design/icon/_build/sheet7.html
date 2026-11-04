@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { overflow: hidden; }
+  body {
+    width: 2072px;
+    background: #DCD7CB;
+    padding: 80px;
+    font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+    color: #2A2723;
+  }
+  .grid { display: grid; grid-template-columns: repeat(3, 600px); gap: 56px; }
+  .cell { background: #FBF8F1; border-radius: 20px; padding: 36px; }
+  .big { width: 528px; height: 528px; border-radius: 116px; overflow: hidden; }
+  .big svg { display: block; width: 100%; height: 100%; }
+  .sizes { display: flex; align-items: flex-end; gap: 20px; margin-top: 26px; height: 100px; }
+  .sizes svg { display: block; border-radius: 24px; }
+  .meta { margin-top: 24px; }
+  .meta .name { font-size: 32px; font-weight: 600; letter-spacing: 0.04em; }
+  .meta .desc { font-size: 24px; color: #6E675D; margin-top: 10px; line-height: 1.55; }
+  .chips { display: flex; gap: 18px; margin-top: 22px; }
+  .chip { display: flex; align-items: center; gap: 10px; font-size: 21px; color: #5B554C; }
+  .dot { width: 34px; height: 34px; border-radius: 8px; border: 1px solid rgba(0,0,0,0.12); }
+</style>
+</head>
+<body>
+<div class="grid" id="grid"></div>
+<script>
+// 定稿坐标：整组上移 12px 抵消下坠感；三颗星严格点对称（绕 512,500 转 180° 重合）
+const LINE = 500;
+const BIG = 166;
+const SMALL = 104;
+const A = { x: 310, y: 352 };   // 左上大星
+const B = { x: 714, y: 648 };   // 右下大星（A 绕中心转 180° 的结果）
+
+function sparkle(cx, cy, rx, ry = rx, k = 0.2) {
+  const ax = rx * k;
+  const ay = ry * k;
+  return `M ${cx} ${cy - ry}
+    C ${cx + ax} ${cy - ry * 0.4} ${cx + rx * 0.4} ${cy - ay} ${cx + rx} ${cy}
+    C ${cx + rx * 0.4} ${cy + ay} ${cx + ax} ${cy + ry * 0.4} ${cx} ${cy + ry}
+    C ${cx - ax} ${cy + ry * 0.4} ${cx - rx * 0.4} ${cy + ay} ${cx - rx} ${cy}
+    C ${cx - rx * 0.4} ${cy - ay} ${cx - ax} ${cy - ry * 0.4} ${cx} ${cy - ry} Z`;
+}
+
+const art = (ink, accent) => `
+  <path d="M -60 ${LINE} L 1084 ${LINE}" stroke="${ink}" stroke-width="40"/>
+  <path fill="${ink}" d="${sparkle(A.x, A.y, BIG)}"/>
+  <path fill="${ink}" d="${sparkle(B.x, B.y, BIG)}"/>
+  <path fill="${accent}" d="${sparkle(512, LINE, SMALL)}"/>`;
+
+const schemes = [
+  {
+    name: '纸墨金',
+    desc: '米纸底、墨线，最小那颗星是旧金——像书封上压的一点点烫金',
+    bg: '#F3EFE4', ink: '#1B1A18', accent: '#B08542',
+  },
+  {
+    name: '夜墨银',
+    desc: '近黑的深底、米白的线，小星是雾银——夜里看更沉得住',
+    bg: '#15191E', ink: '#E8E3D6', accent: '#C0A46A',
+  },
+  {
+    name: '素纸朱',
+    desc: '素纸底、墨线，小星用朱砂——最东方的配法，像一方印',
+    bg: '#F6F2E9', ink: '#211F1C', accent: '#B23A2E',
+  },
+];
+
+const icon = (s, size) => `<svg width="${size}" height="${size}" viewBox="0 0 1024 1024" style="background:${s.bg}">
+  ${art(s.ink, s.accent)}
+</svg>`;
+
+document.getElementById('grid').innerHTML = schemes.map((s) => `
+  <div class="cell">
+    <div class="big">${icon(s, 528)}</div>
+    <div class="sizes">${icon(s, 96)}${icon(s, 64)}${icon(s, 48)}${icon(s, 32)}${icon(s, 24)}</div>
+    <div class="meta">
+      <div class="name">${s.name}</div>
+      <div class="desc">${s.desc}</div>
+      <div class="chips">
+        <span class="chip"><span class="dot" style="background:${s.bg}"></span>${s.bg}</span>
+        <span class="chip"><span class="dot" style="background:${s.ink}"></span>${s.ink}</span>
+        <span class="chip"><span class="dot" style="background:${s.accent}"></span>${s.accent}</span>
+      </div>
+    </div>
+  </div>
+`).join('');
+</script>
+</body>
+</html>

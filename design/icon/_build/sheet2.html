@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { overflow: hidden; }
+  body {
+    width: 2072px;
+    background: #E3DED3;
+    padding: 80px;
+    font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+    color: #2A2723;
+  }
+  .grid { display: grid; grid-template-columns: repeat(3, 600px); gap: 56px; }
+  .cell { background: #FBF8F1; border-radius: 20px; padding: 36px 36px 32px; }
+  .big { width: 528px; height: 528px; border-radius: 116px; overflow: hidden; }
+  .big svg { display: block; width: 100%; height: 100%; }
+  .sizes { display: flex; align-items: flex-end; gap: 24px; margin-top: 28px; height: 100px; }
+  .sizes svg { display: block; border-radius: 24px; }
+  .meta { margin-top: 24px; }
+  .meta .n { font-size: 26px; color: #8A8378; letter-spacing: 0.14em; }
+  .meta .name { font-size: 32px; font-weight: 600; margin-top: 6px; letter-spacing: 0.04em; }
+  .meta .desc { font-size: 25px; color: #6E675D; margin-top: 10px; line-height: 1.55; }
+</style>
+</head>
+<body>
+<div class="grid" id="grid"></div>
+<script>
+const INK = '#1A1917';
+const PAPER = '#F6F2E9';
+const C = 512;
+
+function sparkle(cx, cy, rx, ry = rx, k = 0.22) {
+  const ax = rx * k;
+  const ay = ry * k;
+  return `M ${cx} ${cy - ry}
+    C ${cx + ax} ${cy - ry * 0.4} ${cx + rx * 0.4} ${cy - ay} ${cx + rx} ${cy}
+    C ${cx + rx * 0.4} ${cy + ay} ${cx + ax} ${cy + ry * 0.4} ${cx} ${cy + ry}
+    C ${cx - ax} ${cy + ry * 0.4} ${cx - rx * 0.4} ${cy + ay} ${cx - rx} ${cy}
+    C ${cx - rx * 0.4} ${cy - ay} ${cx - ax} ${cy - ry * 0.4} ${cx} ${cy - ry} Z`;
+}
+
+const icons = [
+  {
+    n: '07', name: '星中有星',
+    desc: '一颗实心的星，中心挖出一颗更小的星——两重星叠在同一处',
+    svg: `<path fill="${INK}" d="${sparkle(512, 500, 400, 432)}"/>
+      <path fill="${PAPER}" d="${sparkle(512, 492, 124, 134)}"/>`,
+  },
+  {
+    n: '08', name: '双星一线',
+    desc: '一大一小两颗星，被一根细线连起来，斜着穿过画面',
+    svg: `<path d="M 320 720 L 720 310" stroke="${INK}" stroke-width="22" stroke-linecap="round"/>
+      <path fill="${INK}" d="${sparkle(320, 720, 190)}"/>
+      <path fill="${INK}" d="${sparkle(720, 310, 116)}"/>`,
+  },
+  {
+    n: '09', name: '织机',
+    desc: '一根横梁垂下五根经线，中间的线头结着一颗星',
+    svg: `<rect x="132" y="188" width="760" height="58" rx="16" fill="${INK}"/>
+      <rect x="176" y="246" width="40" height="300" fill="${INK}"/>
+      <rect x="334" y="246" width="40" height="390" fill="${INK}"/>
+      <rect x="492" y="246" width="40" height="450" fill="${INK}"/>
+      <rect x="650" y="246" width="40" height="390" fill="${INK}"/>
+      <rect x="808" y="246" width="40" height="300" fill="${INK}"/>
+      <path fill="${INK}" d="${sparkle(512, 776, 86)}"/>`,
+  },
+  {
+    n: '10', name: '线轴',
+    desc: '一个绕满线的线轴，上下两道法兰，中间三道缠线的缝',
+    svg: `<rect x="192" y="148" width="640" height="84" rx="18" fill="${INK}"/>
+      <rect x="372" y="232" width="280" height="560" fill="${INK}"/>
+      <rect x="192" y="792" width="640" height="84" rx="18" fill="${INK}"/>
+      <rect x="382" y="330" width="260" height="26" fill="${PAPER}"/>
+      <rect x="382" y="460" width="260" height="26" fill="${PAPER}"/>
+      <rect x="382" y="590" width="260" height="26" fill="${PAPER}"/>`,
+  },
+  {
+    n: '11', name: '窗 · 一星',
+    desc: '一扇四方窗，十字窗棂，右上那格里亮着一颗星',
+    svg: `<rect x="200" y="200" width="624" height="62" fill="${INK}"/>
+      <rect x="200" y="762" width="624" height="62" fill="${INK}"/>
+      <rect x="200" y="200" width="62" height="624" fill="${INK}"/>
+      <rect x="762" y="200" width="62" height="624" fill="${INK}"/>
+      <rect x="481" y="200" width="62" height="624" fill="${INK}"/>
+      <rect x="200" y="481" width="624" height="62" fill="${INK}"/>
+      <path fill="${INK}" d="${sparkle(652, 371, 68)}"/>`,
+  },
+  {
+    n: '12', name: '人字 · 承星',
+    desc: '两根线搭成一个「人」字，星的下面正好被它托住',
+    svg: `<path d="M 208 316 L 512 742 L 816 316" fill="none" stroke="${INK}" stroke-width="70"
+        stroke-linecap="round" stroke-linejoin="miter"/>
+      <path fill="${INK}" d="${sparkle(512, 478, 106)}"/>`,
+  },
+];
+
+const icon = (v, size) => `<svg width="${size}" height="${size}" viewBox="0 0 1024 1024" style="background:${PAPER}">
+  ${v.svg}
+</svg>`;
+
+document.getElementById('grid').innerHTML = icons.map((v) => `
+  <div class="cell">
+    <div class="big">${icon(v, 528)}</div>
+    <div class="sizes">${icon(v, 96)}${icon(v, 64)}</div>
+    <div class="meta">
+      <div class="n">${v.n}</div>
+      <div class="name">${v.name}</div>
+      <div class="desc">${v.desc}</div>
+    </div>
+  </div>
+`).join('');
+</script>
+</body>
+</html>

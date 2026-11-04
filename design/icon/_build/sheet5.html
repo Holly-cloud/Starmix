@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { overflow: hidden; }
+  body {
+    width: 2072px;
+    background: #E3DED3;
+    padding: 80px;
+    font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+    color: #2A2723;
+  }
+  .grid { display: grid; grid-template-columns: repeat(3, 600px); gap: 56px; }
+  .cell { background: #FBF8F1; border-radius: 20px; padding: 36px 36px 32px; }
+  .big { width: 528px; height: 528px; border-radius: 116px; overflow: hidden; }
+  .big svg { display: block; width: 100%; height: 100%; }
+  .sizes { display: flex; align-items: flex-end; gap: 24px; margin-top: 28px; height: 100px; }
+  .sizes svg { display: block; border-radius: 24px; }
+  .meta { margin-top: 24px; }
+  .meta .n { font-size: 26px; color: #8A8378; letter-spacing: 0.14em; }
+  .meta .name { font-size: 32px; font-weight: 600; margin-top: 6px; letter-spacing: 0.04em; }
+  .meta .desc { font-size: 25px; color: #6E675D; margin-top: 10px; line-height: 1.55; }
+</style>
+</head>
+<body>
+<div class="grid" id="grid"></div>
+<script>
+const INK = '#1A1917';
+const PAPER = '#F6F2E9';
+
+function sparkle(cx, cy, rx, ry = rx, k = 0.2) {
+  const ax = rx * k;
+  const ay = ry * k;
+  return `M ${cx} ${cy - ry}
+    C ${cx + ax} ${cy - ry * 0.4} ${cx + rx * 0.4} ${cy - ay} ${cx + rx} ${cy}
+    C ${cx + rx * 0.4} ${cy + ay} ${cx + ax} ${cy + ry * 0.4} ${cx} ${cy + ry}
+    C ${cx - ax} ${cy + ry * 0.4} ${cx - rx * 0.4} ${cy + ay} ${cx - rx} ${cy}
+    C ${cx - rx * 0.4} ${cy - ay} ${cx - ax} ${cy - ry * 0.4} ${cx} ${cy - ry} Z`;
+}
+
+const icons = [
+  {
+    n: '25', name: '疏密',
+    desc: '两颗星靠得近，第三颗远远退开——像星图上的一段',
+    svg: `<path d="M -60 512 L 1084 512" stroke="${INK}" stroke-width="32"/>
+      <path fill="${INK}" d="${sparkle(220, 512, 90)}"/>
+      <path fill="${INK}" d="${sparkle(480, 512, 155)}"/>
+      <path fill="${INK}" d="${sparkle(810, 512, 82)}"/>`,
+  },
+  {
+    n: '26', name: '上下',
+    desc: '三颗星在线两侧交替停着，线从它们下面或上面穿过',
+    svg: `<path d="M -60 512 L 1084 512" stroke="${INK}" stroke-width="30"/>
+      <path fill="${INK}" d="${sparkle(300, 382, 130)}"/>
+      <path fill="${INK}" d="${sparkle(512, 682, 170)}"/>
+      <path fill="${INK}" d="${sparkle(742, 407, 105)}"/>`,
+  },
+  {
+    n: '27', name: '斜贯',
+    desc: '把整串星斜过来，线从左下角拉到右上角',
+    svg: `<path d="M -60 1084 L 1084 -60" stroke="${INK}" stroke-width="32"/>
+      <path fill="${INK}" d="${sparkle(300, 724, 100)}"/>
+      <path fill="${INK}" d="${sparkle(512, 512, 165)}"/>
+      <path fill="${INK}" d="${sparkle(742, 282, 85)}"/>`,
+  },
+  {
+    n: '28', name: '四星',
+    desc: '再补一颗最小的小星，变成四颗，节奏更密',
+    svg: `<path d="M -60 512 L 1084 512" stroke="${INK}" stroke-width="30"/>
+      <path fill="${INK}" d="${sparkle(198, 512, 66)}"/>
+      <path fill="${INK}" d="${sparkle(392, 512, 132)}"/>
+      <path fill="${INK}" d="${sparkle(626, 512, 168)}"/>
+      <path fill="${INK}" d="${sparkle(838, 512, 84)}"/>`,
+  },
+  {
+    n: '29', name: '离线',
+    desc: '三颗星浮在线的上方，不碰线，中间留一道窄缝',
+    svg: `<path d="M -60 560 L 1084 560" stroke="${INK}" stroke-width="30"/>
+      <path fill="${INK}" d="${sparkle(300, 406, 130)}"/>
+      <path fill="${INK}" d="${sparkle(560, 352, 174)}"/>
+      <path fill="${INK}" d="${sparkle(800, 434, 100)}"/>`,
+  },
+  {
+    n: '30', name: '弧贯',
+    desc: '线弯成一道浅弧，三颗星各自落在弧上的不同高度',
+    svg: `<path d="M -60 560 Q 512 656 1084 470" fill="none" stroke="${INK}" stroke-width="30"/>
+      <path fill="${INK}" d="${sparkle(192, 583, 110)}"/>
+      <path fill="${INK}" d="${sparkle(512, 578, 172)}"/>
+      <path fill="${INK}" d="${sparkle(832, 533, 95)}"/>`,
+  },
+];
+
+const icon = (v, size) => `<svg width="${size}" height="${size}" viewBox="0 0 1024 1024" style="background:${PAPER}">
+  ${v.svg}
+</svg>`;
+
+document.getElementById('grid').innerHTML = icons.map((v) => `
+  <div class="cell">
+    <div class="big">${icon(v, 528)}</div>
+    <div class="sizes">${icon(v, 96)}${icon(v, 64)}</div>
+    <div class="meta">
+      <div class="n">${v.n}</div>
+      <div class="name">${v.name}</div>
+      <div class="desc">${v.desc}</div>
+    </div>
+  </div>
+`).join('');
+</script>
+</body>
+</html>

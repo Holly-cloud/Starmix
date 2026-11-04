@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { overflow: hidden; }
+  body {
+    width: 2072px;
+    background: #E3DED3;
+    padding: 80px;
+    font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+    color: #2A2723;
+  }
+  .grid { display: grid; grid-template-columns: repeat(3, 600px); gap: 56px; }
+  .cell { background: #FBF8F1; border-radius: 20px; padding: 36px 36px 32px; }
+  .big { width: 528px; height: 528px; border-radius: 116px; overflow: hidden; }
+  .big svg { display: block; width: 100%; height: 100%; }
+  .sizes { display: flex; align-items: flex-end; gap: 24px; margin-top: 28px; height: 100px; }
+  .sizes svg { display: block; border-radius: 24px; }
+  .meta { margin-top: 24px; }
+  .meta .n { font-size: 26px; color: #8A8378; letter-spacing: 0.14em; }
+  .meta .name { font-size: 32px; font-weight: 600; margin-top: 6px; letter-spacing: 0.04em; }
+  .meta .desc { font-size: 25px; color: #6E675D; margin-top: 10px; line-height: 1.55; }
+</style>
+</head>
+<body>
+<div class="grid" id="grid"></div>
+<script>
+const INK = '#1A1917';
+const PAPER = '#F6F2E9';
+
+function sparkle(cx, cy, rx, ry = rx, k = 0.2) {
+  const ax = rx * k;
+  const ay = ry * k;
+  return `M ${cx} ${cy - ry}
+    C ${cx + ax} ${cy - ry * 0.4} ${cx + rx * 0.4} ${cy - ay} ${cx + rx} ${cy}
+    C ${cx + rx * 0.4} ${cy + ay} ${cx + ax} ${cy + ry * 0.4} ${cx} ${cy + ry}
+    C ${cx - ax} ${cy + ry * 0.4} ${cx - rx * 0.4} ${cy + ay} ${cx - rx} ${cy}
+    C ${cx - rx * 0.4} ${cy - ay} ${cx - ax} ${cy - ry * 0.4} ${cx} ${cy - ry} Z`;
+}
+
+const icons = [
+  {
+    n: '31', name: '等距 · 左右对称',
+    desc: '三颗星全在线上，中间大、两侧小，间距完全相等',
+    svg: `<path d="M -60 512 L 1084 512" stroke="${INK}" stroke-width="30"/>
+      <path fill="${INK}" d="${sparkle(300, 512, 110)}"/>
+      <path fill="${INK}" d="${sparkle(512, 512, 176)}"/>
+      <path fill="${INK}" d="${sparkle(724, 512, 110)}"/>`,
+  },
+  {
+    n: '32', name: '冠 · 上下对称',
+    desc: '两侧的星停在线的上方，中间大星被线穿过，左右镜像',
+    svg: `<path d="M -60 560 L 1084 560" stroke="${INK}" stroke-width="30"/>
+      <path fill="${INK}" d="${sparkle(300, 430, 130)}"/>
+      <path fill="${INK}" d="${sparkle(512, 560, 172)}"/>
+      <path fill="${INK}" d="${sparkle(724, 430, 130)}"/>`,
+  },
+  {
+    n: '33', name: '倒冠 · 上下对称',
+    desc: '把冠翻过来：两侧的星坠在线的下方，中间大星仍在线上',
+    svg: `<path d="M -60 464 L 1084 464" stroke="${INK}" stroke-width="30"/>
+      <path fill="${INK}" d="${sparkle(300, 594, 130)}"/>
+      <path fill="${INK}" d="${sparkle(512, 464, 172)}"/>
+      <path fill="${INK}" d="${sparkle(724, 594, 130)}"/>`,
+  },
+  {
+    n: '34', name: '点对称',
+    desc: '左上、右下的两颗星一样大，绕中心转半圈能重合，中心一颗小星',
+    svg: `<path d="M -60 512 L 1084 512" stroke="${INK}" stroke-width="28"/>
+      <path fill="${INK}" d="${sparkle(334, 388, 150)}"/>
+      <path fill="${INK}" d="${sparkle(690, 636, 150)}"/>
+      <path fill="${INK}" d="${sparkle(512, 512, 86)}"/>`,
+  },
+  {
+    n: '35', name: '等大 · 等距',
+    desc: '三颗一样大的星，间距相等，只有节奏没有主次',
+    svg: `<path d="M -60 512 L 1084 512" stroke="${INK}" stroke-width="28"/>
+      <path fill="${INK}" d="${sparkle(296, 512, 96)}"/>
+      <path fill="${INK}" d="${sparkle(512, 512, 96)}"/>
+      <path fill="${INK}" d="${sparkle(728, 512, 96)}"/>`,
+  },
+  {
+    n: '36', name: '两星 · 左右对称',
+    desc: '减到两颗等大的星，对称落在中线两侧，最安静的一种',
+    svg: `<path d="M -60 512 L 1084 512" stroke="${INK}" stroke-width="34"/>
+      <path fill="${INK}" d="${sparkle(330, 512, 160)}"/>
+      <path fill="${INK}" d="${sparkle(694, 512, 160)}"/>`,
+  },
+];
+
+const icon = (v, size) => `<svg width="${size}" height="${size}" viewBox="0 0 1024 1024" style="background:${PAPER}">
+  ${v.svg}
+</svg>`;
+
+document.getElementById('grid').innerHTML = icons.map((v) => `
+  <div class="cell">
+    <div class="big">${icon(v, 528)}</div>
+    <div class="sizes">${icon(v, 96)}${icon(v, 64)}</div>
+    <div class="meta">
+      <div class="n">${v.n}</div>
+      <div class="name">${v.name}</div>
+      <div class="desc">${v.desc}</div>
+    </div>
+  </div>
+`).join('');
+</script>
+</body>
+</html>

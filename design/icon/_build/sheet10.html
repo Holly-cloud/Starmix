@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { overflow: hidden; }
+  body { width: 1240px; background: #DCD7CB; padding: 40px; font-family: "Microsoft YaHei", sans-serif; }
+  .row { display: flex; align-items: flex-end; gap: 34px; margin-bottom: 30px; }
+  .row .lead { width: 250px; font-size: 21px; color: #3A352D; line-height: 1.6; }
+  .row .lead b { display: block; font-size: 24px; margin-bottom: 6px; }
+  .item { text-align: center; }
+  .item svg { display: block; border-radius: 8px; }
+  .item span { display: block; font-size: 16px; color: #6A6359; margin-top: 6px; }
+</style>
+</head>
+<body>
+<div id="rows"></div>
+<script>
+const BG = '#F3EFE4', INK = '#1B1A18', ACCENT = '#B08542';
+const LINE = 500, DX = 202;
+
+function sparkle(cx, cy, rx, ry = rx, k = 0.2) {
+  const ax = rx * k, ay = ry * k;
+  return `M ${cx} ${cy - ry}
+    C ${cx + ax} ${cy - ry * 0.4} ${cx + rx * 0.4} ${cy - ay} ${cx + rx} ${cy}
+    C ${cx + rx * 0.4} ${cy + ay} ${cx + ax} ${cy + ry * 0.4} ${cx} ${cy + ry}
+    C ${cx - ax} ${cy + ry * 0.4} ${cx - rx * 0.4} ${cy + ay} ${cx - rx} ${cy}
+    C ${cx - rx * 0.4} ${cy - ay} ${cx - ax} ${cy - ry * 0.4} ${cx} ${cy - ry} Z`;
+}
+
+// 原版（1024 用的那套）
+const normal = (size) => `<svg width="${size}" height="${size}" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" fill="${BG}"/>
+  <path d="M -60 ${LINE} L 1084 ${LINE}" stroke="${INK}" stroke-width="40"/>
+  <path fill="${INK}" d="${sparkle(512 - DX, LINE - 164, 166)}"/>
+  <path fill="${INK}" d="${sparkle(512 + DX, LINE + 164, 166)}"/>
+  <path fill="${ACCENT}" d="${sparkle(512, LINE, 104)}"/>
+</svg>`;
+
+// 小尺寸专用：线加粗、星放大、中间那颗星换成圆点
+const optical = (size) => `<svg width="${size}" height="${size}" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" fill="${BG}"/>
+  <path d="M -60 ${LINE} L 1084 ${LINE}" stroke="${INK}" stroke-width="56"/>
+  <path fill="${INK}" d="${sparkle(512 - DX, LINE - 164, 178)}"/>
+  <path fill="${INK}" d="${sparkle(512 + DX, LINE + 164, 178)}"/>
+  <circle cx="512" cy="${LINE}" r="124" fill="${ACCENT}"/>
+</svg>`;
+
+const rows = [
+  { name: '原版缩小', fn: normal },
+  { name: '小尺寸专用', fn: optical },
+];
+
+document.getElementById('rows').innerHTML = rows.map((r) => `
+  <div class="row">
+    <div class="lead"><b>${r.name}</b>同样三档，看 32 / 24 / 16 是否还立得住。</div>
+    ${[48, 32, 24, 16].map((s) => `<div class="item">${r.fn(s)}<span>${s}</span></div>`).join('')}
+  </div>
+`).join('');
+</script>
+</body>
+</html>
