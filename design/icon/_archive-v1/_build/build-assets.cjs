@@ -1,6 +1,6 @@
 /**
  * 导出图标：1024 / 512 PNG、全套小尺寸、多尺寸 .ico。
- * env -u ELECTRON_RUN_AS_NODE ../../../node_modules/electron/dist/electron.exe build-assets.cjs
+ * env -u ELECTRON_RUN_AS_NODE ../../../../node_modules/electron/dist/electron.exe build-assets.cjs
  *
  * 为什么每个尺寸都单独渲染、而不是拿 1024 缩：
  * 缩放在 16/24 这种尺寸会把 1 像素的线糊成半透明灰边，看不出真实效果。
@@ -40,9 +40,12 @@ function svgFor(size, { bg = BG, ink = INK, accent = ACCENT, mono = false, force
   // 32px 及以下用「光学尺寸」版：线加粗到 56、星放大到 178，
   // 中间那颗星换成圆点——四角星在 16px 只剩一个十字毛刺，圆点反而立得住。
   if (size <= 32 && !forceNormal) {
+    // 线加 shape-rendering="crispEdges"：56/1024 在 16px 只有 0.875 像素，
+    // 交给抗锯齿会摊成两行 50% 灰，缩到任务栏里像一根发丝。
+    // 让它对齐设备像素、实心 1px，小尺寸才立得住。
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 1024 1024">
       <rect width="1024" height="1024" fill="${bg}"/>
-      <path d="M -60 ${LINE} L 1084 ${LINE}" stroke="${ink}" stroke-width="56"/>
+      <path d="M -60 ${LINE} L 1084 ${LINE}" stroke="${ink}" stroke-width="56" shape-rendering="crispEdges"/>
       <path fill="${ink}" d="${sparkle(A.x, A.y, 178)}"/>
       <path fill="${ink}" d="${sparkle(B.x, B.y, 178)}"/>
       <circle cx="512" cy="${LINE}" r="124" fill="${acc}"/>
@@ -57,10 +60,45 @@ function svgFor(size, { bg = BG, ink = INK, accent = ACCENT, mono = false, force
   </svg>`;
 }
 
+// svg 必须 display:block。行内元素要坐在文字基线上，16px 的 svg 会被 16px 字号的
+// 行高（约 19px）顶下去 3px —— 画布顶部就露出 3 行页面背景。
+// 24px 以上因为 svg 本身就比行高，这个问题看不出来，只有 16px 中招，
+// 而资源管理器列表视图用的恰好是 16px：图标顶部一条黑杠就是这么来的。
 function pageFor(svg) {
   return `data:text/html;charset=utf-8,${encodeURIComponent(
-    `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;padding:0;overflow:hidden;background:#000}</style>${svg}`,
+    `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;padding:0;overflow:hidden;background:#000;line-height:0}svg{display:block}</style>${svg}`,
   )}`;
+}
+
+/**
+ * 画布四角必须是纸色。这一条专抓「图标没铺满画布」——
+ * 上面那个 16px 偏移会让左上角变成页面背景（纯黑），
+ * 单看 PNG 预览不一定发现，装到资源管理器里就是一条黑杠。
+ */
+function assertCanvasFilled(png, size, bg) {
+  const image = nativeImage.createFromBuffer(png);
+  const { width, height } = image.getSize();
+  if (width !== size || height !== size) {
+    throw new Error(`画布尺寸不符：期望 ${size}，实际 ${width}x${height}`);
+  }
+  const want = [1, 3, 5].map((i) => Number.parseInt(bg.slice(i, i + 2), 16));
+  const buf = image.toBitmap();
+  const corners = [
+    [0, 0],
+    [width - 1, 0],
+    [0, height - 1],
+    [width - 1, height - 1],
+  ];
+  for (const [x, y] of corners) {
+    const at = (y * width + x) * 4;
+    const [b, g, r, a] = [buf[at], buf[at + 1], buf[at + 2], buf[at + 3]];
+    const delta = Math.abs(r - want[0]) + Math.abs(g - want[1]) + Math.abs(b - want[2]);
+    if (a < 250 || delta > 24) {
+      throw new Error(
+        `${size}px 图标没铺满画布：(${x},${y}) 是 rgba(${r},${g},${b},${a})，应为 ${bg}`,
+      );
+    }
+  }
 }
 
 /** 渲染单个尺寸：窗口开大一点，图标贴在左上角，按矩形裁出精确像素 */
@@ -73,7 +111,9 @@ async function render(win, size, options) {
   if (shot.getSize().width !== size) {
     image = shot.resize({ width: size, height: size, quality: 'best' });
   }
-  return image.toPNG();
+  const png = image.toPNG();
+  assertCanvasFilled(png, size, options?.bg ?? BG);
+  return png;
 }
 
 /**
