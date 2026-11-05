@@ -12,6 +12,7 @@
 // 选定的存成绑定；生成时优先按绑定走，没有绑定才回落到自动匹配。
 
 import type { ApiWorkflow, ObjectInfo } from './comfyui-workflow';
+import { fieldLabel } from './comfy-glossary';
 
 /** Starmix 会往工作流里填的几类参数 */
 export type SlotKind = 'prompt' | 'negative' | 'duration' | 'aspect' | 'width' | 'height' | 'seed' | 'reference';
@@ -80,7 +81,7 @@ export interface WorkflowNodeView {
   /** 这个节点属于哪一组 */
   group: NodeGroup;
   /** 节点的输入参数（值是连线时显示连线来源） */
-  inputs: Array<{ field: string; value: unknown; linkedFrom?: string }>;
+  inputs: Array<{ field: string; label: string; value: unknown; linkedFrom?: string }>;
   /** 这个节点上被识别成槽位的位置 */
   slots: Array<{ kind: SlotKind; field: string }>;
 }
@@ -272,6 +273,7 @@ export function workflowNodeViews(api: ApiWorkflow, analysis: SlotAnalysis): Wor
         const isLink = Array.isArray(value) && value.length === 2 && typeof value[0] === 'string';
         return {
           field,
+          label: fieldLabel(field),
           value: isLink ? undefined : value,
           linkedFrom: isLink ? (value as [string, number])[0] : undefined,
         };

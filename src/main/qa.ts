@@ -2514,6 +2514,139 @@ export async function runProjectQa(window: BrowserWindow): Promise<void> {
 }
 
 /**
+ * 工作流详情界面自检：切到「工作流」标签，展开一个模板的详情。
+ *
+ * 验的是界面上那些「说人话」的地方有没有真的出现：
+ *   - 有没有一句话说明这个工作流会出什么
+ *   - 关键参数是不是中文名
+ *   - 参数填到哪里的下拉框里是不是中文
+ *   - 节点结构是不是默认收起（不懂 ComfyUI 的人不用面对那堆零件）
+ */
+export async function runComfyDetailQa(window: BrowserWindow): Promise<void> {
+  const problems: string[] = [];
+  const check = (ok: boolean, message: string): void => {
+    if (ok) console.log(`[qa] ✓ ${message}`);
+    else {
+      problems.push(message);
+      console.log(`[qa] ✗ ${message}`);
+    }
+  };
+
+  // 自检过程自己截图：默认那张在外层截，这两张补齐上下半屏
+  const shotDir = process.env['STARMIX_SHOT']
+    ? path.dirname(path.resolve(process.env['STARMIX_SHOT']))
+    : path.join(process.cwd(), '.tmp', 'qa');
+  const shoot = async (name: string): Promise<void> => {
+    mkdirSync(shotDir, { recursive: true });
+    const image = await window.webContents.capturePage();
+    await writeFileSync(path.join(shotDir, name), image.toPNG());
+  };
+
+  await waitFor(window, `Boolean(document.querySelector('.settings__tabs'))`, 8000);
+  await clickByText(window, '工作流');
+  await delay(600);
+
+  // 点开第一个模板的「查看参数」
+  const opened = await waitFor(
+    window,
+    `(() => {
+      const btn = [...document.querySelectorAll('button')].find(
+        (el) => el.textContent && el.textContent.includes('查看参数')
+      );
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`,
+    8000,
+  );
+  check(opened, '点开了工作流详情');
+  await waitFor(window, `Boolean(document.querySelector('.wfdetail'))`, 8000);
+  await delay(700);
+
+  const probe = (await window.webContents.executeJavaScript(
+    `JSON.stringify({
+      summary: document.querySelector('.wfdetail__summary')?.textContent ?? '',
+      factLabels: [...document.querySelectorAll('.wffact dt')].map((el) => el.textContent),
+      switchNotes: [...document.querySelectorAll('.wfswitch__note')].map((el) => el.textContent),
+      slotHints: [...document.querySelectorAll('.wfslot__hint')].map((el) => el.textContent),
+      optionTexts: [...document.querySelectorAll('.wfslot__select option')].map((el) => el.textContent),
+      toggleText: document.querySelector('.wfdetail__toggle')?.textContent ?? '',
+      nodesVisible: document.querySelectorAll('.wfnode').length,
+      rawTypeCount: document.querySelectorAll('.wfnode__raw').length,
+    })`,
+  )) as string;
+  const data = JSON.parse(probe) as {
+    summary: string;
+    factLabels: string[];
+    switchNotes: string[];
+    slotHints: string[];
+    optionTexts: string[];
+    toggleText: string;
+    nodesVisible: number;
+    rawTypeCount: number;
+  };
+
+  check(data.summary.length > 0, `有一句话说明（${data.summary}）`);
+  check(
+    data.factLabels.every((label) => /[一-鿿]/.test(label)),
+    `关键参数都是中文名（${data.factLabels.join('、')}）`,
+  );
+  check(
+    data.factLabels.length > 0,
+    `列出了关键参数（${data.factLabels.length} 项）`,
+  );
+  check(
+    data.slotHints.every((hint) => /[一-鿿]/.test(hint)),
+    `每个参数都写了用途（${data.slotHints.length} 条）`,
+  );
+  check(
+    data.optionTexts.every((text) => /[一-鿿]/.test(text)),
+    `下拉选项是中文的（${data.optionTexts.length} 个）`,
+  );
+  check(data.nodesVisible === 0, '节点结构默认收起');
+  check(data.rawTypeCount === 0, '收起时不显示原始类型名');
+  check(
+    /展开节点结构/.test(data.toggleText),
+    `有展开入口（${data.toggleText}）`,
+  );
+
+  // 收起态：参数区（这一屏是用户真正会看的）
+  await window.webContents.executeJavaScript(
+    `(() => {
+      const el = document.querySelector('.wfdetail');
+      if (el) el.scrollIntoView({ block: 'start' });
+    })()`,
+  );
+  await delay(400);
+  await shoot('comfy-detail-slots.png');
+
+  // 展开看看
+  await window.webContents.executeJavaScript(
+    `document.querySelector('.wfdetail__toggle')?.click()`,
+  );
+  await delay(500);
+  const opened2 = (await window.webContents.executeJavaScript(
+    `String(document.querySelectorAll('.wfnode').length)`,
+  )) as string;
+  check(Number(opened2) > 0, `展开后能看到节点（${opened2} 个）`);
+
+  // 展开态：节点结构那一屏
+  await window.webContents.executeJavaScript(
+    `(() => {
+      const el = document.querySelector('.wfgroup');
+      if (el) el.scrollIntoView({ block: 'start' });
+    })()`,
+  );
+  await delay(400);
+  await shoot('comfy-detail-nodes.png');
+
+  if (problems.length) {
+    throw new Error(`工作流详情界面自检 ${problems.length} 项没过：${problems.join('；')}`);
+  }
+  console.log('[qa] 工作流详情界面自检通过');
+}
+
+/**
  * ComfyUI 后端自检：用假 ComfyUI 跑通全链路，不依赖真机。
  *
  * 验的是提交 → WebSocket 监听 → 等 history 出现记录 → 取产物 → 落盘，

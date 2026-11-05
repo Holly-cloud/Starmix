@@ -124,11 +124,14 @@ export function ComfyWorkflowPane(): JSX.Element {
                 <span className={`kind kind--${workflow.kind === 'video' ? 'video' : 'image'}`}>
                   {KIND_LABEL[workflow.kind]}
                 </span>
-                <span className="provider__name">{workflow.name}</span>
+                <span className="provider__name">{workflow.displayName || workflow.name}</span>
                 <span className="provider__key">{workflow.builtin ? '内置' : '本地'}</span>
               </div>
               <div className="provider__meta">
                 <span className="provider__model">{workflow.nodeCount} 个节点</span>
+                {workflow.summary && (
+                  <span className="provider__summary">{workflow.summary}</span>
+                )}
               </div>
               <div className="provider__actions">
                 {expanded !== workflow.id && (

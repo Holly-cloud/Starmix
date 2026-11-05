@@ -21,17 +21,33 @@ import type {
 } from '../shared/contract';
 import { analyzeSlots, workflowNodeViews } from '../shared/comfy-slots';
 import type { SlotBindings } from '../shared/comfy-slots';
+import { describeOutcome, workflowDisplayName } from '../shared/comfy-outcome';
+import { fieldLabel, nodeLabel, nodePurpose } from '../shared/comfy-glossary';
 import { COMFY_REMOTE_PORT, ensureTunnel, parseSshTarget } from './comfy-tunnel';
 
 /** 清单：统一成契约里的视图类型 */
 export function comfyWorkflowViews(): ComfyWorkflowView[] {
-  return listComfyWorkflows().map((item) => ({
-    id: item.id,
-    name: item.name,
-    kind: item.kind,
-    builtin: item.builtin,
-    nodeCount: item.nodeCount,
-  }));
+  return listComfyWorkflows().map((item) => {
+    let summary = '';
+    let displayName = '';
+    try {
+      const api = loadComfyWorkflow(item.id);
+      summary = describeOutcome(api, item.kind).summary;
+      displayName = workflowDisplayName(api, item.kind);
+    } catch {
+      // 读不出来就留空，不让清单整个挂掉
+      summary = '';
+    }
+    return {
+      id: item.id,
+      name: item.name,
+      kind: item.kind,
+      builtin: item.builtin,
+      nodeCount: item.nodeCount,
+      displayName,
+      summary,
+    };
+  });
 }
 
 /**
@@ -127,13 +143,40 @@ export async function comfyWorkflowDetail(id: string): Promise<ComfyWorkflowDeta
 
   const analysis = analyzeSlots(api, objectInfo);
   const bindings = loadSlotBindings(id);
+  const outcome = describeOutcome(api, info?.kind ?? 'unknown');
+
+  // 候选位置补上人话标签：界面上直接显示「读懂提示词 · 提示词」
+  const candidates = {} as ComfyWorkflowDetail['candidates'];
+  for (const [kind, list] of Object.entries(analysis.candidates)) {
+    candidates[kind as keyof typeof candidates] = list.map((item) => ({
+      ...item,
+      nodeLabel: nodeLabel(item.classType, item.title),
+      fieldLabel: fieldLabel(item.field),
+    }));
+  }
+
+  // 节点清单也补上人话信息
+  const nodes = workflowNodeViews(api, analysis).map((node) => ({
+    ...node,
+    label: nodeLabel(node.classType, node.title),
+    purpose: nodePurpose(node.classType),
+  }));
+
+  // 连线来源显示中文名，而不是 sg1db9ada8_181 这种内部 id
+  const nodeLabels: Record<string, string> = {};
+  for (const node of nodes) nodeLabels[node.id] = node.label;
 
   return {
     id,
     kind: info?.kind ?? 'unknown',
     nodeCount: Object.keys(api).length,
-    nodes: workflowNodeViews(api, analysis),
-    candidates: analysis.candidates,
+    displayName: workflowDisplayName(api, info?.kind ?? 'unknown'),
+    summary: outcome.summary,
+    facts: outcome.facts,
+    switches: outcome.switches,
+    nodes,
+    nodeLabels,
+    candidates,
     suggested: analysis.suggested,
     bindings: bindings ?? {},
     notes: analysis.notes,

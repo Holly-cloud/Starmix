@@ -828,6 +828,10 @@ export interface ComfyWorkflowView {
   builtin: boolean;
   /** 节点数 */
   nodeCount: number;
+  /** 好认的名字：中文类型 + 模型名 */
+  displayName: string;
+  /** 一句话说明这个工作流干什么 */
+  summary: string;
 }
 
 /** Starmix 会往工作流里填的几类参数 */
@@ -839,6 +843,11 @@ export interface ComfySlotCandidate {
   field: string;
   classType: string;
   title: string;
+  /** 节点的中文名 */
+  nodeLabel: string;
+  /** 字段的中文名 */
+  fieldLabel: string;
+  /** 这个位置现在的值 */
   value: unknown;
   /** 值是连线时，指向哪个节点 */
   linkedFrom?: string;
@@ -852,8 +861,12 @@ export interface ComfyNodeView {
   id: string;
   classType: string;
   title: string;
+  /** 中文名：界面上直接显示这个 */
+  label: string;
+  /** 这个节点负责什么 */
+  purpose: string;
   group: ComfyNodeGroup;
-  inputs: Array<{ field: string; value: unknown; linkedFrom?: string }>;
+  inputs: Array<{ field: string; label: string; value: unknown; linkedFrom?: string }>;
   /** 这个节点上被识别成槽位的位置 */
   slots: Array<{ kind: ComfySlotKind; field: string }>;
 }
@@ -863,8 +876,18 @@ export interface ComfyWorkflowDetail {
   id: string;
   kind: 'image' | 'video' | 'unknown';
   nodeCount: number;
+  /** 好认的名字：中文类型 + 模型名 */
+  displayName: string;
+  /** 一句话说明这个工作流会出什么 */
+  summary: string;
+  /** 实际生效的关键参数：中文名 → 值 */
+  facts: Array<{ label: string; value: string }>;
+  /** 由开关决定的参数，人话说明现在走哪一路 */
+  switches: Array<{ label: string; note: string }>;
   /** 节点清单，按分组排好 */
   nodes: ComfyNodeView[];
+  /** 节点 id → 中文名，界面显示连线来源时用 */
+  nodeLabels: Record<string, string>;
   /** 每类语义各自有哪些候选位置 */
   candidates: Record<ComfySlotKind, ComfySlotCandidate[]>;
   /** 自动匹配的建议（用户没绑定时的默认） */
