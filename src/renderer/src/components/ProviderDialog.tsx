@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { JSX } from 'react';
 import type {
+  ComfyWorkflowView,
   ConfigView,
   ProviderKind,
   ProviderView,
@@ -60,9 +61,27 @@ export function ProviderDialog({
   );
   const [comfyWorkflowId, setComfyWorkflowId] = useState(provider?.params.comfyWorkflowId ?? '');
   const [comfySshHost, setComfySshHost] = useState(provider?.params.comfySshHost ?? '');
+  const [workflows, setWorkflows] = useState<ComfyWorkflowView[]>([]);
   const [advanced, setAdvanced] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // 只有选了 ComfyUI 才需要工作流清单
+  useEffect(() => {
+    if (kind !== 'video' || videoBackend !== 'comfy') return;
+    let alive = true;
+    void window.starmix
+      .listComfyWorkflows()
+      .then((list) => {
+        if (alive) setWorkflows(list);
+      })
+      .catch(() => {
+        if (alive) setWorkflows([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [kind, videoBackend]);
 
   const save = async (): Promise<void> => {
     setBusy(true);
@@ -193,14 +212,24 @@ export function ProviderDialog({
                 />
               </label>
               <label className="formrow">
-                <span>工作流名称</span>
-                <input
+                <span>工作流</span>
+                <select
                   value={comfyWorkflowId}
                   onChange={(event) => setComfyWorkflowId(event.target.value)}
-                  placeholder="留空 = 自动挑一个视频工作流"
-                  spellCheck={false}
-                />
+                >
+                  <option value="">留空 = 自动挑一个视频工作流</option>
+                  {workflows.map((workflow) => (
+                    <option key={workflow.id} value={workflow.id}>
+                      {workflow.name}（{workflow.kind === 'video' ? '视频' : workflow.kind === 'image' ? '图像' : '类型未知'}）
+                    </option>
+                  ))}
+                </select>
               </label>
+              {workflows.length === 0 && (
+                <p className="dialog__note">
+                  还没有工作流。到「设置 → 工作流」导入一份 ComfyUI 工作流。
+                </p>
+              )}
             </>
           )}
           {kind === 'video' && videoBackend === 'api' && (

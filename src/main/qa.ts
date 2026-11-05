@@ -31,6 +31,10 @@ import { startSplitJob } from './splitjob';
 import { convertScreenplay } from './screenplay';
 import { applyImport, parseDraft } from './importer';
 import { listProjects } from './queries';
+import { startFakeComfy, fakeObjectInfo } from './fake-comfy';
+import { comfyVideoBackend } from './videobackends-comfy';
+import { importComfyWorkflow, listComfyWorkflows, loadComfyWorkflow } from './comfy-workflows';
+import { uiToApi } from '../shared/comfyui-workflow';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createNetServer } from 'node:net';
 import { writeFile } from 'node:fs/promises';
@@ -2505,4 +2509,201 @@ export async function runProjectQa(window: BrowserWindow): Promise<void> {
   await clickByText(window, '关闭');
   await delay(400);
   await shoot('project-9-remaining.png');
+}
+
+/**
+ * ComfyUI 后端自检：用假 ComfyUI 跑通全链路，不依赖真机。
+ *
+ * 验的是提交 → WebSocket 监听 → 等 history 出现记录 → 取产物 → 落盘，
+ * 以及真机上踩过的几个坑：history 有延迟、outputs 会先写空、
+ * 视频产物落在 images 数组里。
+ */
+export async function runComfyQa(): Promise<void> {
+  const problems: string[] = [];
+  const check = (ok: boolean, message: string): void => {
+    if (ok) console.log(`[qa] ✓ ${message}`);
+    else {
+      problems.push(message);
+      console.log(`[qa] ✗ ${message}`);
+    }
+  };
+
+  const fake = await startFakeComfy({
+    historyDelayMs: 400,
+    writeEmptyFirst: true,
+    width: 768,
+    height: 1360,
+    durationSeconds: 5,
+  });
+  console.log('[qa] 假 ComfyUI 在', fake.base);
+
+  // 工作流放进隔离的模板目录
+  const dir = path.join(userDataRoot(), 'comfy-workflows');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    path.join(dir, 'qa_sample_video.json'),
+    JSON.stringify(
+      {
+        '1': { class_type: 'CLIPTextEncode', inputs: { text: '原始提示词' }, _meta: { title: '提示词' } },
+        '2': { class_type: 'EmptyLatentImage', inputs: { width: 1024, height: 576 } },
+        '92': { class_type: 'SaveVideo', inputs: { filename_prefix: 'video' } },
+      },
+      null,
+      2,
+    ),
+    'utf8',
+  );
+
+  try {
+    // ── 清单 ──
+    const list = listComfyWorkflows();
+    const sample = list.find((item) => item.id === 'qa_sample_video');
+    check(!!sample, '清单里能看到 qa_sample_video');
+    check(sample?.kind === 'video', `类型认出是视频（实际 ${sample?.kind}）`);
+    check(sample?.nodeCount === 3, `节点数是 3（实际 ${sample?.nodeCount}）`);
+
+    // ── 全链路生成 ──
+    const ctx = {
+      providerId: 'qa-comfy',
+      providerName: '假 ComfyUI',
+      baseUrl: fake.base,
+      apiKey: '',
+      model: 'fake',
+      params: {
+        temperature: null,
+        maxTokens: null,
+        timeoutMs: null,
+        videoMaxSeconds: null,
+        videoBackend: 'comfy' as const,
+        comfyWorkflowId: 'qa_sample_video',
+        comfySshHost: fake.base,
+      },
+      signal: new AbortController().signal,
+    };
+
+    const result = await comfyVideoBackend.generate(
+      ctx,
+      {
+        prompt: '林深站在雨夜的仓库门口',
+        durationSeconds: 5,
+        aspectRatio: '16:9',
+        resolution: '720P',
+        referenceImages: [],
+      },
+      () => {},
+    );
+
+    check(result.buffer.length > 0, `取回了产物（${result.buffer.length} 字节）`);
+    check(result.ext === '.mp4', `扩展名是 .mp4（实际 ${result.ext}）`);
+    check(result.taskId.startsWith('fake-prompt-'), `任务号是提交返回的 prompt_id（${result.taskId}）`);
+    check(result.width === 768, `宽读出来了（${result.width}）`);
+    check(result.height === 1360, `高读出来了（${result.height}）`);
+    check(result.durationMs === 5000, `时长是 5000 毫秒（${result.durationMs}）`);
+
+    // ── 提交内容：提示词填进去了，画幅换算对了 ──
+    const prompt = (fake.state.submitted?.prompt ?? {}) as Record<
+      string,
+      { inputs: Record<string, unknown> }
+    >;
+    check(prompt['1']?.inputs?.text === '林深站在雨夜的仓库门口', '提示词被填进了槽位');
+    check(prompt['2']?.inputs?.width === 1024, `画幅 16:9 换算成宽 1024（实际 ${prompt['2']?.inputs?.width}）`);
+    check(prompt['2']?.inputs?.height === 576, `画幅 16:9 换算成高 576（实际 ${prompt['2']?.inputs?.height}）`);
+    check(fake.state.clientIds.length >= 1, '提交时带上了 client_id');
+    check(fake.state.historyQueries >= 1, `history 被查了 ${fake.state.historyQueries} 次（说明等到了记录）`);
+
+    // ── 连通性测试 ──
+    const testResult = await comfyVideoBackend.test(ctx);
+    check(testResult.ok, `测试连接成功：${testResult.message}`);
+
+    // ── UI 格式转 API 格式 ──
+    const converted = uiToApi(
+      {
+        nodes: [
+          {
+            id: 1,
+            type: 'CLIPTextEncode',
+            inputs: [{ name: 'text', link: null, widget: { name: 'text' } }],
+            outputs: [],
+            widgets_values: ['一个提示词'],
+          },
+          {
+            id: 2,
+            type: 'KSampler',
+            // widgets_values 是按 inputs 数组里带 widget 标记的项依次消费的，
+            // 所以这几个槽位必须都声明出来，否则值对不上位置
+            inputs: [
+              { name: 'model', link: null },
+              { name: 'seed', link: null, widget: { name: 'seed' } },
+              { name: 'steps', link: null, widget: { name: 'steps' } },
+              { name: 'cfg', link: null, widget: { name: 'cfg' } },
+              { name: 'sampler_name', link: null, widget: { name: 'sampler_name' } },
+              { name: 'scheduler', link: null, widget: { name: 'scheduler' } },
+              { name: 'denoise', link: null, widget: { name: 'denoise' } },
+            ],
+            outputs: [],
+            // seed 后面跟着 "fixed"（control_after_generate 的伴随值）
+            widgets_values: [42, 'fixed', 20, 8, 'euler', 'normal', 1],
+          },
+        ],
+        links: [],
+      },
+      fakeObjectInfo() as never,
+    );
+    const ksampler = converted.api['2'];
+    check(ksampler?.inputs?.seed === 42, `seed 对齐到 42（实际 ${ksampler?.inputs?.seed}）`);
+    check(
+      ksampler?.inputs?.sampler_name === 'euler',
+      `sampler_name 对齐到 euler（实际 ${ksampler?.inputs?.sampler_name}）`,
+    );
+    check(
+      ksampler?.inputs?.scheduler === 'normal',
+      `scheduler 对齐到 normal（实际 ${ksampler?.inputs?.scheduler}）`,
+    );
+    check(ksampler?.inputs?.denoise === 1, `denoise 对齐到 1（实际 ${ksampler?.inputs?.denoise}）`);
+
+    // ── 导入：UI 格式 → API 格式 → 存进模板目录 ──
+    const uiSource = path.join(userDataRoot(), 'qa_import_source.json');
+    writeFileSync(
+      uiSource,
+      JSON.stringify({
+        nodes: [
+          {
+            id: 1,
+            type: 'CLIPTextEncode',
+            inputs: [{ name: 'text', link: null, widget: { name: 'text' } }],
+            outputs: [],
+            widgets_values: ['原始提示词'],
+          },
+          {
+            id: 2,
+            type: 'SaveVideo',
+            inputs: [{ name: 'filename_prefix', link: null, widget: { name: 'filename_prefix' } }],
+            outputs: [],
+            widgets_values: ['video'],
+          },
+        ],
+        links: [],
+      }),
+      'utf8',
+    );
+    const imported = importComfyWorkflow(uiSource, 'qa_imported', fakeObjectInfo() as never);
+    check(imported.nodeCount === 2, `导入后有 2 个节点（实际 ${imported.nodeCount}）`);
+    check(imported.kind === 'video', `导入后认出是视频（实际 ${imported.kind}）`);
+    const importedApi = loadComfyWorkflow('qa_imported');
+    check(importedApi['1']?.inputs?.text === '原始提示词', '导入后提示词槽位对上了');
+    check(
+      importedApi['2']?.inputs?.filename_prefix === 'video',
+      `导入后输出前缀对上了（实际 ${importedApi['2']?.inputs?.filename_prefix}）`,
+    );
+    rmSync(uiSource, { force: true });
+  } finally {
+    await fake.stop();
+    rmSync(path.join(userDataRoot(), 'comfy-workflows', 'qa_sample_video.json'), { force: true });
+    rmSync(path.join(userDataRoot(), 'comfy-workflows', 'qa_imported.json'), { force: true });
+  }
+
+  if (problems.length) {
+    throw new Error(`ComfyUI 自检 ${problems.length} 项没过：${problems.join('；')}`);
+  }
+  console.log('[qa] ComfyUI 全链路自检通过');
 }

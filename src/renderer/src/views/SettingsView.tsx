@@ -10,14 +10,16 @@ import type {
   UpdateCacheInfo,
 } from '../../../shared/contract';
 import { ProviderDialog } from '../components/ProviderDialog';
+import { ComfyWorkflowPane } from './ComfyWorkflowPane';
 import { UpdatePane } from './UpdatePane';
 import { messageOf } from '../lib/errors';
 
-type Tab = 'providers' | 'bindings' | 'updates' | 'general';
+type Tab = 'providers' | 'bindings' | 'workflows' | 'updates' | 'general';
 
 const TABS: Array<{ key: Tab; label: string }> = [
   { key: 'providers', label: '模型服务' },
   { key: 'bindings', label: '用途绑定' },
+  { key: 'workflows', label: '工作流' },
   { key: 'updates', label: '更新' },
   { key: 'general', label: '通用' },
 ];
@@ -434,6 +436,10 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
                 <p className="warnline">还没有 LLM 服务，先去「模型服务」添加一个。</p>
               )}
             </section>
+          )}
+
+          {tab === 'workflows' && (
+            <ComfyWorkflowPane />
           )}
 
           {tab === 'updates' && (

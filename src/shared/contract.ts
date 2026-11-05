@@ -76,6 +76,10 @@ export const IPC = {
   configTestProvider: 'config:test-provider',
   configSetBinding: 'config:set-binding',
   configSetVideoProvider: 'config:set-video-provider',
+  comfyWorkflowsList: 'comfy:workflows-list',
+  comfyWorkflowsImport: 'comfy:workflows-import',
+  comfyWorkflowsDelete: 'comfy:workflows-delete',
+  comfyWorkflowsPickFile: 'comfy:workflows-pick-file',
   configReveal: 'config:reveal',
   skillsList: 'skills:list',
   skillsRead: 'skills:read',
@@ -810,6 +814,27 @@ export interface ProviderParams {
   comfySshHost: string | null;
 }
 
+/** 一个 ComfyUI 工作流模板的清单项 */
+export interface ComfyWorkflowView {
+  id: string;
+  name: string;
+  /** 这个模板是不是视频工作流（决定能不能用于「画」） */
+  kind: 'image' | 'video' | 'unknown';
+  /** 内置的还是用户自己的 */
+  builtin: boolean;
+  /** 节点数 */
+  nodeCount: number;
+}
+
+/** 导入工作流的结果 */
+export interface ComfyWorkflowImportResult {
+  id: string;
+  kind: 'image' | 'video' | 'unknown';
+  nodeCount: number;
+  /** 转换过程中的提醒 */
+  warnings: string[];
+}
+
 export interface ProviderView {
   id: string;
   kind: ProviderKind;
@@ -1102,6 +1127,17 @@ export interface StarmixApi {
   }): Promise<ConfigView>;
   /** 选当前生效的视频服务；null = 取消选择 */
   setVideoProvider(providerId: string | null): Promise<ConfigView>;
+  /** ComfyUI 工作流模板清单（内置 + 用户自己的） */
+  listComfyWorkflows(): Promise<ComfyWorkflowView[]>;
+  /**
+   * 导入一个 ComfyUI 工作流文件。
+   * UI 格式（桌面版导出的那种）会转成 API 格式再存。
+   */
+  importComfyWorkflow(input: { filePath: string; id: string }): Promise<ComfyWorkflowImportResult>;
+  /** 删除用户自己的工作流模板 */
+  deleteComfyWorkflow(id: string): Promise<ComfyWorkflowView[]>;
+  /** 选一个 ComfyUI 工作流文件（JSON） */
+  pickComfyWorkflowFile(): Promise<{ fileName: string; filePath: string } | null>;
   listSkills(): Promise<SkillSummary[]>;
   readSkill(id: string): Promise<SkillDetail>;
   saveSkillFile(id: string, file: string, text: string): Promise<SkillSaveResult>;

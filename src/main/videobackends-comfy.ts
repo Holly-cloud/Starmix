@@ -14,11 +14,9 @@
 // 槽位（提示词、时长、画幅）按字段语义找节点，不硬编码节点 ID。
 
 import { randomUUID } from 'node:crypto';
-import { app } from 'electron';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import path from 'node:path';
 import type { ApiWorkflow, ObjectInfo } from '../shared/comfyui-workflow';
-import { userDataRoot } from './app-paths';
+import { directBaseOf, fetchObjectInfo } from './comfy-client';
+import { comfyWorkflowsDir, listComfyWorkflows, loadComfyWorkflow } from './comfy-workflows';
 import { COMFY_REMOTE_PORT, ensureTunnel, parseSshTarget } from './comfy-tunnel';
 import { sanitize } from './sanitize';
 import type {
@@ -35,91 +33,8 @@ const MAX_WAIT_MS = 30 * 60_000;
 const SUBMIT_TIMEOUT = 60_000;
 const DOWNLOAD_TIMEOUT = 10 * 60_000;
 
-/** 工作流模板放在用户数据目录，可自行编辑 */
-export function comfyWorkflowsDir(): string {
-  return path.join(userDataRoot(), 'comfy-workflows');
-}
-
-/**
- * 内置模板目录（打包后是 process.resourcesPath/comfy-workflows）。
- * 和技能一样：内置的当底，用户目录里的优先。
- */
-function builtinWorkflowsDir(): string | null {
-  // Electron 不可用时（自检脚本）退回当前目录
-  const packaged = app?.isPackaged ?? false;
-  const appPath = app?.getAppPath?.() ?? process.cwd();
-  const candidates = packaged
-    ? [path.join(process.resourcesPath, 'comfy-workflows')]
-    : [path.join(appPath, 'resources', 'comfy-workflows'), path.join(process.cwd(), 'resources', 'comfy-workflows')];
-  return candidates.find((dir) => existsSync(dir)) ?? null;
-}
-
-/** 工作流模板清单 */
-export interface ComfyWorkflowInfo {
-  id: string;
-  name: string;
-  /** 这个模板是不是视频工作流（决定能不能用于「画」） */
-  kind: 'image' | 'video' | 'unknown';
-  /** 内置的还是用户自己的 */
-  builtin: boolean;
-}
-
-export function listComfyWorkflows(): ComfyWorkflowInfo[] {
-  const seen = new Set<string>();
-  const out: ComfyWorkflowInfo[] = [];
-
-  // 用户目录优先（能覆盖内置的同名模板）
-  for (const [dir, builtin] of [
-    [comfyWorkflowsDir(), false],
-    [builtinWorkflowsDir(), true],
-  ] as const) {
-    if (!dir || !existsSync(dir)) continue;
-    for (const name of readdirSync(dir)) {
-      if (!name.endsWith('.json')) continue;
-      const id = name.replace(/\.json$/, '');
-      if (seen.has(id)) continue;
-      seen.add(id);
-      try {
-        const raw = JSON.parse(readFileSync(path.join(dir, name), 'utf8')) as Record<string, unknown>;
-        out.push({ id, name: id, kind: classifyWorkflow(raw), builtin });
-      } catch {
-        out.push({ id, name: id, kind: 'unknown', builtin });
-      }
-    }
-  }
-  return out;
-}
-
-/** 从工作流里看出是图还是视频：看有没有视频输出节点 */
-function classifyWorkflow(api: Record<string, unknown>): 'image' | 'video' | 'unknown' {
-  const types = Object.values(api)
-    .map((node) => (node as { class_type?: string } | null)?.class_type ?? '')
-    .join(' ');
-  if (/VHS_VideoCombine|VideoCombine|SaveVideo|VideoHelper/i.test(types)) return 'video';
-  if (/SaveImage|SaveAnimated/i.test(types)) return 'image';
-  return 'unknown';
-}
-
 function loadWorkflow(id: string): ApiWorkflow {
-  // 用户目录优先，内置的当底
-  const candidates = [
-    path.join(comfyWorkflowsDir(), `${id}.json`),
-    ...(builtinWorkflowsDir() ? [path.join(builtinWorkflowsDir()!, `${id}.json`)] : []),
-  ];
-  const file = candidates.find((item) => existsSync(item));
-  if (!file) {
-    throw new Error(`找不到 ComfyUI 工作流「${id}」，在 ${comfyWorkflowsDir()} 里放一个 ${id}.json`);
-  }
-  const raw = JSON.parse(readFileSync(file, 'utf8')) as unknown;
-  // 存的时候可以直接是 API 格式，也可以是 { prompt: {...} } 包一层
-  const api =
-    raw && typeof raw === 'object' && 'prompt' in (raw as Record<string, unknown>)
-      ? ((raw as { prompt: ApiWorkflow }).prompt ?? {})
-      : (raw as ApiWorkflow);
-  if (!api || typeof api !== 'object' || !Object.keys(api).length) {
-    throw new Error(`工作流「${id}」是空的`);
-  }
-  return api;
+  return loadComfyWorkflow(id);
 }
 
 /**
@@ -260,6 +175,28 @@ function parseRatio(aspect: string): { width: number; height: number } {
   return { width: round(w), height: round(h) };
 }
 
+/**
+ * 算出该连哪个地址。
+ *
+ * 两种写法：
+ *   - http(s)://host:port —— 直连。ComfyUI 跑在本机、或已经用端口转发暴露出来时用这个。
+ *   - user@host[:port]   —— 走 SSH 隧道。ComfyUI 只听 127.0.0.1 时用这个。
+ */
+async function resolveBase(target: string | null): Promise<string> {
+  const text = (target ?? '').trim();
+  if (!text) {
+    throw new Error('这个 ComfyUI 服务没填地址，不知道怎么连到它');
+  }
+  const direct = directBaseOf(text);
+  if (direct) return direct;
+
+  const parsed = parseSshTarget(text);
+  if (!parsed) {
+    throw new Error(`地址不合法：${text}（要写成 user@host、user@host:端口，或 http://host:端口）`);
+  }
+  return ensureTunnel(text, COMFY_REMOTE_PORT);
+}
+
 /** 产物条目 */
 interface ComfyProduct {
   filename: string;
@@ -368,17 +305,8 @@ export const comfyVideoBackend: VideoBackend = {
     request: VideoRequest,
     onProgress: (p: VideoProgress) => void,
   ): Promise<VideoResult> {
-    const sshTarget = ctx.params.comfySshHost;
-    if (!sshTarget) {
-      throw new Error('这个 ComfyUI 服务没填 SSH 地址，不知道怎么连到它');
-    }
-    const parsed = parseSshTarget(sshTarget);
-    if (!parsed) {
-      throw new Error(`SSH 地址不合法：${sshTarget}（要写成 user@host 或 user@host:端口）`);
-    }
-
     onProgress({ percent: 2, note: '连 ComfyUI' });
-    const base = await ensureTunnel(sshTarget, COMFY_REMOTE_PORT);
+    const base = await resolveBase(ctx.params.comfySshHost);
 
     const workflowId = resolveWorkflowId(ctx);
     const api = loadWorkflow(workflowId);
@@ -459,15 +387,16 @@ export const comfyVideoBackend: VideoBackend = {
 
   async test(ctx: VideoBackendContext): Promise<VideoTestResult> {
     const sshTarget = ctx.params.comfySshHost;
-    if (!sshTarget) return { ok: false, latencyMs: null, message: '没填 SSH 地址', detail: null };
-    const parsed = parseSshTarget(sshTarget);
-    if (!parsed) {
-      return { ok: false, latencyMs: null, message: `SSH 地址不合法：${sshTarget}`, detail: null };
+    if (!sshTarget) {
+      return { ok: false, latencyMs: null, message: '没填 ComfyUI 地址', detail: null };
+    }
+    if (!directBaseOf(sshTarget) && !parseSshTarget(sshTarget)) {
+      return { ok: false, latencyMs: null, message: `地址不合法：${sshTarget}`, detail: null };
     }
 
     const started = Date.now();
     try {
-      const base = await ensureTunnel(sshTarget, COMFY_REMOTE_PORT);
+      const base = await resolveBase(sshTarget);
       const stats = await fetch(`${base}/system_stats`, { signal: AbortSignal.timeout(15_000) }).then(
         (r) => r.json() as Promise<{ system?: { comfyui_version?: string; os?: string } }>,
       );
@@ -487,17 +416,6 @@ export const comfyVideoBackend: VideoBackend = {
     }
   },
 };
-
-/** 拉一次节点定义；拿不到就返回 null（不阻断生成） */
-async function fetchObjectInfo(base: string): Promise<ObjectInfo | null> {
-  try {
-    const response = await fetch(`${base}/object_info`, { signal: AbortSignal.timeout(20_000) });
-    if (!response.ok) return null;
-    return (await response.json()) as ObjectInfo;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * 等这条任务出现在 history 里。
@@ -569,6 +487,16 @@ async function waitForExecution(
       } catch {
         /* 已经关了 */
       }
+      // close() 是礼貌地握手关闭：对方不回 close 帧就永远挂着。
+      // 给一个兜底，超时后直接断开，别让它拖住后面的流程。
+      const killer = setTimeout(() => {
+        try {
+          socket.close(1001, 'cleanup');
+        } catch {
+          /* 已经关了 */
+        }
+      }, 2000);
+      killer.unref?.();
     };
 
     const timer = setTimeout(() => {

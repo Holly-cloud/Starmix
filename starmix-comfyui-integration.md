@@ -96,6 +96,18 @@ curl --noproxy '*' http://127.0.0.1:18188/system_stats
 
 ---
 
+### 直连还是走隧道
+
+「ComfyUI 地址」这一栏有两种写法，Starmix 自动判断：
+
+| 写法 | 行为 | 什么时候用 |
+|---|---|---|
+| `holly@172.20.128.1` | 起 SSH 隧道，本机连 `127.0.0.1:18188` | ComfyUI 只听 `127.0.0.1:8188`，外部连不上（**本机情况**） |
+| `holly@172.20.128.1:2222` | 同上，但 SSH 走非标准端口 | 同上 |
+| `http://127.0.0.1:8188` | 直连，不起隧道 | ComfyUI 跑在本机，或已经用端口转发暴露出来 |
+
+隧道端口固定用 18188（不用 8188），免得和「ComfyUI 就跑在本机」的情况混淆。
+
 ## 三、API 契约
 
 ### 3.1 端点
@@ -358,12 +370,22 @@ GGUF 模型（在子图里用的，不在 object_info 的枚举里，需从工�
 - [x] `scripts/smoke-comfy.mjs`：冒烟脚本
 - [x] **端到端验证通过**：MiniMax H3 视频工作流，产物 567475 字节 mp4，耗时 618 秒
 
+### 已完成（2026-11-06 续）
+
+- [x] `src/main/comfy-workflows.ts`：工作流模板管理（清单、导入、删除）
+- [x] `src/main/comfy-client.ts`：协议细节（直连地址判断、拉节点定义、拉版本）
+- [x] `src/main/comfy-manager.ts`：对外编排（导入时自动找 ComfyUI 连上去拿节点定义）
+- [x] `src/main/fake-comfy.ts`：假 ComfyUI 服务（含手写 WebSocket 服务端）
+- [x] 设置页新增「工作流」标签页：清单、导入、删除；内置模板不显示删除按钮
+- [x] ProviderDialog 的「工作流」从手填改成下拉（不用再靠猜模板名）
+- [x] **支持直连地址**：填 `http://host:port` 就直连，不套 SSH 隧道
+- [x] `src/main/qa.ts` 增加 comfy 自检：假 ComfyUI 跑通 23 项，不依赖真机
+- [x] 应用退出时关掉隧道（`stopTunnel()` 已接到 `before-quit`）
+
 ### 待做
 
-- [ ] 工作台：工作流模板管理界面（导入 UI 格式 → 存 API 格式 + 槽位映射）
-- [ ] `scripts/qa.ts` 增加 comfy 自检：用假 ComfyUI 服务跑通提交→产物全链路（不依赖真机）
-- [ ] 提示词内容过滤（针对导入的外来工作流）
-- [ ] 应用退出时关掉隧道（`comfy-tunnel.ts` 的 `stopTunnel()` 还没接到退出流程）
+- [ ] 提示词内容过滤（针对导入的外来工作流）——**用户明确说由他本人把关，暂不做**
+- [ ] 导入时展示槽位预览（现在只报节点数与类型）
 
 ### 工作流文件放哪
 
@@ -372,6 +394,20 @@ GGUF 模型（在子图里用的，不在 object_info 的枚举里，需从工�
 ```
 
 UI 格式只在导入时转换一次，转换完就存 API 格式。
+
+### 怎么导入
+
+「设置 → 工作流 → 导入工作流」，选一个 JSON 文件。两种输入都收：
+
+- **API 格式**（顶层是 `{ "1": { class_type, inputs } }`）→ 原样存
+- **UI 格式**（顶层有 `nodes` 数组，ComfyUI 桌面版导出的那种）→ 先转成 API 格式再存
+
+转 UI 格式**必须**有 ComfyUI 的节点定义（`/object_info`）：`widgets_values` 的对齐顺序、
+`control_after_generate` 的双占位都靠它才准。所以导入这一步会自动连上 ComfyUI——
+连的方式从配置里找那个 ComfyUI 视频服务（SSH 隧道或直连都行）。
+
+导入时顺带会剔掉 `MarkdownNote` 这类纯注释节点：它们不在 `object_info` 里，
+留着提交给 ComfyUI 会被拒。
 
 现在已有两份（从宿主转过来的）：
 

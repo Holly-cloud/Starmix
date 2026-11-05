@@ -4,6 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type {
   AppInfo,
+  ComfyWorkflowView,
   EpisodeDetail,
   EpisodeSummary,
   ImportMode,
@@ -47,6 +48,7 @@ import {
 } from './assets';
 import { userDataRoot } from './app-paths';
 import { deleteProvider, getConfigView, saveProvider, saveUpdateSettings, setBinding, setVideoProvider } from './config';
+import { comfyWorkflowViews, importComfyWorkflowFile, removeComfyWorkflow } from './comfy-manager';
 import {
   checkForUpdate,
   clearUpdaterCache,
@@ -599,6 +601,38 @@ export function registerIpcHandlers(): void {
     return setVideoProvider(
       providerId === null || providerId === undefined ? null : asString(providerId, 'providerId'),
     );
+  });
+
+  ipcMain.handle(IPC.comfyWorkflowsList, (): ComfyWorkflowView[] => {
+    return comfyWorkflowViews();
+  });
+
+  ipcMain.handle(IPC.comfyWorkflowsImport, (_event, input: unknown) => {
+    const payload = (input ?? {}) as Record<string, unknown>;
+    return importComfyWorkflowFile({
+      filePath: asString(payload.filePath, 'filePath'),
+      id: asString(payload.id, 'id'),
+      sshHost:
+        payload.sshHost === null || payload.sshHost === undefined
+          ? null
+          : asString(payload.sshHost, 'sshHost'),
+    });
+  });
+
+  ipcMain.handle(IPC.comfyWorkflowsDelete, (_event, id: unknown): ComfyWorkflowView[] => {
+    return removeComfyWorkflow(asString(id, 'id'));
+  });
+
+  ipcMain.handle(IPC.comfyWorkflowsPickFile, async (): Promise<{ fileName: string; filePath: string } | null> => {
+    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+    const result = await dialog.showOpenDialog(parent, {
+      title: '选择 ComfyUI 工作流文件',
+      filters: [{ name: 'JSON 文件', extensions: ['json'] }],
+      properties: ['openFile'],
+    });
+    if (result.canceled || result.filePaths.length === 0) return null;
+    const filePath = result.filePaths[0];
+    return { fileName: path.basename(filePath), filePath };
   });
 
   ipcMain.handle(IPC.configReveal, (_event, target: unknown): void => {
