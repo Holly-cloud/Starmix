@@ -18,12 +18,14 @@ import type { BrowserWindow } from 'electron';
 import { app } from 'electron';
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { DEFAULT_LAN_PORT, loadConfig } from './config';
-import { isLocalHost } from './host-identity';
+import { loadConfig } from './config';
+import { DEFAULT_LAN_PORT } from '../shared/contract';
 import type { UpdateSettings } from './config';
-import type { UpdateLanState, UpdateState } from '../shared/contract';
+import type { UpdateLanState, UpdateSourceTest, UpdateState } from '../shared/contract';
 import { userDataRoot } from './app-paths';
-import { idleState, shutdownUpdateServer, startUpdateServer, stopUpdateServer, updateServerState } from './upserver';
+import { serverState, shutdownUpdateServer, startUpdateServer, stopUpdateServer, updateServerState } from './upserver';
+import { normalizeLanUrl } from './update-url';
+import { writeLatestYml } from '../shared/latest-yml.mjs';
 
 export type UpdatePhase = 'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'ready' | 'error' | 'unsupported';
 
@@ -37,7 +39,8 @@ const state: UpdateState = {
   percent: 0,
   message: null,
   autoDownload: false,
-  lan: idleState(DEFAULT_LAN_PORT, null, ''),
+  lan: serverState(DEFAULT_LAN_PORT, null, false),
+  savedServer: { port: DEFAULT_LAN_PORT, dir: null, on: false },
   github: { owner: '', repo: '' },
 };
 
@@ -84,9 +87,12 @@ function humanize(message: string): string {
  */
 export function resolveSourceUrl(updates: UpdateSettings): string | null {
   if (updates.mode === 'lan') {
-    // 本机（含误填的本机名/IP）走回环；填了别的机器才发到那个地址
-    const host = isLocalHost(updates.lan.host) ? '127.0.0.1' : updates.lan.host;
-    return `http://${host}:${updates.lan.port}/`;
+    const lan = updates.lan;
+    // 客户端：用填进来的地址，原样交给 electron-updater
+    if (lan.role === 'client') return lan.client.url || null;
+    // 服务器：自己也从这份发布更新，走回环，不让流量绕网卡一圈
+    if (!lan.server.on || !lan.server.dir) return null;
+    return `http://127.0.0.1:${lan.server.port}/`;
   }
   if (updates.mode === 'github' && updates.github.owner && updates.github.repo) {
     return `https://github.com/${updates.github.owner}/${updates.github.repo}/releases/latest/download/`;
@@ -94,11 +100,25 @@ export function resolveSourceUrl(updates: UpdateSettings): string | null {
   return null;
 }
 
-function currentLan(): UpdateLanState {
-  const running = updateServerState();
-  if (running) return running;
-  const config = loadConfig();
-  return idleState(config.updates.lan.port, config.updates.lan.dir, config.updates.lan.host);
+/** 把配置里的局域网设置翻成界面要的状态；服务真的在跑时以运行时为准 */
+function currentLan(updates: UpdateSettings): UpdateLanState {
+  if (updates.mode === 'lan' && updates.lan.role === 'client') {
+    return {
+      role: 'client',
+      port: 0,
+      dir: null,
+      on: false,
+      running: false,
+      urls: [],
+      files: [],
+      problem: null,
+      url: updates.lan.client.url,
+    };
+  }
+  return (
+    updateServerState() ??
+    serverState(updates.lan.server.port, updates.lan.server.dir, updates.lan.server.on)
+  );
 }
 
 /**
@@ -112,24 +132,26 @@ async function applyMode(): Promise<void> {
   state.mode = updates.mode;
   state.autoDownload = updates.autoDownload;
   state.github = { ...updates.github };
+  state.savedServer = { ...updates.lan.server };
 
-  // 填了别人的地址 = 只当客户端，不在本机起服务（端口是别人的端口）。
-  // 本机名/本机 IP 不算「别人」，仍按本机服务器处理。
-  const remote = !isLocalHost(updates.lan.host);
-  const asServer = updates.mode === 'lan' && !remote && Boolean(updates.lan.dir);
+  // 只有「选了服务器角色 + 启用 + 有目录」才监听；其余一律收掉监听，
+  // 免得切到客户端后本机还占着端口，让别人连到一台已经不管更新的机器上。
+  const lan = updates.lan;
+  const asServer =
+    updates.mode === 'lan' && lan.role === 'server' && lan.server.on && Boolean(lan.server.dir);
   if (asServer) {
     try {
-      state.lan = await startUpdateServer(updates.lan.port, updates.lan.dir as string);
+      state.lan = await startUpdateServer(lan.server.port, lan.server.dir as string);
     } catch (error) {
       // 起不来不是致命错误：状态里带一句原因，界面照常能用
       state.lan = {
-        ...idleState(updates.lan.port, updates.lan.dir, ''),
+        ...serverState(lan.server.port, lan.server.dir, true),
         problem: error instanceof Error ? error.message : String(error),
       };
     }
   } else {
     await stopUpdateServer();
-    state.lan = idleState(updates.lan.port, updates.lan.dir, updates.lan.host);
+    state.lan = currentLan(updates);
   }
 
   state.sourceUrl = resolveSourceUrl(updates);
@@ -173,7 +195,9 @@ function bindEvents(): void {
   if (eventsBound) return;
   eventsBound = true;
 
-  autoUpdater.autoInstallOnAppQuit = true;
+  // 关掉「退出时顺手装」：界面写的是「下载完仍要你点退出并安装」，
+  // 如果关窗口就静默替换，那句提示就成了假话，也会丢掉未保存的编辑。
+  autoUpdater.autoInstallOnAppQuit = false;
   // 允许降级安装：手动放一个旧版本上去时也能装上
   autoUpdater.allowDowngrade = false;
 
@@ -253,8 +277,9 @@ export function updateState(): UpdateState {
   state.mode = config.updates.mode;
   state.autoDownload = config.updates.autoDownload;
   state.github = { ...config.updates.github };
+  state.savedServer = { ...config.updates.lan.server };
   state.sourceUrl = resolveSourceUrl(config.updates);
-  state.lan = currentLan();
+  state.lan = currentLan(config.updates);
   return { ...state, lan: { ...state.lan } };
 }
 
@@ -279,17 +304,23 @@ export async function checkForUpdate(): Promise<UpdateState> {
   const config = loadConfig();
   if (config.updates.mode === 'off') {
     state.phase = 'idle';
-    state.message = '当前线路是「关闭」，先在上面选一种';
+    state.message = '还没配好更新方式：先点「本地更新」填上服务器地址';
     emit();
     return updateState();
   }
-  if (config.updates.mode === 'lan' && isLocalHost(config.updates.lan.host)) {
-    if (!state.lan.running) {
-      fail(state.lan.problem ?? '局域网服务没起来，先看下面那一行的原因');
-      return updateState();
-    }
-    if (state.lan.problem) {
-      fail(state.lan.problem);
+  if (config.updates.mode === 'lan') {
+    if (config.updates.lan.role === 'server') {
+      // 服务器自己也检查更新：服务没起就没有地址可查，先把原因说清楚
+      if (!state.lan.running) {
+        fail(state.lan.problem ?? '更新服务没启动：在下面点「启动服务」');
+        return updateState();
+      }
+      if (state.lan.problem) {
+        fail(state.lan.problem);
+        return updateState();
+      }
+    } else if (!config.updates.lan.client.url) {
+      fail('还没填服务器地址：填服务器那台机器「更新」页上显示的地址');
       return updateState();
     }
   }
@@ -309,7 +340,112 @@ export async function checkForUpdate(): Promise<UpdateState> {
   return updateState();
 }
 
-/** 找到新版本但没开自动下载时，由人点这一下 */
+/**
+ * 试连一个局域网地址：拉一次 latest.yml，回来版本号与耗时。
+ * 这是客户端填完地址后唯一能「先确认再保存」的手段——地址、端口、防火墙
+ * 三件事里任何一件不对，这里就会说清楚是哪一件。
+ */
+export async function testUpdateSource(raw: string): Promise<UpdateSourceTest> {
+  let url: string;
+  try {
+    url = normalizeLanUrl(raw);
+  } catch (error) {
+    return { ok: false, url: '', version: null, latencyMs: null, message: messageOf(error) };
+  }
+  if (!url) {
+    return { ok: false, url: '', version: null, latencyMs: null, message: '先填服务器地址' };
+  }
+
+  const started = Date.now();
+  try {
+    const response = await fetch(`${url}latest.yml`, {
+      signal: AbortSignal.timeout(6000),
+      headers: { 'cache-control': 'no-store' },
+    });
+    const latencyMs = Date.now() - started;
+    if (!response.ok) {
+      return {
+        ok: false,
+        url,
+        version: null,
+        latencyMs,
+        message: `对方返回 HTTP ${response.status}：确认地址与端口对得上，且发布目录里有 latest.yml`,
+      };
+    }
+    const text = await response.text();
+    const version = /^version:\s*(.+)$/m.exec(text)?.[1]?.trim() ?? null;
+    if (!version) {
+      return { ok: false, url, version: null, latencyMs, message: '连上了，但 latest.yml 里读不出版本号' };
+    }
+    return { ok: true, url, version, latencyMs, message: null };
+  } catch (error) {
+    return { ok: false, url, version: null, latencyMs: null, message: describeFetchError(error) };
+  }
+}
+
+/**
+ * 给当前发布目录补一份 latest.yml。
+ *
+ * 目录里只躺着安装包（直接 npm run pack 出来的、或者从别处拷来的）时，
+ * 客户端能连上、能看到包，却永远报「已是最新」——因为版本号写在 latest.yml 里。
+ * 这一步不需要人去算 sha512；写完立刻按新文件重算服务状态。
+ */
+export async function makeLatestYml(): Promise<UpdateState> {
+  const config = loadConfig();
+  const server = config.updates.lan.server;
+  if (!server.dir) throw new Error('先选发布目录');
+
+  await writeLatestYml(server.dir, app.getVersion());
+  state.lan =
+    updateServerState() ?? serverState(server.port, server.dir, server.on);
+  emit();
+  return updateState();
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** fetch 抛的是底层错误，翻成「下一步该动哪里」 */
+function describeFetchError(error: unknown): string {
+  const text = collectErrorText(error);
+  if (/TimeoutError|timed out|aborted|ETIMEDOUT/i.test(text)) {
+    return '连接超时：确认两台机器在同一网段、服务器已启动、防火墙放行了这个端口';
+  }
+  if (/ECONNREFUSED/i.test(text)) return '对方拒绝连接：服务没启动，或端口填错了';
+  if (/ENOTFOUND|EAI_AGAIN/i.test(text)) return '找不到这个地址：IP 或主机名写错了';
+  // undici 直接拒绝一批「被浏览器列入黑名单」的端口（1、7、9…），换一个就好
+  if (/bad port/i.test(text)) return '这个端口不能用：换一个 1024–65535 之间的常见端口';
+  // Node 的 fetch 只把「fetch failed」放在最外层，真正的原因在 cause 里，
+  // 不往里挖一层，界面上就只能看到一句没用的英文。
+  const inner = text.replace(/^Error:\s*/, '').replace(/^fetch failed\s*/, '').trim();
+  return inner ? `连不上：${inner}` : '连不上：对方没有响应';
+}
+
+function collectErrorText(error: unknown): string {
+  const parts: string[] = [];
+  const walk = (value: unknown, depth: number): void => {
+    if (depth > 3 || !value) return;
+    if (value instanceof Error) {
+      parts.push(value.message);
+      const code = (value as { code?: unknown }).code;
+      if (typeof code === 'string') parts.push(code);
+      walk((value as { cause?: unknown }).cause, depth + 1);
+      const nested = (value as { errors?: unknown }).errors;
+      if (Array.isArray(nested)) for (const item of nested) walk(item, depth + 1);
+      return;
+    }
+    if (typeof value === 'object') {
+      const code = (value as { code?: unknown }).code;
+      if (typeof code === 'string') parts.push(code);
+      walk((value as { cause?: unknown }).cause, depth + 1);
+    }
+  };
+  walk(error, 0);
+  return parts.join(' ');
+}
+
+/** 找到新版本但没开自动下载时，由人点这一下 *//** 找到新版本但没开自动下载时，由人点这一下 */
 export async function downloadUpdate(): Promise<UpdateState> {
   if (!packaged) return updateState();
   try {

@@ -1,0 +1,42 @@
+{
+  "id": "shot-split-wuxi",
+  "label": "分镜拆分（武戏版）",
+  "task": "shot-split",
+  "version": "1.0.0",
+  "kind": "json",
+  "system": "system.md",
+  "prompt": "prompt.md",
+  "sections": "modes.md",
+  "requiredSections": [
+    "performance-normal",
+    "performance-chibi",
+    "performance-rubberhose",
+    "dialogue-locked",
+    "dialogue-adapt",
+    "combat-on"
+  ],
+  "contract": "contract.json",
+  "checks": "checks.json",
+  "files": [
+    "system.md",
+    "prompt.md",
+    "modes.md",
+    "contract.json",
+    "checks.json"
+  ],
+  "vars": [
+    "target",
+    "targetMs",
+    "shots",
+    "seq",
+    "aspect",
+    "carryIn",
+    "assets",
+    "script",
+    "dialogueRule",
+    "performanceRule",
+    "combatRule"
+  ],
+  "requires": ["assets"],
+  "provides": ["segments", "shots", "combat"]
+}

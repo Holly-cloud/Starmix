@@ -15,14 +15,17 @@ import type {
   ProviderKind,
   ProviderParams,
   ProviderView,
+  UpdateLanRole,
   UpdateMode,
   UpdateSettingsInput,
 } from '../shared/contract';
+import { DEFAULT_LAN_PORT } from '../shared/contract';
 import { userDataRoot } from './app-paths';
-import { isLocalHost } from './host-identity';
 import { writeFileAtomic } from './atomic';
-import { promptsOverrideDir } from './prompts';
+import { skillsOverrideDir } from './skills';
 import { hintKey, loadSecrets, saveSecrets, secretsPath } from './secrets';
+import { normalizeLanUrl } from './update-url';
+import { publishableFiles } from './upserver';
 
 export interface Provider {
   id: string;
@@ -43,7 +46,7 @@ export interface Binding {
 
 export interface UpdateSettings {
   /**
-   * 更新线路：off 不检查 / lan 本机当服务器给同网段用 / github 走仓库 Releases。
+   * 更新线路：off 不检查 / lan 局域网（服务器或客户端）/ github 走仓库 Releases。
    * 只存「线路 + 参数」，不存拼好的地址——地址由 resolveSourceUrl 推导，
    * 换端口或换仓库不用改代码。
    */
@@ -52,20 +55,26 @@ export interface UpdateSettings {
   autoDownload: boolean;
   lan: {
     /**
-     * 局域网服务器的地址：留空 = 本机既当服务器又当客户端（默认）。
-     * 只当客户端时填宿主机，例如 192.168.1.20——这时本机不起服务。
+     * 这台机器在局域网里的角色。
+     * server = 建立更新服务器，把发布目录发出去；client = 填别人服务器的地址。
+     * 角色是显式选的，不再根据「地址填了没有」猜。
      */
-    host: string;
-    /** 本机监听的端口，别的设备按 http://<本机IP>:端口/ 访问 */
-    port: number;
-    /** 发布目录：latest.yml 与安装包放在这里；null = 还没选 */
-    dir: string | null;
+    role: UpdateLanRole;
+    server: {
+      /** 监听端口，别的设备按 http://<本机IP>:端口/ 访问 */
+      port: number;
+      /** 发布目录：latest.yml 与安装包放在这里；null = 还没选 */
+      dir: string | null;
+      /** 是否要求服务常驻（保存后自启，开机启动时也会拉起） */
+      on: boolean;
+    };
+    client: {
+      /** 服务器地址，已归一成 http://host:port/ 的形式；空 = 还没填 */
+      url: string;
+    };
   };
   github: { owner: string; repo: string };
 }
-
-/** 局域网默认端口：避开常用服务端口，也避开 1024 以下的特权端口 */
-export const DEFAULT_LAN_PORT = 8730;
 
 export const UPDATE_MODES: UpdateMode[] = ['off', 'lan', 'github'];
 
@@ -75,6 +84,12 @@ export interface AppConfig {
   bindings: Record<LlmTask, Binding>;
   general: { concurrency: number };
   updates: UpdateSettings;
+  /**
+   * 技能槽位：task -> 生效的技能 id。
+   * 同一个槽位可以装多个技能（例如两套分镜规则），这里只记「现在用哪个」；
+   * 没记就用同名技能，所以升级不会因为多一个字段而丢配置。
+   */
+  skills: { active: Record<string, string> };
 }
 
 interface TaskMeta {
@@ -89,6 +104,7 @@ export const TASK_META: TaskMeta[] = [
   { task: 'script-adapt', label: '剧本转换', implemented: true },
   { task: 'shot-split', label: '分镜拆分', implemented: true },
   { task: 'script-check', label: '切集校验', implemented: false },
+  { task: 'asset-prompt', label: '生图提示词', implemented: true },
 ];
 
 const KINDS: ProviderKind[] = ['llm', 'image', 'video'];
@@ -112,14 +128,20 @@ function emptyConfig(): AppConfig {
       'script-adapt': emptyBinding(),
       'shot-split': emptyBinding(),
       'script-check': emptyBinding(),
+      'asset-prompt': emptyBinding(),
     },
     general: { concurrency: 1 },
     updates: {
       mode: 'off',
       autoDownload: false,
-      lan: { host: '', port: DEFAULT_LAN_PORT, dir: null },
+      lan: {
+        role: 'client',
+        server: { port: DEFAULT_LAN_PORT, dir: null, on: false },
+        client: { url: '' },
+      },
       github: { owner: '', repo: '' },
     },
+    skills: { active: {} },
   };
 }
 
@@ -127,8 +149,8 @@ function newProviderId(): string {
   return `prv_${randomBytes(4).toString('hex')}`;
 }
 
-/** 局域网服务器地址：只留主机名或 IP，去掉协议与端口，合法性在保存时校验 */
-function lanHostSlug(value: unknown): string {
+/** 旧配置里的「服务器地址」：只留主机名，迁移老配置时用 */
+function legacyHost(value: unknown): string {
   if (typeof value !== 'string') return '';
   return value
     .trim()
@@ -136,6 +158,15 @@ function lanHostSlug(value: unknown): string {
     .replace(/\/.*$/, '')
     .replace(/:\d+$/, '')
     .slice(0, 100);
+}
+
+function cleanLanPort(value: unknown): number {
+  const port = Number(value);
+  return Number.isInteger(port) && port >= 1024 && port <= 65535 ? port : DEFAULT_LAN_PORT;
+}
+
+function cleanLanDir(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? path.resolve(value.trim()) : null;
 }
 
 /** GitHub 的 owner / repo：去掉两端斜杠，限制长度；合法性在保存时校验 */
@@ -283,23 +314,62 @@ function normalize(raw: unknown): AppConfig {
 
   if (item.updates && typeof item.updates === 'object') {
     const raw = item.updates as Partial<UpdateSettings> & { url?: unknown };
-    const lan = (raw.lan ?? {}) as { host?: unknown; port?: unknown; dir?: unknown };
+    const lan = (raw.lan ?? {}) as {
+      role?: unknown;
+      server?: { port?: unknown; dir?: unknown; on?: unknown };
+      client?: { url?: unknown };
+      // 0.1.0 之前的形状：host + port + dir，host 非空表示「只当客户端」
+      host?: unknown;
+      port?: unknown;
+      dir?: unknown;
+    };
     const github = (raw.github ?? {}) as { owner?: unknown; repo?: unknown };
-    const port = Number(lan.port);
-    const dir = typeof lan.dir === 'string' && lan.dir.trim() ? path.resolve(lan.dir.trim()) : null;
+    const mode = UPDATE_MODES.includes(raw.mode as UpdateMode) ? (raw.mode as UpdateMode) : 'off';
+
+    let role: UpdateLanRole;
+    let server: UpdateSettings['lan']['server'];
+    let clientUrl: string;
+
+    if (lan.role === 'server' || lan.role === 'client') {
+      role = lan.role;
+      server = {
+        port: cleanLanPort(lan.server?.port),
+        dir: cleanLanDir(lan.server?.dir),
+        on: lan.server?.on === true,
+      };
+      clientUrl = typeof lan.client?.url === 'string' ? lan.client.url : '';
+    } else {
+      // 迁移旧配置：填了别人的地址 = 客户端；否则是服务器，原来在跑就继续跑
+      const host = legacyHost(lan.host);
+      role = host ? 'client' : 'server';
+      server = {
+        port: cleanLanPort(lan.port),
+        dir: cleanLanDir(lan.dir),
+        on: !host && mode === 'lan' && Boolean(cleanLanDir(lan.dir)),
+      };
+      clientUrl = host ? `http://${host}:${cleanLanPort(lan.port)}/` : '';
+    }
 
     config.updates = {
       // 旧版只有 url 一个字段；现在线路由 mode 决定，旧 url 不再迁移，
       // 升级后默认停在 off——静默接着用一个可能已经失效的地址更糟。
-      mode: UPDATE_MODES.includes(raw.mode as UpdateMode) ? (raw.mode as UpdateMode) : 'off',
+      mode,
       autoDownload: raw.autoDownload === true,
-      lan: {
-        host: lanHostSlug(lan.host),
-        port: Number.isInteger(port) && port >= 1024 && port <= 65535 ? port : DEFAULT_LAN_PORT,
-        dir,
-      },
+      lan: { role, server, client: { url: clientUrl } },
       github: { owner: githubSlug(github.owner), repo: githubSlug(github.repo) },
     };
+  }
+
+  if (item.skills && typeof item.skills === 'object') {
+    const active = (item.skills as { active?: unknown }).active;
+    if (active && typeof active === 'object') {
+      for (const [task, id] of Object.entries(active as Record<string, unknown>)) {
+        // 只接受形如 shot-split 的槽位与技能名；脏数据不让它进配置
+        if (/^[a-z0-9][a-z0-9-]*$/.test(task) && typeof id === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(id)) {
+          config.skills.active[task] = id;
+        }
+      }
+    }
   }
 
   config.providers.sort((a, b) => a.createdAt - b.createdAt);
@@ -393,7 +463,7 @@ export function getConfigView(): ConfigView {
     bindings,
     configPath: configPath(),
     secretsPath: secretsPath(),
-    promptsPath: promptsOverrideDir(),
+    skillsPath: skillsOverrideDir(),
     keyStorage: 'plain',
     defaultProviderId: fallback,
     warnings: configWarnings(),
@@ -478,27 +548,51 @@ export function deleteProvider(providerId: string): ConfigView {
  * - 局域网端口在 1024–65535（1024 以下是特权端口，选目录也不该占）；
  * - 局域网选了目录就必须真的存在，否则起服务器时会 ENOENT。
  */
+/**
+ * 保存更新设置。
+ *
+ * 这里要挡住的是「保存成功但根本跑不起来」：
+ * - 线路只能是三种之一，端口在 1024–65535；
+ * - 服务器启用时，目录必须存在、必须有 latest.yml 与安装包——
+ *   否则服务起来了也是发 404，客户端只会看到「检查失败」；
+ * - 客户端必须有地址，格式在 normalizeLanUrl 里统一校验。
+ */
 export function saveUpdateSettings(input: UpdateSettingsInput): ConfigView {
   const config = loadConfig();
 
   const mode = input.mode;
   if (!UPDATE_MODES.includes(mode)) throw new Error('更新线路只能是关闭 / 局域网 / GitHub');
 
-  const port = Number(input.lanPort);
-  if (!Number.isInteger(port) || port < 1024 || port > 65535) {
-    throw new Error('端口要填 1024–65535 之间的整数');
+  const role: UpdateLanRole = input.lanRole === 'client' ? 'client' : 'server';
+  const port = cleanLanPort(input.lanPort);
+  const dir = cleanLanDir(input.lanDir);
+  const on = role === 'server' && input.lanOn === true;
+
+  if (role === 'server') {
+    if (dir && !existsSync(dir)) throw new Error(`发布目录不存在：${dir}`);
+    if (on && mode === 'lan') {
+      if (!dir) throw new Error('启动更新服务器前要先选发布目录');
+      const files = publishableFiles(dir);
+      if (!files.includes('latest.yml')) {
+        throw new Error('发布目录里没有 latest.yml，其他设备拿不到版本信息');
+      }
+      if (!files.some((name) => name.endsWith('.exe'))) {
+        throw new Error('发布目录里没有安装包（.exe），检查得到新版也下不下来');
+      }
+    }
   }
 
-  const typed = lanHostSlug(input.lanHost);
-  if (typed && !/^[\w.-]+$/.test(typed)) throw new Error('服务器地址只能填 IP 或主机名，不要带 http:// 或路径');
-  // 填的是本机名/本机 IP 时按「留空」存：否则会变成「只当客户端」，
-  // 本机服务被停掉又去连自己，永远连不上。
-  const host = isLocalHost(typed) ? '' : typed;
-
-  const dir = typeof input.lanDir === 'string' && input.lanDir.trim() ? path.resolve(input.lanDir.trim()) : null;
-  if (dir && !existsSync(dir)) throw new Error(`发布目录不存在：${dir}`);
-  // 只有「本机当服务器」才需要发布目录；纯客户端只填地址
-  if (mode === 'lan' && !host && !dir) throw new Error('局域网线路要先选一个发布目录');
+  // 切到服务器角色时保留原来填的客户端地址，切回去不用重填；
+  // 只有真的当客户端才校验它。
+  let clientUrl = config.updates.lan.client.url;
+  if (role === 'client') {
+    clientUrl = normalizeLanUrl(input.lanUrl);
+    if (!clientUrl) {
+      throw new Error(
+        mode === 'lan' ? '客户端要填服务器地址，例如 192.168.1.20:8730' : '先把服务器地址填上',
+      );
+    }
+  }
 
   const owner = githubSlug(input.githubOwner);
   const repo = githubSlug(input.githubRepo);
@@ -517,7 +611,7 @@ export function saveUpdateSettings(input: UpdateSettingsInput): ConfigView {
   config.updates = {
     mode,
     autoDownload: input.autoDownload === true,
-    lan: { host, port, dir },
+    lan: { role, server: { port, dir, on }, client: { url: clientUrl } },
     github: { owner, repo },
   };
   writeConfig(config);

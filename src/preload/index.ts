@@ -13,6 +13,12 @@ import { IPC } from '../shared/contract';
 const api: StarmixApi = {
   getAppInfo: () => ipcRenderer.invoke(IPC.appInfo),
   listProjects: () => ipcRenderer.invoke(IPC.projectsList),
+  createProject: (input) => ipcRenderer.invoke(IPC.projectsCreate, input),
+  renameProject: (projectId: string, name: string) =>
+    ipcRenderer.invoke(IPC.projectsRename, projectId, name),
+  updateProjectDefaults: (projectId: string, input) =>
+    ipcRenderer.invoke(IPC.projectsUpdateDefaults, projectId, input),
+  deleteProject: (projectId: string) => ipcRenderer.invoke(IPC.projectsDelete, projectId),
   listEpisodes: (projectId: string) => ipcRenderer.invoke(IPC.episodesList, projectId),
   pickTextFile: () => ipcRenderer.invoke(IPC.pickTextFile),
   parseNovel: (input) => ipcRenderer.invoke(IPC.importParse, input),
@@ -35,6 +41,7 @@ const api: StarmixApi = {
     ipcRenderer.invoke(IPC.assetSetActiveVersion, assetId, versionId),
   addAssetImage: (versionId: string) => ipcRenderer.invoke(IPC.assetImageAdd, versionId),
   generateAssetImage: (versionId: string) => ipcRenderer.invoke(IPC.assetImageGenerate, versionId),
+  regenerateAssetPrompt: (versionId: string) => ipcRenderer.invoke(IPC.assetPromptRegenerate, versionId),
   removeAssetImage: (imageId: string) => ipcRenderer.invoke(IPC.assetImageRemove, imageId),
   setPrimaryAssetImage: (imageId: string) => ipcRenderer.invoke(IPC.assetImagePrimary, imageId),
   extractAssets: (episodeId: string) => ipcRenderer.invoke(IPC.assetExtract, episodeId),
@@ -91,6 +98,8 @@ const api: StarmixApi = {
   updateInstall: () => ipcRenderer.invoke(IPC.updateInstall),
   updateSaveSettings: (input) => ipcRenderer.invoke(IPC.updateSaveSettings, input),
   updatePickDir: () => ipcRenderer.invoke(IPC.updatePickDir),
+  updateMakeLatest: () => ipcRenderer.invoke(IPC.updateMakeLatest),
+  updateTestSource: (url: string) => ipcRenderer.invoke(IPC.updateTestSource, url),
   updateCache: () => ipcRenderer.invoke(IPC.updateCache),
   updateCacheClear: () => ipcRenderer.invoke(IPC.updateCacheClear),
   onUpdateState: (handler: (state: UpdateState) => void) => {
@@ -103,10 +112,11 @@ const api: StarmixApi = {
   deleteProvider: (providerId: string) => ipcRenderer.invoke(IPC.configDeleteProvider, providerId),
   testProvider: (providerId: string) => ipcRenderer.invoke(IPC.configTestProvider, providerId),
   setBinding: (input) => ipcRenderer.invoke(IPC.configSetBinding, input),
-  listPrompts: () => ipcRenderer.invoke(IPC.promptsList),
-  readPrompt: (id: string) => ipcRenderer.invoke(IPC.promptsRead, id),
-  savePrompt: (id: string, text: string) => ipcRenderer.invoke(IPC.promptsSave, id, text),
-  resetPrompt: (id: string) => ipcRenderer.invoke(IPC.promptsReset, id),
+  listSkills: () => ipcRenderer.invoke(IPC.skillsList),
+  readSkill: (id: string) => ipcRenderer.invoke(IPC.skillsRead, id),
+  saveSkillFile: (id: string, file: string, text: string) => ipcRenderer.invoke(IPC.skillsSave, id, file, text),
+  resetSkillFile: (id: string, file: string) => ipcRenderer.invoke(IPC.skillsReset, id, file),
+  activateSkill: (task: string, id: string) => ipcRenderer.invoke(IPC.skillsActivate, task, id),
   revealPath: (target) => ipcRenderer.invoke(IPC.configReveal, target),
 };
 

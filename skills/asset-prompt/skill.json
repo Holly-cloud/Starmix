@@ -1,0 +1,13 @@
+{
+  "id": "asset-prompt",
+  "label": "生图提示词",
+  "task": "asset-prompt",
+  "version": "1.0.0",
+  "kind": "text",
+  "system": "system.md",
+  "prompt": "prompt.md",
+  "files": ["system.md", "prompt.md"],
+  "vars": ["name", "type", "label", "description", "current"],
+  "requires": [],
+  "provides": ["prompt"]
+}

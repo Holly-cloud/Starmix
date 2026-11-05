@@ -23,17 +23,21 @@ import {
   toMillis,
 } from '../shared/split.mjs';
 import { hashText } from '../../db/lib/hash.mjs';
+import { runChecks } from '../shared/checks.mjs';
+import type { CheckRule } from '../shared/checks.mjs';
 import { getDatabase } from './db';
 import { chatJson } from './llm';
-import { loadPrompt, renderPrompt } from './prompts';
+import { renderPrompt, skillForTask } from './skills';
 
 const TYPE_LABEL: Record<string, string> = { character: '角色', prop: '道具', scene: '场景' };
+
+/** 景别白名单：模型偶尔会写「超远视角」这类镜头语言，不算错，但不该当景别用 */
+const SHOT_SIZES = ['远景', '全景', '中景', '近景', '特写', '大特写', '超远景'];
 const MAX_ASSETS = 40;
 const MAX_SCRIPT_CHARS = 4000;
 /** 准备页那栏手写提示词的硬上限：再长会把分镜规则挤出模型的注意力 */
 const MAX_EXTRA_PROMPT = 2000;
 const SEGMENT_TIMEOUT = 120_000;
-const MODE_PROMPT_ID = 'shot-split-modes';
 
 function clip(value: unknown, max: number): string | null {
   if (value === null || value === undefined) return null;
@@ -162,6 +166,44 @@ function describeAssets(projectId: string): { text: string; names: string[] } {
   };
 }
 
+/** 段级武戏设定的中文标签：模型给对象时按这个顺序拼成人话 */
+const BIBLE_LABEL: Record<string, string> = {
+  scene: '场景',
+  energy: '能量锁定',
+  skills: '技能',
+  crowd: '群体结构',
+  facing: '朝向',
+  global: '全局',
+};
+
+/**
+ * 段级武戏设定（COCO-39）。
+ * 模型可能给一段散文，也可能按字段给对象；两种都收，统一成一段文字。
+ * 上限 4000 字：这不是正文，写成长篇说明反而会盖过镜头本身。
+ */
+function normalizeBible(value: unknown): string | null {
+  const LIMIT = 4000;
+  if (typeof value === 'string') {
+    const text = value.trim();
+    return text ? text.slice(0, LIMIT) : null;
+  }
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const lines: string[] = [];
+    for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+      const label = BIBLE_LABEL[key] ?? key;
+      if (typeof raw === 'string' && raw.trim()) {
+        lines.push(`${label}：${raw.trim()}`);
+      } else if (Array.isArray(raw)) {
+        const items = raw.map((item) => String(item ?? '').trim()).filter(Boolean);
+        if (items.length) lines.push(`${label}：${items.join('；')}`);
+      }
+    }
+    const text = lines.join('\n').trim();
+    return text ? text.slice(0, LIMIT) : null;
+  }
+  return null;
+}
+
 /** 把模型返回的一段整理成可以入库的形状；修不动的部分留给 problem */
 function normalizeSegment(
   payload: unknown,
@@ -175,6 +217,8 @@ function normalizeSegment(
     combat: boolean;
     /** 资产库里的真实名字，cast 的白名单 */
     assetNames: string[];
+    /** 这个技能声明的检查器；标准版只有字段检查，武戏版还有文本检查 */
+    checks: CheckRule[] | null;
   },
 ): SplitSegmentDraft {
   const data = (payload ?? {}) as Record<string, unknown>;
@@ -194,10 +238,37 @@ function normalizeSegment(
     problem: null,
     promptVersion: ctx.promptVersion,
     missing: [],
+    combatBible: null,
+    issues: [],
     shots: [],
   };
 
-  if (!Array.isArray(data.shots)) return { ...base, problem: '模型返回里没有 shots 数组' };
+  /**
+   * 每条返回路径都从这里出去：问题要在「有 problem 的段落」上也跑，
+   * 否则一段镜数不对，连带把「他」「一线」这些线索一起丢了。
+   */
+  const finish = (draft: SplitSegmentDraft): SplitSegmentDraft => {
+    const issues = runChecks(
+      ctx.checks,
+      {
+        title: draft.title,
+        shots: draft.shots.map((shot, index) => ({
+          seq: index + 1,
+          durationMs: shot.durationMs,
+          shotSize: shot.shotSize,
+          camera: shot.camera,
+          action: shot.action,
+          dialogue: shot.dialogue,
+          sfx: shot.sfx,
+          cast: shot.cast,
+        })),
+      },
+      { expectedShots: expected, targetMs: ctx.target * 1000, assetNames: ctx.assetNames, shotSizes: SHOT_SIZES },
+    );
+    return { ...draft, issues };
+  };
+
+  if (!Array.isArray(data.shots)) return finish({ ...base, problem: '模型返回里没有 shots 数组' });
 
   // 白名单拦下来的名字（「男主」「林深老师」）也属于缺失资产，一并提示补建
   const unknown: string[] = [];
@@ -209,8 +280,8 @@ function normalizeSegment(
     return {
       durationMs: ms ?? 3000,
       shotSize: clip(item.shotSize ?? item.size ?? item.shot_size, 30),
-      camera: clip(item.camera ?? item.cameraMove, 60),
-      action: clip(item.action ?? item.description, 300) ?? '',
+      camera: clip(item.camera ?? item.cameraMove, 120),
+      action: clip(item.action ?? item.description, 600) ?? '',
       dialogue: clip(item.dialogue, 500),
       sfx: clip(item.sfx ?? item.sound, 300),
       cast: picked.cast,
@@ -218,22 +289,22 @@ function normalizeSegment(
   });
 
   if (shots.length !== expected) {
-    return {
+    return finish({
       ...base,
       shots,
       totalMs: shots.reduce((sum, shot) => sum + shot.durationMs, 0),
       problem: `模型给了 ${shots.length} 镜，这一段应为 ${expected} 镜`,
-    };
+    });
   }
 
   const empty = shots.findIndex((shot) => !shot.action);
   if (empty >= 0) {
-    return {
+    return finish({
       ...base,
       shots,
       totalMs: shots.reduce((sum, shot) => sum + shot.durationMs, 0),
       problem: `第 ${empty + 1} 镜没有写画面内容`,
-    };
+    });
   }
 
   const fitted = fitDurations(
@@ -241,12 +312,12 @@ function normalizeSegment(
     ctx.target,
   );
   if (!fitted) {
-    return {
+    return finish({
       ...base,
       shots,
       totalMs: shots.reduce((sum, shot) => sum + shot.durationMs, 0),
       problem: '镜头时长无法调整到段长',
-    };
+    });
   }
 
   const repaired = fitted.some((ms, index) => ms !== shots[index].durationMs);
@@ -256,7 +327,14 @@ function normalizeSegment(
 
   const missing = mergeMissing(data.missing ?? data.missingAssets, unknown);
 
-  return { ...base, shots, totalMs: fitted.reduce((sum, ms) => sum + ms, 0), repaired, missing };
+  return finish({
+    ...base,
+    shots,
+    totalMs: fitted.reduce((sum, ms) => sum + ms, 0),
+    repaired,
+    missing,
+    combatBible: normalizeBible(data.combatBible ?? data.bible),
+  });
 }
 
 export async function splitSegment(
@@ -287,8 +365,10 @@ export async function splitSegment(
     .get(input.episodeId) as { id: string; project_id: string; aspect_ratio: string } | undefined;
   if (!episode) throw new Error('这一集不存在');
 
-  const template = loadPrompt('shot-split');
-  const modeTemplate = loadPrompt(MODE_PROMPT_ID);
+  // 技能自带提示词、段落库与系统指令；槽位里装的是哪套，这里拿到的就是哪套
+  const skill = skillForTask('shot-split');
+  const template = { text: skill.prompt };
+  const modeTemplate = { text: skill.sections ?? '' };
   const keys = [`performance-${performanceMode}`, `dialogue-${dialogueMode}`];
   if (combat) keys.push('combat-on');
 
@@ -297,7 +377,7 @@ export async function splitSegment(
     sections = pickModeSections(modeTemplate.text, keys);
   } catch (cause) {
     // 用户改坏了模式文件：说清是哪个文件缺哪一段，不要发出一份没有规则的提示词
-    throw new Error(`提示词 ${MODE_PROMPT_ID} ${cause instanceof Error ? cause.message : String(cause)}`);
+    throw new Error(`技能 ${skill.manifest.id} 的段落库 ${cause instanceof Error ? cause.message : String(cause)}`);
   }
 
   const assets = describeAssets(episode.project_id);
@@ -319,7 +399,7 @@ export async function splitSegment(
     {
       task: 'shot-split',
       // 手写提示词在最前面，后面才是身份与输出格式；没有手写时与原样一致
-      system: composeSplitSystem('你是短剧分镜师。只输出 JSON 对象，不要解释。', extraPrompt),
+      system: composeSplitSystem(skill.system.trim() || '你是短剧分镜师。只输出 JSON 对象，不要解释。', extraPrompt),
       user,
       timeoutMs: SEGMENT_TIMEOUT,
     },
@@ -330,13 +410,15 @@ export async function splitSegment(
     seq,
     text,
     target,
-    // 规则文件换了版本，这一段的出生证明也要跟着换；手写提示词只记指纹，不存原文
+    // 技能版本覆盖提示词+段落库+系统指令；手写提示词只记指纹，不存原文
     promptVersion: extraPrompt
-      ? `${template.version}+${modeTemplate.version}+custom@${hashText(extraPrompt).slice(-8)}`
-      : `${template.version}+${modeTemplate.version}`,
+      ? `${skill.version}+custom@${hashText(extraPrompt).slice(-8)}`
+      : skill.version,
     performanceMode,
     dialogueMode,
     combat,
     assetNames: assets.names,
+    // 检查器跟着技能走：标准版只查字段，武戏版还会查代词、方位、禁用说法
+    checks: (skill.checks as CheckRule[] | null) ?? null,
   });
 }

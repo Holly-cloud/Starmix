@@ -9,21 +9,30 @@ import { app } from 'electron';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { getDatabase } from './db';
-import { applyExtraction, extractAssets, mediaRoot } from './assets';
+import { applyExtraction, createAsset, extractAssets, mediaRoot } from './assets';
+import { regenerateAssetPrompt } from './assetprompt';
 import { saveProvider, setBinding } from './config';
 import { testProvider } from './providers';
-import { listPrompts } from './prompts';
+import { activateSkill, listSkills, skillForTask } from './skills';
+import { parseModeSections } from '../shared/modes.mjs';
 import { buildShotsMarkdown, applySplit } from './shots';
 import { prepareSplit, splitSegment } from './split';
+import { previewSegmentPrompt } from './videogen';
 import { saveUpdateSettings } from './config';
-import { reloadUpdater } from './updater';
+import {
+  clearUpdaterCache,
+  reloadUpdater,
+  testUpdateSource,
+  updateState,
+  updaterCache,
+} from './updater';
 import { userDataRoot } from './app-paths';
 import { startSplitJob } from './splitjob';
-import { previewSegmentPrompt } from './videogen';
 import { convertScreenplay } from './screenplay';
+import { applyImport, parseDraft } from './importer';
+import { listProjects } from './queries';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createNetServer } from 'node:net';
-import { hostname } from 'node:os';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -237,41 +246,345 @@ export async function runConfigQa(window: BrowserWindow): Promise<void> {
 }
 
 /** 提示词自检：进入提示词页 → 追加一行 → 保存 → 等提示 → 截图 */
-export async function runPromptQa(window: BrowserWindow): Promise<void> {
-  await waitFor(window, `Boolean(document.querySelector('.settings__tabs'))`, 8000);
-  await clickByText(window, '提示词');
-
-  const ready = await waitFor(window, `Boolean(document.querySelector('.promptedit__area'))`, 8000);
+/** 工作台自检：切到「纪实版」那套拆镜技能，核对生效指针换了人 */
+export async function runStudioQa(window: BrowserWindow): Promise<void> {
+  const ready = await waitFor(window, `Boolean(document.querySelector('.studio__item'))`, 8000);
   if (!ready) return;
-  await delay(300);
 
-  const edited = await waitFor(
-    window,
-    `(() => {
-      const area = document.querySelector('.promptedit__area');
-      if (!area || !area.value) return false;
-      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
-      setter.call(area, area.value + ' 自检追加的一行，用于验证在线编辑。');
-      area.dispatchEvent(new Event('input', { bubbles: true }));
-      return true;
-    })()`,
-  );
-  if (!edited) return;
-
-  await delay(250);
-  await clickByText(window, '保存');
-  await waitFor(
-    window,
-    `Boolean([...document.querySelectorAll('.toast')].find((el) => el.textContent.includes('已保存')))`,
-    6000,
-  );
+  const picked = await clickByText(window, '武戏版');
+  console.log('[qa] 选中武戏版', picked);
   await delay(600);
 
-  console.log('[qa] prompts', JSON.stringify(listPrompts().map((item) => ({
+  const activated = await clickByText(window, '设为使用');
+  console.log('[qa] 设为使用', activated);
+  await delay(800);
+
+  // 真正的验收点：生成入口取到的必须是刚切过去的那套，且带完整武戏规则
+  const live = skillForTask('shot-split');
+  const rules = (live.checks as Array<{ type: string }> | null) ?? [];
+  const textRules = ['noPhrases', 'charRange', 'noPronoun', 'cameraSide', 'sfxShape'];
+  console.log('[qa] 生成入口', live.manifest.id, live.version, live.system.trim().slice(0, 12));
+  console.log('[qa] 武戏验收', JSON.stringify({
+    active: live.manifest.id === 'shot-split-wuxi',
+    combat: (live.manifest.provides ?? []).includes('combat'),
+    checks: rules.length,
+    textChecks: rules.filter((rule) => textRules.includes(rule.type)).length,
+    promptChars: live.prompt.length,
+    bible: live.prompt.includes('combatBible'),
+    sections: Object.keys(parseModeSections(live.sections ?? '')).length,
+  }));
+
+  console.log('[qa] skills', JSON.stringify(listSkills().map((item) => ({
     id: item.id,
+    task: item.task,
     version: item.version,
-    source: item.source,
+    active: item.active,
+    issues: item.issues.length,
   }))));
+}
+
+/**
+ * 武戏端到端自检：技能 → 假模型 → 归一化 → 检查器 → 入库 → 提示词。
+ * 不点界面，直接走主进程那条链路；任何一环没接上都会在这里露馅。
+ */
+export async function runWuxiQa(): Promise<void> {
+  activateSkill('shot-split', 'shot-split-wuxi');
+
+  const server = screenplayServer({ wuxi: true });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const address = server.address();
+  const port = address && typeof address === 'object' ? address.port : 0;
+  const baseUrl = `http://127.0.0.1:${port}/v1`;
+  const created = saveProvider({ kind: 'llm', name: '本地模拟服务', baseUrl, model: 'mock-model', apiKey: 'sk-mock' });
+  const providerId = created.providers.find((item) => item.baseUrl === baseUrl)?.id ?? null;
+  setBinding({ task: 'shot-split', providerId, model: null, temperature: null });
+
+  const episode = getDatabase().prepare('SELECT id FROM episodes ORDER BY seq LIMIT 1').get() as
+    | { id: string }
+    | undefined;
+  if (!episode) {
+    server.close();
+    return;
+  }
+
+  const plan = prepareSplit(episode.id, 30, null);
+  const block = plan.blocks[0];
+  const draft = await splitSegment({
+    episodeId: episode.id,
+    seq: 1,
+    text: block.text,
+    durationTarget: 30,
+    carryIn: null,
+    performanceMode: 'normal',
+    dialogueMode: 'locked',
+    combat: true,
+    extraPrompt: null,
+  });
+
+  const rules = draft.issues.map((item) => item.rule);
+  const byRule: Record<string, number> = {};
+  for (const rule of rules) byRule[rule] = (byRule[rule] ?? 0) + 1;
+  console.log('[qa] 武戏草稿', JSON.stringify({
+    shots: draft.shots.length,
+    problem: draft.problem,
+    bible: Boolean(draft.combatBible),
+    issues: draft.issues.length,
+    byRule,
+    pronoun: rules.includes('noPronoun'),
+    phrases: rules.includes('noPhrases'),
+    cameraSide: rules.includes('cameraSide'),
+    must: draft.issues.filter((item) => item.level === 'must').length,
+  }));
+
+  if (draft.problem) {
+    server.close();
+    return;
+  }
+
+  applySplit({
+    episodeId: episode.id,
+    durationTarget: 30,
+    items: [
+      {
+        title: draft.title,
+        durationTarget: 30,
+        carryIn: draft.carryIn,
+        carryOut: draft.carryOut,
+        performanceMode: draft.performanceMode,
+        dialogueMode: draft.dialogueMode,
+        combat: draft.combat,
+        promptVersion: draft.promptVersion,
+        missing: draft.missing,
+        combatBible: draft.combatBible,
+        shots: draft.shots,
+      },
+    ],
+  });
+
+  const saved = getDatabase()
+    .prepare('SELECT id, combat_bible AS bible FROM segments WHERE episode_id = ? AND duration_target = 30 ORDER BY seq LIMIT 1')
+    .get(episode.id) as { id: string; bible: string | null } | undefined;
+
+  const prompt = saved ? previewSegmentPrompt(saved.id) : '';
+  console.log('[qa] 武戏落库', JSON.stringify({
+    segment: Boolean(saved),
+    bibleSaved: Boolean(saved?.bible),
+    promptHasBible: prompt.includes('【武戏设定】'),
+    promptChars: prompt.length,
+  }));
+
+  server.close();
+}
+
+/** 侧栏开合的动效自检：首页展开 → 点导航 → 逐帧量宽度，确认是过渡不是瞬切 */
+/** 逐帧追踪到的一帧 */
+interface RailTraceFrame {
+  t: number;
+  x: number;
+  y: number;
+  rail: number;
+  op: number;
+  cut: boolean;
+  brand: string;
+  block: string;
+  nav: string;
+  label: string;
+  proj: string;
+}
+
+/**
+ * 侧栏开合自检。
+ *
+ * 两次检查：
+ * 1. 文字有没有被挤——「看得见」且「被裁掉半截」的帧必须为 0；
+ * 2. 图标有没有错位——错位就是某一帧突然跳了一下，所以逐帧算相邻位移。
+ *
+ * 追踪跑在渲染进程的 rAF 里：主进程按 40ms 采样会漏掉真正跳变的那一帧，
+ * 而跳变恰恰只发生在一帧之内。
+ */
+export async function runRailAnimQa(window: BrowserWindow): Promise<void> {
+  const shotDir = process.env['STARMIX_SHOT']
+    ? path.dirname(path.resolve(process.env['STARMIX_SHOT']))
+    : path.join(process.cwd(), '.tmp', 'qa', 'rail');
+  mkdirSync(shotDir, { recursive: true });
+
+  const shoot = async (name: string): Promise<void> => {
+    const image = await window.webContents.capturePage();
+    await writeFile(path.join(shotDir, name), image.toPNG());
+  };
+
+  /** 点一下某个导航项，并在渲染进程里逐帧记录几何 */
+  const trace = async (clickSel: string, ms: number): Promise<RailTraceFrame[]> => {
+    // 选择器要拼进注入脚本：转义单引号再用单引号包住，别用 JSON.stringify
+    // （它产出的 \" 会在模板字符串里被吃掉，脚本语法直接坏掉）
+    const sel = clickSel.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    /*
+     * 采样器跑在页面里，结果挂在 window.__railTrace 上，主进程稍后再取。
+     * 不能让 executeJavaScript 返回 Promise：这个 Electron 版本克隆不了它，
+     * 会报「An object could not be cloned」。
+     */
+    await window.webContents.executeJavaScript(`(() => {
+      window.__railTrace = [];
+      const out = window.__railTrace;
+      const t0 = performance.now();
+      const box = (s) => {
+        const el = document.querySelector(s);
+        if (!el) return '-';
+        const r = el.getBoundingClientRect();
+        return Math.round(r.top * 10) / 10 + ':' + Math.round(r.height * 10) / 10;
+      };
+      const tick = () => {
+        try {
+          const icon = document.querySelector('.navitem__icon');
+          if (!icon) { out.push({ error: 'no .navitem__icon' }); return; }
+          const r = icon.getBoundingClientRect();
+          const sels = ['.navitem__text', '.rail__project', '.brand__text'];
+          let cut = false;
+          for (const s of sels) {
+            const el = document.querySelector(s);
+            if (!el) continue;
+            const o = Number(getComputedStyle(el).opacity);
+            if (o > 0.05 && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)) {
+              cut = true;
+              break;
+            }
+          }
+          out.push({
+            t: Math.round(performance.now() - t0),
+            x: Math.round(r.left * 10) / 10,
+            y: Math.round(r.top * 10) / 10,
+            rail: Math.round(document.querySelector('.rail').getBoundingClientRect().width),
+            op: Math.round(Number(getComputedStyle(document.querySelector('.navitem__text')).opacity) * 100) / 100,
+            cut: cut,
+            brand: box('.brand'),
+            block: box('.rail__block'),
+            nav: box('.rail__nav'),
+            label: box('.rail__nav .rail__label'),
+            proj: box('.rail__projectbtn'),
+          });
+        } catch (err) {
+          out.push({ error: String((err && err.stack) || err) });
+        }
+        if (performance.now() - t0 < ${ms}) requestAnimationFrame(tick);
+      };
+      const target = document.querySelector('${sel}');
+      if (!target) { out.push({ error: 'no target' }); return; }
+      target.click();
+      requestAnimationFrame(tick);
+    })()`);
+    await delay(ms + 150);
+    const raw = (await window.webContents.executeJavaScript(
+      `JSON.stringify(window.__railTrace || [])`,
+    )) as string;
+    return JSON.parse(raw) as RailTraceFrame[];
+  };
+
+  const analyse = (frames: RailTraceFrame[], label: string): { dx: number; dy: number; cut: number } => {
+    let dx = 0;
+    let dy = 0;
+    let cut = 0;
+    let worst = 0;
+    let worstAt = 0;
+    for (let i = 0; i < frames.length; i += 1) {
+      if (frames[i].cut) cut += 1;
+      if (i === 0) continue;
+      dx = Math.max(dx, Math.abs(frames[i].x - frames[i - 1].x));
+      const d = Math.abs(frames[i].y - frames[i - 1].y);
+      if (d > dy) dy = d;
+      if (d > worst) { worst = d; worstAt = i; }
+    }
+    console.log(`[qa] ${label} 帧数 ${frames.length}，宽度`, frames.map((f) => f.rail).join(' '));
+    console.log(`[qa] ${label} 图标 x`, frames.map((f) => f.x).join(' '));
+    console.log(`[qa] ${label} 图标 y`, frames.map((f) => f.y).join(' '));
+    console.log(`[qa] ${label} 文字透明度`, frames.map((f) => f.op).join(' '));
+    console.log(`[qa] ${label} 导航小标题 top:height`, frames.map((f) => f.label).join(' '));
+    console.log(`[qa] ${label} 项目块 top:height`, frames.map((f) => f.proj).join(' '));
+    console.log(`[qa] ${label} 品牌行 top:height`, frames.map((f) => f.brand).join(' '));
+    console.log(
+      `[qa] ${label} 单帧最大位移 dx=${dx.toFixed(1)} dy=${dy.toFixed(1)}；半截字帧数 ${cut}`,
+    );
+    if (worstAt > 0) {
+      console.log(`[qa] ${label} 竖直跳变最大在第 ${worstAt} 帧（t=${frames[worstAt].t}ms）`);
+      console.log('   前一帧', JSON.stringify(frames[worstAt - 1]));
+      console.log('   该帧  ', JSON.stringify(frames[worstAt]));
+    }
+    return { dx: Math.round(dx * 10) / 10, dy: Math.round(dy * 10) / 10, cut };
+  };
+
+  await waitFor(window, `Boolean(document.querySelector('.rail'))`, 8000);
+  await delay(400);
+  await shoot('rail-1-home.png');
+
+  // 侧栏结构：生产（文图镜画）→ 导航（首页 工作台）→ 底部（任务 设置）
+  const layout = (await window.webContents.executeJavaScript(`(() => {
+    const items = [...document.querySelectorAll('.rail .navitem')].map((el) => ({
+      page: el.getAttribute('data-page'),
+      text: (el.textContent || '').trim(),
+      disabled: el.disabled,
+    }));
+    const labels = [...document.querySelectorAll('.rail__label')].map((el) => (el.textContent || '').trim());
+    return JSON.stringify({ items, labels });
+  })()`)) as string;
+  const nav = JSON.parse(layout) as {
+    items: Array<{ page: string | null; text: string; disabled: boolean }>;
+    labels: string[];
+  };
+  const order = nav.items.map((item) => item.page);
+  console.log('[qa] 侧栏结构', JSON.stringify(order), '分组', JSON.stringify(nav.labels));
+  const expected = ['script', 'assets', 'shots', 'canvas', 'home', 'studio', 'tasks', 'settings'];
+  if (JSON.stringify(order) !== JSON.stringify(expected)) {
+    throw new Error(`侧栏入口顺序不对：${JSON.stringify(order)}，应为 ${JSON.stringify(expected)}`);
+  }
+  if (nav.labels.join(',') !== '项目,生产,导航') {
+    throw new Error(`侧栏分组不对：${JSON.stringify(nav.labels)}`);
+  }
+  // 有选中集时四枚模块入口必须可点
+  const moduleDisabled = nav.items
+    .slice(0, 4)
+    .filter((item) => item.disabled)
+    .map((item) => item.page);
+  if (moduleDisabled.length > 0) {
+    throw new Error(`有集时这些入口不该是禁用态：${moduleDisabled.join(',')}`);
+  }
+
+  const collapse = await trace('.navitem[data-page="tasks"]', 600);
+  if (!Array.isArray(collapse)) {
+    console.log('[qa] 收起追踪失败', JSON.stringify(collapse));
+    throw new Error('侧栏追踪脚本执行失败');
+  }
+  const collapseStat = analyse(collapse, '收起');
+  await shoot('rail-3-closed.png');
+
+  const expand = await trace('.navitem[data-page="home"]', 600);
+  if (!Array.isArray(expand)) {
+    console.log('[qa] 展开追踪失败', JSON.stringify(expand));
+    throw new Error('侧栏追踪脚本执行失败');
+  }
+  const expandStat = analyse(expand, '展开');
+  await shoot('rail-4-home.png');
+
+  // 中间帧单独再走一遍：追踪期间没法截图
+  await window.webContents.executeJavaScript(`document.querySelector('.navitem[data-page="tasks"]')?.click()`);
+  await delay(90);
+  await shoot('rail-2-mid.png');
+  await delay(400);
+  await window.webContents.executeJavaScript(`document.querySelector('.navitem[data-page="home"]')?.click()`);
+  await delay(90);
+  await shoot('rail-5-expand-mid.png');
+  await delay(400);
+
+  const totalCut = collapseStat.cut + expandStat.cut;
+  const maxDx = Math.max(collapseStat.dx, expandStat.dx);
+  const maxDy = Math.max(collapseStat.dy, expandStat.dy);
+  // 骨架恒定后，竖直方向几乎不该动（实测总位移 0.5px）；
+  // 水平方向是图标滑向窄栏正中，单帧 2–3px。
+  // 竖直超过 3px 就说明又有元素在改变高度，图标会被推着走。
+  if (totalCut > 0 || maxDx > 5 || maxDy > 3) {
+    throw new Error(
+      `侧栏开合出现挤压或错位：半截字 ${totalCut} 帧，单帧位移 dx=${maxDx} dy=${maxDy}`,
+    );
+  }
+  console.log('[qa] 通过：无半截字，无跳帧');
 }
 
 /** 只切到指定标签页，用于截图核对布局 */
@@ -279,6 +592,17 @@ export async function runSettingsTabQa(window: BrowserWindow, label: string): Pr
   await waitFor(window, `Boolean(document.querySelector('.settings__tabs'))`, 8000);
   await clickByText(window, label);
   await delay(600);
+  // 可选：切完标签再按选择器点几下，用来截弹层、错误态这类二级界面
+  // （图标按钮没有文字，clickByText 找不到它）。多个选择器用逗号分隔，按顺序点。
+  const clickPath = process.env['STARMIX_SETTINGS_CLICK'];
+  if (clickPath) {
+    for (const selector of clickPath.split(',').map((item) => item.trim()).filter(Boolean)) {
+      await window.webContents.executeJavaScript(
+        `document.querySelector(${JSON.stringify(selector)})?.click()`,
+      );
+      await delay(600);
+    }
+  }
 }
 
 /** 打开「添加服务」对话框，核对表单布局 */
@@ -405,6 +729,26 @@ function mockShotPayload(target: number, shots: number): string {
       cast: index % 2 === 0 ? ['林深', '旧仓库'] : ['林深'],
     })),
   });
+}
+
+/**
+ * 武戏假稿：三处毛病都是故意的——代词、线式写法、机位没方位。
+ * 检查器要是没接进链路，这三处不会被发现。
+ */
+function wuxiPayload(target: number, shots: number): string {
+  const base = JSON.parse(mockShotPayload(target, shots)) as {
+    combatBible?: string;
+    shots: Array<{ action: string; camera: string }>;
+  };
+  base.combatBible = [
+    '能量锁定：林深的赤红电弧，分叉的电弧和翻卷的红雾，贴着刀锋跳，不是火焰，不是光柱。',
+    '技能：回身斩——刀锋贴地扫出一道赤红弧光，一闪即散。',
+    '全局：仓库里的一对二近身战，镜头始终在林深侧后。',
+  ].join('\n');
+  base.shots[0].action = '林深侧身让开半步，他右肘顶上去，撞得铁门震响，锈屑簌簌落下，对面那人弯下腰。';
+  base.shots[1].action = '林深一刀斩出，一道刃线扫出去，把对面的人逼退，铁门被撞得震响，锈屑簌簌落下。';
+  base.shots[2].camera = '缓推';
+  return JSON.stringify(base);
 }
 
 /**
@@ -1012,6 +1356,8 @@ const MOCK_GARBAGE_SHOT =
   '"carryOut":"大牛手指直指天上，声音变得沙哑，陆行舟等人顺着他的手势抬头"" """ "shots":"';
 
 interface MockOptions {
+  /** 回一份带毛病的武戏稿：验证检查器在真链路上跑，而不是只在测试里跑 */
+  wuxi?: boolean;
   badAtShotCall?: number;
   /** 第 N 次分镜调用回一段写坏的 JSON：验证失败行不会把卡片撑破 */
   garbageAtShotCall?: number;
@@ -1073,7 +1419,7 @@ function screenplayServer(options: MockOptions = {}): ReturnType<typeof createSe
     req.on('end', () => {
       const body = Buffer.concat(chunks).toString('utf8');
       const isAdapt = body.includes('小说改编编剧');
-      const isSplit = body.includes('短剧分镜师');
+      const isSplit = body.includes('短剧分镜师') || body.includes('武戏导演');
       if (!isAdapt && !isSplit) {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ model: 'mock-model', choices: [{ message: { content: 'pong' } }] }));
@@ -1105,10 +1451,12 @@ function screenplayServer(options: MockOptions = {}): ReturnType<typeof createSe
       const content =
         shotCalls === options.garbageAtShotCall
           ? MOCK_GARBAGE_SHOT
-          : mockShotPayload(
-              target,
-              shotCalls === options.badAtShotCall ? Math.max(1, shots - 3) : shots,
-            );
+          : options.wuxi
+            ? wuxiPayload(target, shots)
+            : mockShotPayload(
+                target,
+                shotCalls === options.badAtShotCall ? Math.max(1, shots - 3) : shots,
+              );
       setTimeout(() => {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ model: 'mock-model', choices: [{ message: { content } }] }));
@@ -1359,7 +1707,7 @@ export async function runImageGenQa(window: BrowserWindow): Promise<void> {
 
   // 素材库是功能页：侧栏应该已经自动收起
   const railClosed = (await window.webContents.executeJavaScript(
-    `Boolean(document.querySelector('.app--rail-closed'))`,
+    `Boolean(document.querySelector('.rail--closed'))`,
   )) as boolean;
   console.log('[qa] 进功能页侧栏自动收起 =', railClosed);
 
@@ -1392,6 +1740,139 @@ export async function runImageGenQa(window: BrowserWindow): Promise<void> {
   server.close();
 }
 
+/** 假模型故意回的一段脏输出：围栏、编号、中文说明、引导语、客套话都有 */
+const MOCK_DIRTY_PROMPT = [
+  'Here is the prompt:',
+  '```text',
+  '1. cinematic portrait of a young chinese swordsman, sharp focused eyes',
+  '2. 黑色长发，眼神专注',
+  '- dark blue hanfu robe, wind-blown sleeves, mountain mist background',
+  '```',
+  'Thanks!',
+].join('\n');
+
+/**
+ * 生图提示词「重新生成」自检。
+ *
+ * 起一个假模型服务，故意回一段脏输出，验三件事：
+ * 1. 发给模型的提示词里确实带着这个造型的信息（不然就是空转）；
+ * 2. 返回给界面的文本已经收拾干净——只剩一行逗号分隔的英文短语；
+ * 3. 主进程函数与界面 IPC 两条路结果一致。
+ */
+export async function runPromptRegenQa(window: BrowserWindow): Promise<void> {
+  const versionId = process.env['STARMIX_PROMPT_VERSION'] ?? '';
+  if (!versionId) throw new Error('跑这个用例要设 STARMIX_PROMPT_VERSION 为一个造型 id');
+
+  let received = '';
+  const server = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    if (req.method === 'POST' && url.pathname === '/chat/completions') {
+      let body = '';
+      req.on('data', (chunk) => {
+        body += String(chunk);
+      });
+      req.on('end', () => {
+        received = body;
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ choices: [{ message: { content: MOCK_DIRTY_PROMPT } }] }));
+      });
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const address = server.address();
+  const port = address && typeof address === 'object' ? address.port : 0;
+
+  const saved = saveProvider({
+    kind: 'llm',
+    name: '本地模拟文本',
+    baseUrl: `http://127.0.0.1:${port}`,
+    model: 'mock-text',
+    apiKey: 'sk-mock',
+  });
+  // 按本次端口找服务：临时配置目录里可能还留着上一次跑出来的旧 provider，
+  // 取第一个会打到已经关掉的端口上
+  const providerId =
+    saved.providers.find((item) => item.baseUrl.includes(`:${port}`))?.id ??
+    saved.providers[saved.providers.length - 1]?.id ??
+    '';
+  setBinding({ task: 'asset-prompt', providerId, model: null, temperature: null });
+
+  const db = getDatabase();
+  const row = db
+    .prepare(
+      `SELECT a.name, v.description FROM asset_versions v JOIN assets a ON a.id = v.asset_id WHERE v.id = ?`,
+    )
+    .get(versionId) as { name: string; description: string } | undefined;
+  if (!row) throw new Error('这个造型不存在');
+
+  const direct = await regenerateAssetPrompt(versionId);
+  console.log('[qa] 重写结果', direct);
+
+  const carriedName = received.includes(row.name);
+  const carriedDesc = received.includes(row.description.slice(0, 12));
+  console.log('[qa] 发给模型带上了资产名 =', carriedName, '带上了描述 =', carriedDesc);
+
+  const viaUi = (await window.webContents.executeJavaScript(
+    `window.starmix.regenerateAssetPrompt(${JSON.stringify(versionId)})`,
+  )) as string;
+  console.log('[qa] 界面拿到', viaUi);
+
+  const problems: string[] = [];
+  if (direct !== viaUi) problems.push('主进程与界面结果不一致');
+  if (!carriedName) problems.push('发给模型的提示词里没有资产名');
+  if (!carriedDesc) problems.push('发给模型的提示词里没有资产描述');
+  if (/[`\n]/.test(direct)) problems.push('结果里还有围栏或换行');
+  if (/[一-龥]/.test(direct)) problems.push('结果里还有中文');
+  if (/here is|thanks/i.test(direct)) problems.push('结果里还有客套话');
+  if (!direct.includes(',')) problems.push('结果不是逗号分隔的短语');
+  if (!/cinematic portrait/i.test(direct)) problems.push('结果里丢了模型给的第一条短语');
+
+  // 界面链路：切到素材库 → 选中这个资产 → 点「✦ 重新生成」→ 输入框应被填上
+  await window.webContents.executeJavaScript(
+    `document.querySelector('.navitem[data-page="assets"]')?.click()`,
+  );
+  await waitFor(window, `Boolean(document.querySelector('.assetitem'))`, 8000);
+  const picked = (await window.webContents.executeJavaScript(`(() => {
+    const items = [...document.querySelectorAll('.assetitem')];
+    const target = items.find((el) => (el.querySelector('.assetitem__name')?.textContent || '').trim() === ${JSON.stringify(row.name)});
+    if (!target) return false;
+    target.click();
+    return true;
+  })()`)) as boolean;
+  console.log('[qa] 在列表里选中资产 =', picked);
+  await waitFor(window, `Boolean(document.querySelector('.assetedit textarea'))`, 8000);
+
+  const before = (await window.webContents.executeJavaScript(
+    `document.querySelectorAll('.assetedit textarea')[1]?.value || ''`,
+  )) as string;
+  const clicked = (await window.webContents.executeJavaScript(`(() => {
+    const btn = [...document.querySelectorAll('.formrow--act button')]
+      .find((b) => /重新生成|重写中/.test(b.textContent || ''));
+    if (!btn) return false;
+    btn.click();
+    return true;
+  })()`)) as boolean;
+  console.log('[qa] 点到重新生成按钮 =', clicked);
+  const filled = await waitFor(
+    window,
+    `document.querySelectorAll('.assetedit textarea')[1]?.value !== ${JSON.stringify(before)}`,
+    20_000,
+  );
+  const value = (await window.webContents.executeJavaScript(
+    `document.querySelectorAll('.assetedit textarea')[1]?.value || ''`,
+  )) as string;
+  console.log('[qa] 界面里输入框的内容 =', value);
+  if (!clicked) problems.push('界面上找不到「重新生成」按钮');
+  if (!filled || value !== direct) problems.push('界面点按钮没有把提示词填进输入框');
+
+  server.close();
+  if (problems.length) throw new Error(`提示词重写不合格：${problems.join('；')}`);
+  console.log('[qa] 提示词重写通过');
+}
+
 /**
  * 更新链路自检：真的走局域网线路——本机起服务、自己从自己这里检查更新。
  *
@@ -1403,196 +1884,170 @@ export async function runImageGenQa(window: BrowserWindow): Promise<void> {
  */
 export async function runUpdateQa(window: BrowserWindow): Promise<void> {
   const dir = path.join(userDataRoot(), 'qa-release');
+  const shotDir = path.join(process.cwd(), '.tmp', 'qa', 'update');
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
-  // 坏包：内容与声明的 sha512 故意不符，用来验证「装不上去」
-  const BAD_SHA = 'A'.repeat(86) + '==';
-  const badPayload = Buffer.alloc(1024, 0x41);
-  writeFakeRelease(dir, '9.9.9', badPayload, BAD_SHA);
+  mkdirSync(shotDir, { recursive: true });
+
+  // 好包：校验和正确，检查与下载都应当成功
+  const good = Buffer.alloc(2 * 1024 * 1024, 0x42);
+  writeFakeRelease(dir, '9.9.9', good, createHash('sha512').update(good).digest('base64'));
 
   const port = await freePort();
   saveUpdateSettings({
     mode: 'lan',
     autoDownload: false,
-    lanHost: '',
+    lanRole: 'server',
     lanPort: port,
     lanDir: dir,
+    lanOn: true,
+    lanUrl: '',
     githubOwner: '',
     githubRepo: '',
   });
   const applied = await reloadUpdater();
-  console.log(`[qa] 局域网服务 = ${applied.lan.running}，端口 ${applied.lan.port}，地址 ${applied.lan.urls.join(' ') || '（无）'}`);
-
-  // 直连服务：不必等界面，先把「文件发得出去」这件事钉死
-  const yml = await fetch(`http://127.0.0.1:${port}/latest.yml`);
-  const ymlText = await yml.text();
-  const ranged = await fetch(`http://127.0.0.1:${port}/fake-setup.exe`, { headers: { range: 'bytes=0-99' } });
-  const rangedBytes = (await ranged.arrayBuffer()).byteLength;
-  const denied = await fetch(`http://127.0.0.1:${port}/../config.json`);
+  const lanUrl = applied.lan.urls[0] ?? `http://127.0.0.1:${port}/`;
   console.log(
-    `[qa] 服务直连 = ${yml.status === 200 && ymlText.includes('9.9.9')}，Range 206 = ${
-      ranged.status === 206 && rangedBytes === 100
-    }，越界拒绝 = ${denied.status === 404}`,
+    `[qa] 服务器启动 = ${applied.lan.running}，端口 ${applied.lan.port}，局域网地址 ${
+      applied.lan.urls.join(' ') || '（无网卡）'
+    }，自身源 = ${applied.sourceUrl}`,
+  );
+
+  // 1. 直连服务：回环地址证明服务活着，局域网 IP 证明「别的设备真能拿到」
+  const viaLoop = await fetch(`http://127.0.0.1:${port}/latest.yml`);
+  const loopText = await viaLoop.text();
+  const viaLan = await fetch(`${lanUrl}latest.yml`);
+  const lanText = await viaLan.text();
+  const ranged = await fetch(`${lanUrl}fake-setup.exe`, { headers: { range: 'bytes=0-99' } });
+  const rangedBytes = (await ranged.arrayBuffer()).byteLength;
+  const denied = await fetch(`${lanUrl}../config.json`);
+  console.log(
+    '[qa] 可达性',
+    JSON.stringify({
+      loopback: viaLoop.status === 200 && loopText.includes('9.9.9'),
+      lan: viaLan.status === 200 && lanText.includes('9.9.9'),
+      ranged: ranged.status === 206 && rangedBytes === 100,
+      traversalBlocked: denied.status === 404,
+    }),
   );
 
   const snapshot = async (name: string): Promise<void> => {
     const image = await window.webContents.capturePage();
-    await writeFile(path.join(process.cwd(), 'data', name), image.toPNG());
+    await writeFile(path.join(shotDir, name), image.toPNG());
   };
 
-  // 必须先等标签栏出现：did-finish-load 时 React 还没挂载，直接点会点空
-  const tabsReady = await waitFor(window, `Boolean(document.querySelector('.settings__tabs'))`, 8000);
-  const opened = await window.webContents.executeJavaScript(`(() => {
+  // 2. 界面：服务器面板
+  await waitFor(window, `Boolean(document.querySelector('.settings__tabs'))`, 8000);
+  await window.webContents.executeJavaScript(`(() => {
     const tab = [...document.querySelectorAll('.settings__tabs button')].find((el) => (el.textContent || '').trim() === '更新');
-    if (!tab) return 'no-tab';
+    if (!tab) return false;
     tab.click();
-    return 'clicked';
+    return true;
   })()`);
   const panel = await waitFor(window, `Boolean(document.querySelector('.updatepanel'))`, 8000);
-  console.log(`[qa] 标签栏就绪 = ${tabsReady}，点「更新」= ${opened}，面板出现 = ${panel}`);
   await delay(300);
-
-  // 走一遍界面的「保存线路」：验证 IPC 回来的是更新状态、且服务由主进程拉起
   await clickByText(window, '保存线路');
-  const savedToast = await waitFor(
-    window,
-    `Boolean([...document.querySelectorAll('.toast')].find((el) => (el.textContent || '').includes('局域网服务已启动')))`,
-    8000,
-  );
-  const lanOn = await waitFor(window, `Boolean(document.querySelector('.lanstate--on'))`, 6000);
-  const shotUrl = await window.webContents.executeJavaScript(
-    `[...document.querySelectorAll('.lanstate__urls code')].map((el) => el.textContent).join(' ')`,
-  );
-  const versionShown = await window.webContents.executeJavaScript(
-    `(document.querySelector('.settings__version') || {}).textContent || ''`,
-  );
-  console.log(
-    `[qa] 界面保存 = ${savedToast}，服务运行中 = ${lanOn}，分享地址 = ${shotUrl || '（无）'}，版本仍显示 = ${String(
-      versionShown,
-    ).includes(app.getVersion())}`,
-  );
-  await snapshot('qa-update-pane.png');
-
-  // 换成「校验和正确」的包再走一遍：下载应当成功、进入可安装，
-  // 并在更新缓存里留下一份安装包——那是唯一会悄悄长到上百 MB 的残留。
-  const good = Buffer.alloc(2 * 1024 * 1024, 0x42);
-  writeFakeRelease(dir, '9.9.9', good, createHash('sha512').update(good).digest('base64'));
-
-  await clickByText(window, '检查更新');
-  await waitFor(
-    window,
-    `Boolean([...document.querySelectorAll('.updatepanel__phase')].find((el) => (el.textContent || '').includes('9.9.9')))`,
-    15_000,
-  );
-  await clickByText(window, '下载这一版');
-  const readyOk = await waitFor(
-    window,
-    `Boolean([...document.querySelectorAll('.updatepanel__phase')].find((el) => (el.textContent || '').includes('可以安装')))`,
-    30_000,
-  );
-  const cached = JSON.parse(
-    await window.webContents.executeJavaScript(`window.starmix.updateCache().then((c) => JSON.stringify(c))`),
-  ) as { dir: string; bytes: number };
-  console.log(`[qa] 好包可安装 = ${readyOk}，缓存占用 = ${(cached.bytes / 1024 / 1024).toFixed(1)} MB`);
-  await snapshot('qa-update-ready.png');
-
-  // 界面上的「清空」要真能把缓存清掉
-  const cleared = JSON.parse(
-    await window.webContents.executeJavaScript(`window.starmix.updateCacheClear().then((c) => JSON.stringify(c))`),
-  ) as { dir: string; bytes: number };
-  console.log(`[qa] 清空缓存后 = ${cleared.bytes} 字节`);
-
-  // 换回坏包：最后一步要验证「校验不过就装不上去」
-  writeFakeRelease(dir, '9.9.9', badPayload, BAD_SHA);
-  await clickByText(window, '检查更新');
-  await waitFor(
-    window,
-    `Boolean([...document.querySelectorAll('.updatepanel__phase')].find((el) => (el.textContent || '').includes('9.9.9')))`,
-    15_000,
-  );
-
-  // 换成「只当客户端」：填了服务器地址就应当停掉本机服务、地址指向对方。
-  // 这里直接走主进程写配置再重挂面板——模拟键盘输入在自检里不稳定，
-  // 真正要验证的是「客户端模式下服务会停、界面显示对方地址」。
-  saveUpdateSettings({
-    mode: 'lan',
-    autoDownload: false,
-    lanHost: '10.1.2.3',
-    lanPort: port,
-    lanDir: dir,
-    githubOwner: '',
-    githubRepo: '',
-  });
-  const client = await reloadUpdater();
-  await clickByText(window, '提示词');
+  const runningShown = await waitFor(window, `Boolean(document.querySelector('.lanstate--on'))`, 6000);
+  const shownUrls = (await window.webContents.executeJavaScript(
+    `[...document.querySelectorAll('.lanurl')].map((el) => el.textContent).join(' ')`,
+  )) as string;
+  console.log(`[qa] 服务器面板 = ${panel}，运行中 = ${runningShown}，界面地址 = ${shownUrls || '（无）'}`);
   await delay(250);
-  await clickByText(window, '更新');
-  await delay(400);
-  const asClient = await waitFor(
-    window,
-    `Boolean([...document.querySelectorAll('.lanstate')].find((el) => (el.textContent || '').includes('从 10.1.2.3 更新')))`,
-    8000,
-  );
-  console.log(`[qa] 客户端模式 = ${asClient}，本机服务已停 = ${!client.lan.running}，host = ${client.lan.host}`);
-  await snapshot('qa-update-client.png');
+  await snapshot('update-1-server.png');
 
-  // 复位成「本机当服务器」：后面的检查更新还要靠它
+  // 3. 切到客户端：地址故意只填「IP:端口」，验证自动补协议
+  await clickByText(window, '从服务器更新');
+  await delay(250);
+  const typed = lanUrl.replace(/^http:\/\//, '').replace(/\/$/, '');
+  const filled = (await window.webContents.executeJavaScript(`(() => {
+    const input = document.querySelector('.settings__pane .formrow input');
+    if (!input) return false;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(input, ${JSON.stringify(typed)});
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  })()`)) as boolean;
+  await delay(200);
+  await clickByText(window, '测试连接');
+  const testOk = await waitFor(window, `Boolean(document.querySelector('.testrow__result--ok'))`, 8000);
+  const testText = (await window.webContents.executeJavaScript(
+    `(document.querySelector('.testrow__result') || {}).textContent || ''`,
+  )) as string;
+  console.log(`[qa] 客户端测试 = ${filled && testOk}，结果「${testText}」`);
+  await delay(200);
+  await snapshot('update-2-client.png');
+
+  // 不点保存，直接「检查更新」：面板上的改动应当先落盘，再按它去查。
+  // 这是最容易出错的一步——不先保存就会拿旧配置去查，界面说运行中却报没启动。
+  await clickByText(window, '检查更新');
+  await delay(1200);
+  const asClient = updateState();
+  console.log(
+    '[qa] 切客户端',
+    JSON.stringify({
+      running: asClient.lan.running,
+      role: asClient.lan.role,
+      url: asClient.lan.url,
+      source: asClient.sourceUrl,
+    }),
+  );
+
+  // 4. 连不上的地址要说清楚原因，而不是一句「检查失败」
+  const closedPort = await freePort();
+  const badTest = await testUpdateSource(`127.0.0.1:${closedPort}/`);
+  console.log(`[qa] 错误地址提示 = ${!badTest.ok}，${badTest.message ?? ''}`);
+
+  // 5. 切回服务器：服务要重新起来，自身源指向回环
   saveUpdateSettings({
     mode: 'lan',
     autoDownload: false,
-    lanHost: '',
+    lanRole: 'server',
     lanPort: port,
     lanDir: dir,
+    lanOn: true,
+    lanUrl: '',
     githubOwner: '',
     githubRepo: '',
   });
   const restored = await reloadUpdater();
-  console.log('[qa] 复位成服务器 =', restored.lan.running);
+  console.log(`[qa] 切回服务器 = ${restored.lan.running}，自身源 = ${restored.sourceUrl}`);
 
-  // 填自己的机器名：必须按「本机当服务器」处理，而不是变成连自己的客户端。
-  // 这是真机踩过的坑——用户把本机名填进「服务器地址」，服务被停掉，永远连不上。
-  saveUpdateSettings({
-    mode: 'lan',
-    autoDownload: false,
-    lanHost: hostname(),
-    lanPort: port,
-    lanDir: dir,
-    githubOwner: '',
-    githubRepo: '',
-  });
-  const asSelf = await reloadUpdater();
-  console.log(
-    `[qa] 填本机名 ${hostname()} = 服务启动 ${asSelf.lan.running}，存下来的 host = ${JSON.stringify(
-      asSelf.lan.host,
-    )}（应为空）`,
-  );
-
-  // 互联网线路：只验证「地址由仓库推导」与「没填就存不进去」，不发真实请求。
-  // 放在打包判断之前，开发模式也能覆盖这段纯界面逻辑。
-  await clickByText(window, '互联网（GitHub）');
+  // 面板还停在客户端形态，切个标签再回来，让它重读配置
+  await clickByText(window, '通用');
   await delay(250);
-  const preview = await window.webContents.executeJavaScript(
-    `(document.querySelector('.settings__pane .formrow input[readonly]') || {}).value || ''`,
-  );
-  await clickByText(window, '保存线路');
-  const guarded = await waitFor(
+  await clickByText(window, '更新');
+  await delay(400);
+  await clickByText(window, '检查更新');
+  await delay(1600);
+  const phase = updateState().phase;
+  console.log(`[qa] 检查更新 = ${phase}`);
+
+  if (!app.isPackaged) {
+    // 开发模式没有 autoUpdater，只能验到界面与线路；下载与坏包在打包版自检里跑
+    await snapshot('update-3-dev.png');
+    return;
+  }
+
+  // 6. 打包版：先放一个校验和对不上的包，确认「装不上去」不会被当成成功
+  const badPayload = Buffer.alloc(1024, 0x41);
+  writeFakeRelease(dir, '9.9.7', badPayload, 'A'.repeat(86) + '==');
+  await clickByText(window, '检查更新');
+  const badSeen = await waitFor(
     window,
-    // 只认红框（保存失败），别把常驻的黄色提示当成错误
-    `Boolean([...document.querySelectorAll('.alert:not(.alert--warn)')].find((el) => (el.textContent || '').includes('仓库')))`,
-    6000,
+    `Boolean([...document.querySelectorAll('.updatepanel__phase')].find((el) => (el.textContent || '').includes('9.9.7')))`,
+    15_000,
   );
-  console.log(`[qa] GitHub 地址待填 = ${String(preview).includes('填好作者')}，空仓库被拦 = ${guarded}`);
-  // 错误框在页面底部，截图前滚到它，否则证据里看不到
-  await window.webContents.executeJavaScript(
-    `(() => { const el = document.querySelector('.alert:not(.alert--warn)'); if (el) el.scrollIntoView({ block: 'center' }); return true; })()`,
+  await clickByText(window, '下载这一版');
+  const failed = await waitFor(
+    window,
+    `Boolean([...document.querySelectorAll('.updatepanel__phase')].find((el) => (el.textContent || '').includes('失败')))`,
+    20_000,
   );
-  await delay(250);
-  await snapshot('qa-update-github.png');
+  console.log('[qa] 坏包被拦住 =', badSeen && failed);
+  await snapshot('update-3-error.png');
 
-  // 回到局域网，后面的检查更新仍按局域网线路跑
-  await clickByText(window, '局域网');
-  await delay(200);
-
+  // 7. 好包：检查到新版 → 下载 → 缓存里有包 → 清空
+  writeFakeRelease(dir, '9.9.9', good, createHash('sha512').update(good).digest('base64'));
   await clickByText(window, '检查更新');
   const available = await waitFor(
     window,
@@ -1600,22 +2055,21 @@ export async function runUpdateQa(window: BrowserWindow): Promise<void> {
     15_000,
   );
   console.log('[qa] 检查到新版 =', available);
-  await delay(300);
-  await snapshot('qa-update-available.png');
-
-  // 开发模式没有 autoUpdater：没有「下载这一版」按钮，后面的下载校验跳过
+  await snapshot('update-4-available.png');
   if (!available) return;
 
-  // 下载：内容与校验和不符，应当报错而不是装坏包
   await clickByText(window, '下载这一版');
-  const failed = await waitFor(
+  const readyOk = await waitFor(
     window,
-    `Boolean([...document.querySelectorAll('.updatepanel__phase')].find((el) => (el.textContent || '').includes('失败')))`,
-    20_000,
+    `Boolean([...document.querySelectorAll('.updatepanel__phase')].find((el) => (el.textContent || '').includes('可以安装')))`,
+    30_000,
   );
-  console.log('[qa] 坏包被拦住 =', failed);
-  await delay(300);
-  await snapshot('qa-update-error.png');
+  const cached = updaterCache();
+  console.log(`[qa] 下载完成 = ${readyOk}，缓存 = ${(cached.bytes / 1024 / 1024).toFixed(1)} MB`);
+  await snapshot('update-5-ready.png');
+
+  const cleared = clearUpdaterCache();
+  console.log(`[qa] 清空缓存后 = ${cleared.bytes} 字节`);
 }
 
 /** 写一份假的发布：latest.yml + 安装包。sha512 由调用方给定，用来区分「好包」与「坏包」 */
@@ -1863,4 +2317,192 @@ export async function runHomeCanvasQa(window: BrowserWindow): Promise<void> {
   const opened = await waitFor(window, `Boolean(document.querySelector('.canvas__panel'))`, 6000);
   console.log('[qa] 首页第 4 张卡 →', clicked, '· 打开画页 =', opened);
   await delay(300);
+}
+
+/**
+ * 新建项目自检：装完第一次打开就是这个场景。
+ * 空库 → 建 A（20 秒 / 竖屏）→ 改名 → 再建 B（30 秒 / 横屏）→ 切回 A
+ * → 导入时用 A 的默认值 → 删 A 并确认媒体文件一起清掉。
+ * 截图留在 .tmp/qa/project/。
+ */
+export async function runProjectQa(window: BrowserWindow): Promise<void> {
+  const shotDir = process.env['STARMIX_SHOT']
+    ? path.dirname(path.resolve(process.env['STARMIX_SHOT']))
+    : path.join(process.cwd(), '.tmp', 'qa', 'project');
+  mkdirSync(shotDir, { recursive: true });
+  const shoot = async (name: string): Promise<void> => {
+    const image = await window.webContents.capturePage();
+    await writeFile(path.join(shotDir, name), image.toPNG());
+  };
+
+  const crumb = async (): Promise<string> =>
+    (await window.webContents.executeJavaScript(
+      `document.querySelector('.topbar .crumb--btn')?.textContent ?? ''`,
+    )) as string;
+
+  const fillName = async (selector: string, value: string): Promise<boolean> =>
+    (await window.webContents.executeJavaScript(`(() => {
+      const input = document.querySelector(${JSON.stringify(selector)});
+      if (!input) return false;
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(input, ${JSON.stringify(value)});
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()`)) as boolean;
+
+  const openDialog = async (): Promise<void> => {
+    await window.webContents.executeJavaScript(`document.querySelector('.rail__projectbtn')?.click()`);
+    await delay(400);
+  };
+
+  // 1. 空库首页：主按钮必须是「新建项目」，不能是终端命令
+  const empty = await waitFor(
+    window,
+    `(() => {
+      const title = document.querySelector('.empty__title');
+      const button = [...document.querySelectorAll('.empty .btn')].find((el) => el.textContent.includes('新建项目'));
+      return Boolean(title && title.textContent.includes('还没有项目') && button);
+    })()`,
+    8000,
+  );
+  console.log('[qa] 空库首页', empty);
+  await delay(250);
+  await shoot('project-1-empty.png');
+
+  // 2. 建第一个项目：20 秒 / 竖屏
+  await clickByText(window, '新建项目');
+  const formOpen = await waitFor(window, `Boolean(document.querySelector('.projcreate input'))`, 4000);
+  await delay(200);
+  await shoot('project-2-create.png');
+
+  const filled = (await window.webContents.executeJavaScript(`(() => {
+    const input = document.querySelector('.projcreate input');
+    if (!input) return false;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(input, '长夜难明');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const items = [...document.querySelectorAll('.projcreate .segdur__item')];
+    const duration = items.find((el) => el.textContent.trim() === '20 秒');
+    const aspect = items.find((el) => el.textContent.includes('竖屏'));
+    if (!duration || !aspect) return false;
+    duration.click();
+    aspect.click();
+    return true;
+  })()`)) as boolean;
+  await delay(200);
+  await shoot('project-3-filled.png');
+
+  await clickByText(window, '创建项目');
+  await waitFor(window, `!document.querySelector('.projdlg')`, 6000);
+  await delay(500);
+  const created = getDatabase()
+    .prepare("SELECT duration_default, aspect_default FROM projects WHERE name = '长夜难明'")
+    .get() as { duration_default: number; aspect_default: string } | undefined;
+  console.log('[qa] 建 A', formOpen && filled, JSON.stringify({
+    defaults: created ? `${created.duration_default}s/${created.aspect_default}` : null,
+    crumb: await crumb(),
+    projects: listProjects().length,
+  }));
+  await shoot('project-4-created.png');
+
+  // 3. 改名
+  await openDialog();
+  await waitFor(window, `Boolean(document.querySelector('.projrow'))`, 4000);
+  await clickByText(window, '改名');
+  await waitFor(window, `Boolean(document.querySelector('.projrow__rename input'))`, 2000);
+  await fillName('.projrow__rename input', '长夜难明 · 第一季');
+  await clickByText(window, '保存');
+  await delay(600);
+  console.log('[qa] 改名 →', (getDatabase().prepare('SELECT name FROM projects').get() as { name: string }).name);
+  await shoot('project-5-dialog.png');
+
+  // 4. 再建一个项目：30 秒 / 横屏
+  await clickByText(window, '新建项目');
+  await waitFor(window, `Boolean(document.querySelector('.projcreate input'))`, 3000);
+  await fillName('.projcreate input', '第二部');
+  await window.webContents.executeJavaScript(`(() => {
+    const items = [...document.querySelectorAll('.projcreate .segdur__item')];
+    items.find((el) => el.textContent.trim() === '30 秒')?.click();
+    items.find((el) => el.textContent.includes('横屏'))?.click();
+    return true;
+  })()`);
+  await clickByText(window, '创建项目');
+  await waitFor(window, `!document.querySelector('.projdlg')`, 6000);
+  await delay(500);
+  console.log('[qa] 建 B', JSON.stringify({ crumb: await crumb(), projects: listProjects().length }));
+
+  // 5. 打开对话框切回 A
+  await openDialog();
+  await waitFor(window, `Boolean(document.querySelectorAll('.projrow').length === 2)`, 4000);
+  await delay(250);
+  await shoot('project-6-two-projects.png');
+  const switched = (await window.webContents.executeJavaScript(`(() => {
+    const row = [...document.querySelectorAll('.projrow__main')].find((el) => el.textContent.includes('长夜难明'));
+    if (!row) return false;
+    row.click();
+    return true;
+  })()`)) as boolean;
+  await waitFor(window, `!document.querySelector('.projdlg')`, 4000);
+  await delay(400);
+  console.log('[qa] 切回 A', switched, '→', await crumb());
+
+  // 6. 导入时用 A 的默认值：新集应当是 20 秒 / 9:16
+  const projectA = getDatabase().prepare("SELECT id FROM projects WHERE name LIKE '长夜难明%'").get() as
+    | { id: string }
+    | undefined;
+  if (!projectA) return;
+  const draft = parseDraft(SAMPLE, '长夜难明.txt');
+  const result = applyImport(projectA.id, draft.token, 'overwrite', 1);
+  const episode = getDatabase()
+    .prepare('SELECT id, duration_target, aspect_ratio FROM episodes WHERE project_id = ? ORDER BY seq LIMIT 1')
+    .get(projectA.id) as { id: string; duration_target: number; aspect_ratio: string } | undefined;
+  console.log('[qa] 导入 A', JSON.stringify({
+    added: result.summary.added,
+    episode: episode ? `${episode.duration_target}s/${episode.aspect_ratio}` : null,
+  }));
+  if (!episode) return;
+
+  // 7. 造一个资产与两类媒体文件，走界面删掉 A：磁盘上不能留下认不出归属的孤儿
+  const assetId = createAsset({
+    projectId: projectA.id,
+    episodeId: episode.id,
+    type: 'character',
+    name: '林深',
+    description: '风衣，短发，右手有一道旧疤。',
+  });
+  const dir = path.join(mediaRoot(), 'outputs', episode.id);
+  const assetDir = path.join(mediaRoot(), 'assets', assetId);
+  mkdirSync(dir, { recursive: true });
+  mkdirSync(assetDir, { recursive: true });
+  writeFileSync(path.join(dir, 'probe.mp4'), 'qa');
+  writeFileSync(path.join(assetDir, 'probe.png'), 'qa');
+
+  await openDialog();
+  await clickByText(window, '删除');
+  const confirming = await waitFor(window, `Boolean(document.querySelector('.projrow__confirm'))`, 2000);
+  await delay(200);
+  await shoot('project-7-confirm.png');
+  await clickByText(window, '确认删除');
+  await delay(900);
+
+  const after = {
+    projects: (getDatabase().prepare('SELECT COUNT(*) AS n FROM projects').get() as { n: number }).n,
+    remaining: listProjects().map((item) => item.name),
+    mediaGone: !existsSync(dir) && !existsSync(assetDir),
+    episodesOfA: (
+      getDatabase().prepare('SELECT COUNT(*) AS n FROM episodes WHERE project_id = ?').get(projectA.id) as {
+        n: number;
+      }
+    ).n,
+  };
+  const toast = (await window.webContents.executeJavaScript(
+    `document.querySelector('.toast')?.textContent ?? ''`,
+  )) as string;
+  console.log('[qa] 删 A', confirming, JSON.stringify(after), '·', toast);
+  await delay(300);
+  await shoot('project-8-after-delete.png');
+
+  await clickByText(window, '关闭');
+  await delay(400);
+  await shoot('project-9-remaining.png');
 }

@@ -1,0 +1,27 @@
+{
+  "type": "object",
+  "required": ["title", "shots"],
+  "properties": {
+    "title": { "type": "string", "minLength": 1, "maxLength": 40 },
+    "carryIn": { "type": ["string", "null"] },
+    "carryOut": { "type": ["string", "null"] },
+    "missing": { "type": "array", "items": { "type": "string" } },
+    "shots": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["durationMs", "shotSize", "camera", "action"],
+        "properties": {
+          "durationMs": { "type": "number", "minimum": 1000 },
+          "shotSize": { "type": "string" },
+          "camera": { "type": "string" },
+          "action": { "type": "string", "maxLength": 300 },
+          "dialogue": { "type": ["string", "null"] },
+          "sfx": { "type": ["string", "null"] },
+          "cast": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    }
+  }
+}

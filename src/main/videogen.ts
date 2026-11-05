@@ -89,6 +89,7 @@ interface SegmentRow {
   performance_mode: CanvasSegmentView['performanceMode'];
   carry_in: string | null;
   carry_out: string | null;
+  combat_bible: string | null;
   content_hash: string;
   shot_count: number;
   is_valid: number;
@@ -101,7 +102,7 @@ function loadSegment(segmentId: string): SegmentRow | null {
     (getDatabase()
       .prepare(
         `SELECT s.id, s.episode_id, s.seq, s.title, s.duration_target, s.performance_mode,
-                s.carry_in, s.carry_out, s.content_hash, v.shot_count, v.is_valid, v.violation,
+                s.carry_in, s.carry_out, s.combat_bible, s.content_hash, v.shot_count, v.is_valid, v.violation,
                 (SELECT COUNT(*) FROM v_stale_segments st WHERE st.segment_id = s.id) AS stale
            FROM segments s
            JOIN v_segment_validation v ON v.segment_id = s.id
@@ -267,6 +268,7 @@ function segmentPromptOf(segment: SegmentRow): string {
     aspectRatio: episode?.aspect_ratio ?? '16:9',
     carryIn: segment.carry_in,
     carryOut: segment.carry_out,
+    combatBible: segment.combat_bible,
     performanceMode: segment.performance_mode,
     shots: shots.map((shot) => ({
       durationMs: shot.duration_ms,

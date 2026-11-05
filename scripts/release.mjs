@@ -16,11 +16,11 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkVersion, explain } from './check-version.mjs';
+import { writeLatestYml } from '../src/shared/latest-yml.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUSH = process.argv.includes('--push');
@@ -89,25 +89,26 @@ console.log('\n— 测试与数据库体检 —');
 run('npm', ['test']);
 
 // 4. 打包
+// 交给 scripts/pack.mjs：它在 .tmp 里构建，只把安装包拷进 release/。
+// 这里不再整目录 rm release/ —— 里面的 win-unpacked 一旦被进程占着（app.asar 被映射），
+// 整个目录就删不掉，发版会卡在一个和发布无关的错误上。
+// 只清掉同名的旧交付物：旧 exe 留在原地，更新检查会误判「已经是最新」。
 console.log('\n— 打包 —');
 const releaseDir = path.join(ROOT, 'release');
-try {
-  rmSync(releaseDir, { recursive: true, force: true });
-} catch (error) {
-  // Windows 上最常见的原因：上一次打包的 release/win-unpacked 正在运行，
-  // app.asar 被进程占着。这时候继续打包只会得到 EBUSY 的一堆栈，看不懂。
-  console.error(
-    `\n清不掉 release/：${error instanceof Error ? error.message : String(error)}\n` +
-      '如果之前从 release/win-unpacked 里启动过应用，先把它关掉；杀毒软件正在扫描也会占用。',
-  );
-  process.exit(1);
+if (existsSync(releaseDir)) {
+  for (const name of readdirSync(releaseDir)) {
+    if (name.endsWith('.exe') || name.endsWith('.blockmap') || name === 'latest.yml') {
+      rmSync(path.join(releaseDir, name), { force: true });
+    }
+  }
 }
-run('npx', ['electron-builder', '--win', '--publish', 'never']);
+run('node', ['scripts/pack.mjs']);
 
-// 5. 生成 latest.yml。
-// `--publish never` 不会产出它，而没有它 electron-updater 找不到新版本；
-// 自己算 sha512 与体积，字段与 electron-builder 生成的完全一致。
-writeLatestYml(releaseDir, version);
+// 5. latest.yml。
+// pack.mjs 已经顺手写过了（同一份实现），这里再确认一次：发版脚本要自己保证
+// 产物完整，不能依赖上游脚本的版本。没有它 electron-updater 找不到新版本。
+const written = await writeLatestYml(releaseDir, version);
+console.log(`\nlatest.yml 已就绪（${written.version} · ${written.file}）`);
 
 if (DRY) {
   console.log('\n（--dry：跳过打 tag 与推送）');
@@ -153,38 +154,3 @@ console.log(`
 缺任何一个，用户那边要么检查不到新版本，要么下载下来装不上。
 上传完成后，应用里点「检查更新」就能看到 ${version}。
 `);
-
-
-/**
- * 写 latest.yml：electron-updater 检查更新时读的唯一文件。
- * 字段固定：version / files[] / path / sha512 / blockMapSize / releaseDate。
- * sha512 用 base64（不是 hex）——这是 updater 的既定格式，改了它认不出。
- */
-function writeLatestYml(dir, version) {
-  const installer = readdirSync(dir).find((name) => name.endsWith('.exe'));
-  if (!installer) {
-    console.error('release/ 里没有安装包，无法生成 latest.yml');
-    process.exit(1);
-  }
-  const exePath = path.join(dir, installer);
-  const blockmapPath = `${exePath}.blockmap`;
-
-  const sha512 = createHash('sha512').update(readFileSync(exePath)).digest('base64');
-  const size = statSync(exePath).size;
-  const blockMapSize = existsSync(blockmapPath) ? statSync(blockmapPath).size : null;
-
-  const lines = [
-    `version: ${version}`,
-    'files:',
-    `  - url: ${installer}`,
-    `    sha512: ${sha512}`,
-    `    size: ${size}`,
-  ];
-  if (blockMapSize) lines.push(`    blockMapSize: ${blockMapSize}`);
-  lines.push(`path: ${installer}`, `sha512: ${sha512}`);
-  if (blockMapSize) lines.push(`blockMapSize: ${blockMapSize}`);
-  lines.push(`releaseDate: ${new Date().toISOString()}`);
-
-  writeFileSync(path.join(dir, 'latest.yml'), `${lines.join('\n')}\n`, 'utf8');
-  console.log(`\n已生成 latest.yml（${installer}）`);
-}

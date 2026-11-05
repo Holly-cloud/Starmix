@@ -16,7 +16,7 @@ import { hashText } from '../../db/lib/hash.mjs';
 import { parseScreenplay } from '../shared/split.mjs';
 import { getDatabase } from './db';
 import { chatText } from './llm';
-import { loadPrompt, renderPrompt } from './prompts';
+import { renderPrompt, skillForTask } from './skills';
 
 const MAX_SCREENPLAY_CHARS = 200_000;
 /** 一次转换的原文上限：再长模型容易写成半截，宁可让人先拆集 */
@@ -114,8 +114,8 @@ export async function convertScreenplay(
     throw new Error('这一集已经有剧本稿了，重新转换会覆盖手工修改');
   }
 
-  const prompt = loadPrompt('novel-to-screenplay');
-  const user = renderPrompt(prompt.text, {
+  const skill = skillForTask('script-adapt');
+  const user = renderPrompt(skill.prompt, {
     seq: row.seq,
     title: row.title,
     script: row.script_text,
@@ -126,7 +126,7 @@ export async function convertScreenplay(
   const raw = await chatText(
     {
       task: 'script-adapt',
-      system: '你是小说改编编剧。只输出剧本正文，不要解释，不要代码块。',
+      system: skill.system.trim() || '你是小说改编编剧。只输出剧本正文，不要解释，不要代码块。',
       user,
     },
     {
@@ -161,12 +161,12 @@ export async function convertScreenplay(
               screenplay_prompt_version = ?, screenplay_updated_at = ?
         WHERE id = ?`,
     )
-    .run(text, hash, row.script_hash ?? '', prompt.version, Date.now(), episodeId);
+    .run(text, hash, row.script_hash ?? '', skill.version, Date.now(), episodeId);
 
   return {
     text,
     hash,
-    promptVersion: prompt.version,
+    promptVersion: skill.version,
     elapsedMs: Date.now() - started,
     stats: parsed.stats,
   };

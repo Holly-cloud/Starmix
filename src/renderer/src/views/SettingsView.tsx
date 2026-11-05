@@ -4,8 +4,6 @@ import type {
   BindingView,
   ConfigView,
   LlmTask,
-  PromptDetail,
-  PromptListItem,
   ProviderTestResult,
   ProviderView,
   RevealTarget,
@@ -15,12 +13,11 @@ import { ProviderDialog } from '../components/ProviderDialog';
 import { UpdatePane } from './UpdatePane';
 import { messageOf } from '../lib/errors';
 
-type Tab = 'providers' | 'bindings' | 'prompts' | 'updates' | 'general';
+type Tab = 'providers' | 'bindings' | 'updates' | 'general';
 
 const TABS: Array<{ key: Tab; label: string }> = [
   { key: 'providers', label: '模型服务' },
   { key: 'bindings', label: '用途绑定' },
-  { key: 'prompts', label: '提示词' },
   { key: 'updates', label: '更新' },
   { key: 'general', label: '通用' },
 ];
@@ -45,12 +42,6 @@ function buildDrafts(config: ConfigView): Record<string, BindingDraft> {
   return drafts;
 }
 
-function formatTime(value: number): string {
-  const date = new Date(value);
-  const pad = (n: number): string => String(n).padStart(2, '0');
-  return `${date.getMonth() + 1}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
 export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
   const [config, setConfig] = useState<ConfigView | null>(null);
   const [tab, setTab] = useState<Tab>('providers');
@@ -65,14 +56,7 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
   const [drafts, setDrafts] = useState<Record<string, BindingDraft>>({});
   const [savingBinding, setSavingBinding] = useState<string | null>(null);
 
-  const [prompts, setPrompts] = useState<PromptListItem[]>([]);
-  const [promptDetail, setPromptDetail] = useState<PromptDetail | null>(null);
-  const [promptText, setPromptText] = useState('');
-  const [promptDirty, setPromptDirty] = useState(false);
-  const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
-  const [confirmReset, setConfirmReset] = useState(false);
   const [cache, setCache] = useState<UpdateCacheInfo | null>(null);
-  const [savingPrompt, setSavingPrompt] = useState(false);
 
   const fail = useCallback((cause: unknown) => {
     setError(messageOf(cause));
@@ -143,68 +127,6 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
       fail(cause);
     } finally {
       setSavingBinding(null);
-    }
-  };
-
-  const openPrompt = async (id: string): Promise<void> => {
-    const detail = await window.starmix.readPrompt(id);
-    setPromptDetail(detail);
-    setPromptText(detail.text);
-    setPromptDirty(false);
-    setPendingPrompt(null);
-    setConfirmReset(false);
-  };
-
-  useEffect(() => {
-    if (tab !== 'prompts' || prompts.length > 0) return;
-    void (async () => {
-      const list = await window.starmix.listPrompts();
-      setPrompts(list);
-      if (list[0]) await openPrompt(list[0].id);
-    })().catch(fail);
-  }, [tab, prompts.length, fail]);
-
-  const pickPrompt = (id: string): void => {
-    if (promptDetail?.id === id) return;
-    if (promptDirty && pendingPrompt !== id) {
-      setPendingPrompt(id);
-      return;
-    }
-    void openPrompt(id).catch(fail);
-  };
-
-  const savePrompt = async (): Promise<void> => {
-    if (!promptDetail) return;
-    setSavingPrompt(true);
-    setError(null);
-    try {
-      const result = await window.starmix.savePrompt(promptDetail.id, promptText);
-      const list = await window.starmix.listPrompts();
-      setPrompts(list);
-      await openPrompt(promptDetail.id);
-      setToast(`已保存 ${result.version}，只影响之后的生成`);
-    } catch (cause) {
-      fail(cause);
-    } finally {
-      setSavingPrompt(false);
-    }
-  };
-
-  const resetPrompt = async (): Promise<void> => {
-    if (!promptDetail) return;
-    setSavingPrompt(true);
-    setError(null);
-    try {
-      const result = await window.starmix.resetPrompt(promptDetail.id);
-      const list = await window.starmix.listPrompts();
-      setPrompts(list);
-      await openPrompt(promptDetail.id);
-      setConfirmReset(false);
-      setToast(`已恢复内置版本 ${result.version}`);
-    } catch (cause) {
-      fail(cause);
-    } finally {
-      setSavingPrompt(false);
     }
   };
 
@@ -476,125 +398,6 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
             </section>
           )}
 
-          {tab === 'prompts' && (
-            <section className="settings__pane settings__pane--split">
-              <div className="settings__panehead">
-                <div>
-                  <h3>提示词</h3>
-                </div>
-                <button type="button" className="btn btn--small" onClick={() => reveal('prompts')}>
-                  打开目录
-                </button>
-              </div>
-
-              {prompts.length === 0 ? (
-                <div className="placeholder">读取提示词…</div>
-              ) : (
-                <div className="prompts">
-                  <aside className="promptlist">
-                    {prompts.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className={`promptitem${promptDetail?.id === item.id ? ' promptitem--active' : ''}`}
-                        onClick={() => pickPrompt(item.id)}
-                      >
-                        <span className="promptitem__title">{item.title}</span>
-                        <span className="promptitem__meta">
-                          <code>{item.version}</code>
-                          {item.source === 'override' ? (
-                            <span className="tag tag--accent">已覆盖</span>
-                          ) : (
-                            <span className="tag tag--muted">内置</span>
-                          )}
-                        </span>
-                      </button>
-                    ))}
-                  </aside>
-
-                  <div className="promptedit">
-                    {promptDetail ? (
-                      <>
-                        <header className="promptedit__head">
-                          <div>
-                            <h4>{promptDetail.title}</h4>
-                            <div className="muted">
-                              <code>{promptDetail.version}</code> · {promptDetail.chars} 字 ·{' '}
-                              {formatTime(promptDetail.updatedAt)}
-                              {promptDetail.source === 'override'
-                                ? ` · 覆盖内置 ${promptDetail.builtinVersion}`
-                                : ' · 内置版本'}
-                            </div>
-                          </div>
-                          <div className="promptedit__actions">
-                            {promptDetail.source === 'override' &&
-                              (confirmReset ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    className="btn btn--small btn--danger"
-                                    disabled={savingPrompt}
-                                    onClick={() => void resetPrompt()}
-                                  >
-                                    确认恢复
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="btn btn--small"
-                                    onClick={() => setConfirmReset(false)}
-                                  >
-                                    取消
-                                  </button>
-                                </>
-                              ) : (
-                                <button
-                                  type="button"
-                                  className="btn btn--small"
-                                  onClick={() => setConfirmReset(true)}
-                                >
-                                  恢复默认
-                                </button>
-                              ))}
-                            <button
-                              type="button"
-                              className="btn btn--small btn--primary"
-                              disabled={!promptDirty || savingPrompt}
-                              onClick={() => void savePrompt()}
-                            >
-                              {savingPrompt ? '保存中…' : '保存'}
-                            </button>
-                          </div>
-                        </header>
-
-                        <textarea
-                          className="promptedit__area"
-                          value={promptText}
-                          spellCheck={false}
-                          onChange={(event) => {
-                            setPromptText(event.target.value);
-                            setPromptDirty(event.target.value !== promptDetail.text);
-                          }}
-                        />
-
-                        <footer className="promptedit__foot">
-                          <span>{promptDirty ? '有未保存修改' : '已保存'}</span>                        </footer>
-
-                        {pendingPrompt && (
-                          <p className="warnline">
-                            有未保存修改，再点一次「{prompts.find((item) => item.id === pendingPrompt)?.title ?? pendingPrompt}
-                            」将放弃修改。
-                          </p>
-                        )}
-                      </>
-                    ) : (
-                      <div className="placeholder">选择一个提示词</div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </section>
-          )}
-
           {tab === 'updates' && (
             <UpdatePane />
           )}
@@ -623,9 +426,9 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
                   </button>
                 </div>
                 <div className="pathrow">
-                  <span className="pathrow__label">提示词覆盖</span>
-                  <code className="pathrow__value">{config.promptsPath}</code>
-                  <button type="button" className="btn btn--small" onClick={() => reveal('prompts')}>
+                  <span className="pathrow__label">技能覆盖目录</span>
+                  <code className="pathrow__value">{config.skillsPath}</code>
+                  <button type="button" className="btn btn--small" onClick={() => reveal('skills')}>
                     打开目录
                   </button>
                 </div>

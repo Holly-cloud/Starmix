@@ -1,6 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
-import type { EpisodeSummary, ImportResult, ProjectSummary } from '../../shared/contract';
+import type {
+  EpisodeSummary,
+  ImportResult,
+  ProjectCreateInput,
+  ProjectSummary,
+} from '../../shared/contract';
 import { Rail } from './components/Rail';
 import type { RailPage } from './components/Rail';
 import { buildSteps } from './lib/steps';
@@ -13,6 +18,8 @@ import { ShotsView } from './views/ShotsView';
 import { ImportView } from './views/ImportView';
 import { CanvasView } from './views/CanvasView';
 import { TasksView } from './views/TasksView';
+import { StudioView } from './views/StudioView';
+import { ProjectDialog } from './components/ProjectDialog';
 import { messageOf } from './lib/errors';
 
 type Route = RailPage | 'import';
@@ -30,6 +37,7 @@ export default function App(): JSX.Element {
       view === 'shots' ||
       view === 'canvas' ||
       view === 'tasks' ||
+      view === 'studio' ||
       view === 'settings' ||
       view === 'import'
       ? view
@@ -41,12 +49,15 @@ export default function App(): JSX.Element {
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<number | null>(null);
   const [shotsDirty, setShotsDirty] = useState(false);
   // 从任务页跳画页时指定看哪一段；平时为空，画页照旧落在第一段
   const [focusSegment, setFocusSegment] = useState<string | null>(null);
   const [focusDuration, setFocusDuration] = useState<number | null>(null);
-  // 侧栏默认展开；进功能页自动收起，把宽度让给分镜表与画布。首页与设置页保持展开
+  // 侧栏开合跟着页面走：首页展开，其余页面收起把宽度让给内容。
+  // 手动点收起/展开只在本次停留有效，换页就回到默认规则。
   const [railOpen, setRailOpen] = useState(true);
+  const [projectsOpen, setProjectsOpen] = useState(false);
 
   const loadProjects = useCallback(async () => {
     setBusy(true);
@@ -97,14 +108,31 @@ export default function App(): JSX.Element {
     setTick((value) => value + 1);
   };
 
-  const warnDirty = (): void => {
-    setToast('分镜有未保存修改，先保存或撤销');
-    window.setTimeout(() => setToast(null), 3000);
+  // 提示只留一条：新提示顶掉旧的，同时取消旧计时器。
+  // 不取消的话，上一次 5 秒的计时会把刚弹出来的新提示提前清掉。
+  const notify = (text: string, ms = 4200): void => {
+    if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
+    setToast(text);
+    toastTimer.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimer.current = null;
+    }, ms);
   };
+
+  const warnDirty = (): void => {
+    notify('分镜有未保存修改，先保存或撤销', 3000);
+  };
+
+  /** 文图镜画四页都挂在某一集下面，没有选中集就进不去 */
+  const MODULE_PAGES: RailPage[] = ['script', 'assets', 'shots', 'canvas'];
 
   const navigate = (next: RailPage): void => {
     if (route === 'shots' && shotsDirty && next !== 'shots') {
       warnDirty();
+      return;
+    }
+    if (MODULE_PAGES.includes(next) && !activeId) {
+      notify('先选一集，再进这一页', 3000);
       return;
     }
     setRoute(next);
@@ -112,7 +140,7 @@ export default function App(): JSX.Element {
 
   // 换页时按目标页决定侧栏开合：只认 route 变化，手动展开后切集不会被打回收起
   useEffect(() => {
-    setRailOpen(route === 'home' || route === 'settings' || route === 'import');
+    setRailOpen(route === 'home');
   }, [route]);
 
   // 任务页点「去画页」：不只切集，还要落在那一档、选中那一段
@@ -127,10 +155,7 @@ export default function App(): JSX.Element {
   const openShots = (episodeId: string, message?: string): void => {
     setActiveId(episodeId);
     setRoute('shots');
-    if (message) {
-      setToast(message);
-      window.setTimeout(() => setToast(null), 4000);
-    }
+    if (message) notify(message);
   };
 
   const openImport = (): void => {
@@ -144,38 +169,90 @@ export default function App(): JSX.Element {
 
   const handleImported = (result: ImportResult): void => {
     const { added, replaced, deleted } = result.summary;
-    setToast(`导入完成：新增 ${added} 集 · 覆盖 ${replaced} 集 · 删除 ${deleted} 集`);
-    window.setTimeout(() => setToast(null), 4000);
+    notify(`导入完成：新增 ${added} 集 · 覆盖 ${replaced} 集 · 删除 ${deleted} 集`);
     setRoute(returnTo);
     void refresh();
   };
 
+  const openProjects = (): void => {
+    if (route === 'shots' && shotsDirty) {
+      warnDirty();
+      return;
+    }
+    setProjectsOpen(true);
+  };
+
+  const handleCreateProject = async (input: ProjectCreateInput): Promise<void> => {
+    const created = await window.starmix.createProject(input);
+    await loadProjects();
+    setProjectId(created.id);
+    setActiveId('');
+    setProjectsOpen(false);
+    setRoute('home');
+    notify(`项目「${created.name}」已建好，下一步导入小说`, 5000);
+  };
+
+  const handleRenameProject = async (id: string, name: string): Promise<void> => {
+    const updated = await window.starmix.renameProject(id, name);
+    await loadProjects();
+    notify(`已改名为「${updated.name}」`);
+  };
+
+  const handleUpdateDefaults = async (
+    id: string,
+    input: { durationTarget: number; aspectRatio: string },
+  ): Promise<void> => {
+    await window.starmix.updateProjectDefaults(id, input);
+    await loadProjects();
+    notify(`之后导入的新集：${input.durationTarget} 秒 / 段 · ${input.aspectRatio}`);
+  };
+
+  const handleDeleteProject = async (id: string): Promise<void> => {
+    const target = projects.find((item) => item.id === id);
+    const result = await window.starmix.deleteProject(id);
+    await loadProjects();
+    if (id === projectId) {
+      setRoute('home');
+    }
+    const parts = [`${result.episodes} 集`, `${result.assets} 个资产`, `${result.files} 个文件`];
+    notify(
+      `已删除「${target?.name ?? '项目'}」：${parts.join(' · ')}${
+        result.stuck > 0 ? `，${result.stuck} 个目录被占用没删净，关掉占用程序后再试` : ''
+      }`,
+      result.stuck > 0 ? 8000 : 5000,
+    );
+  };
+
   return (
-    <div className={`app${railOpen ? '' : ' app--rail-closed'}`}>
+    <div className="app">
       <Rail
         project={project}
         episodeCount={episodes.length}
+        hasEpisode={Boolean(activeId)}
         page={route === 'import' ? returnTo : route}
         collapsed={!railOpen}
         onNavigate={navigate}
         onToggle={() => setRailOpen((value) => !value)}
+        onOpenProjects={openProjects}
       />
 
       <div className="main">
         <header className="topbar">
           <div className="topbar__left">
-            <span className="crumb">{project?.name ?? '未选择项目'}</span>
+            <button type="button" className="crumb crumb--btn" onClick={openProjects} title="切换或新建项目">
+              {project?.name ?? '新建项目'}
+            </button>
             <span className="crumb__sep">/</span>
             <span className="crumb crumb--strong">
-              {route === 'settings' ? '配置中心' : route === 'tasks' ? '任务' : episode ? `第 ${episode.seq} 集` : '—'}
+              {route === 'settings' ? '配置中心' : route === 'studio' ? '工作台' : route === 'tasks' ? '任务' : episode ? `第 ${episode.seq} 集` : '—'}
               {route === 'script' && episode
-                ? ' · 剧本'
+                ? ' · 文'
                 : route === 'assets' && episode
-                  ? ' · 资产'
+                  ? ' · 图'
                   : route === 'shots' && episode
-                    ? ' · 分镜'
+                    ? ' · 镜'
                     : route === 'canvas' && episode
-                      ? ' · 成片'
+                      ? ' · 画'
                       : ''}
             </span>
           </div>
@@ -238,7 +315,6 @@ export default function App(): JSX.Element {
             <AssetsView
               projectId={projectId}
               episodeId={activeId}
-              onBack={() => setRoute('home')}
               onOpenSettings={() => setRoute('settings')}
             />
           ) : route === 'shots' && activeId && projectId ? (
@@ -266,6 +342,8 @@ export default function App(): JSX.Element {
               onOpenShots={openShots}
               onOpenSettings={() => setRoute('settings')}
             />
+          ) : route === 'studio' ? (
+            <StudioView onBack={() => setRoute('home')} />
           ) : route === 'settings' ? (
             <SettingsView onBack={() => setRoute('home')} />
           ) : episode ? (
@@ -283,17 +361,19 @@ export default function App(): JSX.Element {
             />
           ) : (
             <div className="empty">
-              <div className="empty__title">{project ? '还没有任何一集' : '数据库里还没有项目'}</div>
-              <p className="empty__text">
+              <div className="empty__title">{project ? '还没有任何一集' : '还没有项目'}</div>
+              <p className="empty__lead">
                 {project
                   ? '导入小说、按章节切集后，这里会出现每一集的四步进度。'
-                  : '请先运行 npm run db:seed 写入演示项目，或在数据库里建一个项目。'}
+                  : '一个项目装一部作品的全部剧本、资产、分镜与成片。'}
               </p>
-              {project && (
-                <button type="button" className="btn btn--primary" onClick={openImport}>
-                  导入小说
-                </button>
-              )}
+              <button
+                type="button"
+                className="btn btn--primary"
+                onClick={project ? openImport : openProjects}
+              >
+                {project ? '导入小说' : '新建项目'}
+              </button>
             </div>
           )}
         </div>
@@ -302,6 +382,22 @@ export default function App(): JSX.Element {
 
       {route === 'import' && projectId && (
         <ImportView projectId={projectId} onClose={() => setRoute(returnTo)} onDone={handleImported} />
+      )}
+
+      {projectsOpen && (
+        <ProjectDialog
+          projects={projects}
+          currentId={projectId}
+          onClose={() => setProjectsOpen(false)}
+          onSelect={(id) => {
+            setProjectId(id);
+            setProjectsOpen(false);
+          }}
+          onCreate={handleCreateProject}
+          onRename={handleRenameProject}
+          onUpdateDefaults={handleUpdateDefaults}
+          onDelete={handleDeleteProject}
+        />
       )}
 
       {toast && <div className="toast">{toast}</div>}

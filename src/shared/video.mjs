@@ -18,7 +18,7 @@ const CAPS = [
 export const DEFAULT_CAPS = { maxSeconds: 10, resolution: '720p', ratioMode: 'ratio' };
 
 /** 单次提示词上限：超了服务会直接 400，不如自己先截断 */
-export const PROMPT_LIMIT = 6000;
+export const PROMPT_LIMIT = 8000;
 
 /**
  * @param {string} model
@@ -92,6 +92,17 @@ export function buildSegmentPrompt(input) {
   lines.push(`【本段】第 ${input.seq} 段《${input.title}》，目标 ${input.durationTarget} 秒，${input.aspectRatio} 画幅。`);
 
   if (input.carryIn) lines.push(`【承接上一段】${String(input.carryIn).trim()}`);
+
+  // 武戏设定：能量锁定、技能表、群体结构、朝向句。它管整段的规矩，
+  // 不属于任何一镜，所以排在镜头序列之前（COCO-39）
+  const bible = String(input.combatBible ?? '').trim();
+  if (bible) {
+    lines.push('【武戏设定】');
+    for (const line of bible.split('\n')) {
+      const text = line.trim();
+      if (text) lines.push(text);
+    }
+  }
 
   for (const line of assetLines(input.assets)) lines.push(line);
 

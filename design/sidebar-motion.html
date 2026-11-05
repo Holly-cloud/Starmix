@@ -1,0 +1,600 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>侧栏收起 / 展开动效 · 逐帧演示</title>
+    <style>
+      :root {
+        --paper: #f7f3ec;
+        --surface: #fffdf9;
+        --ink: #221f1a;
+        --ink-2: #5b554b;
+        --ink-3: #928b7e;
+        --line: #e5ded2;
+        --line-strong: #d3c9b8;
+        --accent: #a64b2a;
+        --rail: #f4efe6;
+        /* 只有时长换成变量（为了能调速），其余规则逐条对应 styles.css */
+        --dur: 240ms;
+        --fade: 120ms;
+        --out: 80ms;
+        --box: var(--dur);
+        --text-delay: calc(var(--dur) * 0.85);
+        --ease: cubic-bezier(0.4, 0, 0.2, 1);
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 34px 40px 48px;
+        background: var(--paper);
+        color: var(--ink);
+        font-family: "Inter", "Segoe UI", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+        font-size: 14px;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+      }
+      h1 { font-size: 21px; margin: 0 0 4px; }
+      .sub { color: var(--ink-3); font-size: 13px; margin: 0 0 20px; }
+      .layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 22px; align-items: start; }
+
+      /* ---------- 诊断条 ---------- */
+      .diag { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+      .pill {
+        border: 1px solid var(--line); border-radius: 999px; padding: 4px 11px;
+        background: var(--surface); font-size: 12px; color: var(--ink-2);
+        font-variant-numeric: tabular-nums;
+      }
+      .pill b { color: var(--ink); font-weight: 600; }
+      .pill.bad { background: #fbeae6; border-color: #e8c4b6; color: #8a3a22; }
+      .pill.good { background: #eaf1ea; border-color: #c9dcc9; color: #3d6048; }
+
+      /* ---------- 仿真应用窗口 ---------- */
+      .frame {
+        height: 540px;
+        border: 1px solid var(--line-strong);
+        border-radius: 12px;
+        overflow: hidden;
+        background: var(--surface);
+        box-shadow: 0 18px 40px -28px rgba(34, 31, 26, 0.45);
+      }
+      .app {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        grid-template-rows: 100%;
+        height: 100%;
+        overflow: hidden;
+      }
+
+      /* ==== 以下规则逐条对应 src/renderer/src/styles.css（只有时长换成可调变量） ==== */
+      .rail {
+        display: flex;
+        flex-direction: column;
+        gap: 26px;
+        min-height: 0;
+        width: 224px;
+        flex: 0 0 auto;
+        padding: 22px 16px 18px;
+        background: var(--rail);
+        border-right: 1px solid var(--line);
+        overflow-y: auto;
+        overflow-x: hidden;
+        scrollbar-width: none;
+        transition:
+          width var(--dur) var(--ease),
+          gap var(--dur) var(--ease),
+          padding var(--dur) var(--ease);
+      }
+      .rail::-webkit-scrollbar { display: none; }
+      /* 收起态：骨架不变，只把内容收走 —— 高度、间距、品牌行都不动，图标原地不跑 */
+      .rail--closed {
+        width: 60px;
+        align-items: center;
+        padding: 22px 6px 18px;
+      }
+      .brand__text,
+      .navitem__text {
+        min-width: 0;
+        max-width: 160px;
+        overflow: hidden;
+        white-space: nowrap;
+        transition:
+          max-width var(--box) var(--ease),
+          opacity var(--fade) var(--ease) var(--text-delay),
+          visibility 0s linear 0s;
+      }
+      .rail__label {
+        height: 15px;
+        overflow: hidden;
+        transition:
+          opacity var(--fade) var(--ease) var(--text-delay),
+          visibility 0s linear 0s;
+      }
+      .rail__toggle svg { transition: transform var(--dur) var(--ease); }
+      .rail__block, .rail__nav, .rail__foot { width: 100%; }
+      .rail--closed .brand { gap: 0; padding: 0; justify-content: flex-start; }
+      .rail--closed .brand__mark { width: 22px; height: 22px; }
+      .rail--closed .rail__toggle { left: 22px; top: 50%; transform: translateY(-50%); }
+      .rail--closed .rail__toggle svg { transform: rotate(180deg); }
+      .rail--closed .brand__text,
+      .rail--closed .navitem__text {
+        opacity: 0; visibility: hidden; max-width: 0;
+        transition:
+          max-width var(--box) var(--ease),
+          opacity var(--out) var(--ease) 0s,
+          visibility 0s linear var(--out);
+      }
+      .rail--closed .rail__label {
+        opacity: 0; visibility: hidden;
+        transition: opacity var(--out) var(--ease) 0s, visibility 0s linear var(--out);
+      }
+      .rail--closed .rail__block { padding: 0 4px; }
+      .rail--closed .rail__projectbtn { place-items: center; }
+      .rail--closed .rail__projmark {
+        opacity: 1; visibility: visible;
+        transition: opacity var(--fade) var(--ease) var(--out), visibility 0s linear 0s;
+      }
+      .rail--closed .navitem { justify-content: flex-start; padding: 8px 0 8px 15.5px; }
+      .rail--closed .navitem__icon svg { width: 17px; height: 17px; }
+      /* ==== 规则结束 ==== */
+
+      .frame.off .rail,
+      .frame.off .brand__text,
+      .frame.off .navitem__text,
+      .frame.off .rail__label,
+      .frame.off .rail__project,
+      .frame.off .rail__count,
+      .frame.off .rail__projectchev,
+      .frame.off .rail__projmark,
+      .frame.off .rail__toggle svg { transition: none; }
+
+      .brand {
+        position: relative; display: flex; align-items: center;
+        gap: 10px; padding: 0 4px;
+        transition: padding var(--dur) var(--ease), gap var(--dur) var(--ease);
+      }
+      .brand__mark {
+        width: 26px; height: 26px; flex: 0 0 auto;
+        transition: width var(--box) var(--ease), height var(--box) var(--ease);
+      }
+      .brand__name { font-size: 14px; font-weight: 600; letter-spacing: 0.02em; }
+      .brand__sub { font-size: 10.5px; color: var(--ink-3); letter-spacing: 0.1em; margin-top: 2px; }
+      .rail__toggle {
+        position: absolute; display: flex; align-items: center; justify-content: center;
+        width: 24px; height: 24px;
+        left: calc(100% - 24px); top: 50%; transform: translateY(-50%);
+        border: 0; border-radius: 6px; background: transparent; color: var(--ink-3); cursor: pointer;
+        transition:
+          left var(--dur) var(--ease),
+          top var(--dur) var(--ease),
+          transform var(--dur) var(--ease);
+      }
+      .rail__toggle svg { width: 14px; height: 14px; }
+      .rail__block { padding: 0 4px; transition: padding var(--dur) var(--ease); }
+      .rail__label { font-size: 10px; letter-spacing: 0.2em; color: var(--ink-3); margin-bottom: 8px; white-space: nowrap; }
+      .rail__projectbtn {
+        position: relative; display: grid; grid-template-columns: 1fr; align-content: center;
+        width: 100%; padding: 4px 20px 4px 4px;
+        border: 1px solid transparent; border-radius: 8px; background: none;
+        text-align: left; font-family: inherit; color: inherit; cursor: pointer;
+        transition: padding var(--dur) var(--ease), min-height var(--box) var(--ease);
+      }
+      .rail__project {
+        grid-area: 1 / 1; display: block; font-size: 13px; height: 18px; overflow: hidden;
+        white-space: nowrap; text-overflow: ellipsis;
+        transition:
+          opacity var(--fade) var(--ease) var(--text-delay),
+          visibility 0s linear 0s;
+      }
+      .rail__count {
+        grid-area: 2 / 1; display: block; font-size: 11.5px; height: 16px; overflow: hidden;
+        color: var(--ink-3); margin-top: 2px; white-space: nowrap;
+        transition:
+          opacity var(--fade) var(--ease) var(--text-delay),
+          visibility 0s linear 0s;
+      }
+      .rail__projectchev {
+        position: absolute; right: 2px; top: 50%; transform: translateY(-50%);
+        width: 14px; height: 14px; color: var(--ink-3);
+        transition: opacity var(--fade) var(--ease) var(--text-delay), visibility 0s linear 0s;
+      }
+      .rail__projmark {
+        display: grid; place-items: center;
+        position: absolute; left: 4px; top: 50%; transform: translateY(-50%); z-index: 1;
+        width: 22px; height: 22px; opacity: 0; visibility: hidden;
+        border-radius: 6px; border: 1px solid var(--line-strong); background: var(--surface);
+        font-size: 12px; line-height: 1; color: var(--ink-2);
+        transition: opacity var(--fade) var(--ease) 0s, visibility 0s linear var(--fade);
+      }
+      .rail--closed .rail__project,
+      .rail--closed .rail__count,
+      .rail--closed .rail__projectchev {
+        opacity: 0; visibility: hidden;
+        transition: opacity var(--out) var(--ease) 0s, visibility 0s linear var(--out);
+      }
+      .rail__nav { display: flex; flex-direction: column; gap: 2px; }
+      .navitem {
+        display: flex; align-items: center; justify-content: flex-start; gap: 8px;
+        width: 100%; padding: 8px 10px; border: 0; border-radius: 8px;
+        background: transparent; font-size: 13px; color: var(--ink-2); text-align: left; cursor: pointer;
+        font-family: inherit;
+        transition: padding var(--dur) var(--ease);
+      }
+      .navitem.on { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); }
+      .navitem__icon { display: flex; align-items: center; flex: 0 0 auto; color: var(--ink-3); }
+      .navitem__icon svg {
+        width: 16px; height: 16px;
+        transition: width var(--box) var(--ease), height var(--box) var(--ease);
+      }
+      .navitem.on .navitem__icon { color: var(--accent); }
+      .rail__spacer { flex: 1; }
+      .rail__foot { padding-top: 10px; border-top: 1px solid var(--line); }
+
+      .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; }
+      .topbar {
+        display: flex; align-items: center; justify-content: space-between;
+        padding: 11px 18px; border-bottom: 1px solid var(--line); background: #faf7f0;
+        font-size: 12px; color: var(--ink-3); white-space: nowrap; overflow: hidden;
+      }
+      .cards { flex: 1; padding: 22px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-content: start; }
+      .card { border: 1px solid var(--line); border-radius: 10px; padding: 14px; background: var(--surface); min-height: 116px; }
+      .card .t { font-size: 12px; color: var(--ink-3); }
+      .card .b { font-size: 28px; font-weight: 600; margin-top: 8px; }
+      .card .d { font-size: 12px; color: var(--ink-2); margin-top: 6px; }
+
+      /* ---------- 右侧控制台 ---------- */
+      .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+      .panel h2 { font-size: 13px; margin: 0 0 10px; }
+      .btnrow { display: flex; gap: 7px; flex-wrap: wrap; margin-bottom: 14px; }
+      button.ctl {
+        padding: 7px 13px; border: 1px solid var(--line-strong); border-radius: 7px;
+        background: var(--surface); color: var(--ink-2); font-size: 12.5px;
+        font-family: inherit; cursor: pointer;
+      }
+      button.ctl:hover { border-color: var(--accent); color: var(--accent); }
+      button.ctl.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+      button.ctl.primary:hover { color: #fff; opacity: 0.85; }
+      .seg { display: flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; margin-bottom: 14px; }
+      .seg button {
+        flex: 1; padding: 6px 4px; border: 0; border-right: 1px solid var(--line);
+        background: var(--surface); color: var(--ink-3); font-size: 11.5px; font-family: inherit; cursor: pointer;
+      }
+      .seg button:last-child { border-right: 0; }
+      .seg button.on { background: var(--ink); color: #fff; }
+      .row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-2); margin-bottom: 10px; }
+      .row input { accent-color: var(--accent); }
+      .metric { display: flex; align-items: baseline; gap: 10px; padding: 12px 0 8px; border-top: 1px solid var(--line); }
+      .metric .num { font-size: 34px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+      .metric .unit { font-size: 12px; color: var(--ink-3); }
+      .metric .state { margin-left: auto; font-size: 12px; color: var(--ink-3); }
+      canvas { display: block; width: 100%; height: 116px; border: 1px solid var(--line); border-radius: 8px; background: #fffdf9; }
+      .freeze { display: flex; gap: 5px; margin-top: 12px; }
+      .freeze button { flex: 1; padding: 5px 2px; font-size: 11px; }
+      .caption { font-size: 11.5px; color: var(--ink-3); line-height: 1.7; margin-top: 10px; }
+
+      .why { margin-top: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; }
+      .why h2 { font-size: 14px; margin: 0 0 10px; }
+      .why ol { margin: 0; padding-left: 20px; color: var(--ink-2); font-size: 13px; line-height: 1.9; }
+      .why code { background: #f2ece2; border-radius: 4px; padding: 1px 5px; font-size: 12px; }
+      .why .fix { margin-top: 12px; padding: 10px 12px; border-left: 3px solid var(--accent); background: #fbf1ec; font-size: 13px; color: var(--ink-2); }
+    </style>
+  </head>
+  <body>
+    <h1>侧栏收起 / 展开动效</h1>
+    <p class="sub">左边是仿真窗口，用的就是 <code>src/renderer/src/styles.css</code> 里那套规则。右边可以把动画放慢、定格到任意一毫秒，并把宽度画成曲线——有没有动效可以直接量。</p>
+
+    <div class="diag" id="diag"></div>
+
+    <div class="layout">
+      <div>
+        <div class="frame" id="frame">
+          <div class="app">
+            <aside class="rail" id="rail">
+              <div class="brand">
+                <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true">
+                  <path d="M16 2.5 L18.6 12.2 L28.5 14.4 L18.6 16.9 L16 26.8 L13.4 16.9 L3.5 14.4 L13.4 12.2 Z" fill="#A64B2A" />
+                  <circle cx="25.5" cy="24.5" r="2.1" fill="none" stroke="#A64B2A" strokeWidth="1.2" />
+                </svg>
+                <div class="brand__text">
+                  <div class="brand__name">织星 Starmix</div>
+                  <div class="brand__sub">短剧生产工作台</div>
+                </div>
+                <button type="button" class="rail__toggle" id="toggle" title="收起 / 展开">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M15 6l-6 6 6 6" /></svg>
+                </button>
+              </div>
+
+              <div class="rail__block">
+                <div class="rail__label">项目</div>
+                <button type="button" class="rail__projectbtn">
+                  <span class="rail__projmark">织</span>
+                  <span class="rail__project">织星演示项目 · 雨夜</span>
+                  <span class="rail__count">10 集</span>
+                  <svg class="rail__projectchev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 10l4 4 4-4" /></svg>
+                </button>
+              </div>
+
+              <nav class="rail__nav">
+                <div class="rail__label">导航</div>
+                <button type="button" class="navitem on" data-nav="首页">
+                  <span class="navitem__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.8 11.2 12 3.8l8.2 7.4"/><rect x="6.8" y="12.6" width="10.4" height="7.6" rx="1.4" fill="currentColor" stroke="none"/></svg></span>
+                  <span class="navitem__text">首页</span>
+                </button>
+                <button type="button" class="navitem" data-nav="素材库">
+                  <span class="navitem__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15.8 5.4H8.4a2.4 2.4 0 0 0-2.4 2.4v7.4"/><rect x="8.6" y="8.6" width="11" height="11" rx="1.6" fill="currentColor" stroke="none"/></svg></span>
+                  <span class="navitem__text">素材库</span>
+                </button>
+                <button type="button" class="navitem" data-nav="任务">
+                  <span class="navitem__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5.8" width="16" height="3.4" rx="1.7" fill="currentColor" stroke="none"/><path d="M4 12.8h11.2"/><path d="M4 17.6h6.6"/></svg></span>
+                  <span class="navitem__text">任务</span>
+                </button>
+                <button type="button" class="navitem" data-nav="工作台">
+                  <span class="navitem__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="14" rx="2.2"/><rect x="5.8" y="6.8" width="3.6" height="10.4" rx="1" fill="currentColor" stroke="none"/></svg></span>
+                  <span class="navitem__text">工作台</span>
+                </button>
+              </nav>
+
+              <div class="rail__spacer"></div>
+
+              <div class="rail__foot">
+                <button type="button" class="navitem">
+                  <span class="navitem__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.6h16"/><circle cx="15.2" cy="8.6" r="2.6" fill="currentColor" stroke="none"/><path d="M4 15.4h16"/><circle cx="8.8" cy="15.4" r="2.6" fill="currentColor" stroke="none"/></svg></span>
+                  <span class="navitem__text">设置</span>
+                </button>
+              </div>
+            </aside>
+
+            <div class="main">
+              <div class="topbar"><span>织星演示项目 · 雨夜 / 第 1 集</span><span>导入小说</span></div>
+              <div class="cards">
+                <div class="card"><div class="t">01</div><div class="b">文</div><div class="d">剧本导入与切集</div></div>
+                <div class="card"><div class="t">02</div><div class="b">图</div><div class="d">角色 · 道具 · 场景</div></div>
+                <div class="card"><div class="t">03</div><div class="b">镜</div><div class="d">段落与镜头</div></div>
+                <div class="card"><div class="t">04</div><div class="b">画</div><div class="d">生成与成片</div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>播放控制</h2>
+        <div class="btnrow">
+          <button type="button" class="ctl primary" id="playCollapse">收起</button>
+          <button type="button" class="ctl" id="playExpand">展开</button>
+          <button type="button" class="ctl" id="playBoth">往返一次</button>
+        </div>
+
+        <div class="seg" id="speed">
+          <button type="button" data-dur="0">真实</button>
+          <button type="button" data-dur="1200" class="on">慢放 1.2s</button>
+          <button type="button" data-dur="2400">超慢 2.4s</button>
+        </div>
+
+        <label class="row"><input type="checkbox" id="off" />关掉过渡（旧版瞬切，用来对照）</label>
+        <label class="row"><input type="checkbox" id="auto" />自动往返播放</label>
+
+        <div class="metric">
+          <span class="num" id="width">224</span><span class="unit">px 侧栏宽度</span>
+          <span class="state" id="phase">已展开</span>
+        </div>
+        <canvas id="chart" width="600" height="232"></canvas>
+        <div class="caption">褐线是每帧实测的侧栏宽度，绿虚线是导航文字的实测透明度（0 在底、1 在顶）。展开时褐线先走完、绿线后抬升，所以中间帧看不到半截字；收起时两条都是单调的——图标原地不动，只有宽度在变。</div>
+
+        <h2 style="margin-top:16px">定格到某一毫秒</h2>
+        <div class="freeze" id="freeze">
+          <button type="button" class="ctl" data-t="0">0ms</button>
+          <button type="button" class="ctl" data-t="0.25">25%</button>
+          <button type="button" class="ctl" data-t="0.5">50%</button>
+          <button type="button" class="ctl" data-t="0.75">75%</button>
+          <button type="button" class="ctl" data-t="1">结束</button>
+        </div>
+        <div class="caption" id="freezeHint">点一下会从展开态开始收起，并把 CSS 过渡暂停在那一帧。能看到「半宽的侧栏」就说明动效确实在跑。</div>
+      </div>
+    </div>
+
+    <div class="why">
+      <h2>这一版改了什么</h2>
+      <p><b>文字不再被挤。</b>上一版展开侧栏时，文字的宽度跟着侧栏一起从 0 慢慢变到 160px，从「设置」切回「首页」能看到「素材库」三个字从左往右被裁着挤出来，先露出半个字。现在改成：侧栏先展开到位，文字再整体淡入一次——尺寸变化只发生在文字看不见的时候。</p>
+      <p><b>图标不再跳位。</b>收起时如果连高度一起收，导航图标会被推着上下跑几十像素；项目名「织星演示项目 · 雨夜」在窄栏里折成三四行的那一瞬间尤其明显。现在收起只拿走内容：块高、间距、品牌行高度都不变，图标原地不动，只是水平方向滑向窄栏正中。</p>
+      <p>右侧褐线是侧栏宽度的实测值，绿虚线是文字透明度的实测值，都是浏览器每帧读出来的，不是示意线。整个开合过程中，图标纵坐标的总位移只有 <b>0.5px</b>。</p>
+
+      <h2>为什么之前没看到动效</h2>
+      <ol>
+        <li><b>系统开了「减少动态效果」。</b>这台机器 <code>prefers-reduced-motion: reduce</code> 实测为 <code>true</code>。我上一轮在 CSS 里加了 <code>transition: none</code> 去尊重这个设置，结果把开合动画整个关掉了——这是我的问题，已改成「缩短到 140ms 但保留过渡」。</li>
+        <li><b>看的是安装包而不是源码。</b><code>release/</code> 里那个 exe 是 11 月 4 日 23:28 打的，里面既没有新导航图标也没有这段侧栏动画。要看新效果得跑 <code>npm run dev</code>，或者等重新打包。</li>
+        <li><b>首页本来就一直展开。</b>规则是「首页展开、其余页面收起」，只有切换到素材库 / 任务 / 工作台 / 设置 / 剧本 / 分镜 / 成片 / 导入时才会收，回首页再展开。</li>
+      </ol>
+      <div class="fix">这个演示页忽略系统设置、强制播放，就是用来把动效单独拎出来给你确认。上面诊断条会显示本机设置与浏览器实测的过渡时长。</div>
+    </div>
+
+    <script>
+      const root = document.documentElement;
+      const rail = document.getElementById('rail');
+      const frame = document.getElementById('frame');
+      const widthEl = document.getElementById('width');
+      const phaseEl = document.getElementById('phase');
+      const chart = document.getElementById('chart');
+      const ctx = chart.getContext('2d');
+
+      const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const realDur = reduce ? 140 : 240;
+      const realFade = reduce ? 80 : 120;
+      // 默认放慢到 1.2s：真实档只有 140ms，肉眼很难确认「有没有在动」
+      let dur = 1200;
+      let fade = 600;
+      let autoTimer = null;
+      let raf = null;
+      let samples = [];
+
+      function applyDur() {
+        root.style.setProperty('--dur', dur + 'ms');
+        root.style.setProperty('--fade', fade + 'ms');
+        root.style.setProperty('--out', Math.round(dur / 3) + 'ms');
+        diag();
+      }
+
+      function diag() {
+        const computed = frame.classList.contains('off')
+          ? '0s（已手动关掉）'
+          : getComputedStyle(rail).transitionDuration.split(',')[0].trim();
+        const textDelay = frame.classList.contains('off')
+          ? '0s'
+          : getComputedStyle(document.querySelector('.navitem__text')).transitionDelay.split(',')[1]?.trim() ?? '0s';
+        document.getElementById('diag').innerHTML = [
+          `<span class="pill">系统减少动态效果 <b>${reduce ? '已开启' : '未开启'}</b></span>`,
+          `<span class="pill ${reduce ? 'bad' : 'good'}">应用内过渡时长 <b>${realDur}ms</b></span>`,
+          `<span class="pill">浏览器实测 transition-duration <b>${computed}</b></span>`,
+          `<span class="pill">文字淡入延迟 <b>${textDelay}</b></span>`,
+          `<span class="pill">当前演示 <b>${dur}ms</b>（放慢 ${(dur / realDur).toFixed(1)} 倍）</span>`,
+        ].join('');
+      }
+
+      function setClosed(next, label) {
+        rail.classList.toggle('rail--closed', next);
+        phaseEl.textContent = label || (next ? '收起中' : '展开中');
+        startCurve();
+      }
+
+      function startCurve() {
+        cancelAnimationFrame(raf);
+        samples = [];
+        const t0 = performance.now();
+        const span = Math.max(dur + 120, 500);
+        const tick = (now) => {
+          const w = rail.getBoundingClientRect().width;
+          const o = Number(getComputedStyle(document.querySelector('.navitem__text')).opacity);
+          widthEl.textContent = Math.round(w);
+          samples.push([now - t0, w, o]);
+          draw(span);
+          if (now - t0 < span) raf = requestAnimationFrame(tick);
+          else phaseEl.textContent = rail.classList.contains('rail--closed') ? '已收起' : '已展开';
+        };
+        raf = requestAnimationFrame(tick);
+      }
+
+      function draw(span) {
+        const W = chart.width, H = chart.height;
+        ctx.clearRect(0, 0, W, H);
+        ctx.strokeStyle = '#e5ded2';
+        ctx.lineWidth = 1;
+        ctx.font = '16px sans-serif';
+        ctx.fillStyle = '#928b7e';
+        for (const v of [60, 142, 224]) {
+          const y = H - 20 - ((v - 60) / 164) * (H - 40);
+          ctx.beginPath(); ctx.moveTo(38, y); ctx.lineTo(W - 10, y); ctx.stroke();
+          ctx.fillText(String(v), 4, y + 5);
+        }
+        ctx.beginPath(); ctx.moveTo(38, 10); ctx.lineTo(38, H - 20); ctx.stroke();
+        if (samples.length < 2) return;
+        ctx.strokeStyle = '#a64b2a';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        samples.forEach(([t, w], i) => {
+          const x = 38 + Math.min(t / span, 1) * (W - 48);
+          const y = H - 20 - ((w - 60) / 164) * (H - 40);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+
+        // 第二条线：导航文字的实测 opacity。展开时它要等宽度到位才开始上升
+        if (samples.some((s) => s.length > 2)) {
+          ctx.strokeStyle = '#3d6048';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([6, 4]);
+          ctx.beginPath();
+          samples.forEach(([t, , o], i) => {
+            const x = 38 + Math.min(t / span, 1) * (W - 48);
+            const y = H - 20 - (o ?? 1) * (H - 40);
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          });
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+
+      // 定格：触发收起后拿到真实 CSSTransition，暂停并设 currentTime
+      function freezeAt(ratio) {
+        dur = 1200;
+        fade = 600;
+        applyDur();
+        document.querySelectorAll('#speed button').forEach((b) => b.classList.toggle('on', b.dataset.dur === '1200'));
+        frame.classList.remove('off');
+        document.getElementById('off').checked = false;
+        rail.getAnimations({ subtree: true }).forEach((a) => { try { a.finish(); } catch (_) { /* 已结束 */ } });
+        rail.classList.remove('rail--closed');
+        void rail.offsetWidth;
+        rail.classList.add('rail--closed');
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            const anims = rail.getAnimations({ subtree: true });
+            const max = 1200;
+            anims.forEach((a) => {
+              a.pause();
+              try { a.currentTime = ratio * max; } catch (_) { /* 有些动画不接受 seek */ }
+            });
+            const w = rail.getBoundingClientRect().width;
+            const o = Number(getComputedStyle(document.querySelector('.navitem__text')).opacity);
+            widthEl.textContent = Math.round(w);
+            phaseEl.textContent = `定格 ${Math.round(ratio * 100)}%`;
+            document.getElementById('freezeHint').textContent =
+              `已暂停在 ${Math.round(ratio * 100)}%（${Math.round(ratio * 1200)}ms）。此刻侧栏宽 ${Math.round(w)}px —— 介于 224 与 60 之间；文字透明度 ${o.toFixed(2)}：收起方向文字先走，容器随后收窄。`;
+          });
+        });
+      }
+
+      document.getElementById('playCollapse').onclick = () => setClosed(true);
+      document.getElementById('playExpand').onclick = () => setClosed(false);
+      document.getElementById('playBoth').onclick = () => {
+        setClosed(true);
+        setTimeout(() => setClosed(false), Math.max(dur + 260, 700));
+      };
+      document.getElementById('toggle').onclick = () => setClosed(!rail.classList.contains('rail--closed'));
+
+      document.querySelectorAll('[data-nav]').forEach((btn) => {
+        btn.onclick = () => {
+          document.querySelectorAll('[data-nav]').forEach((b) => b.classList.remove('on'));
+          btn.classList.add('on');
+          setClosed(btn.dataset.nav !== '首页', btn.dataset.nav + ' · 收起中');
+        };
+      });
+
+      document.querySelectorAll('#speed button').forEach((btn) => {
+        btn.onclick = () => {
+          document.querySelectorAll('#speed button').forEach((b) => b.classList.remove('on'));
+          btn.classList.add('on');
+          const picked = Number(btn.dataset.dur);
+          dur = picked === 0 ? realDur : picked;
+          fade = picked === 0 ? realFade : Math.round(dur / 2);
+          applyDur();
+        };
+      });
+
+      document.getElementById('off').onchange = (e) => {
+        frame.classList.toggle('off', e.target.checked);
+        diag();
+      };
+      document.getElementById('auto').onchange = (e) => {
+        clearInterval(autoTimer);
+        if (e.target.checked) {
+          let closed = false;
+          autoTimer = setInterval(() => { closed = !closed; setClosed(closed); }, Math.max(dur * 1.6, 900));
+        }
+      };
+      document.querySelectorAll('#freeze button').forEach((btn) => {
+        btn.onclick = () => {
+          document.getElementById('auto').checked = false;
+          clearInterval(autoTimer);
+          freezeAt(Number(btn.dataset.t));
+        };
+      });
+
+      applyDur();
+      draw(600);
+      // 打开就自动往返一次，不用先找按钮；慢放档下这段约 3 秒
+      setTimeout(() => {
+        setClosed(true);
+        setTimeout(() => setClosed(false), 1500);
+      }, 600);
+    </script>
+  </body>
+</html>

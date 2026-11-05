@@ -1,0 +1,15 @@
+{
+  "id": "asset-extract",
+  "label": "资产抽取",
+  "task": "asset-extract",
+  "version": "1.0.0",
+  "kind": "json",
+  "system": "system.md",
+  "prompt": "prompt.md",
+  "contract": "contract.json",
+  "checks": "checks.json",
+  "files": ["system.md", "prompt.md", "contract.json", "checks.json"],
+  "vars": ["existing", "script"],
+  "requires": [],
+  "provides": ["assets"]
+}

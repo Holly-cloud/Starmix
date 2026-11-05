@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>织星 Starmix · 导航图标重设计</title>
+    <style>
+      :root {
+        --paper: #f7f3ec;
+        --surface: #fffdf9;
+        --ink: #221f1a;
+        --ink-2: #5b554b;
+        --ink-3: #928b7e;
+        --line: #e5ded2;
+        --accent: #a64b2a;
+        --rail: #f4efe6;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 48px 56px 64px;
+        background: var(--paper);
+        color: var(--ink);
+        font-family: "Inter", "Segoe UI", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+        font-size: 14px;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+      }
+      h1 { font-size: 22px; margin: 0 0 6px; letter-spacing: 0.01em; }
+      .sub { color: var(--ink-3); font-size: 13px; margin: 0 0 40px; }
+      h2 { font-size: 15px; margin: 0 0 4px; display: flex; align-items: baseline; gap: 10px; }
+      h2 .tag {
+        font-size: 11px; font-weight: 500; letter-spacing: 0.06em;
+        color: var(--ink-3); border: 1px solid var(--line);
+        border-radius: 999px; padding: 2px 9px;
+      }
+      h2 .tag--rec { color: var(--accent); border-color: #e7c9bc; background: #fbeee8; }
+      .note { color: var(--ink-2); font-size: 13px; margin: 0 0 18px; max-width: 760px; }
+
+      section { margin-bottom: 44px; }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 2px;
+        background: var(--line);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      .cell {
+        background: var(--surface);
+        padding: 20px 14px 16px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+      }
+      .sizes { display: flex; align-items: flex-end; gap: 18px; height: 52px; }
+      .sizes span { display: flex; align-items: flex-end; }
+      .lab { font-size: 12px; color: var(--ink-3); }
+      svg { display: block; }
+
+      .railwrap { display: flex; gap: 18px; align-items: flex-start; margin-top: 16px; }
+      .rail {
+        width: 172px;
+        background: var(--rail);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 14px 10px;
+      }
+      .rail .cap {
+        font-size: 11px; color: var(--ink-3); letter-spacing: 0.08em;
+        padding: 0 8px 6px;
+      }
+      .navitem {
+        display: flex; align-items: center; gap: 9px;
+        padding: 7px 9px; border-radius: 8px;
+        font-size: 13px; color: var(--ink-2);
+      }
+      .navitem svg { width: 16px; height: 16px; color: var(--ink-3); flex: none; }
+      .navitem.on { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); }
+      .navitem.on svg { color: var(--accent); }
+      .raillab { font-size: 12px; color: var(--ink-3); padding-top: 6px; }
+    </style>
+  </head>
+  <body>
+    <h1>导航图标 · 抽象几何</h1>
+    <p class="sub">同一套 24 网格、同一套构件规则的五枚图标。下面把旧版和两个方向并排放，实际尺寸那一档（16px）是唯一的裁判。</p>
+
+    <!-- ============ 旧版 ============ -->
+    <section>
+      <h2>旧版 <span class="tag">现行</span></h2>
+      <p class="note">图形都在，但每枚塞了 3–4 个构件：素材库有画框、太阳、山三层，设置用的是「太阳」，任务用的是「购物篮」。缩到 16px 只剩一团。</p>
+      <div class="grid" id="grid-old"></div>
+      <div class="railwrap"><div class="rail" id="rail-old"></div></div>
+    </section>
+
+    <!-- ============ 方案 A ============ -->
+    <section>
+      <h2>方案 A · 纯线描 <span class="tag">安静</span></h2>
+      <p class="note">只保留骨架，全部单线，和界面里其余线性元素最一致。代价：16px 下笔画只有 1.3px，显得发虚，要靠字号和颜色撑。</p>
+      <div class="grid" id="grid-a"></div>
+      <div class="railwrap"><div class="rail" id="rail-a"></div></div>
+    </section>
+
+    <!-- ============ 方案 B ============ -->
+    <section>
+      <h2>方案 B · 一实一虚 <span class="tag tag--rec">建议</span></h2>
+      <p class="note">每枚只留两个构件：一个实心块 + 一根 2.0 描边。实心块负责在 16px 里保住分量，描边交代结构；分量关系五枚一致，所以像一个家族。左上角品牌星本来就是实心的，这套和它同源。</p>
+      <div class="grid" id="grid-b"></div>
+      <div class="railwrap"><div class="rail" id="rail-b"></div></div>
+    </section>
+
+    <script>
+      const PAGES = ['首页', '素材库', '任务', '工作台', '设置'];
+
+      const OLD = [
+        '<path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/>',
+        '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l4.5-4.5 3.5 3.5 3-2.5 5 4.5"/>',
+        '<path d="M4 6.5h2.2l1.3 2M7.5 8.5h9.2l-1.6 8H8.4z"/><path d="M9.4 12.2l1.6 1.6 3.2-3.4"/>',
+        '<path d="M4 5.5h16v13H4z"/><path d="M9.5 5.5v13M4 10h5.5M15 9l2.5 2.5L15 14"/>',
+        '<circle cx="12" cy="12" r="3"/><path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2M6 6l1.4 1.4M16.6 16.6 18 18M18 6l-1.4 1.4M7.4 16.6 6 18"/>',
+      ];
+      const OLD_ATTR = 'fill="none" stroke="currentColor" stroke-width="1.6"';
+
+      const A = [
+        '<path d="M3.6 11 12 4.3 20.4 11"/><path d="M6.4 13.6v6.1h11.2v-6.1"/>',
+        '<rect x="8.4" y="8.4" width="11.2" height="11.2" rx="2.2"/><path d="M15.6 5.2H7.8a2.6 2.6 0 0 0-2.6 2.6v7.8"/>',
+        '<path d="M4 7h16"/><path d="M4 12h10.4"/><path d="M4 17h6.2"/>',
+        '<rect x="4" y="5" width="16" height="14" rx="2.2"/><path d="M9.6 5v14"/>',
+        '<path d="M4 8.6h16"/><circle cx="15.2" cy="8.6" r="2.1"/><path d="M4 15.4h16"/><circle cx="8.8" cy="15.4" r="2.1"/>',
+      ];
+      const A_ATTR = 'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
+
+      const B = [
+        '<path d="M3.8 11.2 12 3.8l8.2 7.4"/><rect x="6.8" y="12.6" width="10.4" height="7.6" rx="1.4" fill="currentColor" stroke="none"/>',
+        '<path d="M15.8 5.4H8.4a2.4 2.4 0 0 0-2.4 2.4v7.4"/><rect x="8.6" y="8.6" width="11" height="11" rx="1.6" fill="currentColor" stroke="none"/>',
+        '<rect x="4" y="5.8" width="16" height="3.4" rx="1.7" fill="currentColor" stroke="none"/><path d="M4 12.8h11.2"/><path d="M4 17.6h6.6"/>',
+        '<rect x="4" y="5" width="16" height="14" rx="2.2"/><rect x="5.8" y="6.8" width="3.6" height="10.4" rx="1" fill="currentColor" stroke="none"/>',
+        '<path d="M4 8.6h16"/><circle cx="15.2" cy="8.6" r="2.6" fill="currentColor" stroke="none"/><path d="M4 15.4h16"/><circle cx="8.8" cy="15.4" r="2.6" fill="currentColor" stroke="none"/>',
+      ];
+      const B_ATTR = 'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
+
+      const icon = (body, attr, size) =>
+        `<svg viewBox="0 0 24 24" width="${size}" height="${size}" ${attr}>${body}</svg>`;
+
+      function fillGrid(id, bodies, attr) {
+        const grid = document.getElementById(id);
+        grid.innerHTML = bodies
+          .map(
+            (body, i) => `<div class="cell">
+              <div class="sizes">
+                ${[16, 24, 32, 48].map((s) => `<span>${icon(body, attr, s)}</span>`).join('')}
+              </div>
+              <div class="lab">${PAGES[i]}</div>
+            </div>`,
+          )
+          .join('');
+      }
+
+      function fillRail(id, bodies, attr) {
+        document.getElementById(id).innerHTML =
+          `<div class="cap">导航</div>` +
+          bodies
+            .map(
+              (body, i) =>
+                `<div class="navitem${i === 0 ? ' on' : ''}">${icon(body, attr, 16)}<span>${PAGES[i]}</span></div>`,
+            )
+            .join('');
+      }
+
+      fillGrid('grid-old', OLD, OLD_ATTR);
+      fillRail('rail-old', OLD, OLD_ATTR);
+      fillGrid('grid-a', A, A_ATTR);
+      fillRail('rail-a', A, A_ATTR);
+      fillGrid('grid-b', B, B_ATTR);
+      fillRail('rail-b', B, B_ATTR);
+    </script>
+  </body>
+</html>

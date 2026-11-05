@@ -187,6 +187,13 @@ export function applyImport(
   const batchId = `imp_${randomUUID()}`;
   const now = Date.now();
 
+  // 新集用项目建的时候定的默认段长与画幅；已有集一律不动（覆盖导入只换剧本）
+  const projectDefaults = db
+    .prepare('SELECT duration_default, aspect_default FROM projects WHERE id = ?')
+    .get(projectId) as { duration_default: number; aspect_default: string } | undefined;
+  const episodeDuration = projectDefaults?.duration_default ?? 30;
+  const episodeAspect = projectDefaults?.aspect_default ?? '16:9';
+
   const run = db.transaction(() => {
     const latest = db
       .prepare('SELECT id, raw_text, content_hash, char_count FROM source_documents WHERE project_id = ? ORDER BY imported_at DESC LIMIT 1')
@@ -255,8 +262,8 @@ export function applyImport(
           chapterTo,
           script,
           scriptHash,
-          30,
-          '16:9',
+          episodeDuration,
+          episodeAspect,
           '1080p',
           documentId,
           now,
@@ -291,8 +298,8 @@ export function applyImport(
           chapterTo,
           script,
           scriptHash,
-          30,
-          '16:9',
+          episodeDuration,
+          episodeAspect,
           '1080p',
           documentId,
           now,

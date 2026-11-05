@@ -58,7 +58,32 @@ const EPISODES_SQL = `
 `;
 
 export function listProjects(): ProjectSummary[] {
-  return getDatabase().prepare('SELECT id, name FROM projects ORDER BY created_at').all() as ProjectSummary[];
+  const rows = getDatabase()
+    .prepare(
+      `SELECT p.id, p.name, p.created_at, p.duration_default, p.aspect_default,
+              (SELECT COUNT(*) FROM episodes e WHERE e.project_id = p.id) AS episode_count,
+              (SELECT COUNT(*) FROM assets a WHERE a.project_id = p.id) AS asset_count
+         FROM projects p
+        ORDER BY p.created_at`,
+    )
+    .all() as Array<{
+    id: string;
+    name: string;
+    created_at: number;
+    duration_default: number;
+    aspect_default: string;
+    episode_count: number;
+    asset_count: number;
+  }>;
+
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    episodeCount: row.episode_count,
+    assetCount: row.asset_count,
+    createdAt: row.created_at,
+    defaults: { durationTarget: row.duration_default, aspectRatio: row.aspect_default },
+  }));
 }
 
 export function listEpisodes(projectId: string): EpisodeSummary[] {

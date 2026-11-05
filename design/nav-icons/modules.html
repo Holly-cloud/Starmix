@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>织星 Starmix · 文图镜画四枚新图标</title>
+    <style>
+      :root {
+        --paper: #f7f3ec;
+        --surface: #fffdf9;
+        --ink: #221f1a;
+        --ink-2: #5b554b;
+        --ink-3: #928b7e;
+        --line: #e5ded2;
+        --accent: #a64b2a;
+        --rail: #f4efe6;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 44px 52px 56px;
+        background: var(--paper);
+        color: var(--ink);
+        font-family: "Inter", "Segoe UI", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+        font-size: 14px;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+      }
+      h1 { font-size: 21px; margin: 0 0 6px; }
+      .sub { color: var(--ink-3); font-size: 13px; margin: 0 0 34px; }
+      h2 { font-size: 15px; margin: 0 0 14px; }
+      .note { color: var(--ink-2); font-size: 13px; margin: 0 0 18px; max-width: 780px; }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 2px;
+        background: var(--line);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        overflow: hidden;
+        margin-bottom: 34px;
+      }
+      .cell {
+        background: var(--surface);
+        padding: 22px 14px 18px;
+        display: flex; flex-direction: column; align-items: center; gap: 14px;
+      }
+      .sizes { display: flex; align-items: flex-end; gap: 20px; height: 56px; }
+      .sizes span { display: flex; align-items: flex-end; }
+      .lab { font-size: 12px; color: var(--ink-3); text-align: center; }
+      .name { font-size: 15px; font-weight: 600; }
+      .cap { font-size: 11.5px; color: var(--ink-3); margin-top: -10px; }
+
+      svg { display: block; line-height: 0; }
+      .s16 svg { width: 16px; height: 16px; }
+      .s24 svg { width: 24px; height: 24px; }
+      .s32 svg { width: 32px; height: 32px; }
+      .s48 svg { width: 48px; height: 48px; }
+
+      /* 真实侧栏里的样子 */
+      .rail {
+        width: 224px; background: var(--rail); border-right: 1px solid var(--line);
+        padding: 22px 16px 18px; display: flex; flex-direction: column; gap: 26px;
+      }
+      .rail--closed { width: 60px; padding: 22px 6px 18px; align-items: center; gap: 14px; }
+      .navitem { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; color: var(--ink-2); font-size: 13px; }
+      .navitem__icon { display: flex; color: var(--ink-3); }
+      .navitem__icon svg { width: 16px; height: 16px; }
+      .rail--closed .navitem { padding: 8px 0 8px 15.5px; }
+      .rail--closed .navitem__icon svg { width: 17px; height: 17px; }
+      .label { font-size: 10px; letter-spacing: 0.2em; color: var(--ink-3); margin-bottom: 8px; }
+      .demo { display: flex; gap: 24px; align-items: flex-start; }
+    </style>
+  </head>
+  <body>
+    <h1>文 图 镜 画 · 四枚新图标</h1>
+    <p class="sub">
+      沿用旧规矩：24 网格，内容收在 4–20；每枚两个构件（一实一虚）；只用直线与 45°/90°。
+      下面 16px 是真实使用尺寸——侧栏里图标旁边只有 13px 的文字，16px 就是唯一考场。
+    </p>
+
+    <section>
+      <h2>四枚新图标</h2>
+      <div class="grid">
+        <div class="cell">
+          <div class="sizes">
+            <span class="s16">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M13.4 4.6H5.6v14.8h12.8V9.6zM13.4 4.6v5h5" />
+                <rect x="8.4" y="12.6" width="7.4" height="1.9" rx="0.95" fill="currentColor" stroke="none" />
+              </svg>
+            </span>
+            <span class="s24">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M13.4 4.6H5.6v14.8h12.8V9.6zM13.4 4.6v5h5" />
+                <rect x="8.4" y="12.6" width="7.4" height="1.9" rx="0.95" fill="currentColor" stroke="none" />
+              </svg>
+            </span>
+            <span class="s32">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M13.4 4.6H5.6v14.8h12.8V9.6zM13.4 4.6v5h5" />
+                <rect x="8.4" y="12.6" width="7.4" height="1.9" rx="0.95" fill="currentColor" stroke="none" />
+              </svg>
+            </span>
+            <span class="s48">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M13.4 4.6H5.6v14.8h12.8V9.6zM13.4 4.6v5h5" />
+                <rect x="8.4" y="12.6" width="7.4" height="1.9" rx="0.95" fill="currentColor" stroke="none" />
+              </svg>
+            </span>
+          </div>
+          <div class="name">文</div>
+          <div class="cap">折角稿纸 + 字行</div>
+        </div>
+
+        <div class="cell">
+          <div class="sizes">
+            <span class="s16">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4.4" y="4.4" width="12" height="12" rx="2" />
+                <rect x="8.4" y="8.4" width="11.2" height="11.2" rx="1.8" fill="currentColor" stroke="none" />
+              </svg>
+            </span>
+            <span class="s24">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4.4" y="4.4" width="12" height="12" rx="2" />
+                <rect x="8.4" y="8.4" width="11.2" height="11.2" rx="1.8" fill="currentColor" stroke="none" />
+              </svg>
+            </span>
+            <span class="s32">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4.4" y="4.4" width="12" height="12" rx="2" />
+                <rect x="8.4" y="8.4" width="11.2" height="11.2" rx="1.8" fill="currentColor" stroke="none" />
+              </svg>
+            </span>
+            <span class="s48">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4.4" y="4.4" width="12" height="12" rx="2" />
+                <rect x="8.4" y="8.4" width="11.2" height="11.2" rx="1.8" fill="currentColor" stroke="none" />
+              </svg>
+            </span>
+          </div>
+          <div class="name">图</div>
+          <div class="cap">叠着的两张图片</div>
+        </div>
+
+        <div class="cell">
+          <div class="sizes">
+            <span class="s16">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="7.4" />
+                <circle cx="12" cy="12" r="2.8" fill="currentColor" stroke="none" />
+              </svg>
+            </span>
+            <span class="s24">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="7.4" />
+                <circle cx="12" cy="12" r="2.8" fill="currentColor" stroke="none" />
+              </svg>
+            </span>
+            <span class="s32">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="7.4" />
+                <circle cx="12" cy="12" r="2.8" fill="currentColor" stroke="none" />
+              </svg>
+            </span>
+            <span class="s48">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="7.4" />
+                <circle cx="12" cy="12" r="2.8" fill="currentColor" stroke="none" />
+              </svg>
+            </span>
+          </div>
+          <div class="name">镜</div>
+          <div class="cap">同心圆</div>
+        </div>
+
+        <div class="cell">
+          <div class="sizes">
+            <span class="s16">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="5.5" width="16" height="13" rx="2.2" />
+                <path d="M10.2 9.6 15.2 12l-5 2.4Z" fill="currentColor" stroke="none" />
+              </svg>
+            </span>
+            <span class="s24">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="5.5" width="16" height="13" rx="2.2" />
+                <path d="M10.2 9.6 15.2 12l-5 2.4Z" fill="currentColor" stroke="none" />
+              </svg>
+            </span>
+            <span class="s32">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="5.5" width="16" height="13" rx="2.2" />
+                <path d="M10.2 9.6 15.2 12l-5 2.4Z" fill="currentColor" stroke="none" />
+              </svg>
+            </span>
+            <span class="s48">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="5.5" width="16" height="13" rx="2.2" />
+                <path d="M10.2 9.6 15.2 12l-5 2.4Z" fill="currentColor" stroke="none" />
+              </svg>
+            </span>
+          </div>
+          <div class="name">画</div>
+          <div class="cap">画面里的播放键</div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>放进真实侧栏看</h2>
+      <p class="note">
+        左边是展开态（224px），右边是收起态（60px）。收起态图标 17px、文字完全消失，
+        四枚必须还能靠轮廓彼此分清。
+      </p>
+      <div class="demo">
+        <div class="rail">
+          <div class="label">生产</div>
+          <div class="navitem">
+            <span class="navitem__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M13.4 4.6H5.6v14.8h12.8V9.6zM13.4 4.6v5h5" />
+                <rect x="8.4" y="12.6" width="7.4" height="1.9" rx="0.95" fill="currentColor" stroke="none" />
+              </svg>
+            </span>文
+          </div>
+          <div class="navitem">
+            <span class="navitem__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4.4" y="4.4" width="12" height="12" rx="2" />
+                <rect x="8.4" y="8.4" width="11.2" height="11.2" rx="1.8" fill="currentColor" stroke="none" />
+              </svg>
+            </span>图
+          </div>
+          <div class="navitem">
+            <span class="navitem__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="7.4" />
+                <circle cx="12" cy="12" r="2.8" fill="currentColor" stroke="none" />
+              </svg>
+            </span>镜
+          </div>
+          <div class="navitem">
+            <span class="navitem__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="5.5" width="16" height="13" rx="2.2" />
+                <path d="M10.2 9.6 15.2 12l-5 2.4Z" fill="currentColor" stroke="none" />
+              </svg>
+            </span>画
+          </div>
+        </div>
+
+        <div class="rail rail--closed">
+          <div class="navitem">
+            <span class="navitem__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M13.4 4.6H5.6v14.8h12.8V9.6zM13.4 4.6v5h5" />
+                <rect x="8.4" y="12.6" width="7.4" height="1.9" rx="0.95" fill="currentColor" stroke="none" />
+              </svg>
+            </span>
+          </div>
+          <div class="navitem">
+            <span class="navitem__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4.4" y="4.4" width="12" height="12" rx="2" />
+                <rect x="8.4" y="8.4" width="11.2" height="11.2" rx="1.8" fill="currentColor" stroke="none" />
+              </svg>
+            </span>
+          </div>
+          <div class="navitem">
+            <span class="navitem__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="7.4" />
+                <circle cx="12" cy="12" r="2.8" fill="currentColor" stroke="none" />
+              </svg>
+            </span>
+          </div>
+          <div class="navitem">
+            <span class="navitem__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="5.5" width="16" height="13" rx="2.2" />
+                <path d="M10.2 9.6 15.2 12l-5 2.4Z" fill="currentColor" stroke="none" />
+              </svg>
+            </span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </body>
+</html>

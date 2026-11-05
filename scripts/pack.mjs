@@ -1,0 +1,126 @@
+#!/usr/bin/env node
+/**
+ * 打包入口。release/ 里只放准备交付的那一份，不再堆 release-icon2、release-icon3。
+ *
+ * 三件事在这里收掉：
+ *
+ * 1. 上一版程序还开着会占住 app.asar，electron-builder 删不掉旧目录就报 EBUSY。
+ *    以前的处理是「换个输出目录」——绕一次，硬盘上多 458MB。现在先结束进程。
+ *
+ * 2. 构建一律在 .tmp/build-<时间>/ 里做，win-unpacked 这种 350MB 的中间产物不落进
+ *    release/。构建完只把安装包与 blockmap 拷进 release/，临时目录随即删掉。
+ *    release/ 于是长期只有 ~120MB，也不会再因为里面的 exe 被占用而卡住下一次打包。
+ *
+ * 3. 要留着 win-unpacked 做冒烟测试，用 --trial：目录会保留并打印路径，
+ *    验完 npm run clean。
+ *
+ * 4. 顺手写 latest.yml。electron-builder 只在配了 publish 渠道时才生成它，
+ *    而我们一律 --publish never；缺这一份，局域网/互联网更新都会报「已是最新」，
+ *    因为客户端拿不到版本号。生成逻辑在 src/shared/latest-yml.mjs，与发布脚本同一份。
+ *
+ * 用法：
+ *   node scripts/pack.mjs             构建 + 把安装包拷进 release/，临时目录删掉
+ *   node scripts/pack.mjs --trial     只构建到 .tmp/build-<时间>/，保留供测试
+ *   node scripts/pack.mjs --keep      同正式包，但保留临时目录
+ */
+
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { writeLatestYml } from '../src/shared/latest-yml.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const argv = process.argv.slice(2);
+const TRIAL = argv.includes('--trial');
+const KEEP = argv.includes('--keep') || TRIAL;
+const APP = '织星Starmix.exe';
+
+function stamp() {
+  const now = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
+}
+
+function human(bytes) {
+  return `${(bytes / 1024 ** 2).toFixed(0)}MB`;
+}
+
+// --- 1. 清场：上一版程序开着，会占住 app.asar ---------------------------------
+const kill = spawnSync('taskkill', ['/F', '/IM', APP], { encoding: 'buffer' });
+if (kill.status === 0) {
+  console.log(`已结束正在运行的 ${APP}（它占着 app.asar，不关掉打包会失败）`);
+} else if (kill.status !== 128) {
+  console.log(`提示：结束 ${APP} 时返回 ${kill.status}，如果是权限问题请手动关掉再打包`);
+}
+
+// --- 2. 构建到临时目录 --------------------------------------------------------
+const stage = path.join(ROOT, '.tmp', `build-${stamp()}`);
+mkdirSync(stage, { recursive: true });
+console.log(`构建目录：${path.relative(ROOT, stage)}`);
+
+const cli = path.join(ROOT, 'node_modules', 'electron-builder', 'cli.js');
+const result = spawnSync(
+  process.execPath,
+  [cli, '--win', '--publish', 'never', `-c.directories.output=${stage}`],
+  { cwd: ROOT, stdio: 'inherit' },
+);
+
+if (result.status !== 0) {
+  console.error(`\n打包失败，退出码 ${result.status ?? result.signal}`);
+  console.error(`构建目录保留在 ${path.relative(ROOT, stage)}，排查完用 npm run clean 清掉。`);
+  process.exit(result.status || 1);
+}
+
+const artifacts = readdirSync(stage).filter((f) => f.endsWith('.exe') || f.endsWith('.exe.blockmap'));
+if (!artifacts.length) {
+  console.error('\n构建结束但没找到安装包，检查上面的日志。');
+  process.exit(1);
+}
+
+// --- 3. 试打：留着目录 --------------------------------------------------------
+if (TRIAL) {
+  for (const name of artifacts) {
+    console.log(`\n${path.relative(ROOT, path.join(stage, name))}  ${human(statSync(path.join(stage, name)).size)}`);
+  }
+  console.log('这是试打目录，验完执行 npm run clean。');
+  process.exit(0);
+}
+
+// --- 4. 正式包：只把交付物拷进 release/ ---------------------------------------
+const releaseDir = path.join(ROOT, 'release');
+mkdirSync(releaseDir, { recursive: true });
+for (const name of artifacts) {
+  copyFileSync(path.join(stage, name), path.join(releaseDir, name));
+  console.log(`\nrelease/${name}  ${human(statSync(path.join(releaseDir, name)).size)}`);
+}
+
+// latest.yml 放在最后写：它要算 sha512，得等安装包落地
+const pkg = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+try {
+  const latest = await writeLatestYml(releaseDir, pkg.version);
+  console.log(`release/latest.yml  ${latest.version} · ${latest.file}`);
+} catch (error) {
+  console.error(`\n生成 latest.yml 失败：${error.message}`);
+  console.error('没有它，别的设备检查更新只会得到「已是最新」，这份包不能用来更新。');
+  process.exit(1);
+}
+
+if (!KEEP) {
+  try {
+    rmSync(stage, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+    console.log('临时构建目录已删除。');
+  } catch (error) {
+    // 删不掉不算打包失败：安装包已经拷进 release/ 了。
+    // 常见原因是 win-unpacked 里的 app.asar 被索引/安全扫描进程占着。
+    console.log(`临时构建目录没删干净（${error.code || 'unknown'}），npm run clean 会收掉剩下的。`);
+  }
+} else {
+  console.log(`临时构建目录保留：${path.relative(ROOT, stage)}`);
+}
+
+// 顺手提醒：release/ 里如果还躺着旧的 win-unpacked（老版本留下的），会白白占 350MB
+const legacy = path.join(releaseDir, 'win-unpacked');
+if (existsSync(legacy)) {
+  console.log('注意：release/win-unpacked 是老布局留下的中间产物，执行 npm run clean 清掉。');
+}

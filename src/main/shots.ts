@@ -271,6 +271,7 @@ export function getSegmentDetail(segmentId: string): SegmentDetail | null {
     episodeId: String(row['episode_id']),
     carryIn: (row['carry_in'] as string | null) ?? null,
     carryOut: (row['carry_out'] as string | null) ?? null,
+    combatBible: (row['combat_bible'] as string | null) ?? null,
     promptVersion: (row['prompt_version'] as string | null) ?? null,
     updatedAt: Number(row['updated_at']),
     shots,
@@ -540,13 +541,14 @@ export function saveSegment(segmentId: string, input: SegmentSaveInput): Segment
 
     db.prepare(
       `UPDATE segments
-          SET title = ?, duration_target = ?, carry_in = ?, carry_out = ?, updated_at = ?
+          SET title = ?, duration_target = ?, carry_in = ?, carry_out = ?, combat_bible = ?, updated_at = ?
         WHERE id = ?`,
     ).run(
       title,
       input.durationTarget,
       textOrNull(input.carryIn, 1000, '承上'),
       textOrNull(input.carryOut, 1000, '衔接'),
+      textOrNull(input.combatBible, 4000, '武戏设定'),
       now,
       segmentId,
     );
@@ -615,6 +617,7 @@ export function applySplit(input: SplitApplyInput): SplitApplyResult {
       combat: Boolean(item.combat),
       promptVersion: item.promptVersion ?? null,
       missing: asNameList(item.missing),
+      combatBible: textOrNull(item.combatBible, 4000, '武戏设定'),
       shots,
     };
   });
@@ -649,9 +652,9 @@ export function applySplit(input: SplitApplyInput): SplitApplyResult {
       db.prepare(
         `INSERT INTO segments (id, episode_id, seq, title, duration_target, carry_in, carry_out,
                                source_script_hash, content_hash, prompt_version,
-                               performance_mode, dialogue_mode, combat, missing_assets,
+                               performance_mode, dialogue_mode, combat, missing_assets, combat_bible,
                                created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         segmentId,
         input.episodeId,
@@ -666,6 +669,7 @@ export function applySplit(input: SplitApplyInput): SplitApplyResult {
         item.dialogueMode,
         item.combat ? 1 : 0,
         JSON.stringify(item.missing),
+        item.combatBible,
         now,
         now,
       );

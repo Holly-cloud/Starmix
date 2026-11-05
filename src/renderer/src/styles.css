@@ -54,86 +54,222 @@ button {
  */
 .app {
   display: grid;
-  grid-template-columns: 224px minmax(0, 1fr);
+  /* 第一列跟着侧栏自己的宽度走：收起动效是「侧栏变窄」，不是整条网格换轨 */
+  grid-template-columns: auto minmax(0, 1fr);
   grid-template-rows: 100%;
   height: 100%;
   overflow: hidden;
 }
 
-/* 侧栏收起：只留一条图标带，把宽度让给内容 */
-.app--rail-closed {
-  grid-template-columns: 60px minmax(0, 1fr);
-}
-
 /* ---------------- 左侧栏 ---------------- */
 
 .rail {
+  /* 所有开合时长集中在这里：reduced-motion 与演示页只需改这几个数 */
+  --rail-dur: 240ms;
+  --rail-ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --rail-text-delay: calc(var(--rail-dur) * 0.85);
+  /* 几何过渡与容器同速：几块空间各走各的曲线，叠起来会出峰值，图标就跳 */
+  --rail-box-dur: var(--rail-dur);
+  /* 收起方向的几何变化统一延后这么多，等文字先淡出 */
+  --rail-out-delay: 0ms;
   display: flex;
   flex-direction: column;
   gap: 26px;
   min-height: 0;
+  width: 224px;
+  flex: 0 0 auto;
   padding: 22px 16px 18px;
   background: #f4efe6;
   border-right: 1px solid var(--line);
   overflow-y: auto;
   overflow-x: hidden;
+  /* 开合中间帧文字占位尚未归零，会短暂高于视口；侧栏内容本来就固定几块，
+     不需要滚动条，露一条出来反而像界面坏了 */
+  scrollbar-width: none;
+  transition:
+    width var(--rail-dur) var(--rail-ease) var(--rail-out-delay),
+    gap var(--rail-dur) var(--rail-ease) var(--rail-out-delay),
+    padding var(--rail-dur) var(--rail-ease) var(--rail-out-delay);
 }
 
-/* 收起态：图标竖排，居中 */
+/* 收起态：同一棵树，只把文字让出去、图标居中 */
+.rail::-webkit-scrollbar {
+  display: none;
+}
+
+/*
+ * 收起态：骨架不变，只把内容收走。
+ *
+ * 收起时如果连高度一起收，导航图标就会被推着上下跑几十像素——那才是「错位」。
+ * 所以这里保持：块高、间距、品牌行高度都不变，只是文字淡出、方块浮现，
+ * 侧栏窄了，图标原地不动。
+ */
 .rail--closed {
+  width: 60px;
   align-items: center;
-  gap: 14px;
-  padding: 18px 6px 14px;
-  overflow-x: hidden;
+  /* 上下内边距与展开态一致：差 4px 也会让整列图标位移 */
+  padding: 22px 6px 18px;
+  /* 收起方向：几何变化统一延后 80ms，等文字先淡出，避免半截字 */
+  --rail-out-delay: 80ms;
 }
 
-.rail__icons {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+/*
+ * 开合时序：宽度先动，文字后到。
+ *
+ * 之前文字的 max-width 与容器宽度同时渐变，展开时会看到字被从左往右「挤」出来、
+ * 先露半截；navitem__text 又是 flex:1，还会随容器伸缩。现在尺寸照旧渐变（占位要
+ * 平滑，图标不能跳），但文字在这段时间是透明的，尺寸到位后才整体淡入一次。
+ * 收起反过来：文字立刻淡出，容器随后收窄。于是任何一帧都没有半截字。
+ */
+.brand__text,
+.navitem__text {
+  min-width: 0;
+  max-width: 160px;
+  overflow: hidden;
+  white-space: nowrap;
+  transition:
+    max-width var(--rail-box-dur) var(--rail-ease) var(--rail-out-delay),
+    opacity 130ms var(--rail-ease) var(--rail-text-delay),
+    visibility 0s linear 0s;
+}
+
+.rail__label {
+  /*
+   * 用固定 height 而不是 max-height：max-height 到内容高度就饱和，
+   * 高度变化会全挤在头几帧，后面几帧几乎不动，看起来就是「一窜」。
+   * height 从 0 到 15px 是线性的，过渡曲线才匀。
+   */
+  height: 15px;
+  overflow: hidden;
+  transition:
+    height var(--rail-box-dur) var(--rail-ease) var(--rail-out-delay),
+    margin-bottom var(--rail-box-dur) var(--rail-ease) var(--rail-out-delay),
+    opacity 130ms var(--rail-ease) var(--rail-text-delay),
+    visibility 0s linear 0s;
+}
+
+.rail__toggle svg {
+  transition: transform var(--rail-dur) var(--rail-ease) var(--rail-out-delay);
+}
+
+.rail__block,
+.rail__nav,
+.rail__foot {
   width: 100%;
 }
 
-.rail__iconbtn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 34px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--ink-3);
-  cursor: pointer;
+.rail--closed .brand {
+  /* 星标与箭头并排一行：并排就不需要给下方留位置，品牌行高度不变 */
+  gap: 0;
+  padding: 0;
+  justify-content: flex-start;
 }
 
-.rail__iconbtn:hover {
-  background: #ece5d9;
-  color: var(--ink-2);
+.rail--closed .brand__mark {
+  width: 22px;
+  height: 22px;
 }
 
-.rail__iconbtn--current {
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line);
-  color: var(--accent);
+/*
+ * 箭头：展开在品牌行右端，收起紧跟星标。
+ * left 是百分比/像素混合，可插值，箭头是「滑」过去的，不会瞬移。
+ */
+.rail--closed .rail__toggle {
+  left: 22px;
+  top: 50%;
+  transform: translateY(-50%);
 }
 
-.rail__iconbtn svg {
+.rail--closed .rail__toggle svg {
+  transform: rotate(180deg);
+}
+
+.rail--closed .brand__text,
+.rail--closed .navitem__text {
+  opacity: 0;
+  visibility: hidden;
+  max-width: 0;
+  /* 收起方向：文字先淡出，尺寸等它消失后再开始变 */
+  transition:
+    max-width var(--rail-box-dur) var(--rail-ease) var(--rail-out-delay),
+    opacity 80ms var(--rail-ease) 0s,
+    visibility 0s linear 80ms;
+}
+
+.rail--closed .rail__label {
+  opacity: 0;
+  visibility: hidden;
+  /* 高度与间距照旧：收起只拿走内容，不动骨架，图标才不会上下跑 */
+  transition:
+    opacity 80ms var(--rail-ease) 0s,
+    visibility 0s linear 80ms;
+}
+
+.rail--closed .rail__block {
+  padding: 0 4px;
+}
+
+.rail--closed .rail__projectbtn {
+  place-items: center;
+  /* 内边距照旧：项目块高度不变，下面的图标就不会被推着走 */
+}
+
+.rail--closed .rail__projmark {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 130ms var(--rail-ease) 80ms,
+    visibility 0s linear 0s;
+}
+
+.rail--closed .navitem {
+  /* 窄栏内容宽 48px，图标 17px：左侧留 15.5px 正好居中。
+     用 padding 定位而不是 justify-content: center，后者会瞬跳 */
+  justify-content: flex-start;
+  padding: 8px 0 8px 15.5px;
+}
+
+.rail--closed .navitem__icon svg {
   width: 17px;
   height: 17px;
 }
 
+/*
+ * 系统「减少动态效果」下缩短时长，但**不取消**过渡。
+ * 曾在这里写过 transition: none，结果这台机器（reduce = true）上侧栏变成瞬切，
+ * 用户完全看不到开合过程。侧栏开合是这个界面里唯一的空间提示，取消它等于
+ * 让人以为内容自己跳了一下；减半时长已足够尊重设置，又不丢掉这个提示。
+ */
+@media (prefers-reduced-motion: reduce) {
+  .rail {
+    --rail-dur: 140ms;
+  }
+}
+
 .brand {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 0 4px;
+  /*
+   * 不用 flex-wrap：换行不可过渡，一换行品牌行高度瞬间多出 24px，
+   * 下面所有图标跟着集体下移一下。收起时箭头改成绝对定位挪到品牌行下方，
+   * 用 padding-bottom 预留位置——padding 是可插值的，高度就平滑了。
+   */
+  transition:
+    padding var(--rail-dur) var(--rail-ease) var(--rail-out-delay),
+    gap var(--rail-dur) var(--rail-ease) var(--rail-out-delay);
 }
 
 .brand__mark {
   width: 26px;
   height: 26px;
   flex: 0 0 auto;
+  /* 收起时缩到 22px，给箭头腾出并排的位置 */
+  transition:
+    width var(--rail-box-dur) var(--rail-ease) var(--rail-out-delay),
+    height var(--rail-box-dur) var(--rail-ease) var(--rail-out-delay);
 }
 
 .brand__name {
@@ -151,6 +287,7 @@ button {
 
 .rail__block {
   padding: 0 4px;
+  transition: padding var(--rail-dur) var(--rail-ease) var(--rail-out-delay);
 }
 
 .rail__label {
@@ -158,13 +295,26 @@ button {
   letter-spacing: 0.2em;
   color: var(--ink-3);
   margin-bottom: 8px;
+  white-space: nowrap;
+}
+
+/* 第二组标题（导航）跟上一组拉开一点，避免两组糊在一起 */
+.rail__label--gap {
+  margin-top: 18px;
 }
 
 .rail__project {
   font-size: 13px;
   color: var(--ink);
   line-height: 1.4;
-  word-break: break-word;
+  /*
+   * 不许换行：侧栏收窄时项目名会折成三四行，项目块瞬间长高 50 多像素，
+   * 下面所有图标被推下去，宽度够了又塌回来——这一下就是「图标错位」。
+   * 一行放不下就截断加省略号，高度恒定，布局不抖。
+   */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .rail__count {
@@ -172,6 +322,7 @@ button {
   color: var(--ink-3);
   margin-top: 2px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .rail__nav {
@@ -183,7 +334,12 @@ button {
 .navitem {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  /*
+   * 图标靠左、文字紧随：不用 space-between（text 是 flex:1，占满剩余，结果一样，
+   * 但收起时若改成 justify-content: center 会瞬跳——justify-content 不可过渡）。
+   * 收起态把图标送到窄栏正中，靠 padding 实现，padding 是可插值的。
+   */
+  justify-content: flex-start;
   gap: 8px;
   width: 100%;
   padding: 8px 10px;
@@ -194,6 +350,7 @@ button {
   color: var(--ink-2);
   text-align: left;
   cursor: pointer;
+  transition: padding var(--rail-dur) var(--rail-ease) var(--rail-out-delay);
 }
 
 .navitem--current {
@@ -206,6 +363,11 @@ button {
 .navitem[disabled] {
   color: #b3ac9f;
   cursor: default;
+}
+
+/* 文图镜画没有选中集时点不动：图标跟着一起变淡，别只灰文字 */
+.navitem[disabled] .navitem__icon {
+  color: #b3ac9f;
 }
 
 .navitem__tag {
@@ -1475,6 +1637,13 @@ button {
   flex-direction: row;
   align-items: center;
   gap: 8px;
+}
+
+/* 只有按钮的一行：按钮靠左，不占位 */
+.formrow--act {
+  flex-direction: row;
+  align-items: center;
+  margin-top: -4px;
 }
 
 .formrow--inline input {
@@ -3395,6 +3564,10 @@ button {
 .navitem__icon svg {
   width: 16px;
   height: 16px;
+  /* 收起时放大到 17px：一起过渡，避免图标突然变大一格 */
+  transition:
+    width var(--rail-box-dur) var(--rail-ease) var(--rail-out-delay),
+    height var(--rail-box-dur) var(--rail-ease) var(--rail-out-delay);
 }
 
 .navitem--current .navitem__icon {
@@ -3406,18 +3579,25 @@ button {
 }
 
 .rail__toggle {
+  position: absolute;
   display: flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 auto;
   width: 24px;
   height: 24px;
-  margin-left: auto;
+  /* 展开时贴在品牌行右端（原来靠 margin-left: auto 顶过去，那个不可过渡） */
+  left: calc(100% - 24px);
+  top: 50%;
+  transform: translateY(-50%);
   border: 0;
   border-radius: 6px;
   background: transparent;
   color: var(--ink-3);
   cursor: pointer;
+  transition:
+    left var(--rail-dur) var(--rail-ease) var(--rail-out-delay),
+    top var(--rail-dur) var(--rail-ease) var(--rail-out-delay),
+    transform var(--rail-dur) var(--rail-ease) var(--rail-out-delay);
 }
 
 .rail__toggle:hover {
@@ -3659,40 +3839,65 @@ button {
   margin-top: 12px;
 }
 
-/* 更新线路三选一：一个格子一个线路，选中用主色描边 */
-.modeswitch {
+/* 更新方式：两个并排大按钮，右侧一枚方形天线负责「从本机发布」 */
+.upchoose {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 46px;
   gap: 8px;
 }
 
-.modeswitch__item {
-  padding: 10px 12px;
+.upchoose__btn {
+  min-height: 46px;
+  padding: 12px 16px;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: 10px;
   background: var(--surface-2);
-  text-align: left;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
   cursor: pointer;
   transition: border-color 0.15s ease, background 0.15s ease;
 }
 
-.modeswitch__item:hover {
+.upchoose__btn:hover {
   border-color: var(--line-strong);
 }
 
-.modeswitch__item--on {
+.upchoose__btn--on {
   border-color: var(--accent);
   background: var(--accent-soft);
-}
-
-.modeswitch__label {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--ink);
-}
-
-.modeswitch__item--on .modeswitch__label {
   color: var(--accent-ink);
+}
+
+.upchoose__icon {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.upchoose__icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+.upchoose__icon:hover {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+/* 远端更新还没做：只占一个位置，不放任何可编辑的字段 */
+.upsoon {
+  padding: 36px 0;
+  text-align: center;
+  font-size: 14px;
+  color: var(--ink-2);
 }
 
 .formrow__row {
@@ -3740,6 +3945,54 @@ button {
   color: var(--ink-2);
 }
 
+/* 其他设备要填的地址：整行一条、点一下就复制，不再挤成小标签 */
+.lanaddr {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lanaddr__label {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.lanaddr__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.lanaddr__copy {
+  flex: none;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.lanaddr__item:hover {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+/* 客户端的一句引导：正文尺寸，不是灰色小字 */
+.updatelead {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--ink-2);
+}
+
 .lanstate__urls code,
 .lanfiles__item {
   font-family: var(--font-mono);
@@ -3758,4 +4011,698 @@ button {
   flex-wrap: wrap;
   font-size: 12px;
   color: var(--ink-3);
+}
+
+/* ---------------- 工作台：技能管理 ---------------- */
+
+.studio {
+  min-height: 0;
+}
+
+.studio__head {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+}
+
+.studio__head h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.studio__sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.studio__headactions {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+
+.studio__body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 268px minmax(0, 1fr);
+  gap: 16px;
+}
+
+.studio__tree {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 8px;
+  padding: 8px;
+  overflow: auto;
+}
+
+.studio__group + .studio__group {
+  margin-top: 12px;
+}
+
+.studio__grouptitle {
+  font-size: 11px;
+  color: var(--ink-3);
+  padding: 4px 8px;
+  letter-spacing: 0.04em;
+}
+
+.studio__item {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  color: var(--ink);
+}
+
+.studio__item:hover {
+  background: var(--surface-2);
+}
+
+.studio__item--active {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+}
+
+.studio__itemname {
+  font-size: 13px;
+}
+
+.studio__itemmeta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.studio__itemmeta code {
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.tag--danger {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+
+.studio__editor {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 8px;
+  padding: 14px;
+  gap: 10px;
+}
+
+.studio__edithead {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.studio__edithead h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.studio__meta {
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.studio__meta code {
+  font-family: var(--font-mono);
+}
+
+.studio__editactions {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+
+.studio__files {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.studio__file {
+  position: relative;
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: none;
+  font-size: 12px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.studio__file:hover {
+  background: var(--surface-2);
+}
+
+.studio__file--active {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.studio__dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-left: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: middle;
+}
+
+.studio__area {
+  flex: 1;
+  min-height: 260px;
+  resize: none;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  padding: 12px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ink);
+}
+
+.studio__area:focus {
+  outline: none;
+  border-color: var(--line-strong);
+}
+
+.studio__foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.studio__vars {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.studio__varslabel {
+  color: var(--ink-3);
+}
+
+.studio__var {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-2);
+}
+
+.studio__var--bad {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+
+.studio__state {
+  margin-left: auto;
+}
+
+.studio__issues {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.toastline {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ok);
+}
+
+/* 标签在窄栏里不要被压成两行 */
+.studio__itemmeta {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.studio__itemmeta code {
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.studio__itemmeta .tag {
+  white-space: nowrap;
+  flex: none;
+}
+
+/* 检查器给出的提醒：不拦写入，但要摆在明面上 */
+.splitcard__note--check {
+  color: var(--ink-2);
+}
+
+.splitcard__bible {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+
+.splitcard__biblelabel {
+  display: block;
+  font-size: 11px;
+  color: var(--ink-3);
+  margin-bottom: 4px;
+}
+
+.splitcard__bible p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+}
+
+/* 段级武戏设定：默认收起，有内容才展开 */
+.shots__bible {
+  margin: 0 0 12px;
+}
+
+.shots__bible summary {
+  font-size: 12px;
+  color: var(--ink-3);
+  cursor: pointer;
+  padding: 4px 0;
+}
+
+.shots__bible textarea {
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--ink);
+  resize: vertical;
+}
+
+.shots__bible textarea:focus {
+  outline: none;
+  border-color: var(--line-strong);
+}
+
+/* ---------------- 项目：切换入口与对话框 ---------------- */
+
+.rail__projectbtn {
+  position: relative;
+  /*
+   * 一直是 grid：展开/收起不再切换 display，否则项目名会瞬间回流换行。
+   * 首字方块与项目名占同一格（grid-area 1/1）：它们是「同一块内容的两种形态」，
+   * 高度必须此消彼长。若各占一行，高度会相加——方块出现的同时名字还没走，
+   * 项目块先长高再回落，下面所有图标被推下去又弹回来，就是看到的错位。
+   */
+  display: grid;
+  grid-template-columns: 1fr;
+  align-content: center;
+  width: 100%;
+  padding: 4px 20px 4px 4px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: none;
+  text-align: left;
+  font-family: inherit;
+  color: inherit;
+  cursor: pointer;
+  /* 收起时 padding 变了（8px → 10px），一起过渡，否则下方导航项会跳 2px */
+  transition:
+    padding var(--rail-dur) var(--rail-ease) var(--rail-out-delay),
+    min-height var(--rail-box-dur) var(--rail-ease) var(--rail-out-delay);
+}
+
+.rail__projectbtn:hover {
+  background: #ece5d9;
+}
+
+.rail__projectbtn:hover .rail__project {
+  color: var(--accent-ink);
+}
+
+.rail__projectchev {
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 14px;
+  height: 14px;
+  color: var(--ink-3);
+}
+
+.rail__projmark {
+  display: grid;
+  place-items: center;
+  /*
+   * 绝对定位：不占项目的行高。它和项目名是「同一块内容的两种形态」，
+   * 占了行高就会相加——方块出现的同时名字还没走，项目块先长高又回落，
+   * 下面所有图标被推下去又弹回来，就是看到的错位。
+   */
+  position: absolute;
+  left: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 1;
+  width: 22px;
+  height: 22px;
+  opacity: 0;
+  visibility: hidden;
+  border-radius: 6px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  font-size: 12px;
+  line-height: 1;
+  color: var(--ink-2);
+  /* 展开：首字方块先淡出；收起：等项目名淡出后再淡入，衔接不留空档 */
+  transition:
+    opacity 130ms ease 0s,
+    visibility 0s linear 130ms;
+}
+
+.crumb--btn {
+  max-width: 240px;
+  padding: 2px 6px;
+  margin-left: -6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font-family: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.crumb--btn:hover {
+  background: #ece5d9;
+  color: var(--ink);
+}
+
+.projdlg {
+  width: min(620px, 100%);
+}
+
+.projdlg .dialog__body {
+  gap: 14px;
+  overflow: auto;
+}
+
+.projdlg__now {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.projdlg__nowhead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.projdlg__nowlabel {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--ink-3);
+}
+
+.projdlg__nowname {
+  font-size: 14px;
+}
+
+.projdlg__nowmeta {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.projdlg__defaults {
+  display: grid;
+  gap: 8px;
+}
+
+.projdlg__defrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.projdlg__deflabel {
+  flex: none;
+  width: 96px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+.projlist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.projrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.projrow--active {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+}
+
+.projrow__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  font-family: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.projrow__name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+}
+
+.projrow__tag {
+  flex: none;
+}
+
+.projrow__meta {
+  font-size: 11.5px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.projrow__actions {
+  display: flex;
+  gap: 4px;
+  flex: none;
+}
+
+.projrow__rename {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.projrow__rename input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--surface);
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  outline: none;
+}
+
+.projrow__confirm {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.projrow__confirm span {
+  flex: 1;
+  min-width: 200px;
+}
+
+.projcreate {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+}
+
+.projcreate__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.projcreate__open {
+  align-self: flex-start;
+  padding: 8px 14px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 9px;
+  background: none;
+  font-family: inherit;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.projcreate__open:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+/* 侧栏项目块：名字与集数各占一行，与导航文字同批淡入淡出 */
+.rail__projectbtn .rail__project {
+  grid-area: 1 / 1;
+  /* 固定高度，理由同 .rail__label：max-height 会饱和，过渡不匀 */
+  height: 18px;
+}
+
+.rail__projectbtn .rail__count {
+  grid-area: 2 / 1;
+  height: 16px;
+}
+
+.rail__projectbtn .rail__project,
+.rail__projectbtn .rail__count {
+  display: block;
+  overflow: hidden;
+  transition:
+    height var(--rail-box-dur) var(--rail-ease) var(--rail-out-delay),
+    opacity 130ms var(--rail-ease) var(--rail-text-delay),
+    visibility 0s linear 0s;
+}
+
+.rail__projectchev {
+  transition: opacity 130ms var(--rail-ease) var(--rail-text-delay), visibility 0s linear 0s;
+}
+
+.rail--closed .rail__projectbtn .rail__project,
+.rail--closed .rail__projectbtn .rail__count,
+.rail--closed .rail__projectchev {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 80ms var(--rail-ease) 0s, visibility 0s linear 80ms;
+}
+
+.rail--closed .rail__projectbtn .rail__project,
+.rail--closed .rail__projectbtn .rail__count {
+  /* 高度照旧：只淡出文字，不改骨架 */
+  transition:
+    opacity 80ms var(--rail-ease) 0s,
+    visibility 0s linear 80ms;
+}
+
+/* 空状态的说明句走正文大小，不用灰色小字 */
+.empty__lead {
+  margin: 0 auto 18px;
+  max-width: 440px;
+  font-size: 13.5px;
+  line-height: 1.75;
+  color: var(--ink-2);
+}
+
+/* ---------------- 更新：发布 / 获取 ---------------- */
+
+.serverbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.testrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.testrow__result {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+
+.testrow__result--ok {
+  color: var(--ok);
+}
+
+.testrow__result--bad {
+  color: var(--accent-ink);
 }

@@ -1,0 +1,117 @@
+{
+  "checks": [
+    {
+      "type": "arrayLengthEq",
+      "level": "must",
+      "path": "shots",
+      "ref": "expectedShots",
+      "message": "镜数必须正好 {{expectedShots}} 镜"
+    },
+    {
+      "type": "sumEq",
+      "level": "must",
+      "path": "shots[].durationMs",
+      "ref": "targetMs",
+      "message": "镜头时长之和必须等于段长 {{targetMs}} 毫秒"
+    },
+    {
+      "type": "shotDurationRange",
+      "level": "must",
+      "minMs": 2000,
+      "maxMs": 4000,
+      "message": "第 {{shot}} 镜的时长必须在 2–4 秒之间"
+    },
+    {
+      "type": "subsetOf",
+      "level": "must",
+      "path": "shots[].cast",
+      "ref": "assetNames",
+      "message": "cast 只能从资产库挑：{{unknown}} 不在库里"
+    },
+    {
+      "type": "eachIn",
+      "level": "warn",
+      "path": "shots[].shotSize",
+      "ref": "shotSizes",
+      "message": "景别不在常用范围：{{unknown}}"
+    },
+    {
+      "type": "cameraSide",
+      "level": "warn",
+      "fields": [
+        "camera"
+      ]
+    },
+    {
+      "type": "noPronoun",
+      "level": "warn",
+      "fields": [
+        "action"
+      ]
+    },
+    {
+      "type": "noPhrases",
+      "level": "warn",
+      "allowNegated": true,
+      "fields": [
+        "action",
+        "camera",
+        "sfx"
+      ],
+      "phrases": [
+        "擦鼻尖",
+        "差一毫米",
+        "切断发丝",
+        "离眉心一寸",
+        "双向弹开",
+        "对视再出手",
+        "蓄力停顿",
+        "后仰闪避",
+        "X形",
+        "十字斩",
+        "刀网",
+        "剑网",
+        "刀墙",
+        "剑墙",
+        "刀阵",
+        "剑阵",
+        "四面八方",
+        "攥住",
+        "攥碎",
+        "慢动作",
+        "慢慢",
+        "缓推",
+        "定格",
+        "定在",
+        "静止",
+        "持续约",
+        "化作残影",
+        "化作烟雾",
+        "化作一道光",
+        "一线",
+        "亮线",
+        "细线",
+        "斩击线",
+        "刃线",
+        "一分为二",
+        "裂成两半",
+        "切成两半",
+        "切两半"
+      ],
+      "message": "第 {{shot}} 镜写了禁用说法，会生成出问题的画面"
+    },
+    {
+      "type": "charRange",
+      "level": "warn",
+      "fields": [
+        "action"
+      ],
+      "min": 30,
+      "max": 600
+    },
+    {
+      "type": "sfxShape",
+      "level": "warn"
+    }
+  ]
+}

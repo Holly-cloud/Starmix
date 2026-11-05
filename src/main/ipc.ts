@@ -11,6 +11,7 @@ import type {
   ImportResult,
   LlmTask,
   ParsedNovelInfo,
+  ProjectDeleteResult,
   ProjectSummary,
   ProviderInput,
   ProviderKind,
@@ -25,6 +26,7 @@ import type {
 import { IPC } from '../shared/contract';
 import { resolveDatabasePath } from './db';
 import { listEpisodes, listProjects, schemaStats } from './queries';
+import { createProject, deleteProject, renameProject, updateProjectDefaults } from './projects';
 import { getEpisodeDetail, saveEpisodeScript } from './episodes';
 import { applyImport, parseDraft, planImport } from './importer';
 import {
@@ -49,8 +51,10 @@ import {
   checkForUpdate,
   clearUpdaterCache,
   downloadUpdate,
+  makeLatestYml,
   quitAndInstall,
   reloadUpdater,
+  testUpdateSource,
   updateState,
   updaterCache,
 } from './updater';
@@ -68,6 +72,7 @@ import {
 } from './shots';
 import { prepareSplit, splitSegment } from './split';
 import { convertScreenplay, getScreenplay, saveScreenplay } from './screenplay';
+import { regenerateAssetPrompt } from './assetprompt';
 import { generateAssetImage } from './imagegen';
 import {
   cancelSegmentVideo,
@@ -77,7 +82,7 @@ import {
   previewSegmentPrompt,
   selectCanvasOutput,
 } from './videogen';
-import { listPrompts, promptsDirForReveal, readPrompt, resetPrompt, savePrompt } from './prompts';
+import { activateSkill, listSkills, readSkill, resetSkillFile, saveSkillFile, skillsOverrideDir } from './skills';
 import { cancelTask, listTasks } from './tasks';
 import { getSplitJob, markSplitJobApplied, startSplitJob } from './splitjob';
 import type { AssetType } from '../shared/contract';
@@ -128,7 +133,7 @@ const asTask = (value: unknown): LlmTask => {
 };
 
 const asRevealTarget = (value: unknown): RevealTarget => {
-  if (value === 'prompts' || value === 'config' || value === 'data' || value === 'media') return value;
+  if (value === 'skills' || value === 'config' || value === 'data' || value === 'media') return value;
   throw new Error('打开目录的目标不合法');
 };
 
@@ -147,6 +152,31 @@ export function registerIpcHandlers(): void {
   });
 
   ipcMain.handle(IPC.projectsList, (): ProjectSummary[] => listProjects());
+
+  ipcMain.handle(IPC.projectsCreate, (_event, input: unknown): ProjectSummary => {
+    const payload = input as { name?: unknown; durationTarget?: unknown; aspectRatio?: unknown };
+    return createProject({
+      name: asString(payload?.name, 'name'),
+      durationTarget: asNumber(payload?.durationTarget, 'durationTarget'),
+      aspectRatio: asString(payload?.aspectRatio, 'aspectRatio'),
+    });
+  });
+
+  ipcMain.handle(IPC.projectsRename, (_event, id: unknown, name: unknown): ProjectSummary => {
+    return renameProject(asString(id, 'id'), asString(name, 'name'));
+  });
+
+  ipcMain.handle(IPC.projectsUpdateDefaults, (_event, id: unknown, input: unknown): ProjectSummary => {
+    const payload = input as { durationTarget?: unknown; aspectRatio?: unknown };
+    return updateProjectDefaults(asString(id, 'id'), {
+      durationTarget: asNumber(payload?.durationTarget, 'durationTarget'),
+      aspectRatio: asString(payload?.aspectRatio, 'aspectRatio'),
+    });
+  });
+
+  ipcMain.handle(IPC.projectsDelete, (_event, id: unknown): Promise<ProjectDeleteResult> => {
+    return deleteProject(asString(id, 'id'));
+  });
 
   ipcMain.handle(IPC.episodesList, (_event, projectId: unknown): EpisodeSummary[] => {
     if (typeof projectId !== 'string' || projectId.length === 0) return [];
@@ -267,6 +297,10 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC.assetImagePrimary, (_event, imageId: unknown): void => {
     setPrimaryAssetImage(asString(imageId, 'imageId'));
+  });
+
+  ipcMain.handle(IPC.assetPromptRegenerate, (_event, versionId: unknown): Promise<string> => {
+    return regenerateAssetPrompt(asString(versionId, 'versionId'));
   });
 
   ipcMain.handle(IPC.assetExtract, (_event, episodeId: unknown): Promise<ExtractionResult> => {
@@ -484,9 +518,11 @@ export function registerIpcHandlers(): void {
     saveUpdateSettings({
       mode: (payload.mode === 'lan' || payload.mode === 'github' ? payload.mode : 'off') as UpdateMode,
       autoDownload: payload.autoDownload === true,
-      lanHost: typeof payload.lanHost === 'string' ? payload.lanHost : '',
+      lanRole: payload.lanRole === 'client' ? 'client' : 'server',
       lanPort: Number(payload.lanPort),
       lanDir: typeof payload.lanDir === 'string' && payload.lanDir ? payload.lanDir : null,
+      lanOn: payload.lanOn === true,
+      lanUrl: typeof payload.lanUrl === 'string' ? payload.lanUrl : '',
       githubOwner: typeof payload.githubOwner === 'string' ? payload.githubOwner : '',
       githubRepo: typeof payload.githubRepo === 'string' ? payload.githubRepo : '',
     });
@@ -494,6 +530,12 @@ export function registerIpcHandlers(): void {
     // 所以这里必须是「更新状态」而不是配置对象。
     return reloadUpdater();
   });
+
+  ipcMain.handle(IPC.updateTestSource, (_event, url: unknown) => {
+    return testUpdateSource(asString(url, 'url'));
+  });
+
+  ipcMain.handle(IPC.updateMakeLatest, () => makeLatestYml());
 
   ipcMain.handle(IPC.updateCache, () => updaterCache());
 
@@ -556,7 +598,7 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC.configReveal, (_event, target: unknown): void => {
     const resolved = asRevealTarget(target);
     const paths: Record<RevealTarget, string> = {
-      prompts: promptsDirForReveal(),
+      skills: skillsOverrideDir(),
       config: userDataRoot(),
       data: path.dirname(resolveDatabasePath()),
       media: mediaRoot(),
@@ -568,13 +610,21 @@ export function registerIpcHandlers(): void {
     void shell.openPath(existsSync(targetPath) ? targetPath : userDataRoot());
   });
 
-  ipcMain.handle(IPC.promptsList, () => listPrompts());
+  ipcMain.handle(IPC.skillsList, () => listSkills());
 
-  ipcMain.handle(IPC.promptsRead, (_event, id: unknown) => readPrompt(asString(id, 'id')));
+  ipcMain.handle(IPC.skillsRead, (_event, id: unknown) => readSkill(asString(id, 'id')));
 
-  ipcMain.handle(IPC.promptsSave, (_event, id: unknown, text: unknown) => {
-    return savePrompt(asString(id, 'id'), asString(text, 'text'));
+  ipcMain.handle(IPC.skillsSave, (_event, id: unknown, file: unknown, text: unknown) => {
+    return saveSkillFile(asString(id, 'id'), asString(file, 'file'), asString(text, 'text'));
   });
 
-  ipcMain.handle(IPC.promptsReset, (_event, id: unknown) => resetPrompt(asString(id, 'id')));
+  ipcMain.handle(IPC.skillsReset, (_event, id: unknown, file: unknown) => {
+    return resetSkillFile(asString(id, 'id'), asString(file, 'file'));
+  });
+
+  // 切换槽位生效的技能：返回刷新后的清单，界面不用再拉一次
+  ipcMain.handle(IPC.skillsActivate, (_event, task: unknown, id: unknown) => {
+    activateSkill(asString(task, 'task'), asString(id, 'id'));
+    return listSkills();
+  });
 }

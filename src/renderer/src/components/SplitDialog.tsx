@@ -76,6 +76,7 @@ export function SplitDialog({
   const [performance, setPerformance] = useState<PerformanceMode>('normal');
   const [dialogue, setDialogue] = useState<DialogueMode>('locked');
   const [combat, setCombat] = useState(false);
+  const [combatSkill, setCombatSkill] = useState<{ label: string; ok: boolean } | null>(null);
   const [extraPrompt, setExtraPrompt] = useState('');
   const [plan, setPlan] = useState<SplitPlan | null>(null);
   const [jobDetail, setJobDetail] = useState<SplitJobDetail | null>(null);
@@ -133,6 +134,22 @@ export function SplitDialog({
       cancelled = true;
     };
   }, [episodeId, target, count, reviewJobId]);
+
+  // 武戏开关跟着技能走：技能没声明 combat，开关点了也不会有规则拼进去（COCO-38）
+  useEffect(() => {
+    let cancelled = false;
+    window.starmix
+      .listSkills()
+      .then((list) => {
+        if (cancelled) return;
+        const active = list.find((item) => item.task === 'shot-split' && item.active) ?? null;
+        setCombatSkill(active ? { label: active.label, ok: active.provides.includes('combat') } : null);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // 任务页打开结果：草稿与失败段都在 job.output_json 里，不再重新调模型
   useEffect(() => {
@@ -254,6 +271,7 @@ export function SplitDialog({
             combat: draft.combat,
             promptVersion: draft.promptVersion,
             missing: draft.missing ?? [],
+            combatBible: draft.combatBible,
             shots: draft.shots,
           };
         }),
@@ -413,11 +431,15 @@ export function SplitDialog({
                       <button
                         type="button"
                         className={`segdur__item${combat ? ' segdur__item--active' : ''}`}
+                        disabled={combatSkill?.ok === false}
                         onClick={() => setCombat(true)}
                       >
                         开
                       </button>
                     </div>
+                    {combatSkill?.ok === false && (
+                      <span className="splitplan__count">{combatSkill.label} 不带武戏规则</span>
+                    )}
                   </div>
                 </div>
 
@@ -587,12 +609,29 @@ export function SplitDialog({
                       </div>
                     )}
 
+                    {row.status !== 'error' && draft && (draft.issues?.length ?? 0) > 0 && (
+                      <div className="splitcard__note splitcard__note--check">
+                        检查发现 {draft.issues.length} 条：
+                        {draft.issues
+                          .slice(0, 3)
+                          .map((issue) => (issue.shotSeq ? `第 ${issue.shotSeq} 镜 ` : '') + issue.message)
+                          .join('；')}
+                        {draft.issues.length > 3 ? `；还有 ${draft.issues.length - 3} 条` : ''}
+                      </div>
+                    )}
+
                     {open && draft && (
                       <div className="splitcard__body">
                         <div className="splitcard__carry">
                           <span>承上：{draft.carryIn ?? '—'}</span>
                           <span>衔接：{draft.carryOut ?? '—'}</span>
                         </div>
+                        {draft.combatBible && (
+                          <div className="splitcard__bible">
+                            <span className="splitcard__biblelabel">武戏设定</span>
+                            <p>{draft.combatBible}</p>
+                          </div>
+                        )}
                         <table className="shottable">
                           <thead>
                             <tr>

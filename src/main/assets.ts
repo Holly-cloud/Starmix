@@ -11,7 +11,7 @@ import { copyFile, mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { getDatabase } from './db';
 import { assetVersionHash, canonicalKey } from '../../db/lib/hash.mjs';
-import { loadPrompt, renderPrompt } from './prompts';
+import { renderPrompt, skillForTask } from './skills';
 import { chatJson } from './llm';
 import type {
   AssetDetail,
@@ -553,7 +553,7 @@ export async function extractAssets(episodeId: string): Promise<ExtractionResult
   if (!episode) throw new Error('这一集不存在');
   if (!episode.script_text.trim()) throw new Error('这一集还没有剧本，先导入或编写剧本');
 
-  const prompt = loadPrompt('asset-extract');
+  const skill = skillForTask('asset-extract');
   const existing = db
     .prepare(
       `SELECT name, asset_type FROM assets WHERE project_id = ?
@@ -566,13 +566,13 @@ export async function extractAssets(episodeId: string): Promise<ExtractionResult
       ? '（还没有任何资产）'
       : existing.map((item) => `- ${item.name}（${item.asset_type === 'character' ? '角色' : item.asset_type === 'prop' ? '道具' : '场景'}）`).join('\n');
 
-  const user = renderPrompt(prompt.text, { existing: existingText, script: episode.script_text });
+  const user = renderPrompt(skill.prompt, { existing: existingText, script: episode.script_text });
 
   const payload = await chatJson({
     task: 'asset-extract',
-    system: '你是短剧资产抽取器。只输出 JSON 对象，不要解释。',
+    system: skill.system.trim() || '你是短剧资产抽取器。只输出 JSON 对象，不要解释。',
     user,
   });
 
-  return applyExtraction(episodeId, payload, prompt.version);
+  return applyExtraction(episodeId, payload, skill.version);
 }

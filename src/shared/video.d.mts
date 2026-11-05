@@ -26,6 +26,8 @@ export interface SegmentPromptInput {
   aspectRatio: string;
   carryIn?: string | null;
   carryOut?: string | null;
+  /** 段级武戏设定：能量锁定、技能表、群体结构、朝向句（COCO-39） */
+  combatBible?: string | null;
   /** 表演模式；Q版头面 / 橡皮管 会在提示词末尾带同款风格尾 */
   performanceMode?: string | null;
   shots: SegmentPromptShot[];

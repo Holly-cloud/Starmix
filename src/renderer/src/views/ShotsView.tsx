@@ -29,6 +29,10 @@ interface SegmentDraft {
   durationTarget: number;
   carryIn: string;
   carryOut: string;
+  /** 段级武戏设定：能量锁定 / 技能表 / 全局。文戏段落为空 */
+  combatBible: string;
+  /** 这一段拆镜时开了武戏；空设定也给一个入口，方便手动补 */
+  combat: boolean;
   shots: ShotDraft[];
 }
 
@@ -49,6 +53,8 @@ function toDraft(detail: SegmentDetail): SegmentDraft {
     durationTarget: detail.durationTarget,
     carryIn: detail.carryIn ?? '',
     carryOut: detail.carryOut ?? '',
+    combatBible: detail.combatBible ?? '',
+    combat: detail.combat,
     shots: detail.shots.map((shot) => ({
       key: shot.id,
       id: shot.id,
@@ -91,7 +97,7 @@ export function ShotsView({
   onChanged: () => void;
   onDirtyChange?: (dirty: boolean) => void;
   onOpenSettings: () => void;
-  /** 缺资产提示的「去素材库补建」：跳到素材页建人 */
+  /** 缺资产提示的「去图里补建」：跳到资产页建人 */
   onOpenAssets: () => void;
 }): JSX.Element {
   const [board, setBoard] = useState<ShotsBoard | null>(null);
@@ -208,6 +214,7 @@ export function ShotsView({
         durationTarget: draft.durationTarget,
         carryIn: draft.carryIn || null,
         carryOut: draft.carryOut || null,
+        combatBible: draft.combatBible || null,
         shots: draft.shots.map((shot) => ({
           id: shot.id,
           durationMs: shot.durationMs,
@@ -459,7 +466,7 @@ export function ShotsView({
                         onOpenAssets();
                       }}
                     >
-                      去素材库补建
+                      去图里补建
                     </button>
                   </div>
                 )}
@@ -492,6 +499,22 @@ export function ShotsView({
                     />
                   </label>
                 </div>
+
+                {(draft.combat || draft.combatBible) && (
+                  <details className="shots__bible" open={Boolean(draft.combatBible)}>
+                    <summary>武戏设定</summary>
+                    <textarea
+                      rows={5}
+                      value={draft.combatBible}
+                      data-field="combatBible"
+                      placeholder="能量锁定：……&#10;技能：……&#10;全局：……"
+                      onChange={(event) => {
+                        setDraft({ ...draft, combatBible: event.target.value });
+                        setDirty(true);
+                      }}
+                    />
+                  </details>
+                )}
 
                 <div className={`validate${valid ? ' validate--ok' : ' validate--warn'}`}>
                   <span className="validate__main">

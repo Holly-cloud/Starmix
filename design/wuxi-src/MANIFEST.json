@@ -1,0 +1,126 @@
+{
+  "source": "C:/Users/Holly/AppData/Local/Programs/characterarc/resources/app.asar → resources/cloud-skill-sources/director-storyboard",
+  "extractedAt": "2026-11-04T12:58:39.534Z",
+  "files": [
+    {
+      "file": "design/wuxi-src/main-skill-暴雪作自动分镜-SKILL.md",
+      "bytes": 57079,
+      "lines": 283,
+      "chars": 21332,
+      "sha256": "3ba4d84bc0754586"
+    },
+    {
+      "file": "design/wuxi-src/wuxi-action-director/references/examples-zhanlong.md",
+      "bytes": 39388,
+      "lines": 142,
+      "chars": 13393,
+      "sha256": "8dcb7a573d7e9af7"
+    },
+    {
+      "file": "design/wuxi-src/wuxi-action-director/SKILL.md",
+      "bytes": 27514,
+      "lines": 205,
+      "chars": 9895,
+      "sha256": "8ab197d55be32962"
+    },
+    {
+      "file": "design/wuxi-src/wuxi-action-director/references/case-rewrite.md",
+      "bytes": 25205,
+      "lines": 111,
+      "chars": 8536,
+      "sha256": "e54e27352ded5943"
+    },
+    {
+      "file": "design/wuxi-src/wuxi-action-director/references/lessons.md",
+      "bytes": 24963,
+      "lines": 99,
+      "chars": 8577,
+      "sha256": "e5d8f7bb949c47f6"
+    },
+    {
+      "file": "design/wuxi-src/references/wuxi-integration.md",
+      "bytes": 21320,
+      "lines": 120,
+      "chars": 7614,
+      "sha256": "170fad4858af4537"
+    },
+    {
+      "file": "design/wuxi-src/wuxi-action-director/scripts/check_prompt.py",
+      "bytes": 14824,
+      "lines": 279,
+      "chars": 8797,
+      "sha256": "1466debbd61e8d75"
+    },
+    {
+      "file": "design/wuxi-src/wuxi-action-director/references/examples-yizhong.md",
+      "bytes": 14707,
+      "lines": 62,
+      "chars": 5000,
+      "sha256": "d4788ab73d73dc2b"
+    },
+    {
+      "file": "design/wuxi-src/wuxi-action-director/references/vfx-speed-scene.md",
+      "bytes": 10364,
+      "lines": 125,
+      "chars": 3558,
+      "sha256": "f87865768b2c6678"
+    },
+    {
+      "file": "design/wuxi-src/wuxi-action-director/references/tianwang-skeleton.md",
+      "bytes": 8528,
+      "lines": 48,
+      "chars": 2920,
+      "sha256": "7591bc9112445ac4"
+    },
+    {
+      "file": "design/wuxi-src/wuxi-action-director/references/long-story.md",
+      "bytes": 7965,
+      "lines": 88,
+      "chars": 2771,
+      "sha256": "07bffb7f1ba75b32"
+    },
+    {
+      "file": "design/wuxi-src/wuxi-action-director/references/fox-skeleton.md",
+      "bytes": 7764,
+      "lines": 57,
+      "chars": 2776,
+      "sha256": "f10017b746f21d9a"
+    },
+    {
+      "file": "design/wuxi-src/wuxi-action-director/references/vfx-sound-faxiang.md",
+      "bytes": 4967,
+      "lines": 45,
+      "chars": 1683,
+      "sha256": "3c3284c104ae9388"
+    },
+    {
+      "file": "design/wuxi-src/wuxi-action-director/references/video-reconstruction.md",
+      "bytes": 4663,
+      "lines": 37,
+      "chars": 1712,
+      "sha256": "50968529f264e0b6"
+    },
+    {
+      "file": "design/wuxi-src/wuxi-action-director/references/camera-captions.md",
+      "bytes": 3362,
+      "lines": 38,
+      "chars": 1146,
+      "sha256": "ce392a1e6ef22b3b"
+    },
+    {
+      "file": "design/wuxi-src/wuxi-action-director/skill.publish.json",
+      "bytes": 1281,
+      "lines": 12,
+      "chars": 615,
+      "sha256": "e95ef7378243abba"
+    },
+    {
+      "file": "design/wuxi-src/wuxi-action-director/agents/openai.yaml",
+      "bytes": 378,
+      "lines": 5,
+      "chars": 180,
+      "sha256": "c221ee4593360995"
+    }
+  ],
+  "totalBytes": 274272
+}

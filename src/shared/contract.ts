@@ -13,7 +13,13 @@ export const IPC = {
   updateCache: 'update:cache',
   updateCacheClear: 'update:cache-clear',
   updatePickDir: 'update:pick-dir',
+  updateMakeLatest: 'update:make-latest',
+  updateTestSource: 'update:test-source',
   projectsList: 'projects:list',
+  projectsCreate: 'projects:create',
+  projectsRename: 'projects:rename',
+  projectsUpdateDefaults: 'projects:update-defaults',
+  projectsDelete: 'projects:delete',
   episodesList: 'episodes:list',
   pickTextFile: 'dialog:pick-text',
   importParse: 'import:parse',
@@ -34,6 +40,7 @@ export const IPC = {
   assetImageGenerate: 'assets:image-generate',
   assetImageRemove: 'assets:image-remove',
   assetImagePrimary: 'assets:image-primary',
+  assetPromptRegenerate: 'assets:prompt-regenerate',
   assetExtract: 'assets:extract',
   assetVersions: 'assets:versions',
   shotsBoard: 'shots:board',
@@ -69,10 +76,11 @@ export const IPC = {
   configTestProvider: 'config:test-provider',
   configSetBinding: 'config:set-binding',
   configReveal: 'config:reveal',
-  promptsList: 'prompts:list',
-  promptsRead: 'prompts:read',
-  promptsSave: 'prompts:save',
-  promptsReset: 'prompts:reset',
+  skillsList: 'skills:list',
+  skillsRead: 'skills:read',
+  skillsSave: 'skills:save',
+  skillsReset: 'skills:reset',
+  skillsActivate: 'skills:activate',
 } as const;
 
 export type EpisodeStage = 'empty' | 'scripted' | 'storyboarded' | 'rendered';
@@ -80,6 +88,31 @@ export type EpisodeStage = 'empty' | 'scripted' | 'storyboarded' | 'rendered';
 export interface ProjectSummary {
   id: string;
   name: string;
+  /** 这个项目下有几集，给项目列表显示 */
+  episodeCount: number;
+  /** 资产是项目级的，删项目前要让人知道会带走多少个 */
+  assetCount: number;
+  createdAt: number;
+  /** 导入小说时新建的集用这套默认值；改它不动已有集 */
+  defaults: {
+    durationTarget: number;
+    aspectRatio: string;
+  };
+}
+
+export interface ProjectCreateInput {
+  name: string;
+  durationTarget: number;
+  aspectRatio: string;
+}
+
+export interface ProjectDeleteResult {
+  episodes: number;
+  assets: number;
+  /** 实际删掉的媒体文件数（定妆图、视频） */
+  files: number;
+  /** 删不掉的目录数：文件被别的程序占着时会出现 */
+  stuck: number;
 }
 
 export interface EpisodeSummary {
@@ -385,6 +418,11 @@ export interface SegmentDetail extends SegmentSummary {
   episodeId: string;
   carryIn: string | null;
   carryOut: string | null;
+  /**
+   * 段级武戏设定：能量锁定、技能表、群体结构、全局朝向句（COCO-39）。
+   * 它管整段的规矩，不属于任何一镜；文戏段落为空。
+   */
+  combatBible: string | null;
   promptVersion: string | null;
   updatedAt: number;
   shots: ShotView[];
@@ -429,6 +467,7 @@ export interface SegmentSaveInput {
   durationTarget: number;
   carryIn: string | null;
   carryOut: string | null;
+  combatBible?: string | null;
   shots: ShotInput[];
 }
 
@@ -510,6 +549,18 @@ export interface SplitShotDraft {
   cast: string[];
 }
 
+/**
+ * 检查器给出的一条问题。
+ * must = 必须在写入前改掉（例如镜数不对）；warn = 可以写入，但值得看一眼（例如写了代词）。
+ */
+export interface SplitIssue {
+  rule: string;
+  level: 'must' | 'warn';
+  message: string;
+  /** 出在第几镜；段级问题为空 */
+  shotSeq: number | null;
+}
+
 export interface SplitSegmentDraft {
   seq: number;
   title: string;
@@ -529,6 +580,10 @@ export interface SplitSegmentDraft {
   promptVersion: string;
   /** 这一段要用、但资产库里没有的名字；提示补建，不写进任何镜头 */
   missing: string[];
+  /** 段级武戏设定；文戏段落为 null */
+  combatBible: string | null;
+  /** 检查器结果：不阻断写入，但要让人看见 */
+  issues: SplitIssue[];
   shots: SplitShotDraft[];
 }
 
@@ -542,6 +597,7 @@ export interface SplitItemInput {
   combat: boolean;
   promptVersion: string | null;
   missing?: string[];
+  combatBible?: string | null;
   shots: SplitShotDraft[];
 }
 
@@ -634,24 +690,39 @@ export type UpdatePhase = 'idle' | 'checking' | 'latest' | 'available' | 'downlo
 /**
  * 更新线路。
  * off   = 不检查更新
- * lan   = 本机开端口当更新服务器，同网段的设备从这台机器更新
+ * lan   = 局域网：一台机器当更新服务器，其他设备填它的地址更新
  * github= 从指定 GitHub 仓库的 Releases 更新
  */
 export type UpdateMode = 'off' | 'lan' | 'github';
 
+/** 局域网更新服务的默认端口。服务器与客户端填地址时都从这里取默认值 */
+export const DEFAULT_LAN_PORT = 8730;
+
+/**
+ * 局域网里这台机器是什么角色。
+ * server = 建立更新服务器，把发布目录通过 HTTP 发出去
+ * client = 从别人建好的服务器更新，只需要一个地址
+ */
+export type UpdateLanRole = 'server' | 'client';
+
 export interface UpdateLanState {
-  /** 空 = 本机当服务器；非空 = 只当客户端，连这台机器 */
-  host: string;
+  role: UpdateLanRole;
+  /** 服务器：监听端口；客户端：恒为 0 */
   port: number;
-  /** 发布目录：放 latest.yml 与安装包的地方 */
+  /** 服务器：发布目录；客户端：null */
   dir: string | null;
+  /** 服务器：是否要求常驻（保存后自启）；客户端恒为 false */
+  on: boolean;
+  /** 服务器：此刻是否在监听 */
   running: boolean;
-  /** 别的设备填这些地址之一就能更新 */
+  /** 服务器：其他设备填这些地址之一；客户端为空 */
   urls: string[];
-  /** 目录里认得的发布文件（只认 latest.yml / *.exe / *.exe.blockmap） */
+  /** 服务器：目录里认得的发布文件（只认 latest.yml / *.exe / *.exe.blockmap） */
   files: string[];
   /** 缺 latest.yml、端口被占、没网卡之类，一句话说清 */
   problem: string | null;
+  /** 客户端：已保存的服务器地址；服务器为空 */
+  url: string;
 }
 
 export interface UpdateState {
@@ -667,19 +738,40 @@ export interface UpdateState {
   message: string | null;
   autoDownload: boolean;
   lan: UpdateLanState;
+  /**
+   * 配置里记着的发布端设置，与当前角色无关。
+   * 界面在两种视图之间来回切时靠它保住发布目录——`lan` 只描述当前角色，
+   * 切到客户端后 dir 会变成 null，没有这一份就会把发布配置清空。
+   */
+  savedServer: { port: number; dir: string | null; on: boolean };
   github: { owner: string; repo: string };
 }
 
 export interface UpdateSettingsInput {
   mode: UpdateMode;
   autoDownload: boolean;
-  /** 空 = 本机当服务器 */
-  lanHost: string;
+  lanRole: UpdateLanRole;
+  /** 服务器监听端口 */
   lanPort: number;
-  /** null = 还没选发布目录 */
+  /** 服务器发布目录；null = 还没选 */
   lanDir: string | null;
+  /** 服务器是否启用 */
+  lanOn: boolean;
+  /** 客户端填的服务器地址，可省略 http:// 与端口 */
+  lanUrl: string;
   githubOwner: string;
   githubRepo: string;
+}
+
+/** 「测试连接」的结果：界面据此说清楚是通了还是哪里不对 */
+export interface UpdateSourceTest {
+  ok: boolean;
+  /** 归一后的地址；地址本身写得不对时为空 */
+  url: string;
+  /** 对端 latest.yml 里的版本号 */
+  version: string | null;
+  latencyMs: number | null;
+  message: string | null;
 }
 
 // ---------------- 配置中心：服务、用途绑定、提示词 ----------------
@@ -687,7 +779,7 @@ export interface UpdateSettingsInput {
 export type ProviderKind = 'llm' | 'image' | 'video';
 
 /** 会用到大模型的三个用途。任务名是稳定标识，不进界面。 */
-export type LlmTask = 'asset-extract' | 'shot-split' | 'script-check' | 'script-adapt';
+export type LlmTask = 'asset-extract' | 'shot-split' | 'script-check' | 'script-adapt' | 'asset-prompt';
 
 export interface ProviderParams {
   temperature: number | null;
@@ -732,7 +824,7 @@ export interface ConfigView {
   configPath: string;
   secretsPath: string;
   /** 用户覆盖提示词的目录；没有覆盖文件时也显示这个路径 */
-  promptsPath: string;
+  skillsPath: string;
   /** 明文是当前选择；字段保留以便将来切加密而不改契约 */
   keyStorage: 'plain' | 'encrypted';
   defaultProviderId: string | null;
@@ -759,28 +851,37 @@ export interface ProviderTestResult {
   detail: string | null;
 }
 
-export interface PromptListItem {
-  id: string;
-  title: string;
-  version: string;
-  source: 'builtin' | 'override';
-  chars: number;
-  updatedAt: number;
-}
-
-export interface PromptDetail extends PromptListItem {
+export interface SkillFileDetail {
+  name: string;
   text: string;
-  builtinVersion: string;
-  builtinText: string;
+  overridden: boolean;
 }
 
-export interface PromptSaveResult {
+/** 一个技能 = 一个文件夹：提示词、系统指令、输出契约、检查器都在里面 */
+export interface SkillSummary {
+  id: string;
+  label: string;
+  /** 能力槽位：同一槽位可以有多个技能，同一时间只有一个生效 */
+  task: string;
   version: string;
-  previousVersion: string;
-  source: 'builtin' | 'override';
+  kind: 'json' | 'text';
+  active: boolean;
+  issues: string[];
+  files: SkillFileDetail[];
+  vars: string[];
+  requires: string[];
+  provides: string[];
 }
 
-export type RevealTarget = 'prompts' | 'config' | 'data' | 'media' | 'app' | 'cache';
+export type SkillDetail = SkillSummary;
+
+export interface SkillSaveResult {
+  version: string;
+  issues: string[];
+  overridden: boolean;
+}
+
+export type RevealTarget = 'skills' | 'config' | 'data' | 'media' | 'app' | 'cache';
 
 /** 更新缓存：electron-updater 下载安装包时用的临时目录，装完/清空后就该是空的 */
 export interface UpdateCacheInfo {
@@ -866,6 +967,11 @@ export interface CanvasProgress {
 export interface StarmixApi {
   getAppInfo(): Promise<AppInfo>;
   listProjects(): Promise<ProjectSummary[]>;
+  createProject(input: ProjectCreateInput): Promise<ProjectSummary>;
+  renameProject(projectId: string, name: string): Promise<ProjectSummary>;
+  updateProjectDefaults(projectId: string, input: { durationTarget: number; aspectRatio: string }): Promise<ProjectSummary>;
+  /** 连同这个项目的剧本、资产、分镜、成片与媒体文件一起删除，不可撤销 */
+  deleteProject(projectId: string): Promise<ProjectDeleteResult>;
   listEpisodes(projectId: string): Promise<EpisodeSummary[]>;
   pickTextFile(): Promise<{ fileName: string; text: string } | null>;
   parseNovel(input: { text: string; fileName: string }): Promise<ParsedNovelInfo>;
@@ -894,6 +1000,11 @@ export interface StarmixApi {
   addAssetImage(versionId: string): Promise<number>;
   /** 用图像服务给这个造型生成一张定妆图，完成后返回最新资产详情 */
   generateAssetImage(versionId: string): Promise<AssetDetail>;
+  /**
+   * 让模型按这个造型的描述重写一版生图提示词。
+   * 只返回文本，不落库、不出图——填进输入框由人过目，改完再保存。
+   */
+  regenerateAssetPrompt(versionId: string): Promise<string>;
   removeAssetImage(imageId: string): Promise<void>;
   setPrimaryAssetImage(imageId: string): Promise<void>;
   extractAssets(episodeId: string): Promise<ExtractionResult>;
@@ -943,8 +1054,12 @@ export interface StarmixApi {
   /** 退出并安装：未保存的编辑会丢，按钮上要写清楚 */
   updateInstall(): void;
   updateSaveSettings(input: UpdateSettingsInput): Promise<UpdateState>;
-  /** 选发布目录（局域网线路用），取消返回 null */
+  /** 选发布目录（服务器角色用），取消返回 null */
   updatePickDir(): Promise<string | null>;
+  /** 给发布目录补一份 latest.yml：目录里只有安装包时用 */
+  updateMakeLatest(): Promise<UpdateState>;
+  /** 试连一个局域网更新地址：拉 latest.yml，回版本号或具体原因 */
+  updateTestSource(url: string): Promise<UpdateSourceTest>;
   /** 更新缓存占了多少地方（下载下来的安装包会留在这里） */
   updateCache(): Promise<UpdateCacheInfo>;
   updateCacheClear(): Promise<UpdateCacheInfo>;
@@ -960,9 +1075,10 @@ export interface StarmixApi {
     model: string | null;
     temperature: number | null;
   }): Promise<ConfigView>;
-  listPrompts(): Promise<PromptListItem[]>;
-  readPrompt(id: string): Promise<PromptDetail>;
-  savePrompt(id: string, text: string): Promise<PromptSaveResult>;
-  resetPrompt(id: string): Promise<PromptSaveResult>;
+  listSkills(): Promise<SkillSummary[]>;
+  readSkill(id: string): Promise<SkillDetail>;
+  saveSkillFile(id: string, file: string, text: string): Promise<SkillSaveResult>;
+  resetSkillFile(id: string, file: string): Promise<SkillSaveResult>;
+  activateSkill(task: string, id: string): Promise<SkillSummary[]>;
   revealPath(target: RevealTarget): Promise<void>;
 }

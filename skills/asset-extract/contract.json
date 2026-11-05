@@ -1,0 +1,20 @@
+{
+  "type": "object",
+  "required": ["assets"],
+  "properties": {
+    "assets": {
+      "type": "array",
+      "minItems": 0,
+      "items": {
+        "type": "object",
+        "required": ["name", "type", "description"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 40 },
+          "type": { "type": "string" },
+          "description": { "type": "string", "minLength": 8 },
+          "genPrompt": { "type": ["string", "null"] }
+        }
+      }
+    }
+  }
+}

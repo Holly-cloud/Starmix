@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { closeDatabase, openDatabase } from './db';
 import { registerIpcHandlers } from './ipc';
 import { initUpdater, setUpdaterWindow, shutdownUpdater } from './updater';
-import { runConfigQa, runExtractQa, runUpdateQa, runImportQa, runPromptQa, runScriptQa, runSettingsAddQa, runSettingsTabQa, runShotsBindQa, runShotsExportQa, runCanvasEmptyQa, runCanvasQa, runHomeCanvasQa, runImageGenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from './qa';
+import { runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runStudioQa, runWuxiQa, runProjectQa, runRailAnimQa, runSettingsAddQa, runSettingsTabQa, runShotsBindQa, runShotsExportQa, runCanvasEmptyQa, runCanvasQa, runHomeCanvasQa, runImageGenQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from './qa';
 import { mediaRoot } from './assets';
 
 function createWindow(): BrowserWindow {
@@ -69,8 +69,12 @@ function createWindow(): BrowserWindow {
             await runHomeCanvasQa(window);
           } else if (qaFlow === 'config-test') {
             await runConfigQa(window);
-          } else if (qaFlow === 'prompt-edit') {
-            await runPromptQa(window);
+          } else if (qaFlow === 'prompt-edit' || qaFlow === 'studio') {
+            await runStudioQa(window);
+          } else if (qaFlow === 'wuxi') {
+            await runWuxiQa();
+          } else if (qaFlow === 'project') {
+            await runProjectQa(window);
           } else if (qaFlow === 'settings-tab') {
             await runSettingsTabQa(window, process.env['STARMIX_SETTINGS_TAB'] ?? '模型服务');
           } else if (qaFlow === 'settings-add') {
@@ -101,6 +105,10 @@ function createWindow(): BrowserWindow {
             await runSplitQa(window, false, false, false, true);
           } else if (qaFlow === 'shots-split-custom') {
             await runSplitQa(window, false, false, false, false, '所有镜头都用固定机位，不要推拉');
+          } else if (qaFlow === 'prompt-regen') {
+            await runPromptRegenQa(window);
+          } else if (qaFlow === 'rail-anim') {
+            await runRailAnimQa(window);
           } else if (qaFlow === 'update-check') {
             await runUpdateQa(window);
           } else if (qaFlow === 'shots-split' || qaFlow === 'shots-split-apply') {

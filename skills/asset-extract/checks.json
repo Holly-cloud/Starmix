@@ -1,0 +1,10 @@
+{
+  "checks": [
+    {
+      "type": "eachIn",
+      "path": "assets[].type",
+      "ref": "assetTypes",
+      "message": "类型只能是 character / prop / scene：{{unknown}}"
+    }
+  ]
+}

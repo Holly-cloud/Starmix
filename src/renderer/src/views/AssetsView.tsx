@@ -16,12 +16,10 @@ function formatTime(ms: number): string {
 export function AssetsView({
   projectId,
   episodeId,
-  onBack,
   onOpenSettings,
 }: {
   projectId: string;
   episodeId: string;
-  onBack: () => void;
   onOpenSettings: () => void;
 }): JSX.Element {
   const [assets, setAssets] = useState<AssetListItem[]>([]);
@@ -29,7 +27,7 @@ export function AssetsView({
   const [detail, setDetail] = useState<AssetDetail | null>(null);
   const [versionId, setVersionId] = useState('');
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<null | 'extract' | 'save' | 'image' | 'gen'>(null);
+  const [busy, setBusy] = useState<null | 'extract' | 'save' | 'image' | 'gen' | 'prompt'>(null);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -177,6 +175,25 @@ export function AssetsView({
     }
   };
 
+  /**
+   * 让模型按当前描述重写一版生图提示词。
+   * 结果只填进输入框，不自动保存、也不出图——写得好不好由人判断。
+   */
+  const regeneratePrompt = async (): Promise<void> => {
+    if (!version || busy !== null) return;
+    setBusy('prompt');
+    setError(null);
+    try {
+      const text = await window.starmix.regenerateAssetPrompt(version.id);
+      setPromptDraft(text);
+      setToast('已填入新的生图提示词，可以继续改，改完点保存');
+    } catch (cause) {
+      fail(cause);
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const toggleLock = async (): Promise<void> => {
     if (!version) return;
     try {
@@ -296,9 +313,6 @@ export function AssetsView({
   return (
     <div className="view view--fill">
       <div className="view__head">
-        <button type="button" className="btn btn--ghost" onClick={onBack}>
-          ← 首页
-        </button>
         <div className="view__title">
           <div className="view__eyebrow">图 · 资产</div>
           <h2>{assets.length > 0 ? `${assets.length} 个资产` : '还没有资产'}</h2>
@@ -471,6 +485,17 @@ export function AssetsView({
                       placeholder="英文短语，逗号分隔"
                     />
                   </label>
+
+                  <div className="formrow formrow--act">
+                    <button
+                      type="button"
+                      className="btn btn--small"
+                      disabled={busy !== null || !version}
+                      onClick={() => void regeneratePrompt()}
+                    >
+                      {busy === 'prompt' ? '重写中…' : '✦ 重新生成'}
+                    </button>
+                  </div>
 
                   <div className="assetedit__foot">
                     <span className={dirty ? 'warnline' : 'muted'}>

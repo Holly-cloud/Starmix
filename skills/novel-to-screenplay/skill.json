@@ -1,0 +1,13 @@
+{
+  "id": "novel-to-screenplay",
+  "label": "小说转剧本",
+  "task": "script-adapt",
+  "version": "1.0.0",
+  "kind": "text",
+  "system": "system.md",
+  "prompt": "prompt.md",
+  "files": ["system.md", "prompt.md"],
+  "vars": ["title", "seq", "script"],
+  "requires": [],
+  "provides": ["screenplay"]
+}
