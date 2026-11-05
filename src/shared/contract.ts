@@ -80,6 +80,10 @@ export const IPC = {
   comfyWorkflowsImport: 'comfy:workflows-import',
   comfyWorkflowsDelete: 'comfy:workflows-delete',
   comfyWorkflowsPickFile: 'comfy:workflows-pick-file',
+  comfyWorkflowDetail: 'comfy:workflow-detail',
+  comfySlotBindingsGet: 'comfy:slot-bindings-get',
+  comfySlotBindingsSave: 'comfy:slot-bindings-save',
+  comfySlotBindingsClear: 'comfy:slot-bindings-clear',
   configReveal: 'config:reveal',
   skillsList: 'skills:list',
   skillsRead: 'skills:read',
@@ -826,6 +830,51 @@ export interface ComfyWorkflowView {
   nodeCount: number;
 }
 
+/** Starmix 会往工作流里填的几类参数 */
+export type ComfySlotKind = 'prompt' | 'negative' | 'duration' | 'aspect' | 'width' | 'height' | 'seed' | 'reference';
+
+/** 一个可填的位置 */
+export interface ComfySlotCandidate {
+  nodeId: string;
+  field: string;
+  classType: string;
+  title: string;
+  value: unknown;
+  /** 值是连线时，指向哪个节点 */
+  linkedFrom?: string;
+}
+
+/** 节点分组 */
+export type ComfyNodeGroup = 'model' | 'prompt' | 'sampling' | 'output' | 'other';
+
+/** 工作流里的一个节点 */
+export interface ComfyNodeView {
+  id: string;
+  classType: string;
+  title: string;
+  group: ComfyNodeGroup;
+  inputs: Array<{ field: string; value: unknown; linkedFrom?: string }>;
+  /** 这个节点上被识别成槽位的位置 */
+  slots: Array<{ kind: ComfySlotKind; field: string }>;
+}
+
+/** 工作流详情：结构 + 槽位候选 + 当前绑定 */
+export interface ComfyWorkflowDetail {
+  id: string;
+  kind: 'image' | 'video' | 'unknown';
+  nodeCount: number;
+  /** 节点清单，按分组排好 */
+  nodes: ComfyNodeView[];
+  /** 每类语义各自有哪些候选位置 */
+  candidates: Record<ComfySlotKind, ComfySlotCandidate[]>;
+  /** 自动匹配的建议（用户没绑定时的默认） */
+  suggested: Partial<Record<ComfySlotKind, { nodeId: string; field: string }>>;
+  /** 用户当前指定的绑定 */
+  bindings: Partial<Record<ComfySlotKind, { nodeId: string; field: string }>>;
+  /** 说不准的地方，要如实告诉用户 */
+  notes: string[];
+}
+
 /** 导入工作流的结果 */
 export interface ComfyWorkflowImportResult {
   id: string;
@@ -1138,6 +1187,12 @@ export interface StarmixApi {
   deleteComfyWorkflow(id: string): Promise<ComfyWorkflowView[]>;
   /** 选一个 ComfyUI 工作流文件（JSON） */
   pickComfyWorkflowFile(): Promise<{ fileName: string; filePath: string } | null>;
+  /** 工作流详情：节点结构、槽位候选、当前绑定 */
+  getComfyWorkflowDetail(id: string): Promise<ComfyWorkflowDetail>;
+  /** 保存槽位绑定 */
+  saveComfySlotBindings(id: string, bindings: Record<string, { nodeId: string; field: string }>): Promise<void>;
+  /** 清掉绑定，回到自动匹配 */
+  clearComfySlotBindings(id: string): Promise<void>;
   listSkills(): Promise<SkillSummary[]>;
   readSkill(id: string): Promise<SkillDetail>;
   saveSkillFile(id: string, file: string, text: string): Promise<SkillSaveResult>;

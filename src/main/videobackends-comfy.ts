@@ -12,11 +12,14 @@
 //
 // 工作流来源：userData/comfy-workflows/<id>.json，存 API 格式。
 // 槽位（提示词、时长、画幅）按字段语义找节点，不硬编码节点 ID。
+// 规则本体在 shared/comfy-slots.ts——界面展示与这里填值共用同一份。
 
 import { randomUUID } from 'node:crypto';
-import type { ApiWorkflow, ObjectInfo } from '../shared/comfyui-workflow';
-import { directBaseOf, fetchObjectInfo } from './comfy-client';
+import type { ApiWorkflow } from '../shared/comfyui-workflow';
+import { directBaseOf, fetchObjectInfo, uploadComfyImage } from './comfy-client';
+import { loadSlotBindings } from './comfy-bindings';
 import { comfyWorkflowsDir, listComfyWorkflows, loadComfyWorkflow } from './comfy-workflows';
+import { analyzeSlots, applySlots, SLOT_LABEL } from '../shared/comfy-slots';
 import { COMFY_REMOTE_PORT, ensureTunnel, parseSshTarget } from './comfy-tunnel';
 import { sanitize } from './sanitize';
 import type {
@@ -35,144 +38,6 @@ const DOWNLOAD_TIMEOUT = 10 * 60_000;
 
 function loadWorkflow(id: string): ApiWorkflow {
   return loadComfyWorkflow(id);
-}
-
-/**
- * 按字段语义找节点并填值。
- * 不硬编码节点 ID：不同工作流的节点号不一样，但字段名是稳定的。
- */
-function fillSlots(api: ApiWorkflow, request: VideoRequest, objectInfo: ObjectInfo | null): string[] {
-  const warnings: string[] = [];
-  const entries = Object.entries(api);
-
-  // ── 提示词 ──
-  // 找 prompt/text/positive 且不是 negative 的字符串字段
-  const promptTargets = entries.filter(([, node]) =>
-    Object.entries(node.inputs ?? {}).some(
-      ([key, value]) =>
-        typeof value === 'string' &&
-        !/negative/i.test(key) &&
-        /prompt|text|positive|caption/i.test(key),
-    ),
-  );
-  if (!promptTargets.length) {
-    warnings.push('工作流里没有找到提示词字段，生成出来的画面不会跟着提示词走');
-  }
-  for (const [, node] of promptTargets) {
-    const key = Object.keys(node.inputs).find(
-      (k) =>
-        typeof node.inputs[k] === 'string' &&
-        !/negative/i.test(k) &&
-        /prompt|text|positive|caption/i.test(k),
-    );
-    if (key) node.inputs[key] = request.prompt;
-  }
-
-  // ── 时长 ──
-  // 两种写法：直接叫 duration/length/seconds 的字段，
-  // 或者一个只装着「秒数」的 PrimitiveFloat / PrimitiveInt 节点。
-  let durationFilled = false;
-  for (const [, node] of entries) {
-    for (const key of Object.keys(node.inputs)) {
-      const value = node.inputs[key];
-      if (typeof value !== 'number') continue;
-      if (/duration|seconds|dur\b|length/i.test(key)) {
-        node.inputs[key] = request.durationSeconds;
-        durationFilled = true;
-      }
-    }
-  }
-  if (!durationFilled) {
-    for (const [, node] of entries) {
-      if (!/^Primitive(Float|Int|String)$/.test(node.class_type)) continue;
-      const value = node.inputs.value;
-      if (typeof value !== 'number') continue;
-      // 这个节点的标签里带时长/秒，才动它
-      const title = node._meta?.title ?? '';
-      if (/时长|秒|duration|length/i.test(title)) {
-        node.inputs.value = request.durationSeconds;
-        durationFilled = true;
-        break;
-      }
-    }
-  }
-
-  // ── 画幅 ──
-  // 优先填 aspect_ratio 这类字符串槽（工作流自带的换算最准），
-  // 没有才退到直接改 width/height。
-  let ratioFilled = false;
-  for (const [, node] of entries) {
-    const def = objectInfo?.[node.class_type];
-    for (const key of Object.keys(node.inputs)) {
-      const value = node.inputs[key];
-      if (typeof value !== 'string') continue;
-      if (!/aspect|ratio/i.test(key)) continue;
-      // 候选列表在 object_info 里，没有就按前缀换
-      const options = (def?.input?.required?.[key] as { options?: string[] } | undefined)?.options ?? null;
-      const next = matchRatioOption(value, request.aspectRatio, options);
-      if (next !== value && options && !options.includes(next)) {
-        warnings.push(`画幅 ${request.aspectRatio} 不在这个工作流支持的范围内，仍用 ${value}`);
-      }
-      node.inputs[key] = next;
-      ratioFilled = true;
-    }
-  }
-  if (!ratioFilled) {
-    const ratio = parseRatio(request.aspectRatio);
-    for (const [, node] of entries) {
-      for (const key of Object.keys(node.inputs)) {
-        const value = node.inputs[key];
-        if (typeof value !== 'number') continue;
-        if (key === 'width') node.inputs[key] = ratio.width;
-        if (key === 'height') node.inputs[key] = ratio.height;
-      }
-    }
-  }
-
-  return warnings;
-}
-
-/**
- * 工作流的 aspect_ratio 是下拉选项（如 '16:9 (Widescreen)'），
- * 要在候选里找最接近用户要的比例，而不是硬塞 '16:9'（那样节点不认）。
- *
- * @param current 工作流里原来的值（形如 '16:9 (Widescreen)'）
- * @param wanted 用户要的画幅（如 '16:9'）
- * @param options 候选列表，来自 object_info；没有就用当前值
- */
-function matchRatioOption(current: string, wanted: string, options: string[] | null): string {
-  const target = String(wanted || '').replace(/\s/g, '');
-  const list = options?.length ? options : null;
-
-  if (list) {
-    // 先找比例完全一致的
-    const exact = list.find((option) => option.replace(/\s/g, '').startsWith(`${target} (`));
-    if (exact) return exact;
-    const loose = list.find((option) => option.replace(/\s/g, '').startsWith(target));
-    if (loose) return loose;
-    // 找不到就用当前值，但把话说清楚（由调用方加提示）
-    return current;
-  }
-
-  // 没有候选信息：只能按前缀换
-  const hit = current.match(/^(\d+:\d+)/);
-  if (!hit) return current;
-  return current.startsWith(`${target} `) ? current : `${target} ${current.slice(hit[0].length + 1)}`;
-}
-
-/** 画幅比例 → 像素宽高（按 1024 基准边） */
-function parseRatio(aspect: string): { width: number; height: number } {
-  const text = String(aspect || '16:9');
-  const match = text.match(/(\d+)\s*[:x×/]\s*(\d+)/);
-  if (!match) return { width: 1024, height: 576 };
-  const w = Number(match[1]);
-  const h = Number(match[2]);
-  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return { width: 1024, height: 576 };
-  const base = 1024;
-  const long = Math.max(w, h);
-  const scale = base / long;
-  const round = (n: number): number => Math.max(64, Math.round((n * scale) / 8) * 8);
-  return { width: round(w), height: round(h) };
 }
 
 /**
@@ -312,8 +177,48 @@ export const comfyVideoBackend: VideoBackend = {
     const api = loadWorkflow(workflowId);
     // object_info 用来查候选值（画幅选项）和校验节点类型
     const objectInfo = await fetchObjectInfo(base);
-    const warnings = fillSlots(api, request, objectInfo);
-    for (const warning of warnings) onProgress({ percent: 5, note: warning });
+
+    // 槽位规则与界面展示共用一份：界面让人看到并改这里用到的同一套语义
+    const analysis = analyzeSlots(api, objectInfo);
+    const bindings = loadSlotBindings(workflowId);
+
+    // 参考图要先传到 ComfyUI 那边：LoadImage 要的是它 input 目录里的文件名
+    let referenceFiles: string[] = [];
+    if (request.referenceImages.length) {
+      const uploaded: string[] = [];
+      for (const filePath of request.referenceImages) {
+        try {
+          uploaded.push(await uploadComfyImage(base, filePath));
+        } catch (cause) {
+          onProgress({
+            percent: 5,
+            note: `参考图没传上去：${cause instanceof Error ? cause.message : String(cause)}`,
+          });
+        }
+      }
+      referenceFiles = uploaded;
+    }
+
+    const applied = applySlots(
+      api,
+      {
+        prompt: request.prompt,
+        durationSeconds: request.durationSeconds,
+        aspectRatio: request.aspectRatio,
+        resolution: request.resolution,
+        referenceFiles,
+      },
+      analysis,
+      bindings,
+      objectInfo,
+    );
+    for (const warning of applied.warnings) onProgress({ percent: 5, note: warning });
+    // 填了哪儿要说出来：用户在工作流面板里能对照着看
+    for (const item of applied.filled) {
+      const node = api[item.nodeId];
+      const title = node?._meta?.title || node?.class_type || item.nodeId;
+      onProgress({ percent: 5, note: `${SLOT_LABEL[item.kind]}填到「${title}」的 ${item.field}` });
+    }
 
     const clientId = randomUUID();
 

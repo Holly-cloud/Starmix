@@ -117,6 +117,10 @@ const api: StarmixApi = {
   importComfyWorkflow: (input) => ipcRenderer.invoke(IPC.comfyWorkflowsImport, input),
   deleteComfyWorkflow: (id) => ipcRenderer.invoke(IPC.comfyWorkflowsDelete, id),
   pickComfyWorkflowFile: () => ipcRenderer.invoke(IPC.comfyWorkflowsPickFile),
+  getComfyWorkflowDetail: (id) => ipcRenderer.invoke(IPC.comfyWorkflowDetail, id),
+  saveComfySlotBindings: (id, bindings) =>
+    ipcRenderer.invoke(IPC.comfySlotBindingsSave, { id, bindings }),
+  clearComfySlotBindings: (id) => ipcRenderer.invoke(IPC.comfySlotBindingsClear, id),
   listSkills: () => ipcRenderer.invoke(IPC.skillsList),
   readSkill: (id: string) => ipcRenderer.invoke(IPC.skillsRead, id),
   saveSkillFile: (id: string, file: string, text: string) => ipcRenderer.invoke(IPC.skillsSave, id, file, text),

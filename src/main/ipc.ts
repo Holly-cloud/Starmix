@@ -4,6 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type {
   AppInfo,
+  ComfyWorkflowDetail,
   ComfyWorkflowView,
   EpisodeDetail,
   EpisodeSummary,
@@ -48,7 +49,14 @@ import {
 } from './assets';
 import { userDataRoot } from './app-paths';
 import { deleteProvider, getConfigView, saveProvider, saveUpdateSettings, setBinding, setVideoProvider } from './config';
-import { comfyWorkflowViews, importComfyWorkflowFile, removeComfyWorkflow } from './comfy-manager';
+import {
+  comfyWorkflowDetail,
+  comfyWorkflowViews,
+  importComfyWorkflowFile,
+  removeComfyWorkflow,
+  resetComfySlotBindings,
+  writeComfySlotBindings,
+} from './comfy-manager';
 import {
   checkForUpdate,
   clearUpdaterCache,
@@ -633,6 +641,27 @@ export function registerIpcHandlers(): void {
     if (result.canceled || result.filePaths.length === 0) return null;
     const filePath = result.filePaths[0];
     return { fileName: path.basename(filePath), filePath };
+  });
+
+  ipcMain.handle(IPC.comfyWorkflowDetail, (_event, id: unknown): Promise<ComfyWorkflowDetail> => {
+    return comfyWorkflowDetail(asString(id, 'id'));
+  });
+
+  ipcMain.handle(IPC.comfySlotBindingsSave, (_event, input: unknown): void => {
+    const payload = (input ?? {}) as Record<string, unknown>;
+    const raw = (payload.bindings ?? {}) as Record<string, unknown>;
+    const bindings: Record<string, { nodeId: string; field: string }> = {};
+    for (const [kind, value] of Object.entries(raw)) {
+      if (!value || typeof value !== 'object') continue;
+      const entry = value as { nodeId?: unknown; field?: unknown };
+      if (typeof entry.nodeId !== 'string' || typeof entry.field !== 'string') continue;
+      bindings[kind] = { nodeId: entry.nodeId, field: entry.field };
+    }
+    writeComfySlotBindings(asString(payload.id, 'id'), bindings);
+  });
+
+  ipcMain.handle(IPC.comfySlotBindingsClear, (_event, id: unknown): void => {
+    resetComfySlotBindings(asString(id, 'id'));
   });
 
   ipcMain.handle(IPC.configReveal, (_event, target: unknown): void => {

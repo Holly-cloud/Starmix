@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { JSX } from 'react';
 import type { ComfyWorkflowView } from '../../../shared/contract';
+import { ComfyWorkflowDetailView } from './ComfyWorkflowDetail';
 import { messageOf } from '../lib/errors';
 
 const KIND_LABEL: Record<ComfyWorkflowView['kind'], string> = {
@@ -24,6 +25,8 @@ export function ComfyWorkflowPane(): JSX.Element {
   const [toast, setToast] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  /** 展开看细节的模板 id */
+  const [expanded, setExpanded] = useState<string | null>(null);
 
   const fail = useCallback((cause: unknown) => {
     setError(messageOf(cause));
@@ -76,6 +79,7 @@ export function ComfyWorkflowPane(): JSX.Element {
       const list = await window.starmix.deleteComfyWorkflow(id);
       setWorkflows(list);
       setConfirmDelete(null);
+      if (expanded === id) setExpanded(null);
       setToast(`已删除「${id}」`);
     } catch (cause) {
       fail(cause);
@@ -126,25 +130,43 @@ export function ComfyWorkflowPane(): JSX.Element {
               <div className="provider__meta">
                 <span className="provider__model">{workflow.nodeCount} 个节点</span>
               </div>
-              {!workflow.builtin && (
-                <div className="provider__actions">
+              <div className="provider__actions">
+                {expanded !== workflow.id && (
                   <button
                     type="button"
-                    className={`btn btn--small${confirmDelete === workflow.id ? ' btn--danger' : ' btn--ghost'}`}
-                    onClick={() => void remove(workflow.id)}
+                    className="btn btn--small"
+                    onClick={() => setExpanded(workflow.id)}
                   >
-                    {confirmDelete === workflow.id ? '确认删除' : '删除'}
+                    查看参数
                   </button>
-                  {confirmDelete === workflow.id && (
+                )}
+                {!workflow.builtin && (
+                  <>
                     <button
                       type="button"
-                      className="btn btn--small"
-                      onClick={() => setConfirmDelete(null)}
+                      className={`btn btn--small${confirmDelete === workflow.id ? ' btn--danger' : ' btn--ghost'}`}
+                      onClick={() => void remove(workflow.id)}
                     >
-                      取消
+                      {confirmDelete === workflow.id ? '确认删除' : '删除'}
                     </button>
-                  )}
-                </div>
+                    {confirmDelete === workflow.id && (
+                      <button
+                        type="button"
+                        className="btn btn--small"
+                        onClick={() => setConfirmDelete(null)}
+                      >
+                        取消
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+              {expanded === workflow.id && (
+                <ComfyWorkflowDetailView
+                  workflowId={workflow.id}
+                  onClose={() => setExpanded(null)}
+                  onSaved={setToast}
+                />
               )}
             </article>
           ))}

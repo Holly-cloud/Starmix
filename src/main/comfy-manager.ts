@@ -7,12 +7,20 @@
 import { loadConfig } from './config';
 import type { Provider } from './config';
 import { fetchObjectInfo } from './comfy-client';
+import { clearSlotBindings, loadSlotBindings, saveSlotBindings } from './comfy-bindings';
 import {
   deleteComfyWorkflow,
   importComfyWorkflow,
   listComfyWorkflows,
+  loadComfyWorkflow,
 } from './comfy-workflows';
-import type { ComfyWorkflowImportResult, ComfyWorkflowView } from '../shared/contract';
+import type {
+  ComfyWorkflowDetail,
+  ComfyWorkflowImportResult,
+  ComfyWorkflowView,
+} from '../shared/contract';
+import { analyzeSlots, workflowNodeViews } from '../shared/comfy-slots';
+import type { SlotBindings } from '../shared/comfy-slots';
 import { COMFY_REMOTE_PORT, ensureTunnel, parseSshTarget } from './comfy-tunnel';
 
 /** 清单：统一成契约里的视图类型 */
@@ -91,4 +99,56 @@ export async function importComfyWorkflowFile(input: {
 export function removeComfyWorkflow(id: string): ComfyWorkflowView[] {
   deleteComfyWorkflow(id);
   return comfyWorkflowViews();
+}
+
+
+/**
+ * 工作流详情：节点结构 + 槽位候选 + 当前绑定。
+ *
+ * 界面用它来画「这个工作流长什么样、参数会填到哪儿」。
+ * object_info 拿不到也能看——只是画幅的下拉候选列表会少几个。
+ */
+export async function comfyWorkflowDetail(id: string): Promise<ComfyWorkflowDetail> {
+  const api = loadComfyWorkflow(id);
+  const info = listComfyWorkflows().find((item) => item.id === id);
+
+  // 有连接就顺手拉节点定义：画幅候选列表要用
+  let objectInfo = null;
+  try {
+    const connection = resolveConnection(null);
+    const base = connection.direct
+      ? connection.target.replace(/\/+$/, '')
+      : await ensureTunnel(connection.target, COMFY_REMOTE_PORT);
+    objectInfo = await fetchObjectInfo(base);
+  } catch {
+    // 连不上也不挡着：结构与槽位照样能看
+    objectInfo = null;
+  }
+
+  const analysis = analyzeSlots(api, objectInfo);
+  const bindings = loadSlotBindings(id);
+
+  return {
+    id,
+    kind: info?.kind ?? 'unknown',
+    nodeCount: Object.keys(api).length,
+    nodes: workflowNodeViews(api, analysis),
+    candidates: analysis.candidates,
+    suggested: analysis.suggested,
+    bindings: bindings ?? {},
+    notes: analysis.notes,
+  };
+}
+
+/** 保存槽位绑定 */
+export function writeComfySlotBindings(
+  id: string,
+  bindings: Record<string, { nodeId: string; field: string }>,
+): void {
+  saveSlotBindings(id, bindings as SlotBindings);
+}
+
+/** 清掉绑定 */
+export function resetComfySlotBindings(id: string): void {
+  clearSlotBindings(id);
 }

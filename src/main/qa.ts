@@ -33,7 +33,9 @@ import { applyImport, parseDraft } from './importer';
 import { listProjects } from './queries';
 import { startFakeComfy, fakeObjectInfo } from './fake-comfy';
 import { comfyVideoBackend } from './videobackends-comfy';
+import { clearSlotBindings, loadSlotBindings, saveSlotBindings } from './comfy-bindings';
 import { importComfyWorkflow, listComfyWorkflows, loadComfyWorkflow } from './comfy-workflows';
+import { analyzeSlots, applySlots } from '../shared/comfy-slots';
 import { uiToApi } from '../shared/comfyui-workflow';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createNetServer } from 'node:net';
@@ -2696,10 +2698,85 @@ export async function runComfyQa(): Promise<void> {
       `导入后输出前缀对上了（实际 ${importedApi['2']?.inputs?.filename_prefix}）`,
     );
     rmSync(uiSource, { force: true });
+
+    // ── 槽位绑定：改了之后生成时真的按绑定的来 ──
+    // 造一份有两个文本槽的工作流：一个空的（会被自动匹配误选），一个叫「主提示词」
+    const bindSource = path.join(userDataRoot(), 'qa_bind_source.json');
+    writeFileSync(
+      bindSource,
+      JSON.stringify({
+        '1': {
+          class_type: 'CLIPTextEncode',
+          inputs: { text: '原来的提示词' },
+          _meta: { title: '空的那个' },
+        },
+        '2': {
+          class_type: 'CLIPTextEncode',
+          inputs: { prompt: '' },
+          _meta: { title: '主提示词' },
+        },
+        '92': { class_type: 'SaveVideo', inputs: { filename_prefix: 'video' } },
+      }),
+      'utf8',
+    );
+    const bindApi = importComfyWorkflow(bindSource, 'qa_bind', fakeObjectInfo() as never);
+    check(bindApi.nodeCount === 3, `绑测试工作流有 3 个节点（实际 ${bindApi.nodeCount}）`);
+
+    const bindAnalysis = analyzeSlots(loadComfyWorkflow('qa_bind'), fakeObjectInfo() as never);
+    const promptCandidates = bindAnalysis.candidates.prompt;
+    check(promptCandidates.length === 2, `识别出 2 个提示词候选（实际 ${promptCandidates.length}）`);
+
+    // 自动匹配：两个都是 prompt/text，评分里 prompt > text，
+    // 但「空的那个」标题没有加分，所以要看实际选了谁
+    const suggestedPrompt = bindAnalysis.suggested.prompt;
+    check(!!suggestedPrompt, '给出了提示词的建议位置');
+
+    // 手动改绑到另一个位置，然后按绑定填
+    const other = promptCandidates.find(
+      (item) => item.nodeId !== suggestedPrompt?.nodeId || item.field !== suggestedPrompt?.field,
+    );
+    check(!!other, '有另一个可选的提示词位置');
+
+    const boundApi = loadComfyWorkflow('qa_bind');
+    const appliedWithBinding = applySlots(
+      boundApi,
+      {
+        prompt: '绑定后的提示词',
+        durationSeconds: 5,
+        aspectRatio: '16:9',
+        resolution: '720P',
+      },
+      bindAnalysis,
+      { prompt: { nodeId: other!.nodeId, field: other!.field } },
+      fakeObjectInfo() as never,
+    );
+    check(
+      boundApi[other!.nodeId]?.inputs?.[other!.field] === '绑定后的提示词',
+      `按绑定填到了指定位置（${other!.nodeId}.${other!.field}）`,
+    );
+    check(
+      boundApi[suggestedPrompt!.nodeId]?.inputs?.[suggestedPrompt!.field] !== '绑定后的提示词',
+      '自动匹配的那个位置没有被误填',
+    );
+    check(appliedWithBinding.filled.some((item) => item.kind === 'prompt'), '填充记录里有提示词这一项');
+
+    // 绑定存取往返
+    saveSlotBindings('qa_bind', { prompt: { nodeId: other!.nodeId, field: other!.field } });
+    const loaded = loadSlotBindings('qa_bind');
+    check(
+      loaded?.prompt?.nodeId === other!.nodeId && loaded?.prompt?.field === other!.field,
+      '绑定存下来再读出来是对的',
+    );
+    clearSlotBindings('qa_bind');
+    check(loadSlotBindings('qa_bind') === null, '清掉绑定后回到自动匹配');
+
+    rmSync(bindSource, { force: true });
   } finally {
     await fake.stop();
     rmSync(path.join(userDataRoot(), 'comfy-workflows', 'qa_sample_video.json'), { force: true });
     rmSync(path.join(userDataRoot(), 'comfy-workflows', 'qa_imported.json'), { force: true });
+    rmSync(path.join(userDataRoot(), 'comfy-workflows', 'qa_bind.json'), { force: true });
+    rmSync(path.join(userDataRoot(), 'comfy-workflows', 'qa_bind.slots.json'), { force: true });
   }
 
   if (problems.length) {
