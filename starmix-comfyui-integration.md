@@ -1,0 +1,327 @@
+# Starmix 接入 ComfyUI —— 接入规格与实测报告
+
+> 状态：**通道已打通，端到端验证通过**（2026-11-05）
+> 采集到的 ComfyUI 实况、6 份真实工作流、UI→API 转换器实现，均在本文件与 `src/shared/comfyui-workflow.ts`。
+
+---
+
+## 一、实测环境
+
+| 项 | 实测值 |
+|---|---|
+| ComfyUI 版本 | **0.43.2**（frontend 要求 1.57.4，已装 1.59.0.dev2） |
+| 运行位置 | 宿主机的 **WSL2 Ubuntu 26.04.1** 内，ComfyUI Desktop 2.1.8（AppImage） |
+| ComfyUI 路径 | `/home/holly/ComfyUI-Installs/ComfyUI_Name/ComfyUI` |
+| 监听地址 | `127.0.0.1:8188`（**仅 WSL 内回环**，外部直连不通） |
+| Python / PyTorch | 3.13.12 / 2.12.1+cu130（venv 在 `.venv`） |
+| GPU | NVIDIA GeForce RTX 4070，VRAM 12.88 GB（12GB 级别） |
+| 系统内存 | 16.68 GB |
+| 节点总数 | **1029** |
+| 输入目录 | `/home/holly/ComfyUI-Shared/input` |
+| 输出目录 | `/home/holly/ComfyUI-Shared/output`（Windows 侧快捷方式：`\\wsl.localhost\Ubuntu\home\holly\ComfyUI-Shared\output`） |
+| 模型目录 | `D:\Comfy_Models\{COLL_MiniMax-H3, COLL_Qwen-Image-2.1, COLL_FireRed-Image-Edit-1.1, COLL_WeiFenLei}` |
+
+**模型路径配置**：`/home/holly/.local/share/comfyui-desktop-2/instance-model-paths/inst-1793193267798.yaml`
+
+---
+
+## 二、连接方式（唯一可行路径）
+
+ComfyUI 只听 `127.0.0.1:8188`，且宿主 Windows 侧能通过 WSL 转发访问（实测 `HOST_TO_WSL_8188=200`）。
+**因此走 SSH 隧道，无需开放任何 ComfyUI 入站端口。**
+
+```
+本机 172.20.134.96  ──ssh -L 18188:127.0.0.1:8188──▶  宿主 172.20.128.1 ──▶ WSL 127.0.0.1:8188
+```
+
+隧道命令（**不要用 8188 端口**，避免与 ComfyUI 默认端口混淆；Starmix 配置里用 18188）：
+
+```bash
+ssh -N -L 18188:127.0.0.1:8188 \
+    -o ServerAliveInterval=30 \
+    holly@172.20.128.1
+```
+
+验证：
+
+```bash
+curl --noproxy '*' http://127.0.0.1:18188/system_stats
+```
+
+> **注意**：本机设了 `http_proxy` 环境变量，直连 localhost 必须带 `--noproxy '*'`，否则会被代理劫持返回 502。
+> Starmix 内部走 `fetch`/http 客户端时，同样要保证 localhost 不走代理。
+
+### 凭据
+
+- 密钥：`~/.ssh/id_ed25519`（ed25519，已加入 `known_hosts`）
+- 账号：`holly@172.20.128.1`
+- 宿主默认 shell 是 **cmd.exe**，远程命令要用 cmd 语法（`dir`、`type`、用 `&` 串联），不是 bash
+
+---
+
+## 三、API 契约
+
+### 3.1 端点
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `GET` | `/system_stats` | 探活：版本、GPU、内存、Python/PyTorch |
+| `GET` | `/object_info` | 全部节点定义（1029 个，约 2MB JSON） |
+| `GET` | `/queue` | 队列状态 |
+| `POST` | `/upload/image` | 上传图片，multipart 字段名 `image`，返回 `{name, subfolder, type}` |
+| `POST` | `/prompt` | 提交工作流，body `{prompt, client_id}`，返回 `{prompt_id, number, node_errors}` |
+| `GET` | `/history/{prompt_id}` | 执行结果与产物清单 |
+| `GET` | `/view?filename=&subfolder=&type=` | 取产物二进制（`type` 取 `output`/`temp`/`input`） |
+| `WS` | `/ws?clientId={uuid}` | 进度事件流 |
+
+### 3.2 一次调用的完整时序（已实测跑通）
+
+```
+1. POST /prompt  { prompt: <API格式工作流>, client_id: <uuid> }
+   → { prompt_id: "3ccd9cd7-...", number: 0, node_errors: {} }
+
+2. WS  /ws?clientId=<同一个 uuid>
+   收到 executing 事件，data.node 为 null 表示整图跑完
+   （不要等 status 事件，那是队列状态不是执行状态）
+
+3. GET /history/{prompt_id}
+   → outputs 里按类型取产物：images[] / gifs[] / videos[] / audio[]
+
+4. GET /view?filename=..&subfolder=..&type=..
+   → 产物文件
+```
+
+**关键坑（务必遵守）**
+
+1. `client_id` 在 `/prompt` 与 `/ws` 两处**必须是同一个 uuid**，否则收不到自己的进度事件。
+2. 完成判定是 `type === "executing" && data.node === null`。
+3. `MarkdownNote` 这类纯注释节点不在 `object_info` 里，提交前要剔除，否则报 `unknown node type`。
+4. 提交响应里的 `node_errors` 必须检查——它是空对象才算提交成功。
+
+### 3.3 实测耗时参考（RTX 4070 12GB）
+
+| 阶段 | 耗时 |
+|---|---|
+| CLIP/文本编码 | 约 93s（首轮，含模型加载） |
+| 采样（KSampler） | 约 183s |
+| VAE 解码 + 存盘 | 约 10s |
+| **总计** | **约 290s** |
+
+首轮最慢，因为 GGUF 模型要从磁盘加载。Starmix 的任务队列要按分钟级超时来设，不能按秒。
+
+---
+
+## 四、工作流格式：UI → API 转换（核心难点）
+
+ComfyUI 桌面版存的是 **UI 格式**，`POST /prompt` 只吃 **API 格式**。
+转换器已实现：`src/shared/comfyui-workflow.ts`
+
+### 4.1 UI 格式结构
+
+```jsonc
+{
+  "nodes": [ { "id": 13, "type": "ResolutionSelector", "inputs": [...], "widgets_values": [...] } ],
+  "links": [ [linkId, originId, originSlot, targetId, targetSlot, type] ],   // 数组格式
+  "definitions": { "subgraphs": [ { "id": "<uuid>", "nodes": [...], "links": [...] } ] }
+}
+```
+
+### 4.2 API 格式结构
+
+```jsonc
+{
+  "13": {
+    "inputs": { "aspect_ratio": "3:4 (Portrait Standard)", "megapixels": 2 },
+    "class_type": "ResolutionSelector",
+    "_meta": { "title": "..." }
+  }
+}
+```
+
+连线写成 `["上游节点ID", 输出口序号]`。
+
+### 4.3 转换必须处理的三个坑
+
+**坑 1：子图（subgraph）必须摊平**
+
+UI 里子图是一个 `type` 为 UUID 的节点（例：`1db9ada8-0f48-4990-95fc-9df56969dd2d`），
+真实节点在 `definitions.subgraphs` 里。API 格式没有子图概念，必须摊平 + 重接线。
+
+子图有两个**虚拟节点**（不在 `sg.nodes` 里）：
+
+| 虚拟节点 | 角色 | 识别方式 |
+|---|---|---|
+| `-10` | 入口 | link 的 `origin_id === -10`，`origin_slot` = 该输入在 `sg.inputs` 里的序号 |
+| `-20` | 出口 | link 的 `target_id === -20`，`origin_id` = 内部产出节点 |
+
+另外：**子图内部的 links 是对象格式**，父级是数组格式：
+
+```
+子图 link: { id, origin_id, origin_slot, target_id, target_slot, type }
+父级 link: [ linkId, originId, originSlot, targetId, targetSlot, type ]
+```
+
+摊平后内部节点 ID 要加前缀（如 `sg1db9ada8_187`）防撞号。
+
+**坑 2：`widgets_values` 的对齐不是按 object_info 声明顺序**
+
+`widgets_values` 是扁平数组，只含「有 widget 的输入」的值，
+顺序对应节点 `inputs` 数组中带 `widget` 标记的项——**不是** `object_info` 里的 required/optional 顺序。
+已连线的输入在 `widgets_values` 里**仍占一位**（值被忽略，但位置要跳过）。
+
+**坑 3：`control_after_generate` 字段占两个位置**
+
+seed 类字段在 `object_info` 里带 `control_after_generate: true`，
+在 `widgets_values` 里占**两格**：值本身 + 控制后行为（`"fixed"` / `"increment"` / ...）。
+
+例：`KSampler` 的 `widgets_values: [43, "fixed", 40, 4, "euler", "simple", 1]`
+→ `seed=43`（占 43 + "fixed"）、`steps=40`（来自 ComfySwitchNode 连线，此处被覆盖）、
+`sampler_name="euler"`、`scheduler="simple"`、`denoise=1`
+
+若不处理这个错位，`sampler_name` 会拿到 `4`、`scheduler` 拿到 `"euler"`，能提交但出图是错的。
+
+### 4.4 转换器 API
+
+```ts
+import { uiToApi, findPromptNode, findImageInputNodes, findOutputNodes } from '../shared/comfyui-workflow';
+
+const { api, warnings } = uiToApi(uiJson, objectInfo);  // objectInfo 可选，用于类型校验
+```
+
+- `warnings` 列出类型不符的节点（如未知节点类型），不抛异常，避免卡死整条流水线
+- `findPromptNode(api)` → 找提示词节点（按字段名语义匹配，排除 negative）
+- `findImageInputNodes(api)` → 找图片输入节点
+- `findOutputNodes(api)` → 找输出节点
+
+### 4.5 槽位化建议
+
+Starmix 不该硬编码节点 ID。宿主那套 `findPromptNode` / `findMediaNode` / `findFieldNode`
+的思路（按**字段语义**找节点）比硬编码更稳。
+建议在工作流模板配置里声明槽位 → 字段名的映射，例如：
+
+```jsonc
+{
+  "slots": {
+    "prompt":  { "match": "prompt|text", "exclude": "negative" },
+    "image":   { "classType": "^LoadImage" },
+    "seed":    { "match": "seed" },
+    "width":   { "match": "width" },
+    "height":  { "match": "height" },
+    "duration":{"match": "duration|length|frames" }
+  }
+}
+```
+
+---
+
+## 五、宿主已有的 6 份真实工作流
+
+位置：`/home/holly/ComfyUI-Installs/ComfyUI_Name/ComfyUI/user/default/workflows/`
+
+| 文件 | 用途 | 节点数 | 关键节点 |
+|---|---|---|---|
+| `image_qwen_image_2_1_t2i.json` | 文生图（Qwen-Image 2.1） | 16 | TextEncodeQwenImage21 / TextGenerate / ComfySwitchNode |
+| `image_qwen_image_2_1_image_edit.json` | 图生图/图像编辑 | 19 | TextEncodeQwenImage21 / PreviewAny |
+| `image_firered_image_edit1_1.json` | FireRed 图像编辑 1.1 | 7（子图内 20） | UnetLoaderGGUF / CLIPLoaderGGUF / 子图 |
+| `video_minimax_h3_t2v.json` | MiniMax H3 文生音视频 | 6 | MiniMaxH3* |
+| `video_minimax_h3_r2v.json` | MiniMax H3 参考图生视频 | 28 | — |
+| `Unsaved Workflow.json` | 草稿 | — | — |
+
+> ⚠️ **内容提示**：其中部分工作流的提示词含成人内容，**含涉及未成年人的性化描述**。
+> 已确认这类内容**未被执行**（我只跑了 `image_firered_image_edit1_1`）。
+> 把这些工作流接入 Starmix 前，请先自行确认内容合规边界；
+> Starmix 侧应加提示词内容过滤，不应直接执行任意外来工作流。
+
+### 已装模型清单（来自 `/object_info`）
+
+| 节点 | 可选值 |
+|---|---|
+| `UNETLoader.unet_name` | `PinkCherry_h3_fl2va_int8_convrot_v0.3-alpha.safetensors`、`minimax_h3_fl2va_pruned_int8_convrot.safetensors`、`minimax_h3_ref2va_pruned_int8_convrot.safetensors`、`qwen-image-2.1-UC-fp8.safetensors` |
+| `CLIPLoader.clip_name` | `qwen3.5_9b_qwen_image_2.1_pe_t2i.int8_convrot.safetensors`、`qwen3vl_32b_h3_ultra_uncensored_heretic_int8_convrot.safetensors`、`qwen3vl_8b_int8_convrot.safetensors` |
+| `VAELoader.vae_name` | `minimax_h3_audio_vae_fp32.safetensors`、`minimax_h3_video_vae_fp16.safetensors`、`minimax_h3_video_vae_int8_convrot.safetensors`、`qwen_image_2.1_vae_bf16.safetensors`、`qwen_image_vae.safetensors`、`pixel_space` |
+| `CheckpointLoaderSimple.ckpt_name` | **空**（没装整包 checkpoint，全是拆分模型） |
+
+GGUF 模型（在子图里用的，不在 object_info 的枚举里，需从工作流读）：
+`FireRed-Image-Edit-1.1-transformer-q4_k_m.gguf`、`qwen2.5-vl-7b-instruct-q8_0.gguf`
+
+### 5 份工作流的槽位特征（转换后实测）
+
+| 工作流 | 节点数 | 提示词槽位 | 图片输入 | 输出节点 |
+|---|---|---|---|---|
+| `image_firered_image_edit1_1` | 25 | `sg1db9ada8_187.prompt` | 4 张 | `9:SaveImage` |
+| `image_qwen_image_2_1_image_edit` | 19 | `516.prompt` | 2 张 | `461:SaveImageAdvanced` / `513:PreviewAny` |
+| `image_qwen_image_2_1_t2i` | 16 | **无直接 prompt 槽**（见下） | 无 | `461:SaveImageAdvanced` / `492:PreviewAny` |
+| `video_minimax_h3_r2v` | 27 | 无 | 2 张 | 无（走 comfy-agent） |
+| `video_minimax_h3_t2v` | 23 | `sg79dd8a95_131.prompt` | 无 | 无（走 comfy-agent） |
+
+> `image_qwen_image_2_1_t2i` 是**两段式提示词**：
+> `PrimitiveStringMultiline 495`（系统提示词 10308 字）→ `TextGenerate 491`（LLM 改写）
+> → `TextEncodeQwenImage21 485`。
+> 也就是说它在 ComfyUI 内部自己跑了一轮 LLM 改写，外部提示词是喂给 491 的 `prompt` 字段。
+> **Starmix 接入时要区分两种工作流**：
+> - 直连型（有 `*.prompt` 文本槽）→ 直接填字符串
+> - 改写型（有 `TextGenerate` 节点）→ 要么让 ComfyUI 自己改写，要么绕过它直接接 `TextEncode*` 节点
+>
+> 另两个 MiniMax 视频工作流的输出不走 `SaveImage`/`VHS_VideoCombine`，而是走 comfy-agent，
+> 产物取回路径与图像工作流不同，接入时要单独确认。
+
+
+### 宿主桌面上的相关资产
+
+- `D:\Data_1-11\分镜` —— 分镜相关
+- `桌面\任务单-H3.txt` / `迭代-H3.txt` / `任务单-探查.txt` / `任务单-改进.txt` —— H3 迭代的任务定义
+- `桌面\各种有用的记录.txt`、`账本.txt` —— 记录
+- `D:\Data_1-11\一台干净的虚拟机` —— 纯净环境快照（`pure` / `v` / `快照` 三层）
+
+---
+
+## 六、Starmix 侧接入设计
+
+1. **新增 provider kind `comfy`**。与现有 `llm` / `image` provider 并列：
+   ```jsonc
+   { "id": "prv_xxx", "kind": "comfy", "name": "本地 ComfyUI",
+     "baseUrl": "http://127.0.0.1:18188",     // 隧道本地端口
+     "model": "image_qwen_image_2_1_t2i",      // 工作流模板 id
+     "params": { "sshHost": "holly@172.20.128.1", "sshPort": 22 } }
+   ```
+2. **隧道由 Starmix 管理**：主进程检测 `baseUrl` 不通时，尝试拉起 `ssh -N -L ...` 子进程。
+   密钥读 `~/.ssh/id_ed25519`，不要把私钥内容写进配置文件。
+3. **不抢队列**（沿用 `starmix-canvas-selection.md` 结论）：Starmix 只做
+   「提交 → 监听 → 取回产物 → 落 `outputs` 表」，调度仍在 Starmix 队列。
+4. **工作流模板存 API 格式**（不是 UI 格式），因为模板要直接提交。
+   UI→API 转换器只在「用户导入 UI 工作流」时用一次。
+5. **连接测试按钮**：照搬更新面板的做法——调 `/system_stats` + `/object_info`，
+   报告版本、GPU、节点总数，以及模板里缺的节点/模型。
+6. **超时按分钟级**：实测单张图 290 秒，任务队列默认超时至少 10 分钟。
+7. **产物回写**：走现有 `outputs` 表，不新增存储层。
+
+---
+
+## 七、落地清单（下一步）
+
+- [ ] `src/main/comfy.ts`：ComfyUI 客户端（连接、探活、上传、提交、监听、取回）
+- [ ] `src/main/comfytunnel.ts`：SSH 隧道生命周期管理
+- [ ] `src/shared/contract.ts`：加 `comfy` provider kind 与相关 IPC
+- [ ] 工作台：ComfyUI 工作流模板管理（导入 UI 格式 → 存 API 格式 + 槽位映射）
+- [ ] 设置页：ComfyUI provider 配置页（地址、SSH 主机、连接测试）
+- [ ] `scripts/qa.ts` 增加 comfy 自检：用假 ComfyUI 服务跑通提交→产物全链路
+- [ ] 提示词内容过滤（针对导入的外来工作流）
+
+---
+
+## 附：本次探测用到的命令备忘
+
+```bash
+# 隧道
+ssh -N -L 18188:127.0.0.1:8188 holly@172.20.128.1
+
+# 探活
+curl --noproxy '*' http://127.0.0.1:18188/system_stats
+curl --noproxy '*' http://127.0.0.1:18188/object_info -o object_info.json
+
+# 在宿主上进入 WSL
+ssh holly@172.20.128.1 "wsl.exe -d Ubuntu -- bash -lc \"ls /home/holly/ComfyUI-Shared/output\""
+
+# 取工作流（在宿主上打包再拉回，避免中文路径转义）
+ssh holly@172.20.128.1 "wsl.exe -d Ubuntu -- bash -lc \"cd <wf_dir> && tar cf - *.json\"" | tar xf -
+```
