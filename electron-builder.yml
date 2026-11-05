@@ -32,8 +32,8 @@ files:
 extraResources:
   - from: db/migrations
     to: db/migrations
-  - from: prompts
-    to: prompts
+  - from: skills
+    to: skills
 
 # better-sqlite3 用的是 N-API：二进制与 Node/Electron 的 ABI 无关，
 # 所以不要为 Electron 重建（重建要装整套 Visual Studio 生成工具）。

@@ -5,6 +5,8 @@ data/*.db-wal
 
 # 本地素材：定妆图、生成的视频都放在这里，体积大且属于用户数据
 data/media/
+# 自检截图：每次跑 QA 都会重写，属于运行产物
+data/qa-*.png
 
 # 工具的工作数据（AI 会话记忆、自检中间产物），不属于应用本身
 .workbuddy/
@@ -16,6 +18,10 @@ dist-electron/
 out/
 # 打包产物：release/ 是正式目录，release2 这类是临时试打（都别入库）
 release*/
+# 试打与自检的临时目录（npm run clean 会清掉）
+.tmp/
+# electron-vite 编译配置时留下的临时产物
+electron.vite.config.ts.*.mjs
 
 # 系统与编辑器
 .DS_Store
