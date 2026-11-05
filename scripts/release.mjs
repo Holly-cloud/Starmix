@@ -169,6 +169,17 @@ console.log(`
 上传完成后，应用里点「检查更新」就能看到 ${version}。
 `);
 
+/** 数一个目录里有多少个文件（递归） */
+function countFiles(dir) {
+  let total = 0;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) total += countFiles(full);
+    else if (entry.isFile()) total += 1;
+  }
+  return total;
+}
+
 /**
  * 验包：把安装包解开，检查运行时文件在不在，再真的把 exe 跑一遍自检。
  *
@@ -263,10 +274,7 @@ async function verifyInstaller(dir) {
       throw new Error(`打包版自检只产出 ${frames.length} 张截图（应为 5 张），流程可能中断了`);
     }
 
-    const count = Number(
-      (execFileSync(sevenZip, ['l', path.join(dir, installer)], { cwd: ROOT, encoding: 'utf8' })
-        .match(/^[\s\S]*?Files:\s+(\d+)/) ?? [])[1] ?? 0,
-    );
+    const count = countFiles(stage);
     return { files: count, qa: '通过', skills: skills.length, frames: frames.length };
   } finally {
     try {

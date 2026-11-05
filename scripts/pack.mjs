@@ -25,7 +25,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeLatestYml } from '../src/shared/latest-yml.mjs';
@@ -130,17 +130,31 @@ if (!KEEP) {
     console.log('临时构建目录已删除。');
   } catch (error) {
     // 删不干净不算打包失败：安装包已经拷进 release/ 了。
-    // 但必须把它隔离掉，不能留一个「看着完整、实际残缺」的目录。
-    const stale = `${stage}.stale`;
+    // 但必须留个记号：残留目录看着像完整的 win-unpacked，实际是碎的
+    // （icudtl.dat、locales/、ffmpeg.dll 全没了），exe 起不来。
+    // 谁拿它做冒烟测试会得出「打包坏了」的错误结论。
+    //
+    // 改名隔离在 Windows 上行不通：目录里有打开的文件句柄时，
+    // 连改名都会被 EPERM 挡掉。所以改成在目录里写一个标记文件。
     try {
-      rmSync(stale, { recursive: true, force: true });
-    } catch {
-      // 上一次的残骸也删不掉，无所谓
-    }
-    try {
-      renameSync(stage, stale);
-      console.log(`临时构建目录没删干净（${error.code || 'unknown'}），已改名隔离：`);
-      console.log(`  ${path.relative(ROOT, stale)}`);
+      writeFileSync(
+        path.join(stage, '这是删除失败的残骸.txt'),
+        [
+          '这个目录是打包临时目录删除失败留下的残骸，不是可用的构建目录。',
+          '',
+          '它缺 icudtl.dat、locales/、ffmpeg.dll 等运行时文件，',
+          '里面的 exe 起不来（报 ICU 错误）。',
+          '',
+          '不要拿它做冒烟测试。',
+          '等占用它的进程退出后，执行 npm run clean 收掉。',
+          '',
+          `删除失败原因：${error.code || 'unknown'}`,
+          `时间：${new Date().toISOString()}`,
+        ].join('\n'),
+        'utf8',
+      );
+      console.log(`临时构建目录没删干净（${error.code || 'unknown'}），已留下标记文件：`);
+      console.log(`  ${path.relative(ROOT, path.join(stage, '这是删除失败的残骸.txt'))}`);
       console.log('它是删除失败的残骸，不能用来测试。npm run clean 会收掉。');
     } catch {
       console.log(`临时构建目录没删干净（${error.code || 'unknown'}），npm run clean 会收掉剩下的。`);
