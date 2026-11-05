@@ -1,12 +1,23 @@
 import { useState } from 'react';
 import type { JSX } from 'react';
-import type { ConfigView, ProviderKind, ProviderView } from '../../../shared/contract';
+import type {
+  ConfigView,
+  ProviderKind,
+  ProviderView,
+  VideoBackend,
+} from '../../../shared/contract';
 import { messageOf } from '../lib/errors';
 
 const KINDS: Array<{ value: ProviderKind; label: string }> = [
   { value: 'llm', label: 'LLM' },
   { value: 'image', label: '图像' },
   { value: 'video', label: '视频' },
+];
+
+/** 视频服务走哪套协议 */
+const VIDEO_BACKENDS: Array<{ value: VideoBackend; label: string; hint: string }> = [
+  { value: 'api', label: '线上 API', hint: '提交任务后轮询下载，需要 API Key' },
+  { value: 'comfy', label: '本地 ComfyUI', hint: '通过 SSH 连到跑着 ComfyUI 的机器，需要 SSH 密钥' },
 ];
 
 export function ProviderDialog({
@@ -44,6 +55,11 @@ export function ProviderDialog({
       ? ''
       : String(provider.params.videoMaxSeconds),
   );
+  const [videoBackend, setVideoBackend] = useState<VideoBackend>(
+    provider?.params.videoBackend ?? 'api',
+  );
+  const [comfyWorkflowId, setComfyWorkflowId] = useState(provider?.params.comfyWorkflowId ?? '');
+  const [comfySshHost, setComfySshHost] = useState(provider?.params.comfySshHost ?? '');
   const [advanced, setAdvanced] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,6 +80,9 @@ export function ProviderDialog({
           maxTokens: toNumber(maxTokens),
           timeoutMs: toNumber(timeoutMs),
           videoMaxSeconds: toNumber(videoMaxSeconds),
+          videoBackend: kind === 'video' ? videoBackend : null,
+          comfyWorkflowId: kind === 'video' && videoBackend === 'comfy' ? comfyWorkflowId.trim() : null,
+          comfySshHost: kind === 'video' && videoBackend === 'comfy' ? comfySshHost.trim() : null,
         },
         apiKey: clearKey ? '' : apiKey.trim() ? apiKey.trim() : undefined,
       });
@@ -141,6 +160,50 @@ export function ProviderDialog({
             />
           </label>
           {kind === 'video' && (
+            <>
+              <div className="formrow">
+                <span>生成方式</span>
+                <div className="kindpick">
+                  {VIDEO_BACKENDS.map((item) => (
+                    <button
+                      key={item.value}
+                      type="button"
+                      className={`kindpick__item${videoBackend === item.value ? ' kindpick__item--active' : ''}`}
+                      onClick={() => setVideoBackend(item.value)}
+                    >
+                      <span className="kindpick__label">{item.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <p className="dialog__note">
+                {VIDEO_BACKENDS.find((item) => item.value === videoBackend)?.hint}
+              </p>
+            </>
+          )}
+          {kind === 'video' && videoBackend === 'comfy' && (
+            <>
+              <label className="formrow">
+                <span>SSH 地址</span>
+                <input
+                  value={comfySshHost}
+                  onChange={(event) => setComfySshHost(event.target.value)}
+                  placeholder="holly@172.20.128.1"
+                  spellCheck={false}
+                />
+              </label>
+              <label className="formrow">
+                <span>工作流名称</span>
+                <input
+                  value={comfyWorkflowId}
+                  onChange={(event) => setComfyWorkflowId(event.target.value)}
+                  placeholder="留空 = 自动挑一个视频工作流"
+                  spellCheck={false}
+                />
+              </label>
+            </>
+          )}
+          {kind === 'video' && videoBackend === 'api' && (
             <label className="formrow">
               <span>单次最长秒数</span>
               <input
@@ -151,33 +214,37 @@ export function ProviderDialog({
               />
             </label>
           )}
-          <label className="formrow">
-            <span>API Key</span>
-            <input
-              type="password"
-              value={apiKey}
-              onChange={(event) => {
-                setApiKey(event.target.value);
-                setClearKey(false);
-              }}
-              placeholder={provider?.hasKey ? `已保存（${provider.keyHint ?? '已配置'}），留空不改` : 'sk-...'}
-              spellCheck={false}
-              disabled={clearKey}
-            />
-          </label>
-          {provider?.hasKey && (
-            <label className="checkline">
-              <input
-                type="checkbox"
-                checked={clearKey}
-                onChange={(event) => {
-                  setClearKey(event.target.checked);
-                  if (event.target.checked) setApiKey('');
-                }}
-              />
-              清除已保存的密钥
-            </label>
-          )}
+          {kind !== 'video' || videoBackend === 'api' ? (
+            <>
+              <label className="formrow">
+                <span>API Key</span>
+                <input
+                  type="password"
+                  value={apiKey}
+                  onChange={(event) => {
+                    setApiKey(event.target.value);
+                    setClearKey(false);
+                  }}
+                  placeholder={provider?.hasKey ? `已保存（${provider.keyHint ?? '已配置'}），留空不改` : 'sk-...'}
+                  spellCheck={false}
+                  disabled={clearKey}
+                />
+              </label>
+              {provider?.hasKey && (
+                <label className="checkline">
+                  <input
+                    type="checkbox"
+                    checked={clearKey}
+                    onChange={(event) => {
+                      setClearKey(event.target.checked);
+                      if (event.target.checked) setApiKey('');
+                    }}
+                  />
+                  清除已保存的密钥
+                </label>
+              )}
+            </>
+          ) : null}
 
           <button type="button" className="linkbtn formrow__toggle" onClick={() => setAdvanced((v) => !v)}>
             {advanced ? '收起高级参数' : '高级参数（温度、最大输出、超时）'}

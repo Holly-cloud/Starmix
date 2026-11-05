@@ -3,6 +3,9 @@
 // 一次一段、一次调用（ADR：段 = 一次交付单元）。模型一次撑不住段长时**不偷偷拆**，
 // 直接说清原因——没有 ffmpeg，拆完拼不回去，半成品比不生成更糟。
 //
+// 走哪套协议由服务的 videoBackend 决定（线上 API / 本地 ComfyUI …），
+// 这里只认 VideoBackend 接口，不关心底下是轮询还是 WebSocket。
+//
 // 落库：outputs（kind='video'，source_hash = 段落 content_hash）+ jobs（video_gen）。
 
 import { randomUUID } from 'node:crypto';
@@ -21,43 +24,52 @@ import { mediaRoot, toMediaUrl } from './assets';
 import { loadConfig } from './config';
 import type { Provider } from './config';
 import { getDatabase } from './db';
-import { extOf, submitTask, waitForTask } from './grsai';
-import type { GrsaiTarget } from './grsai';
-import { sanitize } from './providers';
 import { loadSecrets } from './secrets';
 import { durationSetsOf, pickDuration } from './shots';
+import { videoBackendOf } from './videobackend-registry';
+import type { VideoBackendContext, VideoRequest } from './videobackends';
 
-const POLL_INTERVAL = 3000;
-const MAX_WAIT_MS = 20 * 60_000;
 const CANCEL_MESSAGE = '已取消生成，没有写入任何文件';
 
 /** segmentId → 取消开关。同一段同时只允许一个任务。 */
 const running = new Map<string, AbortController>();
 
 interface VideoTarget {
-  target: GrsaiTarget;
+  context: VideoBackendContext;
   service: CanvasVideoService;
   ratio: string;
 }
 
 function resolveVideoTarget(aspectRatio: string): VideoTarget {
   const config = loadConfig();
-  const provider = config.providers.find((item) => item.kind === 'video') as Provider | undefined;
+  // 可以同时存在多个视频服务（本地 ComfyUI + 线上 API），用配置里选定的那个
+  const provider = (config.providers.find((item) => item.id === config.videoProviderId) ??
+    config.providers.find((item) => item.kind === 'video')) as Provider | undefined;
   if (!provider) {
     throw new Error('还没有视频服务。打开「设置 → 模型服务」添加一个类型为「视频」的服务');
   }
+  if (provider.kind !== 'video') {
+    throw new Error(`「${provider.name}」不是视频服务，去「设置 → 模型服务」重新选一个`);
+  }
+
+  const backendId = provider.params.videoBackend ?? 'api';
   const apiKey = loadSecrets()[provider.id] ?? '';
-  if (!apiKey) throw new Error(`「${provider.name}」还没有填 API Key，去「设置 → 模型服务」补上`);
+  // ComfyUI 走 SSH，不需要 API Key；线上 API 必须有
+  if (backendId === 'api' && !apiKey) {
+    throw new Error(`「${provider.name}」还没有填 API Key，去「设置 → 模型服务」补上`);
+  }
 
   const caps = capsOf(provider.model, provider.params.videoMaxSeconds);
   const ratio = ratioOf(aspectRatio, caps.ratioMode);
   return {
-    target: {
+    context: {
       providerId: provider.id,
       providerName: provider.name,
       baseUrl: provider.baseUrl.replace(/\/+$/, ''),
       apiKey,
       model: provider.model,
+      params: provider.params,
+      signal: new AbortController().signal,
     },
     service: {
       providerId: provider.id,
@@ -339,12 +351,13 @@ export async function generateSegmentVideo(
     segmentId,
     `${segmentId}:video:${now}:${randomUUID().slice(0, 8)}`,
     JSON.stringify({
-      provider: resolved.target.providerName,
-      model: resolved.target.model,
+      provider: resolved.context.providerName,
+      model: resolved.context.model,
       prompt,
       duration: segment.duration_target,
       resolution: resolved.service.resolution,
       aspectRatio: resolved.ratio,
+      backend: resolved.context.params.videoBackend ?? 'api',
     }),
     now,
     now,
@@ -360,44 +373,31 @@ export async function generateSegmentVideo(
   };
 
   try {
-    report('submit', 6);
-    const taskId = await submitTask(resolved.target, {
-      model: resolved.target.model,
+    const backend = videoBackendOf(resolved.context.params.videoBackend);
+    const request: VideoRequest = {
       prompt,
-      duration: segment.duration_target,
-      resolution: resolved.service.resolution,
+      durationSeconds: segment.duration_target,
       aspectRatio: resolved.ratio,
-      replyType: 'async',
-    });
-    report('render', 10);
+      resolution: resolved.service.resolution,
+      referenceImages: [],
+    };
 
-    const remoteUrl = await waitForTask(resolved.target, taskId, {
-      noun: '视频',
-      intervalMs: POLL_INTERVAL,
-      timeoutMs: MAX_WAIT_MS,
-      signal: controller.signal,
-      onPoll: (poll, elapsedMs) => {
-        // 服务给了进度就用它的；没给就按时间爬，最多爬到 90%，不要假装快完了
-        const byTime = (elapsedMs / MAX_WAIT_MS) * 100;
-        const ratio = poll.percent ?? Math.min(byTime, 88);
-        report('render', 10 + ratio * 0.8, poll.status);
-      },
-    });
+    const blockedByBackend = backend.check(request);
+    if (blockedByBackend) throw new Error(blockedByBackend);
+
+    const result = await backend.generate(
+      { ...resolved.context, signal: controller.signal },
+      request,
+      (progress) => report('render', progress.percent, progress.note),
+    );
 
     if (controller.signal.aborted) throw new Error(CANCEL_MESSAGE);
-    report('download', 92);
-
-    const response = await fetch(remoteUrl, {
-      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(300_000)]),
-    });
-    if (!response.ok) throw new Error(`视频下载失败（HTTP ${response.status}）`);
-    const buffer = Buffer.from(await response.arrayBuffer());
-    if (buffer.length === 0) throw new Error('视频下载回来是空的');
+    report('download', 94);
 
     const dir = path.join(mediaRoot(), 'outputs', segment.episode_id);
     await mkdir(dir, { recursive: true });
-    const fileName = `${randomUUID()}${extOf(response.headers.get('content-type'), '.mp4')}`;
-    await writeFile(path.join(dir, fileName), buffer);
+    const fileName = `${randomUUID()}${result.ext}`;
+    await writeFile(path.join(dir, fileName), result.buffer);
     const relative = path.join('outputs', segment.episode_id, fileName).split(path.sep).join('/');
 
     const hasSelected = (
@@ -410,18 +410,20 @@ export async function generateSegmentVideo(
       `INSERT INTO outputs (id, job_id, episode_id, segment_id, kind, provider, provider_task_id,
                             remote_url, local_path, duration_ms, width, height, size_bytes,
                             source_hash, is_selected, created_at)
-       VALUES (?, ?, ?, ?, 'video', ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, 'video', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       `out_${randomUUID()}`,
       jobId,
       segment.episode_id,
       segmentId,
-      resolved.target.providerName,
-      taskId,
-      sanitize(remoteUrl, resolved.target.apiKey),
+      resolved.context.providerName,
+      result.taskId,
+      result.remoteUrl,
       relative,
-      segment.duration_target * 1000,
-      buffer.length,
+      result.durationMs,
+      result.width,
+      result.height,
+      result.buffer.length,
       segment.content_hash,
       hasSelected > 0 ? 0 : 1,
       Date.now(),
@@ -429,11 +431,12 @@ export async function generateSegmentVideo(
 
     db.prepare(`UPDATE jobs SET status = 'succeeded', progress = 100, output_json = ?, finished_at = ? WHERE id = ?`).run(
       JSON.stringify({
-        url: sanitize(remoteUrl, resolved.target.apiKey),
+        url: result.remoteUrl,
         file: relative,
-        model: resolved.target.model,
+        model: resolved.context.model,
         resolution: resolved.service.resolution,
         aspectRatio: resolved.ratio,
+        backend: resolved.context.params.videoBackend ?? 'api',
       }),
       Date.now(),
       jobId,

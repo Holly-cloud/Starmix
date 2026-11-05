@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { closeDatabase, openDatabase } from './db';
+import { stopTunnel } from './comfy-tunnel';
 import { registerIpcHandlers } from './ipc';
 import { initUpdater, setUpdaterWindow, shutdownUpdater } from './updater';
 import { runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runStudioQa, runWuxiQa, runProjectQa, runRailAnimQa, runSettingsAddQa, runSettingsTabQa, runShotsBindQa, runShotsExportQa, runCanvasEmptyQa, runCanvasQa, runHomeCanvasQa, runImageGenQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from './qa';
@@ -186,5 +187,7 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   // 局域网更新服务不关会拖住进程，退出前先收掉
   shutdownUpdater();
+  // SSH 隧道同理：留着会挡住 18188 端口
+  stopTunnel();
   closeDatabase();
 });

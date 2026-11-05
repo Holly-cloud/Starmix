@@ -4,6 +4,10 @@
 import type { LlmTask, ProviderTestResult } from '../shared/contract';
 import { TASK_META, defaultProviderId, loadConfig } from './config';
 import { loadSecrets } from './secrets';
+import { sanitize } from './sanitize';
+
+export { sanitize };
+import { videoBackendOf } from './videobackend-registry';
 
 export interface ResolvedLlm {
   providerId: string;
@@ -49,20 +53,27 @@ export function resolveLlm(task: LlmTask): ResolvedLlm {
   };
 }
 
-/** 报错信息里可能带回显的密钥，任何要显示或记录的文字都过这里 */
-export function sanitize(text: string, apiKey: string): string {
-  let out = text;
-  if (apiKey) out = out.split(apiKey).join('***');
-  out = out.replace(/sk-[A-Za-z0-9_-]{8,}/g, 'sk-***');
-  return out.length > 240 ? `${out.slice(0, 240)}…` : out;
-}
-
 const TEST_TIMEOUT = 15_000;
 
 export async function testProvider(providerId: string): Promise<ProviderTestResult> {
   const config = loadConfig();
   const provider = config.providers.find((item) => item.id === providerId);
   if (!provider) throw new Error('这个服务不存在');
+
+  // ComfyUI 走 SSH，不需要 API Key，测试方式也完全不同
+  if (provider.kind === 'video' && (provider.params.videoBackend ?? 'api') === 'comfy') {
+    const backend = videoBackendOf('comfy');
+    const result = await backend.test({
+      providerId: provider.id,
+      providerName: provider.name,
+      baseUrl: provider.baseUrl,
+      apiKey: '',
+      model: provider.model,
+      params: provider.params,
+      signal: new AbortController().signal,
+    });
+    return { ok: result.ok, latencyMs: null, message: result.message, detail: result.detail };
+  }
 
   const apiKey = loadSecrets()[provider.id] ?? '';
   if (!apiKey) {

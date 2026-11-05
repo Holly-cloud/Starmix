@@ -91,6 +91,20 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
     }
   };
 
+  const videoProviders = config?.providers.filter((provider) => provider.kind === 'video') ?? [];
+
+  const pickVideoProvider = async (providerId: string | null): Promise<void> => {
+    setError(null);
+    try {
+      const next = await window.starmix.setVideoProvider(providerId);
+      setConfig(next);
+      setDrafts(buildDrafts(next));
+      setToast(providerId ? '视频服务已切换' : '已取消选择');
+    } catch (cause) {
+      fail(cause);
+    }
+  };
+
   const removeProvider = async (providerId: string): Promise<void> => {
     if (confirmDelete !== providerId) {
       setConfirmDelete(providerId);
@@ -231,10 +245,30 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
                 </div>
               ) : (
                 <div className="providers">
+                  {videoProviders.length > 0 && (
+                    <label className="formrow formrow--compact">
+                      <span>当前视频服务</span>
+                      <select
+                        value={config.videoProviderId ?? ''}
+                        onChange={(event) => void pickVideoProvider(event.target.value || null)}
+                      >
+                        {videoProviders.map((provider) => (
+                          <option key={provider.id} value={provider.id}>
+                            {provider.name}
+                            {provider.params.videoBackend === 'comfy' ? '（ComfyUI）' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                   {config.providers.map((provider) => {
                     const test = tests[provider.id];
+                    const isComfy = provider.kind === 'video' && provider.params.videoBackend === 'comfy';
                     return (
-                      <article className="provider" key={provider.id}>
+                      <article
+                        className={`provider${config.videoProviderId === provider.id ? ' provider--active' : ''}`}
+                        key={provider.id}
+                      >
                         <div className="provider__head">
                           <span className={`kind kind--${provider.kind}`}>{KIND_LABEL[provider.kind]}</span>
                           <span className="provider__name">{provider.name}</span>
@@ -242,11 +276,15 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
                             <span className={`dot ${provider.hasKey ? 'dot--ok' : 'dot--warn'}`} />
                           )}
                           <span className="provider__key">
-                            {provider.kind !== 'llm'
-                              ? '暂未接入'
-                              : provider.hasKey
+                            {provider.kind === 'llm'
+                              ? provider.hasKey
                                 ? `密钥 ${provider.keyHint}`
-                                : '未配密钥'}
+                                : '未配密钥'
+                              : isComfy
+                                ? 'SSH 隧道'
+                                : provider.hasKey
+                                  ? `密钥 ${provider.keyHint}`
+                                  : '未配密钥'}
                           </span>
                         </div>
 
@@ -266,7 +304,7 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
                           <button
                             type="button"
                             className="btn btn--small"
-                            disabled={testing === provider.id || provider.kind !== 'llm'}
+                            disabled={testing === provider.id || provider.kind === 'image'}
                             onClick={() => void runTest(provider.id)}
                           >
                             {testing === provider.id ? '测试中…' : '测试连接'}

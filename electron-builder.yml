@@ -34,6 +34,9 @@ extraResources:
     to: db/migrations
   - from: skills
     to: skills
+  # ComfyUI 工作流模板：内置几份，用户目录可覆盖
+  - from: resources/comfy-workflows
+    to: comfy-workflows
 
 # better-sqlite3 用的是 N-API：二进制与 Node/Electron 的 ABI 无关，
 # 所以不要为 Electron 重建（重建要装整套 Visual Studio 生成工具）。

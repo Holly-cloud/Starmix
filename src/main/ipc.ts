@@ -46,7 +46,7 @@ import {
   updateAssetVersion,
 } from './assets';
 import { userDataRoot } from './app-paths';
-import { deleteProvider, getConfigView, saveProvider, saveUpdateSettings, setBinding } from './config';
+import { deleteProvider, getConfigView, saveProvider, saveUpdateSettings, setBinding, setVideoProvider } from './config';
 import {
   checkForUpdate,
   clearUpdaterCache,
@@ -593,6 +593,12 @@ export function registerIpcHandlers(): void {
           ? null
           : asNumber(payload.temperature, 'temperature'),
     });
+  });
+
+  ipcMain.handle(IPC.configSetVideoProvider, (_event, providerId: unknown) => {
+    return setVideoProvider(
+      providerId === null || providerId === undefined ? null : asString(providerId, 'providerId'),
+    );
   });
 
   ipcMain.handle(IPC.configReveal, (_event, target: unknown): void => {

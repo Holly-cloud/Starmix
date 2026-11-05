@@ -1978,6 +1978,12 @@ button {
   background: var(--surface);
 }
 
+/* 当前生效的视频服务：描边加重，让人一眼看出在用哪个 */
+.provider--active {
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
 .provider__head {
   display: flex;
   align-items: center;

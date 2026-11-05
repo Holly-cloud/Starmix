@@ -18,6 +18,7 @@ import type {
   UpdateLanRole,
   UpdateMode,
   UpdateSettingsInput,
+  VideoBackend,
 } from '../shared/contract';
 import { DEFAULT_LAN_PORT } from '../shared/contract';
 import { userDataRoot } from './app-paths';
@@ -82,6 +83,12 @@ export interface AppConfig {
   version: 2;
   providers: Provider[];
   bindings: Record<LlmTask, Binding>;
+  /**
+   * 当前生效的视频服务。
+   * 可以同时存在多个 kind='video' 的服务（本地 ComfyUI + 线上 API），
+   * 这个字段记用哪一个；null = 用第一个（老配置迁移过来的就是这个）。
+   */
+  videoProviderId: string | null;
   general: { concurrency: number };
   updates: UpdateSettings;
   /**
@@ -130,6 +137,7 @@ function emptyConfig(): AppConfig {
       'script-check': emptyBinding(),
       'asset-prompt': emptyBinding(),
     },
+    videoProviderId: null,
     general: { concurrency: 1 },
     updates: {
       mode: 'off',
@@ -201,7 +209,15 @@ function cleanNumber(value: unknown, field: string, min: number, max: number): n
 
 function cleanParams(input: Partial<ProviderParams> | undefined, base?: ProviderParams): ProviderParams {
   const source = {
-    ...(base ?? { temperature: null, maxTokens: null, timeoutMs: null, videoMaxSeconds: null }),
+    ...(base ?? {
+      temperature: null,
+      maxTokens: null,
+      timeoutMs: null,
+      videoMaxSeconds: null,
+      videoBackend: null,
+      comfyWorkflowId: null,
+      comfySshHost: null,
+    }),
     ...(input ?? {}),
   };
   return {
@@ -209,7 +225,27 @@ function cleanParams(input: Partial<ProviderParams> | undefined, base?: Provider
     maxTokens: cleanNumber(source.maxTokens, '最大输出', 1, 200_000),
     timeoutMs: cleanNumber(source.timeoutMs, '超时', 1_000, 600_000),
     videoMaxSeconds: cleanNumber(source.videoMaxSeconds, '单次最长秒数', 1, 120),
+    videoBackend: cleanVideoBackend(source.videoBackend),
+    comfyWorkflowId: cleanOptionalText(source.comfyWorkflowId, '工作流名称', 80),
+    comfySshHost: cleanOptionalText(source.comfySshHost, 'SSH 地址', 120),
   };
+}
+
+/** 视频后端类型；null 视为 'api'（老配置没这个字段） */
+function cleanVideoBackend(value: unknown): VideoBackend | null {
+  if (value === null || value === undefined || value === '') return null;
+  if (value === 'api' || value === 'comfy') return value;
+  throw new Error('视频后端只能是「线上 API」或「本地 ComfyUI」');
+}
+
+/** 可选文本：空串当 null，长度超限报错 */
+function cleanOptionalText(value: unknown, field: string, max: number): string | null {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value !== 'string') throw new Error(`${field}必须是文本`);
+  const text = value.trim();
+  if (!text) return null;
+  if (text.length > max) throw new Error(`${field}太长了（最多 ${max} 字）`);
+  return text;
 }
 
 function cleanKind(value: unknown): ProviderKind {
@@ -237,7 +273,15 @@ function migrateLegacy(): AppConfig | null {
       name: '默认模型（由旧配置迁移）',
       baseUrl: cleanBaseUrl(raw.baseUrl || 'https://api.deepseek.com/v1'),
       model: (raw.model || 'deepseek-chat').trim(),
-      params: { temperature: 0.2, maxTokens: null, timeoutMs: 180_000, videoMaxSeconds: null },
+      params: {
+        temperature: 0.2,
+        maxTokens: null,
+        timeoutMs: 180_000,
+        videoMaxSeconds: null,
+        videoBackend: null,
+        comfyWorkflowId: null,
+        comfySshHost: null,
+      },
       createdAt: now,
       updatedAt: now,
     };
@@ -372,6 +416,15 @@ function normalize(raw: unknown): AppConfig {
     }
   }
 
+  // 视频服务：老的配置没有这个字段，就用第一个视频服务顶上；
+  // 指向的服务被删了或不是视频服务，就退回第一个。
+  const videoProviders = config.providers.filter((p) => p.kind === 'video');
+  const rawVideoId = (item as { videoProviderId?: unknown }).videoProviderId;
+  config.videoProviderId =
+    typeof rawVideoId === 'string' && videoProviders.some((p) => p.id === rawVideoId)
+      ? rawVideoId
+      : (videoProviders[0]?.id ?? null);
+
   config.providers.sort((a, b) => a.createdAt - b.createdAt);
   return config;
 }
@@ -461,6 +514,9 @@ export function getConfigView(): ConfigView {
   return {
     providers: config.providers.map((provider) => toProviderView(provider, secrets)),
     bindings,
+    videoProviderId: config.videoProviderId,
+    videoProviderName:
+      config.providers.find((item) => item.id === config.videoProviderId)?.name ?? null,
     configPath: configPath(),
     secretsPath: secretsPath(),
     skillsPath: skillsOverrideDir(),
@@ -642,6 +698,26 @@ export function setBinding(input: {
     temperature: cleanNumber(input.temperature, '温度', 0, 2),
   };
 
+  writeConfig(config);
+  return getConfigView();
+}
+
+/**
+ * 选当前生效的视频服务。
+ *
+ * 可以同时存在多个视频服务（本地 ComfyUI、线上 API 各一个），
+ * 这里只记用哪一个；指向的服务被删了，下次读配置时会自动退回第一个。
+ */
+export function setVideoProvider(providerId: string | null): ConfigView {
+  const config = loadConfig();
+
+  if (providerId) {
+    const provider = config.providers.find((item) => item.id === providerId);
+    if (!provider) throw new Error('选择的服务不存在');
+    if (provider.kind !== 'video') throw new Error('这个服务不是视频服务');
+  }
+
+  config.videoProviderId = providerId;
   writeConfig(config);
   return getConfigView();
 }

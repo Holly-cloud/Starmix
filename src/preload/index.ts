@@ -112,6 +112,7 @@ const api: StarmixApi = {
   deleteProvider: (providerId: string) => ipcRenderer.invoke(IPC.configDeleteProvider, providerId),
   testProvider: (providerId: string) => ipcRenderer.invoke(IPC.configTestProvider, providerId),
   setBinding: (input) => ipcRenderer.invoke(IPC.configSetBinding, input),
+  setVideoProvider: (providerId: string | null) => ipcRenderer.invoke(IPC.configSetVideoProvider, providerId),
   listSkills: () => ipcRenderer.invoke(IPC.skillsList),
   readSkill: (id: string) => ipcRenderer.invoke(IPC.skillsRead, id),
   saveSkillFile: (id: string, file: string, text: string) => ipcRenderer.invoke(IPC.skillsSave, id, file, text),

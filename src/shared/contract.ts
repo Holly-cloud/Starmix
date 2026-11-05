@@ -75,6 +75,7 @@ export const IPC = {
   configDeleteProvider: 'config:delete-provider',
   configTestProvider: 'config:test-provider',
   configSetBinding: 'config:set-binding',
+  configSetVideoProvider: 'config:set-video-provider',
   configReveal: 'config:reveal',
   skillsList: 'skills:list',
   skillsRead: 'skills:read',
@@ -778,6 +779,17 @@ export interface UpdateSourceTest {
 
 export type ProviderKind = 'llm' | 'image' | 'video';
 
+/**
+ * 视频服务的后端类型：同样是「生成视频」，走的协议完全不同。
+ *
+ * - `api`   线上视频模型 API（默认）。提交任务 → 轮询 → 下载文件。
+ * - `comfy` 本地 ComfyUI。提交工作流 → WebSocket 监听 → 取产物。
+ *
+ * 加新的线上厂商不用改这里——那是 `api` 的一种参数差异；
+ * 只有协议本身换了（比如要跑本地工作流）才新增一个值。
+ */
+export type VideoBackend = 'api' | 'comfy';
+
 /** 会用到大模型的三个用途。任务名是稳定标识，不进界面。 */
 export type LlmTask = 'asset-extract' | 'shot-split' | 'script-check' | 'script-adapt' | 'asset-prompt';
 
@@ -787,6 +799,15 @@ export interface ProviderParams {
   timeoutMs: number | null;
   /** 视频服务单次最长秒数；null = 按模型档位自动判断 */
   videoMaxSeconds: number | null;
+  /** 视频服务走哪套协议；只有 kind='video' 时有意义，null 按 'api' 处理 */
+  videoBackend: VideoBackend | null;
+  /** ComfyUI 工作流模板 id（kind='video' 且 videoBackend='comfy' 时用） */
+  comfyWorkflowId: string | null;
+  /**
+   * ComfyUI 所在机器的 SSH 目标，形如 `user@host` 或 `user@host:端口`。
+   * 隧道端口固定用本地 18188，避免和 ComfyUI 默认的 8188 撞车。
+   */
+  comfySshHost: string | null;
 }
 
 export interface ProviderView {
@@ -821,6 +842,10 @@ export interface BindingView {
 export interface ConfigView {
   providers: ProviderView[];
   bindings: BindingView[];
+  /** 当前生效的视频服务 id；null = 还没选 */
+  videoProviderId: string | null;
+  /** 当前生效的视频服务名 */
+  videoProviderName: string | null;
   configPath: string;
   secretsPath: string;
   /** 用户覆盖提示词的目录；没有覆盖文件时也显示这个路径 */
@@ -1075,6 +1100,8 @@ export interface StarmixApi {
     model: string | null;
     temperature: number | null;
   }): Promise<ConfigView>;
+  /** 选当前生效的视频服务；null = 取消选择 */
+  setVideoProvider(providerId: string | null): Promise<ConfigView>;
   listSkills(): Promise<SkillSummary[]>;
   readSkill(id: string): Promise<SkillDetail>;
   saveSkillFile(id: string, file: string, text: string): Promise<SkillSaveResult>;

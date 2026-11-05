@@ -1,7 +1,44 @@
 # Starmix 接入 ComfyUI —— 接入规格与实测报告
 
 > 状态：**通道已打通，端到端验证通过**（2026-11-05）
-> 采集到的 ComfyUI 实况、6 份真实工作流、UI→API 转换器实现，均在本文件与 `src/shared/comfyui-workflow.ts`。
+> ComfyUI 是「视频」这一类 provider 下的**一种后端**，与线上视频 API 平级。
+> 采集到的 ComfyUI 实况、真实工作流、UI→API 转换器实现，均在本文件与 `src/shared/comfyui-workflow.ts`。
+
+---
+
+## 〇、视频后端的分层（先看这个）
+
+「视频」是用途，「后端」是协议，两者分开：
+
+```
+ProviderKind = 'llm' | 'image' | 'video'      用途：这个服务干什么用
+ProviderParams.videoBackend                     协议：怎么调用
+    ├─ 'api'    线上视频模型 API（默认）——提交任务 → 轮询 → 下载
+    ├─ 'comfy'  本地 ComfyUI —— SSH 隧道 → 提交工作流 → WS 监听 → 取产物
+    └─ 将来还能加别的协议，只改这一处
+```
+
+对应到代码：
+
+| 文件 | 职责 |
+|---|---|
+| `src/main/videobackends.ts` | 后端接口定义（`VideoBackend`） |
+| `src/main/videobackends-api.ts` | 线上 API 实现（原有 grsai 协议，行为不变） |
+| `src/main/videobackends-comfy.ts` | 本地 ComfyUI 实现 |
+| `src/main/videobackend-registry.ts` | 按 `videoBackend` 找实现；**加新协议只改这里** |
+| `src/main/comfy-tunnel.ts` | SSH 隧道生命周期 |
+| `src/main/videogen.ts` | 只认后端接口，不关心底下是轮询还是 WebSocket |
+
+**加一个线上视频厂商**：多数也是「提交 → 轮询 → 下载」，差别在提交体字段和结果字段名，那些差异集中在 `videobackends-api.ts` 里，不外泄。
+
+**换一种新协议**（比如本地模型）：新写一个实现文件，在 registry 里登记一次，其余代码不用动。
+
+### 可以同时存在多个视频服务
+
+原来 `videogen.ts` 是 `find(kind === 'video')` 取第一个，只能有一个。现在配置里有 `videoProviderId`，用户在「设置 → 模型服务」里选当前用哪个。
+
+- 老配置没有这个字段 → 自动用第一个视频服务顶���，升级不丢配置
+- 指向的服务被删了 → 下次读配置时自动退回第一个
 
 ---
 
@@ -84,19 +121,26 @@ curl --noproxy '*' http://127.0.0.1:18188/system_stats
    收到 executing 事件，data.node 为 null 表示整图跑完
    （不要等 status 事件，那是队列状态不是执行状态）
 
-3. GET /history/{prompt_id}
-   → outputs 里按类型取产物：images[] / gifs[] / videos[] / audio[]
+3. 轮询 GET /history?max_items=50
+   等自己的 prompt_id 出现在返回里，取它的 outputs
+   ⚠️ WS 报完成时 history 里还没这条记录，实测要再等几十秒，必须轮询
 
 4. GET /view?filename=..&subfolder=..&type=..
    → 产物文件
 ```
 
-**关键坑（务必遵守）**
+**关键坑（都是实测踩出来的，务必遵守）**
 
 1. `client_id` 在 `/prompt` 与 `/ws` 两处**必须是同一个 uuid**，否则收不到自己的进度事件。
 2. 完成判定是 `type === "executing" && data.node === null`。
 3. `MarkdownNote` 这类纯注释节点不在 `object_info` 里，提交前要剔除，否则报 `unknown node type`。
 4. 提交响应里的 `node_errors` 必须检查——它是空对象才算提交成功。
+5. **`/history/{prompt_id}` 单条查询在 0.43 上返回空响应**（长度 0），只能用 `/history` 全量查询再自己按 pid 挑。
+6. **WS 报完成 ≠ history 里已有记录**。实测两者差几十秒，查一次就放弃必然拿空，必须轮询等待。
+7. **视频产物在 `images` 数组里**，不是 `videos`——ComfyUI 的 `SaveVideo` 节点也往 `images` 放。
+   判别要看 `metadata.kind === "video"`，只看数组名或文件名后缀都会漏。
+   顺带：`metadata` 里还有 `width` / `height` / `duration` / `fps`，可以直接填进 `outputs` 表。
+8. `type` 传 `output`；视频在 `video/` 子目录下，`subfolder` 要一起传。
 
 ### 3.3 实测耗时参考（RTX 4070 12GB）
 
@@ -105,7 +149,8 @@ curl --noproxy '*' http://127.0.0.1:18188/system_stats
 | CLIP/文本编码 | 约 93s（首轮，含模型加载） |
 | 采样（KSampler） | 约 183s |
 | VAE 解码 + 存盘 | 约 10s |
-| **总计** | **约 290s** |
+| **渲染总计** | **约 290s** |
+| WS 完成 → history 出现记录 | 再等几十秒 |
 
 首轮最慢，因为 GGUF 模型要从磁盘加载。Starmix 的任务队列要按分钟级超时来设，不能按秒。
 
@@ -297,15 +342,43 @@ GGUF 模型（在子图里用的，不在 object_info 的枚举里，需从工�
 
 ---
 
-## 七、落地清单（下一步）
+## 七、落地状态
 
-- [ ] `src/main/comfy.ts`：ComfyUI 客户端（连接、探活、上传、提交、监听、取回）
-- [ ] `src/main/comfytunnel.ts`：SSH 隧道生命周期管理
-- [ ] `src/shared/contract.ts`：加 `comfy` provider kind 与相关 IPC
-- [ ] 工作台：ComfyUI 工作流模板管理（导入 UI 格式 → 存 API 格式 + 槽位映射）
-- [ ] 设置页：ComfyUI provider 配置页（地址、SSH 主机、连接测试）
-- [ ] `scripts/qa.ts` 增加 comfy 自检：用假 ComfyUI 服务跑通提交→产物全链路
+### 已完成（2026-11-05）
+
+- [x] `src/main/videobackends.ts`：后端接口 `VideoBackend`
+- [x] `src/main/videobackends-api.ts`：线上 API 实现（**原 grsai 行为不变**，只是换了壳）
+- [x] `src/main/videobackends-comfy.ts`：ComfyUI 实现（提交 → WS → 等 history → 取产物）
+- [x] `src/main/videobackend-registry.ts`：注册表，**加新协议只改这里**
+- [x] `src/main/comfy-tunnel.ts`：SSH 隧道（错误提示会翻译 ssh 的 stderr，不再只报退出码 255）
+- [x] `src/shared/contract.ts`：`VideoBackend` 类型、`ProviderParams` 三个新字段、`videoProviderId`、IPC
+- [x] `src/main/config.ts`：参数校验与迁移（老配置自动用第一个视频服务顶���）
+- [x] `src/main/videogen.ts`：改成只认后端接口
+- [x] 设置页：视频服务可选（原来只能有一个）、ProviderDialog 加「生成方式」选择与 ComfyUI 专属字段
+- [x] `scripts/smoke-comfy.mjs`：冒烟脚本
+- [x] **端到端验证通过**：MiniMax H3 视频工作流，产物 567475 字节 mp4，耗时 618 秒
+
+### 待做
+
+- [ ] 工作台：工作流模板管理界面（导入 UI 格式 → 存 API 格式 + 槽位映射）
+- [ ] `scripts/qa.ts` 增加 comfy 自检：用假 ComfyUI 服务跑通提交→产物全链路（不依赖真机）
 - [ ] 提示词内容过滤（针对导入的外来工作流）
+- [ ] 应用退出时关掉隧道（`comfy-tunnel.ts` 的 `stopTunnel()` 还没接到退出流程）
+
+### 工作流文件放哪
+
+```
+%APPDATA%/starmix/comfy-workflows/<id>.json     ← API 格式，Starmix 直接提交
+```
+
+UI 格式只在导入时转换一次，转换完就存 API 格式。
+
+现在已有两份（从宿主转过来的）：
+
+| id | 类型 | 节点数 |
+|---|---|---|
+| `image_firered_image_edit1_1` | 图像编辑（FireRed） | 25 |
+| `video_minimax_h3_t2v` | 文生音视频（MiniMax H3） | 23 |
 
 ---
 
