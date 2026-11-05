@@ -25,7 +25,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeLatestYml } from '../src/shared/latest-yml.mjs';
@@ -107,13 +107,44 @@ try {
 }
 
 if (!KEEP) {
+  // 删除临时目录要小心：Windows 上 rmSync(recursive) 碰到被占用的文件会
+  // 「删一半」——能删的先删掉，剩下的留在原地。那样留下的目录看着像完整的
+  // win-unpacked，实际是碎的（icudtl.dat、locales/ 全没了，exe 起不来），
+  // 下次有人拿它做冒烟测试会得出「打包坏了」的错误结论。
+  //
+  // 所以顺序是：先删最外层的 exe/blockmap（它们一定没被占用），
+  // 再删 win-unpacked；删不掉就整个改名成 .stale- 后缀隔离掉，
+  // 让人一眼看出这是残骸而不是可用的构建目录。npm run clean 会收掉它们。
   try {
-    rmSync(stage, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+    for (const name of readdirSync(stage)) {
+      if (name.endsWith('.exe') || name.endsWith('.exe.blockmap')) {
+        rmSync(path.join(stage, name), { force: true });
+      }
+    }
+  } catch {
+    // 拷出来的 exe 被占用就跳过，后面整目录处理
+  }
+
+  try {
+    rmSync(stage, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
     console.log('临时构建目录已删除。');
   } catch (error) {
-    // 删不掉不算打包失败：安装包已经拷进 release/ 了。
-    // 常见原因是 win-unpacked 里的 app.asar 被索引/安全扫描进程占着。
-    console.log(`临时构建目录没删干净（${error.code || 'unknown'}），npm run clean 会收掉剩下的。`);
+    // 删不干净不算打包失败：安装包已经拷进 release/ 了。
+    // 但必须把它隔离掉，不能留一个「看着完整、实际残缺」的目录。
+    const stale = `${stage}.stale`;
+    try {
+      rmSync(stale, { recursive: true, force: true });
+    } catch {
+      // 上一次的残骸也删不掉，无所谓
+    }
+    try {
+      renameSync(stage, stale);
+      console.log(`临时构建目录没删干净（${error.code || 'unknown'}），已改名隔离：`);
+      console.log(`  ${path.relative(ROOT, stale)}`);
+      console.log('它是删除失败的残骸，不能用来测试。npm run clean 会收掉。');
+    } catch {
+      console.log(`临时构建目录没删干净（${error.code || 'unknown'}），npm run clean 会收掉剩下的。`);
+    }
   }
 } else {
   console.log(`临时构建目录保留：${path.relative(ROOT, stage)}`);

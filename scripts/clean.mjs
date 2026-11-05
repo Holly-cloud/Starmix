@@ -11,10 +11,11 @@
  *   release/win-unpacked   老布局留下的中间产物（新流程只把安装包放进 release/）
  *   preview-*.png          根目录的界面自检截图
  *   .tmp/                  临时构建与截图
+ *   *.stale                打包时删不掉的构建残骸（已隔离，等回收）
  *
  * 用法：
  *   npm run clean -- --dry-run    只列出来，不删
- *   npm run clean                 删上面四类
+ *   npm run clean                 删上面五类
  */
 
 import { existsSync, lstatSync, readdirSync, rmSync, rmdirSync, statSync } from 'node:fs';
@@ -61,6 +62,14 @@ function collect() {
 
   const tmp = path.join(ROOT, '.tmp');
   if (existsSync(tmp)) targets.push({ label: '.tmp/', full: tmp });
+
+  // pack.mjs 删不掉的构建目录会被改名成 *.stale 隔离起来。
+  // 它们是删除失败的残骸（缺 icudtl.dat、locales/ 等），绝不能拿去当构建目录用。
+  for (const name of readdirSync(ROOT)) {
+    if (!name.endsWith('.stale')) continue;
+    const full = path.join(ROOT, name);
+    if (statSync(full).isDirectory()) targets.push({ label: `${name}/`, full });
+  }
 
   // 新布局不会在这里产出 win-unpacked（它在 .tmp 里），留下的都是旧版残留，一律清掉
   const unpacked = path.join(ROOT, 'release', 'win-unpacked');

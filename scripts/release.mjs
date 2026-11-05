@@ -16,7 +16,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkVersion, explain } from './check-version.mjs';
@@ -110,12 +110,26 @@ run('node', ['scripts/pack.mjs']);
 const written = await writeLatestYml(releaseDir, version);
 console.log(`\nlatest.yml 已就绪（${written.version} · ${written.file}）`);
 
+// 6. 验包：安装包必须真的能跑起来。
+//
+// electron-builder 退出码为 0 不代表包能用——它只保证「文件凑齐了」。
+// 曾经踩过：打包脚本收尾删临时目录时删了一半，win-unpacked 里剩的是个残骸
+// （icudtl.dat、locales/、ffmpeg.dll 全没了），看着像完整目录，exe 却起不来。
+//
+// 所以这里把安装包解开，逐项检查运行时文件在不在，再真的把 exe 跑一遍自检。
+// 少任何一项都不发版——发出去的包用户装上打不开，比晚发半小时糟得多。
+console.log('\n— 验包 —');
+const verify = await verifyInstaller(releaseDir);
+console.log(`  包内 ${verify.files} 个文件，运行时文件齐全，${verify.skills} 套技能已打进`);
+console.log(`  启动自检：${verify.qa}（${verify.frames} 张帧截图）`);
+console.log('  安装包可运行');
+
 if (DRY) {
   console.log('\n（--dry：跳过打 tag 与推送）');
   process.exit(0);
 }
 
-// 6. 打 tag
+// 7. 打 tag
 console.log('\n— 打 tag —');
 run('git', ['tag', '-a', tag, '-m', `织星 Starmix ${version}`]);
 if (PUSH) {
@@ -124,7 +138,7 @@ if (PUSH) {
   console.log(`tag ${tag} 已打在本地。要推送：git push origin ${tag}`);
 }
 
-// 7. 告诉人该传什么
+// 8. 告诉人该传什么
 if (!existsSync(releaseDir)) {
   console.error('release/ 目录不存在，打包可能失败了');
   process.exit(1);
@@ -154,3 +168,111 @@ console.log(`
 缺任何一个，用户那边要么检查不到新版本，要么下载下来装不上。
 上传完成后，应用里点「检查更新」就能看到 ${version}。
 `);
+
+/**
+ * 验包：把安装包解开，检查运行时文件在不在，再真的把 exe 跑一遍自检。
+ *
+ * 为什么非做不可：electron-builder 退出码为 0 只说明「文件凑齐了」，
+ * 不说明「装上能跑」。曾踩过：打包脚本收尾删临时目录时删了一半，
+ * win-unpacked 里剩的是个残骸（icudtl.dat、locales/、ffmpeg.dll 全没了），
+ * 看着像完整目录，exe 却报 ICU 错误起不来。
+ *
+ * 少任何一项都直接抛错退出——发出去的包用户装上打不开，比晚发半小时糟得多。
+ */
+async function verifyInstaller(dir) {
+  const sevenZip = path.join(ROOT, 'node_modules', '7zip-bin', 'win', 'x64', '7za.exe');
+  if (!existsSync(sevenZip)) {
+    throw new Error(`找不到 7za.exe（${sevenZip}），无法验包`);
+  }
+
+  const installer = readdirSync(dir).find((name) => /\.exe$/.test(name));
+  if (!installer) {
+    throw new Error('release/ 里没有安装包，无法验包');
+  }
+
+  const stage = path.join(ROOT, '.tmp', `verify-${Date.now()}`);
+  mkdirSync(stage, { recursive: true });
+  try {
+    // 解开 NSIS 包：$PLUGINSDIR 之外的文件就是安装后的程序目录
+    execFileSync(sevenZip, ['x', path.join(dir, installer), `-o${stage}`, '-y'], {
+      cwd: ROOT,
+      stdio: 'pipe',
+    });
+
+    // 运行时必需文件：少任何一个 exe 都起不来
+    const required = [
+      'icudtl.dat',
+      'resources.pak',
+      'ffmpeg.dll',
+      'v8_context_snapshot.bin',
+      'snapshot_blob.bin',
+      'locales/zh-CN.pak',
+      'resources/app.asar',
+      'resources/db/migrations/0001_init.sql',
+    ];
+    const missing = required.filter((name) => !existsSync(path.join(stage, name)));
+    if (missing.length) {
+      throw new Error(`安装包缺少运行时文件：${missing.join('、')}`);
+    }
+
+    // 技能目录必须进包：它是运行时要读的资源，漏了工作台就是空的
+    const skillsDir = path.join(stage, 'resources', 'skills');
+    const skills = existsSync(skillsDir) ? readdirSync(skillsDir) : [];
+    if (!skills.length) {
+      throw new Error('安装包里没有 skills 目录：技能没被打进去，工作台会是空的');
+    }
+
+    // 真的跑一遍：起自检流程，它有明确的退出点。
+    // 必须给独立的配置目录与数据库：打包版默认读 %APPDATA% 里的真实数据，
+    // 那里可能没有集，四枚模块入口会处于禁用态，自检第一条断言就挂——
+    // 看起来像「包坏了」，其实是环境不对。
+    const appExe = readdirSync(stage).find((name) => name.endsWith('.exe'));
+    const shotDir = path.join(stage, 'frames');
+    mkdirSync(shotDir, { recursive: true });
+    const cfgDir = path.join(stage, 'cfg');
+    mkdirSync(cfgDir, { recursive: true });
+    writeFileSync(
+      path.join(cfgDir, 'config.json'),
+      JSON.stringify({ version: 2, providers: [], bindings: {}, general: {} }),
+      'utf8',
+    );
+
+    const env = {
+      ...process.env,
+      STARMIX_QA: 'rail-anim',
+      STARMIX_SHOT: path.join(shotDir, 'probe.png'),
+      STARMIX_CONFIG_DIR: cfgDir,
+      STARMIX_DB: path.join(ROOT, 'data', 'starmix.db'),
+    };
+    delete env.ELECTRON_RUN_AS_NODE;
+
+    const out = execFileSync(path.join(stage, appExe), [], {
+      cwd: stage,
+      env,
+      stdio: 'pipe',
+      encoding: 'utf8',
+      timeout: 120_000,
+    });
+
+    // 自检必须给出明确的通过结论：只跑了一半（结构对了、动效没跑）不算过
+    if (!out.includes('通过：无半截字，无跳帧')) {
+      throw new Error(`打包版自检没有跑完，输出：\n${out.trim().split('\n').slice(-6).join('\n')}`);
+    }
+    const frames = readdirSync(shotDir).filter((name) => name.endsWith('.png'));
+    if (frames.length < 5) {
+      throw new Error(`打包版自检只产出 ${frames.length} 张截图（应为 5 张），流程可能中断了`);
+    }
+
+    const count = Number(
+      (execFileSync(sevenZip, ['l', path.join(dir, installer)], { cwd: ROOT, encoding: 'utf8' })
+        .match(/^[\s\S]*?Files:\s+(\d+)/) ?? [])[1] ?? 0,
+    );
+    return { files: count, qa: '通过', skills: skills.length, frames: frames.length };
+  } finally {
+    try {
+      rmSync(stage, { recursive: true, force: true, maxRetries: 8, retryDelay: 800 });
+    } catch {
+      // 删不掉就留给 npm run clean
+    }
+  }
+}
