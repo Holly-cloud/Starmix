@@ -243,13 +243,14 @@ export function ProviderDialog({
               )}
             </>
           )}
-          {kind === 'video' && videoBackend === 'api' && (
+          {kind === 'video' && (
             <label className="formrow">
               <span>单次最长秒数</span>
               <input
                 value={videoMaxSeconds}
                 onChange={(event) => setVideoMaxSeconds(event.target.value)}
-                placeholder="按模型自动判断"
+                // 线上按模型档位自动判断；本地 ComfyUI 没档位可依，留空按 30 秒
+                placeholder={comfy ? '按工作流能跑的长度填，留空 30' : '按模型自动判断'}
                 inputMode="numeric"
               />
             </label>

@@ -36,6 +36,23 @@ export function capsOf(model, override) {
 }
 
 /**
+ * 本地 ComfyUI 的时长上限。
+ *
+ * 它跑的是工作流，没有「模型档位」这回事——拿线上模型的表去套，
+ * 结果就是被 DEFAULT_CAPS 的 10 秒挡住（MiniMax 能出 15 秒的段也报错）。
+ * 所以这里只认用户在服务设置里填的秒数；没填给一个宽松的默认值，
+ * 让工作流自己去撞限制，而不是让代码替它猜。
+ */
+export function comfyCapsOf(override) {
+  const limit = Number(override);
+  return {
+    maxSeconds: Number.isFinite(limit) && limit > 0 ? Math.round(limit) : 30,
+    resolution: '720p',
+    ratioMode: 'ratio',
+  };
+}
+
+/**
  * 画幅：minimax 只有横竖两种，1:1 只能按横屏出，得让界面说清楚。
  * @returns {{ value: string, note: string | null }}
  */

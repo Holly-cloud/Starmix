@@ -19,7 +19,7 @@ import type {
   CanvasSegmentView,
   CanvasVideoService,
 } from '../shared/contract';
-import { capsOf, buildSegmentPrompt, ratioOf } from '../shared/video.mjs';
+import { capsOf, comfyCapsOf, buildSegmentPrompt, ratioOf } from '../shared/video.mjs';
 import { mediaRoot, toMediaUrl } from './assets';
 import { loadConfig } from './config';
 import type { Provider } from './config';
@@ -59,7 +59,11 @@ function resolveVideoTarget(aspectRatio: string): VideoTarget {
     throw new Error(`「${provider.name}」还没有填 API Key，去「设置 → 模型服务」补上`);
   }
 
-  const caps = capsOf(provider.model, provider.params.videoMaxSeconds);
+  // 本地 ComfyUI 没有「模型档位」这回事，时长上限只看服务设置
+  const caps =
+    backendId === 'comfy'
+      ? comfyCapsOf(provider.params.videoMaxSeconds)
+      : capsOf(provider.model, provider.params.videoMaxSeconds);
   const ratio = ratioOf(aspectRatio, caps.ratioMode);
   return {
     context: {
@@ -136,7 +140,8 @@ function blockedReason(
       : '镜头总时长不等于段长，先在「镜」里改好';
   }
   if (segment.duration_target > service.maxSeconds) {
-    return `「${service.model}」单次最长 ${service.maxSeconds} 秒，这一段 ${segment.duration_target} 秒`;
+    // 报服务名而不是模型名：ComfyUI 的 model 字段只是个占位，读出来没法看
+    return `「${service.providerName}」单次最长 ${service.maxSeconds} 秒，这一段 ${segment.duration_target} 秒`;
   }
   return null;
 }

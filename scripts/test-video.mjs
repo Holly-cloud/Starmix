@@ -1,7 +1,7 @@
 // 「画」的纯文本逻辑测试：模型档位、画幅映射、整段提示词。
 // 用法：node scripts/test-video.mjs
 
-import { capsOf, ratioOf, buildSegmentPrompt, trimPrompt, PROMPT_LIMIT } from '../src/shared/video.mjs';
+import { capsOf, comfyCapsOf, ratioOf, buildSegmentPrompt, trimPrompt, PROMPT_LIMIT } from '../src/shared/video.mjs';
 
 let pass = 0;
 const failures = [];
@@ -69,6 +69,14 @@ check('服务设置里的秒数可以覆盖模型档位', () => {
   eq(capsOf('minimax-h3', 20).maxSeconds, 20, '覆盖值');
   eq(capsOf('minimax-h3', null).maxSeconds, 15, '空值不覆盖');
   eq(capsOf('minimax-h3', 0).maxSeconds, 15, '0 不算覆盖');
+});
+check('本地 ComfyUI 不套用线上模型档位', () => {
+  // 它的 model 字段是占位名（comfyui），拿去找档位只会命中「不认识」的 10 秒
+  eq(capsOf('comfyui').maxSeconds, 10, '按模型名照旧是保守值');
+  eq(comfyCapsOf(null).maxSeconds, 30, 'ComfyUI 留空按 30 秒');
+  eq(comfyCapsOf(15).maxSeconds, 15, '填了就按填的来');
+  eq(comfyCapsOf(0).maxSeconds, 30, '0 不算填了');
+  eq(comfyCapsOf(null).ratioMode, 'ratio', '画幅用比例串');
 });
 
 console.log('\n[2] 画幅');
