@@ -166,21 +166,36 @@ button {
 }
 
 .rail--closed .brand__mark {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
 }
 
 /*
- * 箭头：展开在品牌行右端，收起紧跟星标。
+ * 箭头：展开在品牌行右端，收起后挨着星标。
  * left 是百分比/像素混合，可插值，箭头是「滑」过去的，不会瞬移。
+ *
+ * 收起态没有文字托底，光一个浅灰箭头看着像装饰，所以给淡底 + 缩小一圈，
+ * 明确「这是一个按钮」。宽度收窄到 22px 是为了给星标留出 2px 间隙——
+ * 栏宽只有 60px，22 + 2 + 22 正好放下。
  */
 .rail--closed .rail__toggle {
-  left: 22px;
+  left: 26px;
   top: 50%;
   transform: translateY(-50%);
+  width: 20px;
+  height: 20px;
+  border: 1px solid rgba(120, 96, 64, 0.17);
+  background: rgba(120, 96, 64, 0.09);
+}
+
+.rail--closed .rail__toggle:hover {
+  border-color: rgba(120, 96, 64, 0.28);
+  background: #ece5d9;
 }
 
 .rail--closed .rail__toggle svg {
+  width: 12px;
+  height: 12px;
   transform: rotate(180deg);
 }
 
@@ -3598,31 +3613,56 @@ button {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   /* 展开时贴在品牌行右端（原来靠 margin-left: auto 顶过去，那个不可过渡） */
-  left: calc(100% - 24px);
+  left: calc(100% - 26px);
   top: 50%;
   transform: translateY(-50%);
   border: 0;
-  border-radius: 6px;
+  border-radius: 7px;
   background: transparent;
-  color: var(--ink-3);
+  color: var(--ink-2);
   cursor: pointer;
   transition:
     left var(--rail-dur) var(--rail-ease) var(--rail-out-delay),
     top var(--rail-dur) var(--rail-ease) var(--rail-out-delay),
-    transform var(--rail-dur) var(--rail-ease) var(--rail-out-delay);
+    transform var(--rail-dur) var(--rail-ease) var(--rail-out-delay),
+    width var(--rail-dur) var(--rail-ease) var(--rail-out-delay),
+    height var(--rail-dur) var(--rail-ease) var(--rail-out-delay),
+    background 120ms var(--rail-ease),
+    color 120ms var(--rail-ease);
+}
+
+/*
+ * 视觉只有 20px，但点起来不该这么小。用一层透明的伪元素把热区撑到 28px，
+ * 星标不响应点击，压过去也无妨。
+ */
+.rail__toggle::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: inherit;
 }
 
 .rail__toggle:hover {
   background: #ece5d9;
-  color: var(--ink-2);
+  color: var(--ink);
+}
+
+.rail__toggle:active {
+  background: #e2d8c7;
+}
+
+/* 键盘走到这里要看得见焦点：这个按钮没有文字，只靠颜色变化不够 */
+.rail__toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .rail__toggle svg {
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
 }
 
 /* 缩略图可点：手型光标 + 悬停轻微提亮，提示这里能点开 */

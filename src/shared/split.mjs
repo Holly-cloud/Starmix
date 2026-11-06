@@ -48,6 +48,16 @@ const NON_SPEAKER = new Set([
 
 export const TARGETS = [15, 20, 30];
 
+/**
+ * 单镜「机位 / 运动」的字数上限。
+ *
+ * 拆镜（split）与保存（shots）必须用同一个值。原来两处各写一个数（120 / 60），
+ * 拆的时候收下、保存的时候拦下，用户只会看到一句「机位 / 运动太长了」。
+ * 160 是给 H3 留的：它要求把运镜写成「运动类型 + 幅度 + 速度」的整句英文，
+ * 一句常在 80–110 字符，60 根本装不下。
+ */
+export const CAMERA_MAX = 160;
+
 export function expectedShots(target) {
   if (target === 15) return 5;
   if (target === 20) return 7;

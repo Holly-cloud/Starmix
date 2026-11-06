@@ -553,7 +553,30 @@ export async function runRailAnimQa(window: BrowserWindow): Promise<void> {
     throw new Error(`有集时这些入口不该是禁用态：${moduleDisabled.join(',')}`);
   }
 
-  const collapse = await trace('.navitem[data-page="tasks"]', 600);
+  // 换页不该动侧栏（用户 2026-11-06 明确要求：只有点按钮才收起）
+  const railWidth = async (): Promise<number> =>
+    Number(
+      await window.webContents.executeJavaScript(
+        `Math.round(document.querySelector('.rail').getBoundingClientRect().width)`,
+      ),
+    );
+  const widthBefore = await railWidth();
+  await window.webContents.executeJavaScript(
+    `document.querySelector('.navitem[data-page="tasks"]')?.click()`,
+  );
+  await delay(500);
+  const widthAfter = await railWidth();
+  await window.webContents.executeJavaScript(
+    `document.querySelector('.navitem[data-page="home"]')?.click()`,
+  );
+  await delay(500);
+  if (widthBefore !== widthAfter) {
+    throw new Error(`换页把侧栏收起来了：${widthBefore}px → ${widthAfter}px，应当保持不变`);
+  }
+  console.log(`[qa] 换页不收起：宽度保持 ${widthAfter}px`);
+
+  // 侧栏开合只由这个按钮控制（换页不再自动收起），所以直接点它
+  const collapse = await trace('.rail__toggle', 600);
   if (!Array.isArray(collapse)) {
     console.log('[qa] 收起追踪失败', JSON.stringify(collapse));
     throw new Error('侧栏追踪脚本执行失败');
@@ -561,7 +584,7 @@ export async function runRailAnimQa(window: BrowserWindow): Promise<void> {
   const collapseStat = analyse(collapse, '收起');
   await shoot('rail-3-closed.png');
 
-  const expand = await trace('.navitem[data-page="home"]', 600);
+  const expand = await trace('.rail__toggle', 600);
   if (!Array.isArray(expand)) {
     console.log('[qa] 展开追踪失败', JSON.stringify(expand));
     throw new Error('侧栏追踪脚本执行失败');
@@ -570,11 +593,11 @@ export async function runRailAnimQa(window: BrowserWindow): Promise<void> {
   await shoot('rail-4-home.png');
 
   // 中间帧单独再走一遍：追踪期间没法截图
-  await window.webContents.executeJavaScript(`document.querySelector('.navitem[data-page="tasks"]')?.click()`);
+  await window.webContents.executeJavaScript(`document.querySelector('.rail__toggle')?.click()`);
   await delay(90);
   await shoot('rail-2-mid.png');
   await delay(400);
-  await window.webContents.executeJavaScript(`document.querySelector('.navitem[data-page="home"]')?.click()`);
+  await window.webContents.executeJavaScript(`document.querySelector('.rail__toggle')?.click()`);
   await delay(90);
   await shoot('rail-5-expand-mid.png');
   await delay(400);
@@ -2825,11 +2848,15 @@ export async function runH3SkillQa(window: BrowserWindow): Promise<void> {
     // 原本有没有显式选过技能：没有的话，自检结束后要把这条也擦掉，
     // 不然用户配置里会多出一条「shot-split: shot-split」的测试痕迹
     const hadExplicit = 'shot-split' in loadConfig().skills.active;
-    const plain = previewSegmentPrompt(row.id);
-    check(plain.includes('【镜头序列】'), '默认技能拼的是中文镜头序列');
 
-    activateSkill('shot-split', 'shot-split-h3');
+    // 不能假设当前是哪套技能（用户可能正用着 H3 版），先显式切到中文版做对照。
+    // 从这一步起就进 try：中途任何一步抛错都要把用户的技能切回去。
     try {
+      activateSkill('shot-split', 'shot-split');
+      const plain = previewSegmentPrompt(row.id);
+      check(plain.includes('【镜头序列】'), '中文版技能拼的是中文镜头序列');
+
+      activateSkill('shot-split', 'shot-split-h3');
       const text = previewSegmentPrompt(row.id);
       check(text.includes('integrated_multimodal_description:'), '切过去后拼出 H3 的主体字段');
       check(text.includes('overall_soundscape:'), '带上了整段音景');

@@ -27,7 +27,7 @@ import { getDatabase } from './db';
 import { mediaRoot } from './assets';
 import { effectiveScriptHash } from './screenplay';
 import { isDefaultModes, isDialogueMode, isPerformanceMode, modeSummary } from '../shared/modes.mjs';
-import { MAX_CAST_PER_SHOT, MAX_MISSING_PER_SEGMENT } from '../shared/split.mjs';
+import { CAMERA_MAX, MAX_CAST_PER_SHOT, MAX_MISSING_PER_SEGMENT } from '../shared/split.mjs';
 import { hashFields, segmentHash } from '../../db/lib/hash.mjs';
 
 const TARGETS = [15, 20, 30];
@@ -350,7 +350,8 @@ function normalizeShots(list: unknown): NormalizedShot[] {
       seq: index + 1,
       durationMs,
       shotSize: textOrNull(shot.shotSize, 30, '景别'),
-      camera: textOrNull(shot.camera, 60, '机位 / 运动'),
+      // 和拆镜那边共用同一个上限：以前两处各写一个数，拆的时候收下、存的时候拦下
+      camera: textOrNull(shot.camera, CAMERA_MAX, '机位 / 运动'),
       action: String(shot.action ?? '').trim(),
       dialogue: textOrNull(shot.dialogue, 500, '对白'),
       sfx: textOrNull(shot.sfx, 300, '音效'),

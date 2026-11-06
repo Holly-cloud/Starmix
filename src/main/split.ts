@@ -10,6 +10,7 @@
 import type { SplitPlan, SplitSegmentDraft, SplitSegmentInput, SplitShotDraft } from '../shared/contract';
 import { isDialogueMode, isPerformanceMode, pickModeSections } from '../shared/modes.mjs';
 import {
+  CAMERA_MAX,
   composeSplitSystem,
   expectedShots,
   fitDurations,
@@ -295,7 +296,7 @@ function normalizeSegment(
     return {
       durationMs: ms ?? 3000,
       shotSize: clip(item.shotSize ?? item.size ?? item.shot_size, 30),
-      camera: clip(item.camera ?? item.cameraMove, 120),
+      camera: clip(item.camera ?? item.cameraMove, CAMERA_MAX),
       action: clip(item.action ?? item.description, 600) ?? '',
       dialogue: clip(item.dialogue, 500),
       sfx: clip(item.sfx ?? item.sound, 300),

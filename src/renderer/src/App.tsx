@@ -138,10 +138,9 @@ export default function App(): JSX.Element {
     setRoute(next);
   };
 
-  // 换页时按目标页决定侧栏开合：只认 route 变化，手动展开后切集不会被打回收起
-  useEffect(() => {
-    setRailOpen(route === 'home');
-  }, [route]);
+  // 侧栏开合只由用户点收起按钮决定（2026-11-06 用户要求）。
+  // 这里原来挂着一个「换页时按目标页决定开合」的 effect——回首页展开、进其他页收起，
+  // 结果是每换一页侧栏自己动一次，想留着展开还得再点开。已经删掉。
 
   // 任务页点「去画页」：不只切集，还要落在那一档、选中那一段
   const openCanvasAt = (episodeId: string, segmentId: string, durationTarget: number | null): void => {

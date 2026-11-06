@@ -87,6 +87,8 @@ The camera pans right with large amplitude at fast speed, revealing the open doo
 The camera holds a static shot as the runner exits the frame.
 ```
 
+长度 60–110 个字符（一句就够，别连着写两个动作）。超过 160 会被截断，句子会断在半截。
+
 中文的「缓推」「横移」「跟拍」「过肩」这类词一个都不许出现，程序会拦。
 
 ## 切镜：每个新镜都要带来新信息

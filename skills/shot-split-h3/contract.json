@@ -17,7 +17,7 @@
         "properties": {
           "durationMs": { "type": "number", "minimum": 1000 },
           "shotSize": { "type": "string" },
-          "camera": { "type": "string", "maxLength": 120 },
+          "camera": { "type": "string", "maxLength": 160 },
           "action": { "type": "string", "maxLength": 600 },
           "dialogue": { "type": ["string", "null"] },
           "sfx": { "type": ["string", "null"] },
