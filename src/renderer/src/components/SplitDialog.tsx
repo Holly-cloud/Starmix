@@ -73,6 +73,8 @@ export function SplitDialog({
   const [phase, setPhase] = useState<Phase>(reviewJobId ? 'review' : 'plan');
   const [target, setTarget] = useState(TARGETS.includes(defaultDuration) ? defaultDuration : 30);
   const [count, setCount] = useState<number | null>(null);
+  /** 写入方式：另存一套（默认，旧的不动）还是覆盖当前那套 */
+  const [writeMode, setWriteMode] = useState<'new' | 'replace'>('new');
   const [performance, setPerformance] = useState<PerformanceMode>('normal');
   const [dialogue, setDialogue] = useState<DialogueMode>('locked');
   const [combat, setCombat] = useState(false);
@@ -256,9 +258,12 @@ export function SplitDialog({
     setBusy(true);
     setError(null);
     try {
+      const useReplace = writeMode === 'replace' && Boolean(plan?.activeSetId);
       const result = await window.starmix.applySplit({
         episodeId,
         durationTarget: jobDetail?.durationTarget ?? plan?.durationTarget ?? target,
+        mode: useReplace ? 'replace' : 'new',
+        setId: useReplace ? (plan?.activeSetId ?? null) : null,
         items: writable.map((row) => {
           const draft = row.draft as SplitSegmentDraft;
           return {
@@ -291,13 +296,17 @@ export function SplitDialog({
     }
   };
 
-  const overwrite = plan
-    ? plan.existingSegments > 0
-      ? `这一档已有 ${plan.existingSegments} 段${
-          plan.existingVideos > 0 ? ` · ${plan.existingVideos} 条视频` : ''
-        }，拆分后一起删掉；其他段长不动`
-      : '这一档还没有段落；其他段长不动'
-    : '—';
+  const nextSetSeq = (plan?.existingSets ?? 0) + 1;
+  const replaceMode = writeMode === 'replace' && Boolean(plan?.activeSetId);
+  const writeHint = !plan
+    ? '—'
+    : replaceMode
+      ? `会删掉${plan.activeSetLabel ?? '当前这套'}的 ${plan.existingSegments} 段${
+          plan.existingVideos > 0 ? `与 ${plan.existingVideos} 条视频` : ''
+        }；其他套与段长都不动`
+      : plan.existingSegments > 0
+        ? `第 ${plan.existingSets} 套的 ${plan.existingSegments} 段原样留着，随时能切回去`
+        : '这一档还没有分镜，直接存成第一套';
 
   return (
     <div className="overlay" role="dialog" aria-modal="true" aria-label="自动拆分">
@@ -498,12 +507,32 @@ export function SplitDialog({
                 </div>
 
                 <div className="splitplan__row">
-                  <span className="splitplan__label">覆盖</span>
+                  <span className="splitplan__label">写入</span>
                   <div className="splitplan__value splitplan__value--row">
+                    <div className="writemode">
+                      <button
+                        type="button"
+                        className={`writemode__opt${replaceMode ? '' : ' writemode__opt--active'}`}
+                        disabled={busy}
+                        onClick={() => setWriteMode('new')}
+                      >
+                        {plan && plan.existingSets > 0 ? `另存第 ${nextSetSeq} 套` : '存为第一套'}
+                      </button>
+                      {plan?.activeSetId && (
+                        <button
+                          type="button"
+                          className={`writemode__opt${replaceMode ? ' writemode__opt--active' : ''}`}
+                          disabled={busy}
+                          onClick={() => setWriteMode('replace')}
+                        >
+                          覆盖{plan.activeSetLabel ?? '当前这套'}
+                        </button>
+                      )}
+                    </div>
                     <span
-                      className={`splitplan__count${plan && plan.existingVideos > 0 ? ' splitplan__count--warn' : ''}`}
+                      className={`splitplan__count${replaceMode && plan && plan.existingVideos > 0 ? ' splitplan__count--warn' : ''}`}
                     >
-                      {overwrite}
+                      {writeHint}
                     </span>
                   </div>
                 </div>
@@ -749,7 +778,13 @@ export function SplitDialog({
                   disabled={busy || writable.length === 0}
                   onClick={() => void apply()}
                 >
-                  {busy ? '覆盖中…' : `覆盖 ${writable.length} 段`}
+                  {busy
+                    ? '写入中…'
+                    : replaceMode
+                      ? `覆盖${plan?.activeSetLabel ?? '当前这套'}（${writable.length} 段）`
+                      : plan
+                        ? `存为第 ${nextSetSeq} 套（${writable.length} 段）`
+                        : `另存一套（${writable.length} 段）`}
                 </button>
               </>
             )}

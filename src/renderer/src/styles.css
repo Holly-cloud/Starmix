@@ -5168,3 +5168,101 @@ button {
   max-height: 340px;
   overflow: auto;
 }
+
+/* 同一段长下的多套分镜：紧跟在 15/20/30 后面，切的是「哪一份」而不是「多长」 */
+.setbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.setchip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  font: inherit;
+  font-size: 12px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.setchip:hover:not(:disabled) {
+  border-color: var(--ink-3);
+}
+
+.setchip--active {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #fdfbf6;
+}
+
+.setchip:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.setchip__name {
+  font-weight: 600;
+}
+
+.setchip__meta {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.72;
+}
+
+.setdrop {
+  padding: 5px 10px;
+  border: 1px dashed var(--line);
+  border-radius: 999px;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.setdrop:hover:not(:disabled) {
+  border-color: var(--warn, #b4451f);
+  color: var(--warn, #b4451f);
+}
+
+.setdrop--warn {
+  border-style: solid;
+  border-color: #b4451f;
+  background: #fdf2ee;
+  color: #b4451f;
+  font-weight: 600;
+}
+
+/* 拆分对话框里的写入方式：另存一套 / 覆盖当前这套 */
+.writemode {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.writemode__opt {
+  padding: 5px 10px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.writemode__opt--active {
+  background: var(--ink);
+  color: #fdfbf6;
+}
+
+.writemode__opt:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

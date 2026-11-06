@@ -190,7 +190,9 @@ export function TasksView({
             void load();
             onOpenShots(
               episodeId,
-              `已写入 ${result.created} 段${result.deleted > 0 ? `，删掉旧段 ${result.deleted} 段` : ''}`,
+              `已${result.deleted > 0 ? '覆盖' : '存为'}${result.setLabel}：${result.created} 段${
+                result.deleted > 0 ? `，删掉旧段 ${result.deleted} 段` : ''
+              }`,
             );
           }}
           onOpenSettings={onOpenSettings}

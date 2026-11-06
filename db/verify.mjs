@@ -53,12 +53,12 @@ check('迁移可重复执行（第二次无待执行项）', () => {
   eq(applyMigrations(db).length, 0, '重复执行迁移');
 });
 
-check('12 张业务表齐备', () => {
+check('13 张业务表齐备', () => {
   const tables = all(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name <> '_migrations'`)
     .map((r) => r.name)
     .sort();
   const expected = ['asset_images', 'asset_versions', 'assets', 'chapters', 'episodes', 'import_batches',
-    'jobs', 'outputs', 'projects', 'segments', 'shot_assets', 'shots', 'source_documents'];
+    'jobs', 'outputs', 'projects', 'segment_sets', 'segments', 'shot_assets', 'shots', 'source_documents'];
   eq(tables.join(','), expected.join(','), '表清单');
 });
 
@@ -173,20 +173,33 @@ check('缺资产清单：默认空数组，读得出、写得出', () => {
 
 
 // ------------------------------------------------------------
-console.log('\n[2c] 分镜按段长分档（2026-11-02）');
+console.log('\n[2c] 分镜按段长分档 + 同档多套（2026-11-02 / 2026-11-06）');
 // ------------------------------------------------------------
-const insertSegment = (id, seq, duration) =>
+const insertSet = (id, duration, seq = 1, active = 1, label = `第 ${seq} 套`) =>
   run(
-    `INSERT INTO segments (id, episode_id, seq, title, duration_target, source_script_hash, created_at, updated_at)
-     VALUES (?, 'ep_demo_01', ?, ?, ?, 'sha256-demo', 0, 0)`,
+    `INSERT INTO segment_sets (id, episode_id, duration_target, seq, label, is_active, created_at)
+     VALUES (?, 'ep_demo_01', ?, ?, ?, ?, 0)`,
     id,
+    duration,
+    seq,
+    label,
+    active,
+  );
+
+const insertSegment = (id, seq, duration, setId) =>
+  run(
+    `INSERT INTO segments (id, set_id, episode_id, seq, title, duration_target, source_script_hash, created_at, updated_at)
+     VALUES (?, ?, 'ep_demo_01', ?, ?, ?, 'sha256-demo', 0, 0)`,
+    id,
+    setId,
     seq,
     `${duration} 秒版第 ${seq} 段`,
     duration,
   );
 
 check('同一集的两档可以有各自的第 1 段', () => {
-  insertSegment('seg_demo_15_01', 1, 15);
+  insertSet('set_demo_15', 15);
+  insertSegment('seg_demo_15_01', 1, 15, 'set_demo_15');
   eq(one(`SELECT COUNT(*) n FROM segments WHERE episode_id = 'ep_demo_01'`).n, 2, '两档共存');
   eq(
     one(`SELECT COUNT(*) n FROM segments WHERE episode_id = 'ep_demo_01' AND seq = 1`).n,
@@ -195,12 +208,31 @@ check('同一集的两档可以有各自的第 1 段', () => {
   );
 });
 
-check('同档同 seq 仍然被拒绝', () => {
-  throws(() => insertSegment('seg_demo_15_dup', 1, 15), 'UNIQUE', '同档重复序号');
+check('同一档可以再存一套，两套各从第 1 段开始', () => {
+  insertSet('set_demo_15_b', 15, 2, 0, '第 2 套');
+  insertSegment('seg_demo_15_b_01', 1, 15, 'set_demo_15_b');
+  eq(
+    one(`SELECT COUNT(*) n FROM segment_sets WHERE episode_id = 'ep_demo_01' AND duration_target = 15`).n,
+    2,
+    '15 秒档两套',
+  );
+  eq(
+    one(`SELECT COUNT(*) n FROM segments WHERE set_id = 'set_demo_15_b'`).n,
+    1,
+    '第 2 套有自己的第 1 段',
+  );
 });
 
-check('删掉 15 秒档，30 秒档不受影响', () => {
-  run(`DELETE FROM segments WHERE duration_target = 15`);
+check('同一套里同 seq 仍然被拒绝', () => {
+  throws(() => insertSegment('seg_demo_15_dup', 1, 15, 'set_demo_15'), 'UNIQUE', '同套重复序号');
+});
+
+check('同一档最多只有一套是默认打开的', () => {
+  throws(() => insertSet('set_demo_15_bad', 15, 3, 1, '第 3 套'), 'UNIQUE', '两套同时 active');
+});
+
+check('删掉 15 秒档（含两套），30 秒档不受影响', () => {
+  run(`DELETE FROM segment_sets WHERE episode_id = 'ep_demo_01' AND duration_target = 15`);
   eq(
     one(`SELECT COUNT(*) n FROM segments WHERE episode_id = 'ep_demo_01' AND duration_target = 30`).n,
     1,
@@ -209,7 +241,7 @@ check('删掉 15 秒档，30 秒档不受影响', () => {
   eq(
     one(`SELECT COUNT(*) n FROM segments WHERE episode_id = 'ep_demo_01' AND duration_target = 15`).n,
     0,
-    '15 秒档应清空',
+    '15 秒档应清空（段随套级联删）',
   );
 });
 
@@ -260,8 +292,8 @@ check('删除版本后 active 指针自动清空', () => {
 check('5/7/10 以外的段长被拒绝', () => {
   throws(
     () => run(
-      `INSERT INTO segments (id, episode_id, seq, title, duration_target, source_script_hash, content_hash, created_at, updated_at)
-       VALUES ('seg_bad', 'ep_demo_01', 9, '非法段长', 25, 'x', '', 0, 0)`,
+      `INSERT INTO segments (id, set_id, episode_id, seq, title, duration_target, source_script_hash, content_hash, created_at, updated_at)
+       VALUES ('seg_bad', 'set_demo_30', 'ep_demo_01', 9, '非法段长', 25, 'x', '', 0, 0)`,
     ),
     'CHECK',
     '段长 25',

@@ -54,6 +54,8 @@ export function CanvasView({
 }): JSX.Element {
   const [board, setBoard] = useState<CanvasBoard | null>(null);
   const [duration, setDuration] = useState<number | null>(null);
+  /** 当前打开的是这一档的哪一套分镜（一档可以存多套） */
+  const [setId, setSetId] = useState<string | null>(null);
   const [activeId, setActiveId] = useState('');
   const [prompt, setPrompt] = useState<string | null>(null);
   const [progress, setProgress] = useState<CanvasProgress | null>(null);
@@ -75,22 +77,24 @@ export function CanvasView({
     (next: CanvasBoard) => {
       setBoard(next);
       setDuration(next.durationTarget);
+      setSetId(next.activeSetId);
       setActiveId((prev) => (next.segments.some((item) => item.id === prev) ? prev : (next.segments[0]?.id ?? '')));
     },
     [],
   );
 
   const load = useCallback(
-    async (prefer?: string, wanted: number | null = duration) => {
-      const next = await window.starmix.getCanvasBoard(episodeId, wanted);
+    async (prefer?: string, wanted: number | null = duration, wantedSet: string | null = setId) => {
+      const next = await window.starmix.getCanvasBoard(episodeId, wanted, wantedSet);
       setBoard(next);
       setDuration(next.durationTarget);
+      setSetId(next.activeSetId);
       setActiveId((prev) => {
         const wantedId = prefer ?? prev;
         return next.segments.some((item) => item.id === wantedId) ? wantedId : (next.segments[0]?.id ?? '');
       });
     },
-    [episodeId, duration],
+    [episodeId, duration, setId],
   );
 
   useEffect(() => {
@@ -102,6 +106,7 @@ export function CanvasView({
         if (cancelled) return;
         setBoard(next);
         setDuration(next.durationTarget);
+        setSetId(next.activeSetId);
         setActiveId(
           focusSegmentId && next.segments.some((item) => item.id === focusSegmentId)
             ? focusSegmentId
@@ -118,7 +123,20 @@ export function CanvasView({
 
   const switchDuration = (next: number): void => {
     if (next === duration) return;
-    void load('', next).catch(fail);
+    // 换档时交给主进程挑这一档默认打开的那套，不要沿用上一档的 setId
+    void load('', next, null).catch(fail);
+  };
+
+  /**
+   * 切到同一档的另一套分镜。
+   * 顺手把它记成默认打开的那套：下次进来还是它，不用再点一次。
+   */
+  const switchSet = (next: string): void => {
+    if (!next || next === setId) return;
+    void window.starmix
+      .activateSegmentSet(next)
+      .then(() => load('', duration, next))
+      .catch(fail);
   };
 
   // 进度回调里要用最新的 load，但又不想因为 load 变化重挂监听
@@ -354,6 +372,25 @@ export function CanvasView({
               );
             })}
           </div>
+          {board.segmentSets.length > 1 && (
+            <div className="setbar" role="tablist" aria-label="分镜套">
+              {board.segmentSets.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={item.id === board.activeSetId}
+                  className={`setchip${item.id === board.activeSetId ? ' setchip--active' : ''}`}
+                  disabled={running}
+                  title={`${item.label}：${item.segmentCount} 段 · ${item.videoCount} 条视频`}
+                  onClick={() => switchSet(item.id)}
+                >
+                  <span className="setchip__name">{item.label}</span>
+                  <span className="setchip__meta">{item.segmentCount} 段</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -604,6 +641,12 @@ export function CanvasView({
                       <dt>生成的</dt>
                       <dd>{new Date(snapshot.generatedAt).toLocaleString()}</dd>
                     </div>
+                    {snapshot.setLabel && (
+                      <div className="wfsnap__row">
+                        <dt>分镜</dt>
+                        <dd>{snapshot.setLabel}</dd>
+                      </div>
+                    )}
                     <div className="wfsnap__row">
                       <dt>服务</dt>
                       <dd>{snapshot.provider}</dd>

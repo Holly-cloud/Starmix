@@ -27,7 +27,7 @@ import type { Provider } from './config';
 import { getDatabase } from './db';
 import { loadSecrets } from './secrets';
 import { skillForTask } from './skills';
-import { durationSetsOf, pickDuration } from './shots';
+import { durationSetsOf, pickDuration, pickSet, segmentSetsOf } from './shots';
 import { videoBackendOf } from './videobackend-registry';
 import type { VideoBackendContext, VideoRequest } from './videobackends';
 
@@ -209,7 +209,11 @@ function outputsOf(segmentId: string): CanvasOutputView[] {
   });
 }
 
-export function getCanvasBoard(episodeId: string, durationTarget: number | null = null): CanvasBoard {
+export function getCanvasBoard(
+  episodeId: string,
+  durationTarget: number | null = null,
+  setId: string | null = null,
+): CanvasBoard {
   const db = getDatabase();
   const episode = db
     .prepare('SELECT id, seq, title, aspect_ratio, duration_target FROM episodes WHERE id = ?')
@@ -220,19 +224,24 @@ export function getCanvasBoard(episodeId: string, durationTarget: number | null 
 
   const sets = durationSetsOf(episodeId);
   const active = pickDuration(durationTarget, episode.duration_target, sets);
+  const segmentSets = segmentSetsOf(episodeId, active);
+  const set = pickSet(setId, segmentSets);
 
   const { service, error: serviceError } = peekService(episode.aspect_ratio);
-  const rows = db
-    .prepare(
-      `SELECT s.id, s.episode_id, s.seq, s.title, s.duration_target, s.performance_mode,
-              s.carry_in, s.carry_out, s.content_hash, v.shot_count, v.is_valid, v.violation,
-              (SELECT COUNT(*) FROM v_stale_segments st WHERE st.segment_id = s.id) AS stale
-         FROM segments s
-         JOIN v_segment_validation v ON v.segment_id = s.id
-        WHERE s.episode_id = ? AND s.duration_target = ?
-        ORDER BY s.seq`,
-    )
-    .all(episodeId, active) as SegmentRow[];
+  // 一档一套都没有：画页显示「这一档还没有分镜」，不用再去查段落
+  const rows = set
+    ? (db
+        .prepare(
+          `SELECT s.id, s.episode_id, s.seq, s.title, s.duration_target, s.performance_mode,
+                  s.carry_in, s.carry_out, s.content_hash, v.shot_count, v.is_valid, v.violation,
+                  (SELECT COUNT(*) FROM v_stale_segments st WHERE st.segment_id = s.id) AS stale
+             FROM segments s
+             JOIN v_segment_validation v ON v.segment_id = s.id
+            WHERE s.set_id = ?
+            ORDER BY s.seq`,
+        )
+        .all(set.id) as SegmentRow[])
+    : [];
 
   const segments: CanvasSegmentView[] = rows.map((row) => {
     const outputs = outputsOf(row.id);
@@ -259,6 +268,8 @@ export function getCanvasBoard(episodeId: string, durationTarget: number | null 
     aspectRatio: episode.aspect_ratio,
     durationTarget: active,
     durationSets: sets,
+    segmentSets,
+    activeSetId: set?.id ?? null,
     service,
     segments,
     runningSegmentId: [...running.keys()].find((id) => segments.some((s) => s.id === id)) ?? null,
@@ -567,7 +578,8 @@ export async function generateSegmentVideo(
   // 这两步要放在 finally 之后：running 里还有这一段时生成的看板，
   // 会把「正在生成」一起带回去，界面拿到它就不会切到「已生成」。
   report('download', 100);
-  return getCanvasBoard(segment.episode_id, segment.duration_target);
+  // 回到生成它的那一套：一档可能有好几套分镜，别跳去默认那套
+  return getCanvasBoard(segment.episode_id, segment.duration_target, setOfSegment(segment.id));
 }
 
 export function cancelSegmentVideo(segmentId: string): void {
@@ -576,16 +588,27 @@ export function cancelSegmentVideo(segmentId: string): void {
 }
 
 /** 产物的集与档：刷新看板时要回到它所在的那一份分镜 */
-function contextOfOutput(outputId: string): { episodeId: string; durationTarget: number } {
+function setOfSegment(segmentId: string): string | null {
+  const row = getDatabase().prepare('SELECT set_id FROM segments WHERE id = ?').get(segmentId) as
+    | { set_id: string }
+    | undefined;
+  return row?.set_id ?? null;
+}
+
+function contextOfOutput(outputId: string): {
+  episodeId: string;
+  durationTarget: number;
+  setId: string | null;
+} {
   const row = getDatabase()
     .prepare(
-      `SELECT o.episode_id, s.duration_target
+      `SELECT o.episode_id, s.duration_target, s.set_id
          FROM outputs o JOIN segments s ON s.id = o.segment_id
         WHERE o.id = ? AND o.kind = 'video'`,
     )
-    .get(outputId) as { episode_id: string; duration_target: number } | undefined;
+    .get(outputId) as { episode_id: string; duration_target: number; set_id: string } | undefined;
   if (!row) throw new Error('这条视频不存在');
-  return { episodeId: row.episode_id, durationTarget: row.duration_target };
+  return { episodeId: row.episode_id, durationTarget: row.duration_target, setId: row.set_id };
 }
 
 /**
@@ -596,14 +619,25 @@ function contextOfOutput(outputId: string): { episodeId: string; durationTarget:
  */
 export function readOutputWorkflow(outputId: string): CanvasWorkflowSnapshot | null {
   const row = getDatabase()
-    .prepare(`SELECT workflow_snapshot FROM outputs WHERE id = ? AND kind = 'video'`)
-    .get(outputId) as { workflow_snapshot: string | null } | undefined;
+    .prepare(
+      `SELECT o.workflow_snapshot, st.label AS set_label, st.seq AS set_seq
+         FROM outputs o
+         JOIN segments s ON s.id = o.segment_id
+         JOIN segment_sets st ON st.id = s.set_id
+        WHERE o.id = ? AND o.kind = 'video'`,
+    )
+    .get(outputId) as { workflow_snapshot: string | null; set_label: string; set_seq: number } | undefined;
   if (!row?.workflow_snapshot) return null;
 
   const file = path.join(mediaRoot(), row.workflow_snapshot);
   if (!existsSync(file)) return null;
   try {
-    return JSON.parse(readFileSync(file, 'utf8')) as CanvasWorkflowSnapshot;
+    // 套名现查而不是写进快照：快照是生成当时的记录，套可能后来改名
+    return {
+      ...(JSON.parse(readFileSync(file, 'utf8')) as CanvasWorkflowSnapshot),
+      setLabel: row.set_label,
+      setSeq: row.set_seq,
+    };
   } catch {
     return null;
   }
@@ -611,7 +645,7 @@ export function readOutputWorkflow(outputId: string): CanvasWorkflowSnapshot | n
 
 export function selectCanvasOutput(outputId: string): CanvasBoard {
   const db = getDatabase();
-  const { episodeId, durationTarget } = contextOfOutput(outputId);
+  const { episodeId, durationTarget, setId } = contextOfOutput(outputId);
   const row = db.prepare('SELECT segment_id FROM outputs WHERE id = ?').get(outputId) as
     | { segment_id: string }
     | undefined;
@@ -620,12 +654,12 @@ export function selectCanvasOutput(outputId: string): CanvasBoard {
     db.prepare('UPDATE outputs SET is_selected = 0 WHERE segment_id = ? AND kind = ?').run(row.segment_id, 'video');
     db.prepare('UPDATE outputs SET is_selected = 1 WHERE id = ?').run(outputId);
   })();
-  return getCanvasBoard(episodeId, durationTarget);
+  return getCanvasBoard(episodeId, durationTarget, setId);
 }
 
 export async function deleteCanvasOutput(outputId: string): Promise<CanvasBoard> {
   const db = getDatabase();
-  const { episodeId, durationTarget } = contextOfOutput(outputId);
+  const { episodeId, durationTarget, setId } = contextOfOutput(outputId);
   const row = db
     .prepare('SELECT segment_id, local_path, is_selected FROM outputs WHERE id = ?')
     .get(outputId) as { segment_id: string; local_path: string | null; is_selected: number } | undefined;
@@ -646,5 +680,5 @@ export async function deleteCanvasOutput(outputId: string): Promise<CanvasBoard>
     const absolute = path.join(mediaRoot(), row.local_path);
     await unlink(absolute).catch(() => undefined);
   }
-  return getCanvasBoard(episodeId, durationTarget);
+  return getCanvasBoard(episodeId, durationTarget, setId);
 }

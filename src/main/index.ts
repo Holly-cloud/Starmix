@@ -7,7 +7,7 @@ import { closeDatabase, openDatabase } from './db';
 import { stopTunnel } from './comfy-tunnel';
 import { registerIpcHandlers } from './ipc';
 import { initUpdater, setUpdaterWindow, shutdownUpdater } from './updater';
-import { runComfyQa, runComfyRealQa, runComfyDetailQa, runH3SkillQa, runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runStudioQa, runWuxiQa, runProjectQa, runRailAnimQa, runSettingsAddQa, runSettingsTabQa, runShotsBindQa, runShotsExportQa, runCanvasEmptyQa, runCanvasQa, runHomeCanvasQa, runImageGenQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from './qa';
+import { runComfyQa, runComfyRealQa, runComfyDetailQa, runH3SkillQa, runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runStudioQa, runWuxiQa, runProjectQa, runRailAnimQa, runSettingsAddQa, runSettingsTabQa, runShotsBindQa, runShotsExportQa, runSplitSetsQa, runSplitWriteQa, dropQaProviders, runCanvasEmptyQa, runCanvasQa, runHomeCanvasQa, runImageGenQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from './qa';
 import { mediaRoot } from './assets';
 
 function createWindow(): BrowserWindow {
@@ -43,7 +43,7 @@ function createWindow(): BrowserWindow {
   });
 
   const qaFlow = process.env['STARMIX_QA'];
-  const initialView = process.env['STARMIX_VIEW'] ?? (qaFlow === 'tasks-running' ? 'tasks' : qaFlow === 'import' || qaFlow === 'import-apply' ? 'import' : qaFlow === 'script-save' ? 'script' : qaFlow === 'extract-apply' || qaFlow === 'asset-gen' ? 'assets' : qaFlow === 'config-test' || qaFlow === 'prompt-edit' || qaFlow === 'settings-tab' || qaFlow === 'settings-add' || qaFlow === 'update-check' || qaFlow === 'comfy-detail' ? 'settings' : qaFlow?.startsWith('screenplay') ? 'script' : qaFlow === 'shots-save' || qaFlow === 'shots-bind' || qaFlow === 'shots-export' || qaFlow === 'shots-split' || qaFlow === 'shots-split-apply' || qaFlow === 'shots-split-empty' || qaFlow === 'shots-split-screenplay' || qaFlow === 'shots-split-modes' || qaFlow === 'shots-split-modes-ui' || qaFlow === 'shots-split-badjson' || qaFlow === 'shots-split-custom' ? 'shots' : qaFlow === 'canvas' || qaFlow === 'canvas-cancel' || qaFlow === 'canvas-empty' ? 'canvas' : undefined);
+  const initialView = process.env['STARMIX_VIEW'] ?? (qaFlow === 'tasks-running' ? 'tasks' : qaFlow === 'import' || qaFlow === 'import-apply' ? 'import' : qaFlow === 'script-save' ? 'script' : qaFlow === 'extract-apply' || qaFlow === 'asset-gen' ? 'assets' : qaFlow === 'config-test' || qaFlow === 'prompt-edit' || qaFlow === 'settings-tab' || qaFlow === 'settings-add' || qaFlow === 'update-check' || qaFlow === 'comfy-detail' ? 'settings' : qaFlow?.startsWith('screenplay') ? 'script' : qaFlow === 'shots-save' || qaFlow === 'shots-sets' || qaFlow === 'shots-write' || qaFlow === 'shots-bind' || qaFlow === 'shots-export' || qaFlow === 'shots-split' || qaFlow === 'shots-split-apply' || qaFlow === 'shots-split-empty' || qaFlow === 'shots-split-screenplay' || qaFlow === 'shots-split-modes' || qaFlow === 'shots-split-modes-ui' || qaFlow === 'shots-split-badjson' || qaFlow === 'shots-split-custom' ? 'shots' : qaFlow === 'canvas' || qaFlow === 'canvas-cancel' || qaFlow === 'canvas-empty' ? 'canvas' : undefined);
   const query = initialView ? `?view=${encodeURIComponent(initialView)}` : '';
 
   // 视觉自检：设置 STARMIX_SHOT=<png 路径> 时截图后自动退出（开发用）
@@ -90,6 +90,10 @@ function createWindow(): BrowserWindow {
             await runSettingsAddQa(window);
           } else if (qaFlow === 'shots-save') {
             await runShotsQa(window);
+          } else if (qaFlow === 'shots-sets') {
+            await runSplitSetsQa(window);
+          } else if (qaFlow === 'shots-write') {
+            await runSplitWriteQa(window);
           } else if (qaFlow === 'shots-bind') {
             await runShotsBindQa(window);
           } else if (qaFlow === 'shots-export') {
@@ -131,6 +135,8 @@ function createWindow(): BrowserWindow {
         } catch (error) {
           console.error('[qa] 自检失败：', error);
         } finally {
+          // 自检建的服务指向随机端口，退出前必须删掉，否则会留在用户配置里
+          dropQaProviders();
           app.quit();
         }
       })();

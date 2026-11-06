@@ -42,7 +42,9 @@ const EPISODES_SQL = `
     state.has_assets,
     state.has_segments,
     state.has_video,
-    (SELECT COUNT(*) FROM segments s WHERE s.episode_id = e.id) AS segments,
+    -- 只数默认那一套：一档可以有多套分镜，全加起来会让「这一集几段」翻倍
+    (SELECT COUNT(*) FROM segments s JOIN segment_sets st ON st.id = s.set_id
+      WHERE st.episode_id = e.id AND st.is_active = 1) AS segments,
     (SELECT COUNT(*) FROM shots sh JOIN segments s ON s.id = sh.segment_id WHERE s.episode_id = e.id) AS shots,
     (SELECT COUNT(*) FROM assets a WHERE a.origin_episode_id = e.id) AS assets,
     (SELECT COUNT(*) FROM outputs o WHERE o.episode_id = e.id AND o.kind = 'video') AS videos,

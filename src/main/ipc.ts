@@ -77,10 +77,12 @@ import {
   buildShotsMarkdown,
   createSegment,
   deleteSegment,
+  deleteSegmentSet,
   getSegmentDetail,
   getShotsBoard,
   listAssetVersions,
   saveSegment,
+  setActiveSegmentSet,
   setShotAssets,
 } from './shots';
 import { prepareSplit, splitSegment } from './split';
@@ -327,11 +329,23 @@ export function registerIpcHandlers(): void {
 
   // ---------------- 「镜」 ----------------
 
-  ipcMain.handle(IPC.shotsBoard, (_event, episodeId: unknown, durationTarget: unknown) => {
+  ipcMain.handle(IPC.shotsBoard, (_event, episodeId: unknown, durationTarget: unknown, setId: unknown) => {
     return getShotsBoard(
       asString(episodeId, 'episodeId'),
       durationTarget === null || durationTarget === undefined ? null : asNumber(durationTarget, 'durationTarget'),
+      setId === null || setId === undefined || setId === '' ? null : asString(setId, 'setId'),
     );
+  });
+
+  // 同一档可以有多套分镜：切默认打开哪一套 / 删掉不要的那一套
+  ipcMain.handle(IPC.segmentSetActivate, (_event, setId: unknown) => {
+    setActiveSegmentSet(asString(setId, 'setId'));
+    return true;
+  });
+
+  ipcMain.handle(IPC.segmentSetDelete, (_event, setId: unknown) => {
+    deleteSegmentSet(asString(setId, 'setId'));
+    return true;
   });
 
   ipcMain.handle(IPC.segmentDetail, (_event, segmentId: unknown) => {
@@ -485,10 +499,11 @@ export function registerIpcHandlers(): void {
 
   // ---------------- 画：段落视频 ----------------
 
-  ipcMain.handle(IPC.canvasBoard, (_event, episodeId: unknown, durationTarget: unknown) => {
+  ipcMain.handle(IPC.canvasBoard, (_event, episodeId: unknown, durationTarget: unknown, setId: unknown) => {
     return getCanvasBoard(
       asString(episodeId, 'episodeId'),
       durationTarget === null || durationTarget === undefined ? null : asNumber(durationTarget, 'durationTarget'),
+      setId === null || setId === undefined || setId === '' ? null : asString(setId, 'setId'),
     );
   });
 

@@ -109,6 +109,10 @@ export function ShotsView({
   const [board, setBoard] = useState<ShotsBoard | null>(null);
   const [duration, setDuration] = useState<number | null>(null);
   const durationRef = useRef<number | null>(null);
+  /** 当前打开的是这一档的哪一套分镜 */
+  const [setId, setSetId] = useState<string | null>(null);
+  const setIdRef = useRef<string | null>(null);
+  const [confirmDropSet, setConfirmDropSet] = useState(false);
   const [activeId, setActiveId] = useState('');
   const [detail, setDetail] = useState<SegmentDetail | null>(null);
   const [draft, setDraft] = useState<SegmentDraft | null>(null);
@@ -127,14 +131,17 @@ export function ShotsView({
   }, []);
 
   const loadBoard = useCallback(
-    async (prefer?: string, wanted?: number | null) => {
-      // 没指定档就沿用当前档；首次加载时 ref 是 null，由主进程挑一档（默认档或第一个非空档）
+    async (prefer?: string, wanted?: number | null, wantedSet?: string | null) => {
+      // 没指定档/套就沿用当前的；首次加载时 ref 是 null，由主进程挑（默认档 → 默认套）
       const next = await window.starmix.getShotsBoard(
         episodeId,
         wanted === undefined ? durationRef.current : wanted,
+        wantedSet === undefined ? setIdRef.current : wantedSet,
       );
       durationRef.current = next.durationTarget;
+      setIdRef.current = next.activeSetId;
       setDuration(next.durationTarget);
+      setSetId(next.activeSetId);
       setBoard(next);
       setActiveId((prev) => {
         const wantedId = prefer ?? prev;
@@ -268,7 +275,45 @@ export function ShotsView({
       setToast('先保存本段，再切换段长');
       return;
     }
-    void loadBoard('', next).catch(fail);
+    // 换档后由主进程挑这一档默认打开的那套，不沿用上一档的 setId
+    void loadBoard('', next, null).catch(fail);
+  };
+
+  /** 切到同一档的另一套分镜；顺手记成默认打开的 */
+  const switchSet = (next: string): void => {
+    if (!next || next === setId) return;
+    if (dirty) {
+      setToast('先保存本段，再切换分镜套');
+      return;
+    }
+    setConfirmDropSet(false);
+    void window.starmix
+      .activateSegmentSet(next)
+      .then(() => loadBoard('', duration, next))
+      .catch(fail);
+  };
+
+  /** 删掉当前这一套：段、镜头、视频记录与文件一起清，删完退回剩下那套 */
+  const dropSet = async (): Promise<void> => {
+    if (!board?.activeSetId) return;
+    if (!confirmDropSet) {
+      setConfirmDropSet(true);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await window.starmix.deleteSegmentSet(board.activeSetId);
+      setConfirmDropSet(false);
+      setActiveId('');
+      await loadBoard('', duration, null);
+      setToast('已删除这一套分镜');
+      onChanged();
+    } catch (cause) {
+      fail(cause);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const removeSegment = async (): Promise<void> => {
@@ -389,6 +434,35 @@ export function ShotsView({
               );
             })}
           </div>
+          {board.segmentSets.length > 0 && (
+            <div className="setbar" role="tablist" aria-label="分镜套">
+              {board.segmentSets.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={item.id === board.activeSetId}
+                  className={`setchip${item.id === board.activeSetId ? ' setchip--active' : ''}`}
+                  disabled={busy}
+                  title={`${item.label}：${item.segmentCount} 段 · ${item.videoCount} 条视频`}
+                  onClick={() => switchSet(item.id)}
+                >
+                  <span className="setchip__name">{item.label}</span>
+                  <span className="setchip__meta">{item.segmentCount} 段</span>
+                </button>
+              ))}
+              {board.segmentSets.length > 1 && (
+                <button
+                  type="button"
+                  className={`setdrop${confirmDropSet ? ' setdrop--warn' : ''}`}
+                  disabled={busy}
+                  onClick={() => void dropSet()}
+                >
+                  {confirmDropSet ? '确认删除这一套' : '删除这一套'}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -751,11 +825,14 @@ export function ShotsView({
           onApplied={(result) => {
             setSplitOpen(false);
             setToast(
-              `已覆盖 ${result.durationTarget} 秒档：新写 ${result.created} 段${
-                result.deleted > 0 ? `，删掉旧段 ${result.deleted} 段` : ''
-              }${result.deletedVideos > 0 ? `、视频 ${result.deletedVideos} 条` : ''}`,
+              `${result.deleted > 0 ? '已覆盖' : '已存为'}${result.setLabel}（${result.durationTarget} 秒档）：${
+                result.created
+              } 段${result.deleted > 0 ? `，删掉旧段 ${result.deleted} 段` : ''}${
+                result.deletedVideos > 0 ? `、视频 ${result.deletedVideos} 条` : ''
+              }`,
             );
-            void loadBoard('', result.durationTarget).catch(fail);
+            // 写进哪一套就打开哪一套，别让用户自己再找一次
+            void loadBoard('', result.durationTarget, result.setId).catch(fail);
             onChanged();
           }}
         />

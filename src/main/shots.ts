@@ -13,6 +13,7 @@ import type {
   DurationSetView,
   SegmentDetail,
   SegmentSaveInput,
+  SegmentSetView,
   SegmentSummary,
   ShotAssetInput,
   ShotAssetRole,
@@ -83,17 +84,30 @@ function parseMissing(value: unknown): string[] {
 
 /**
  * 这一集三档各有多少段、多少条视频。
- * 分两问再合并，比在一个聚合里套相关子查询好读，也不用担心 GROUP BY 的作用域。
+ * 段数只报「当前在用那一套」——一档可以有多套，全加起来会让顶部的
+ * 「15 秒 · 22 段」看着像一集真有两倍内容。套数单独给出，界面自己补「2 套」。
  */
 export function durationSetsOf(episodeId: string): DurationSetView[] {
   const db = getDatabase();
-  const counts = new Map<number, number>();
+  const counts = new Map<number, { segmentCount: number; setCount: number }>();
   const videos = new Map<number, number>();
 
   for (const row of db
-    .prepare('SELECT duration_target, COUNT(*) AS n FROM segments WHERE episode_id = ? GROUP BY duration_target')
-    .all(episodeId) as Array<{ duration_target: number; n: number }>) {
-    counts.set(Number(row.duration_target), Number(row.n));
+    .prepare(
+      `SELECT st.duration_target,
+              COUNT(*) AS set_count,
+              COALESCE(SUM(CASE WHEN st.is_active = 1
+                                THEN (SELECT COUNT(*) FROM segments s WHERE s.set_id = st.id)
+                                ELSE 0 END), 0) AS active_segments
+         FROM segment_sets st
+        WHERE st.episode_id = ?
+        GROUP BY st.duration_target`,
+    )
+    .all(episodeId) as Array<{ duration_target: number; set_count: number; active_segments: number }>) {
+    counts.set(Number(row.duration_target), {
+      segmentCount: Number(row.active_segments),
+      setCount: Number(row.set_count),
+    });
   }
   for (const row of db
     .prepare(
@@ -108,9 +122,163 @@ export function durationSetsOf(episodeId: string): DurationSetView[] {
 
   return TARGETS.map((durationTarget) => ({
     durationTarget,
-    segmentCount: counts.get(durationTarget) ?? 0,
+    segmentCount: counts.get(durationTarget)?.segmentCount ?? 0,
     videoCount: videos.get(durationTarget) ?? 0,
+    setCount: counts.get(durationTarget)?.setCount ?? 0,
   }));
+}
+
+/** 这一档里的所有套，按新建顺序排（第 1 套在最左） */
+export function segmentSetsOf(episodeId: string, durationTarget: number): SegmentSetView[] {
+  const rows = getDatabase()
+    .prepare(
+      `SELECT st.id, st.seq, st.label, st.duration_target, st.prompt_version, st.is_active, st.created_at,
+              (SELECT COUNT(*) FROM segments s WHERE s.set_id = st.id) AS segment_count,
+              (SELECT COUNT(*) FROM outputs o
+                 JOIN segments s ON s.id = o.segment_id
+                WHERE s.set_id = st.id AND o.kind = 'video') AS video_count
+         FROM segment_sets st
+        WHERE st.episode_id = ? AND st.duration_target = ?
+        ORDER BY st.seq`,
+    )
+    .all(episodeId, durationTarget) as Array<Record<string, unknown>>;
+
+  return rows.map((row) => ({
+    id: String(row['id']),
+    seq: Number(row['seq']),
+    label: String(row['label']),
+    durationTarget: Number(row['duration_target']),
+    segmentCount: Number(row['segment_count']),
+    videoCount: Number(row['video_count']),
+    isActive: Number(row['is_active']) === 1,
+    promptVersion: (row['prompt_version'] as string | null) ?? null,
+    createdAt: Number(row['created_at']),
+  }));
+}
+
+/**
+ * 打开哪一套：明确指定且存在就用它，否则用标了 is_active 的，再否则用最后一套。
+ * 返回 null 表示这一档一套都还没有。
+ */
+export function pickSet(wanted: string | null | undefined, sets: SegmentSetView[]): SegmentSetView | null {
+  if (!sets.length) return null;
+  if (wanted) {
+    const hit = sets.find((item) => item.id === wanted);
+    if (hit) return hit;
+  }
+  return sets.find((item) => item.isActive) ?? sets[sets.length - 1] ?? null;
+}
+
+/** 把某一套设为这一档默认打开的；同档其他套自动取消 */
+export function setActiveSegmentSet(setId: string): void {
+  const db = getDatabase();
+  const set = db
+    .prepare('SELECT id, episode_id, duration_target FROM segment_sets WHERE id = ?')
+    .get(setId) as { id: string; episode_id: string; duration_target: number } | undefined;
+  if (!set) throw new Error('这一套分镜不存在');
+
+  db.exec('BEGIN');
+  try {
+    // 先全部取消再设新的：部分唯一索引不允许同一档同时有两套 active
+    db.prepare('UPDATE segment_sets SET is_active = 0 WHERE episode_id = ? AND duration_target = ?').run(
+      set.episode_id,
+      set.duration_target,
+    );
+    db.prepare('UPDATE segment_sets SET is_active = 1 WHERE id = ?').run(setId);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+/** 这一档还没有任何套时建一套「第 1 套」，供手写段落落脚 */
+function ensureSet(episodeId: string, durationTarget: number): string {
+  const db = getDatabase();
+  const active = db
+    .prepare(
+      `SELECT id FROM segment_sets
+        WHERE episode_id = ? AND duration_target = ?
+        ORDER BY is_active DESC, seq DESC LIMIT 1`,
+    )
+    .get(episodeId, durationTarget) as { id: string } | undefined;
+  if (active) return active.id;
+
+  const id = `set_${randomUUID()}`;
+  const now = Date.now();
+  db.prepare(
+    `INSERT INTO segment_sets (id, episode_id, duration_target, seq, label, prompt_version, is_active, created_at)
+     VALUES (?, ?, ?, 1, '第 1 套', NULL, 1, ?)`,
+  ).run(id, episodeId, durationTarget, now);
+  return id;
+}
+
+/** 新建一套：编号接在该档最后一套之后，并自动切到它 */
+function createSet(episodeId: string, durationTarget: number, label: string | null, promptVersion: string | null): {
+  id: string;
+  seq: number;
+  label: string;
+} {
+  const db = getDatabase();
+  const max = db
+    .prepare('SELECT COALESCE(MAX(seq), 0) AS n FROM segment_sets WHERE episode_id = ? AND duration_target = ?')
+    .get(episodeId, durationTarget) as { n: number };
+  const seq = max.n + 1;
+  const id = `set_${randomUUID()}`;
+  const text = (label ?? '').trim().slice(0, 40) || `第 ${seq} 套`;
+  const now = Date.now();
+
+  db.prepare('UPDATE segment_sets SET is_active = 0 WHERE episode_id = ? AND duration_target = ?').run(
+    episodeId,
+    durationTarget,
+  );
+  db.prepare(
+    `INSERT INTO segment_sets (id, episode_id, duration_target, seq, label, prompt_version, is_active, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, 1, ?)`,
+  ).run(id, episodeId, durationTarget, seq, text, promptVersion, now);
+  return { id, seq, label: text };
+}
+
+/**
+ * 删掉一套分镜：段、镜头、绑定、视频记录跟着级联删；视频文件也要清。
+ * 删的是默认打开的套时，把同档最后一套顶上去，不留「档位空着但下面有一套」的怪状态。
+ */
+export function deleteSegmentSet(setId: string): void {
+  const db = getDatabase();
+  const set = db
+    .prepare('SELECT id, episode_id, duration_target, is_active FROM segment_sets WHERE id = ?')
+    .get(setId) as { id: string; episode_id: string; duration_target: number; is_active: number } | undefined;
+  if (!set) throw new Error('这一套分镜不存在');
+
+  const videos = db
+    .prepare(
+      `SELECT o.local_path FROM outputs o JOIN segments s ON s.id = o.segment_id
+        WHERE s.set_id = ? AND o.kind = 'video'`,
+    )
+    .all(setId) as Array<{ local_path: string | null }>;
+
+  db.prepare('DELETE FROM segment_sets WHERE id = ?').run(setId);
+
+  if (set.is_active === 1) {
+    const next = db
+      .prepare(
+        `SELECT id FROM segment_sets
+          WHERE episode_id = ? AND duration_target = ?
+          ORDER BY seq DESC LIMIT 1`,
+      )
+      .get(set.episode_id, set.duration_target) as { id: string } | undefined;
+    if (next) db.prepare('UPDATE segment_sets SET is_active = 1 WHERE id = ?').run(next.id);
+  }
+
+  // 库已提交再删文件，避免事务回滚后文件先没了
+  for (const row of videos) {
+    if (!row.local_path) continue;
+    try {
+      rmSync(path.join(mediaRoot(), row.local_path), { force: true });
+    } catch {
+      /* 被手工挪走或占用：库里已经删了，不留坏引用就行 */
+    }
+  }
 }
 
 /**
@@ -130,7 +298,11 @@ export function pickDuration(
   return first ? first.durationTarget : fallback;
 }
 
-export function getShotsBoard(episodeId: string, durationTarget: number | null = null): ShotsBoard {
+export function getShotsBoard(
+  episodeId: string,
+  durationTarget: number | null = null,
+  setId: string | null = null,
+): ShotsBoard {
   const db = getDatabase();
   const episode = db
     .prepare('SELECT id, seq, title, duration_target FROM episodes WHERE id = ?')
@@ -141,6 +313,23 @@ export function getShotsBoard(episodeId: string, durationTarget: number | null =
 
   const sets = durationSetsOf(episodeId);
   const active = pickDuration(durationTarget, episode.duration_target, sets);
+  const segmentSets = segmentSetsOf(episodeId, active);
+  const set = pickSet(setId, segmentSets);
+
+  // 这一档一套都还没有：返回空段落列表，让界面走「先拆一套」的空状态
+  if (!set) {
+    return {
+      episodeId: episode.id,
+      episodeSeq: episode.seq,
+      episodeTitle: episode.title,
+      durationTarget: active,
+      durationSets: sets,
+      segmentSets,
+      activeSetId: null,
+      defaultDuration: episode.duration_target,
+      segments: [],
+    };
+  }
 
   const rows = db
     .prepare(
@@ -154,10 +343,10 @@ export function getShotsBoard(episodeId: string, durationTarget: number | null =
          FROM segments s
          JOIN v_segment_validation v ON v.segment_id = s.id
     LEFT JOIN v_segment_staleness st ON st.segment_id = s.id
-        WHERE s.episode_id = ? AND s.duration_target = ?
+        WHERE s.set_id = ?
         ORDER BY s.seq`,
     )
-    .all(episodeId, active) as Array<Record<string, unknown>>;
+    .all(set.id) as Array<Record<string, unknown>>;
 
   return {
     episodeId: episode.id,
@@ -165,6 +354,8 @@ export function getShotsBoard(episodeId: string, durationTarget: number | null =
     episodeTitle: episode.title,
     durationTarget: active,
     durationSets: sets,
+    segmentSets,
+    activeSetId: set.id,
     defaultDuration: episode.duration_target,
     segments: rows.map(toSummary),
   };
@@ -291,19 +482,20 @@ export function createSegment(episodeId: string, durationTarget: number): Segmen
     | undefined;
   if (!episode) throw new Error('这一集不存在');
 
+  const setId = ensureSet(episodeId, durationTarget);
   const max = db
-    .prepare('SELECT COALESCE(MAX(seq), 0) AS n FROM segments WHERE episode_id = ? AND duration_target = ?')
-    .get(episodeId, durationTarget) as { n: number };
+    .prepare('SELECT COALESCE(MAX(seq), 0) AS n FROM segments WHERE set_id = ?')
+    .get(setId) as { n: number };
   const seq = max.n + 1;
   const now = Date.now();
   const id = `seg_${randomUUID()}`;
 
   db.prepare(
-    `INSERT INTO segments (id, episode_id, seq, title, duration_target, carry_in, carry_out,
+    `INSERT INTO segments (id, set_id, episode_id, seq, title, duration_target, carry_in, carry_out,
                            source_script_hash, content_hash, prompt_version,
                            performance_mode, dialogue_mode, combat, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, NULL, NULL, ?, '', NULL, 'normal', 'locked', 0, ?, ?)`,
-  ).run(id, episodeId, seq, `第 ${seq} 段`, durationTarget, effectiveScriptHash(episode), now, now);
+     VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, '', NULL, 'normal', 'locked', 0, ?, ?)`,
+  ).run(id, setId, episodeId, seq, `第 ${seq} 段`, durationTarget, effectiveScriptHash(episode), now, now);
 
   recomputeSegmentHash(db, id);
 
@@ -579,11 +771,14 @@ export function deleteSegment(segmentId: string): void {
 }
 
 /**
- * 自动拆分的落库入口：整档覆盖。
+ * 自动拆分的落库入口。
  *
- * 只删「这一集 + 这个段长」的旧段落，其他档不动；旧段落下的视频随之删除，
- * 文件也一起清掉——不删文件的话，每拆一次就在素材库里留一堆再也用不到的片子。
- * 覆盖前界面已经在准备页列出「几段、几条视频」，这里不再二次拦截。
+ * 两种写法（用户 2026-11-06 要求）：
+ * - new：另存一套，旧套原样留着，可以切回去比；默认就是这一种，不轻易毁掉已有分镜。
+ * - replace：覆盖某一套（不指定就覆盖当前在用的那套），该套下的旧视频连文件一起清掉。
+ *
+ * 只影响「这一集 + 这个段长」，其他档不动。覆盖前界面已经在准备页列出「几段、几条视频」，
+ * 这里不再二次拦截。
  */
 export function applySplit(input: SplitApplyInput): SplitApplyResult {
   const db = getDatabase();
@@ -630,42 +825,62 @@ export function applySplit(input: SplitApplyInput): SplitApplyResult {
     };
   });
 
-  const existing = db
-    .prepare('SELECT COUNT(*) AS n FROM segments WHERE episode_id = ? AND duration_target = ?')
-    .get(input.episodeId, input.durationTarget) as { n: number };
+  // replace 必须落在某一套上；这一档还没有套时退回 new
+  const currentSets = segmentSetsOf(input.episodeId, input.durationTarget);
+  const target = input.mode === 'replace' ? pickSet(input.setId ?? null, currentSets) : null;
 
-  const oldVideos = db
-    .prepare(
-      `SELECT o.local_path
-         FROM outputs o JOIN segments s ON s.id = o.segment_id
-        WHERE s.episode_id = ? AND s.duration_target = ? AND o.kind = 'video'`,
-    )
-    .all(input.episodeId, input.durationTarget) as Array<{ local_path: string | null }>;
+  const existing = target
+    ? (db.prepare('SELECT COUNT(*) AS n FROM segments WHERE set_id = ?').get(target.id) as { n: number })
+    : { n: 0 };
+
+  const oldVideos = target
+    ? (db
+        .prepare(
+          `SELECT o.local_path
+             FROM outputs o JOIN segments s ON s.id = o.segment_id
+            WHERE s.set_id = ? AND o.kind = 'video'`,
+        )
+        .all(target.id) as Array<{ local_path: string | null }>)
+    : [];
 
   const now = Date.now();
   const sourceHash = effectiveScriptHash(episode);
+  const promptVersion = prepared[0]?.promptVersion ?? null;
 
   // cast 名 → 当前生效造型。一次查完，段内每镜都从这里取，不逐镜查库
   const assetVersions = loadActiveVersions(input.episodeId);
 
+  let setRef: { id: string; seq: number; label: string };
+
   db.exec('BEGIN');
   try {
-    db.prepare('DELETE FROM segments WHERE episode_id = ? AND duration_target = ?').run(
-      input.episodeId,
-      input.durationTarget,
-    );
+    if (target) {
+      setRef = { id: target.id, seq: target.seq, label: target.label };
+      db.prepare('DELETE FROM segments WHERE set_id = ?').run(target.id);
+      db.prepare('UPDATE segment_sets SET prompt_version = ? WHERE id = ?').run(promptVersion, target.id);
+      // 覆盖的这套顶成默认打开：用户的意图就是「现在用这份」
+      db.prepare('UPDATE segment_sets SET is_active = 0 WHERE episode_id = ? AND duration_target = ? AND id <> ?').run(
+        input.episodeId,
+        input.durationTarget,
+        target.id,
+      );
+      db.prepare('UPDATE segment_sets SET is_active = 1 WHERE id = ?').run(target.id);
+    } else {
+      setRef = createSet(input.episodeId, input.durationTarget, input.label ?? null, promptVersion);
+    }
 
     prepared.forEach((item, index) => {
       const segmentId = `seg_${randomUUID()}`;
       db.prepare(
-        `INSERT INTO segments (id, episode_id, seq, title, duration_target, carry_in, carry_out,
+        `INSERT INTO segments (id, set_id, episode_id, seq, title, duration_target, carry_in, carry_out,
                                source_script_hash, content_hash, prompt_version,
                                performance_mode, dialogue_mode, combat, missing_assets, combat_bible,
                                soundscape, music,
                                created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         segmentId,
+        setRef.id,
         input.episodeId,
         index + 1,
         item.title,
@@ -713,6 +928,9 @@ export function applySplit(input: SplitApplyInput): SplitApplyResult {
   return {
     durationTarget: input.durationTarget,
     created: prepared.length,
+    setId: setRef.id,
+    setLabel: setRef.label,
+    setSeq: setRef.seq,
     deleted: existing.n,
     deletedVideos: oldVideos.length,
   };
@@ -829,11 +1047,18 @@ export function buildShotsMarkdown(
     .get(episodeId) as { id: string; seq: number; title: string } | undefined;
   if (!episode) throw new Error('这一集不存在');
 
-  const segments = db
-    .prepare('SELECT * FROM segments WHERE episode_id = ? AND duration_target = ? ORDER BY seq')
-    .all(episodeId, durationTarget) as Array<Record<string, unknown>>;
+  // 一档可能有多套：导出当前打开的那一套，不要把几套混在一份稿子里
+  const set = pickSet(null, segmentSetsOf(episodeId, durationTarget));
+  const segments = set
+    ? (db.prepare('SELECT * FROM segments WHERE set_id = ? ORDER BY seq').all(set.id) as Array<
+        Record<string, unknown>
+      >)
+    : [];
 
-  const lines: string[] = [`# 第 ${episode.seq} 集 · ${episode.title} · ${durationTarget} 秒版`, ''];
+  const lines: string[] = [
+    `# 第 ${episode.seq} 集 · ${episode.title} · ${durationTarget} 秒版${set ? ` · ${set.label}` : ''}`,
+    '',
+  ];
 
   for (const segment of segments) {
     const seq = Number(segment['seq']);

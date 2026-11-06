@@ -53,6 +53,8 @@ export const IPC = {
   splitPrepare: 'shots:split-prepare',
   splitSegment: 'shots:split-segment',
   splitApply: 'shots:split-apply',
+  segmentSetActivate: 'shots:set-activate',
+  segmentSetDelete: 'shots:set-delete',
   tasksList: 'tasks:list',
   taskCancel: 'tasks:cancel',
   splitJobStart: 'tasks:split-start',
@@ -456,6 +458,10 @@ export interface ShotsBoard {
   durationTarget: number;
   /** 三档各自的存量：切档时靠它显示「有几段、几条片子」 */
   durationSets: DurationSetView[];
+  /** 当前这一档里的所有套，界面按它给切换条 */
+  segmentSets: SegmentSetView[];
+  /** 当前打开的是哪一套；这一档还没有任何套时为 null */
+  activeSetId: string | null;
   /** 这一集的默认段长（新建段落、没选过档时用） */
   defaultDuration: number;
   segments: SegmentSummary[];
@@ -464,8 +470,12 @@ export interface ShotsBoard {
 /** 同一集、同一个段长的一份分镜。三档各存各的，互不覆盖（2026-11-02 用户要求）。 */
 export interface DurationSetView {
   durationTarget: number;
+  /** 当前在用那一套的段数（一档可以有多套，这里只报默认打开的那套） */
   segmentCount: number;
+  /** 这一档所有套加起来的片子数 */
   videoCount: number;
+  /** 这一档存了几套 */
+  setCount: number;
 }
 
 export interface ShotInput {
@@ -541,10 +551,15 @@ export interface SplitPlan {
   /** 本次实际切几段：人选的，默认取建议值 */
   segmentCount: number;
   blocks: SplitBlock[];
-  /** 这一档（同一集、同段长）已有的段落数 */
+  /** 这一档（同一集、同段长）现在默认打开那一套的段落数：覆盖会删的就是这些 */
   existingSegments: number;
   /** 这一档已有的视频条数：覆盖会把它们一起删掉，界面上要先说清 */
   existingVideos: number;
+  /** 这一档已经存了几套分镜 */
+  existingSets: number;
+  /** 默认打开的那一套；这一档还没有套时为 null（写入时只能另存一套） */
+  activeSetId: string | null;
+  activeSetLabel: string | null;
 }
 
 export interface SplitSegmentInput {
@@ -633,18 +648,50 @@ export interface SplitItemInput {
 
 export interface SplitApplyInput {
   episodeId: string;
-  /** 覆盖哪一档：只删这个段长的旧分镜与视频，其他档不动 */
+  /** 写到哪一档：只影响这个段长的分镜，其他档不动 */
   durationTarget: number;
+  /**
+   * new：另存一套（旧套原样留着，可切回去比）
+   * replace：覆盖指定那一套（不传 setId 时覆盖当前在用的那套）
+   * 不传按 new 处理——默认不该毁掉用户已有的分镜。
+   */
+  mode?: 'new' | 'replace';
+  /** replace 时要覆盖哪一套；省略表示当前在用的那套 */
+  setId?: string | null;
+  /** new 时可给这一套起个名字，不传按「第 N 套」自动编号 */
+  label?: string | null;
   items: SplitItemInput[];
 }
 
 export interface SplitApplyResult {
   durationTarget: number;
   created: number;
+  /** 这一批写进了哪一套（new 时是新套，replace 时是被覆盖的那套） */
+  setId: string;
+  setLabel: string;
+  setSeq: number;
   /** 被覆盖掉的旧段落数 */
   deleted: number;
   /** 随旧段落一起删掉的视频条数（文件也删了） */
   deletedVideos: number;
+}
+
+/**
+ * 同一集、同一段长下的一套分镜。
+ * 以前一档只有一套，重拆即覆盖；现在每次重拆默认另存一套，靠它切换查看（2026-11-06）。
+ */
+export interface SegmentSetView {
+  id: string;
+  /** 这一档里的第几套，从 1 开始 */
+  seq: number;
+  label: string;
+  durationTarget: number;
+  segmentCount: number;
+  videoCount: number;
+  /** 这一档现在默认打开的是不是它 */
+  isActive: boolean;
+  promptVersion: string | null;
+  createdAt: number;
 }
 
 // ---------------- 任务：放到后台的生成 ----------------
@@ -1102,6 +1149,9 @@ export interface CanvasWorkflowSnapshot {
   overrides: Record<string, unknown>;
   /** 提交出去的完整工作流（API 格式） */
   workflow: Record<string, unknown>;
+  /** 这条片子依据的是哪一套分镜（一档可以有多套）；线上 API 的老快照没有这两项 */
+  setLabel?: string | null;
+  setSeq?: number | null;
 }
 
 export interface CanvasSegmentView {
@@ -1142,6 +1192,10 @@ export interface CanvasBoard {
   durationTarget: number;
   /** 三档各自的段落与片子数 */
   durationSets: DurationSetView[];
+  /** 当前这一档里的所有套 */
+  segmentSets: SegmentSetView[];
+  /** 当前打开的是哪一套；这一档还没有任何套时为 null */
+  activeSetId: string | null;
   service: CanvasVideoService | null;
   segments: CanvasSegmentView[];
   runningSegmentId: string | null;
@@ -1200,7 +1254,11 @@ export interface StarmixApi {
   setPrimaryAssetImage(imageId: string): Promise<void>;
   extractAssets(episodeId: string): Promise<ExtractionResult>;
   listAssetVersions(projectId: string): Promise<AssetVersionOption[]>;
-  getShotsBoard(episodeId: string, durationTarget: number | null): Promise<ShotsBoard>;
+  getShotsBoard(
+    episodeId: string,
+    durationTarget: number | null,
+    setId?: string | null,
+  ): Promise<ShotsBoard>;
   getSegmentDetail(segmentId: string): Promise<SegmentDetail | null>;
   createSegment(episodeId: string, durationTarget: number): Promise<SegmentDetail>;
   saveSegment(segmentId: string, input: SegmentSaveInput): Promise<SegmentDetail>;
@@ -1214,6 +1272,10 @@ export interface StarmixApi {
   ): Promise<SplitPlan>;
   splitSegment(input: SplitSegmentInput): Promise<SplitSegmentDraft>;
   applySplit(input: SplitApplyInput): Promise<SplitApplyResult>;
+  /** 把这一套设为这一档默认打开的 */
+  activateSegmentSet(setId: string): Promise<void>;
+  /** 删掉一套分镜：段、镜头、视频记录与文件一起清 */
+  deleteSegmentSet(setId: string): Promise<void>;
   /** 后台任务：拆镜 / 图片 / 视频都在这里看 */
   listTasks(): Promise<TaskBoard>;
   cancelTask(jobId: string): Promise<void>;
@@ -1228,7 +1290,11 @@ export interface StarmixApi {
   cancelScreenplay(episodeId: string): Promise<void>;
   /** 订阅转换进度，返回取消订阅的函数 */
   onScreenplayProgress(handler: (progress: ScreenplayProgress) => void): () => void;
-  getCanvasBoard(episodeId: string, durationTarget: number | null): Promise<CanvasBoard>;
+  getCanvasBoard(
+    episodeId: string,
+    durationTarget: number | null,
+    setId?: string | null,
+  ): Promise<CanvasBoard>;
   /** 这一段会发给模型的提示词（只读，不调模型） */
   previewSegmentPrompt(segmentId: string): Promise<string>;
   /** 生成一段视频；完成后返回最新看板 */

@@ -85,7 +85,8 @@ function loadExisting(projectId: string): ExistingEpisode[] {
   return getDatabase()
     .prepare(
       `SELECT e.id, e.seq, e.title, e.script_hash, e.source_document_id, e.chapter_from, e.chapter_to,
-              (SELECT COUNT(*) FROM segments s WHERE s.episode_id = e.id) AS segments,
+              (SELECT COUNT(*) FROM segments s JOIN segment_sets st ON st.id = s.set_id
+                WHERE st.episode_id = e.id AND st.is_active = 1) AS segments,
               (SELECT COUNT(*) FROM outputs o WHERE o.episode_id = e.id AND o.kind = 'video') AS videos
        FROM episodes e
        WHERE e.project_id = ?

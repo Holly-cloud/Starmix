@@ -28,6 +28,7 @@ import { runChecks } from '../shared/checks.mjs';
 import type { CheckRule } from '../shared/checks.mjs';
 import { getDatabase } from './db';
 import { chatJson } from './llm';
+import { pickSet, segmentSetsOf } from './shots';
 import { renderPrompt, skillForTask } from './skills';
 
 const TYPE_LABEL: Record<string, string> = { character: '角色', prop: '道具', scene: '场景' };
@@ -111,15 +112,26 @@ export function prepareSplit(
 
   const stats = screenplayPlan ? screenplayPlan.stats : null;
 
-  // 计数器只数「这一档」：覆盖只影响同段长的旧分镜（2026-11-02）
+  // 计数器：段数只数「当前打开那一套」——覆盖删的就是它；套数与视频数按整档给
   const counts = db
     .prepare(
-      `SELECT (SELECT COUNT(*) FROM segments
-                WHERE episode_id = ? AND duration_target = ?) AS segments,
-              (SELECT COUNT(*) FROM outputs o JOIN segments s ON s.id = o.segment_id
-                WHERE s.episode_id = ? AND s.duration_target = ? AND o.kind = 'video') AS videos`,
+      `SELECT (SELECT COUNT(*) FROM segments s
+                 JOIN segment_sets st ON st.id = s.set_id
+                WHERE st.episode_id = ? AND st.duration_target = ? AND st.is_active = 1) AS segments,
+              (SELECT COUNT(*) FROM segment_sets
+                WHERE episode_id = ? AND duration_target = ?) AS sets,
+              (SELECT COUNT(*) FROM outputs o
+                 JOIN segments s ON s.id = o.segment_id
+                 JOIN segment_sets st ON st.id = s.set_id
+                WHERE st.episode_id = ? AND st.duration_target = ? AND o.kind = 'video') AS videos`,
     )
-    .get(episodeId, durationTarget, episodeId, durationTarget) as { segments: number; videos: number };
+    .get(episodeId, durationTarget, episodeId, durationTarget, episodeId, durationTarget) as {
+    segments: number;
+    sets: number;
+    videos: number;
+  };
+
+  const activeSet = pickSet(null, segmentSetsOf(episodeId, durationTarget));
 
   return {
     episodeId: episode.id,
@@ -136,6 +148,9 @@ export function prepareSplit(
     blocks: plan.blocks,
     existingSegments: counts.segments,
     existingVideos: counts.videos,
+    existingSets: counts.sets,
+    activeSetId: activeSet?.id ?? null,
+    activeSetLabel: activeSet?.label ?? null,
   };
 }
 

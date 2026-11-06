@@ -187,12 +187,18 @@ export function seedDemo(db) {
       }
     }
 
+    // 分镜套：演示数据的这一段属于「30 秒第 1 套」
     db.prepare(
-      `INSERT INTO segments (id, episode_id, seq, title, duration_target, carry_in, carry_out,
+      `INSERT INTO segment_sets (id, episode_id, duration_target, seq, label, prompt_version, is_active, created_at)
+       VALUES (?, ?, ?, 1, '第 1 套', 'shot-split@demo', 1, ?)`,
+    ).run('set_demo_30', EP1, 30, NOW);
+
+    db.prepare(
+      `INSERT INTO segments (id, set_id, episode_id, seq, title, duration_target, carry_in, carry_out,
                              source_script_hash, content_hash, prompt_version, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
-      'seg_demo_01_01', EP1, 1, '雨夜仓库 · 拾起照片', 30,
+      'seg_demo_01_01', 'set_demo_30', EP1, 1, '雨夜仓库 · 拾起照片', 30,
       '开场：夜色，雨。林深站在旧仓库铁门前，表停在二十三点四十七分。',
       '衔接至视频编号02：林深在黑暗中握紧怀表，手电重新亮起，光柱照向货架深处。',
       hashText(SCRIPT), '', 'shot-split@demo', NOW, NOW,
