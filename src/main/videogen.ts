@@ -20,12 +20,13 @@ import type {
   CanvasVideoService,
   CanvasWorkflowSnapshot,
 } from '../shared/contract';
-import { capsOf, comfyCapsOf, buildSegmentPrompt, ratioOf } from '../shared/video.mjs';
+import { capsOf, comfyCapsOf, buildSegmentPrompt, buildH3Prompt, ratioOf } from '../shared/video.mjs';
 import { mediaRoot, toMediaUrl } from './assets';
 import { loadConfig } from './config';
 import type { Provider } from './config';
 import { getDatabase } from './db';
 import { loadSecrets } from './secrets';
+import { skillForTask } from './skills';
 import { durationSetsOf, pickDuration } from './shots';
 import { videoBackendOf } from './videobackend-registry';
 import type { VideoBackendContext, VideoRequest } from './videobackends';
@@ -107,6 +108,9 @@ interface SegmentRow {
   carry_in: string | null;
   carry_out: string | null;
   combat_bible: string | null;
+  /** H3 版拆镜产出的两条音轨；其他技能为空 */
+  soundscape: string | null;
+  music: string | null;
   content_hash: string;
   shot_count: number;
   is_valid: number;
@@ -119,7 +123,8 @@ function loadSegment(segmentId: string): SegmentRow | null {
     (getDatabase()
       .prepare(
         `SELECT s.id, s.episode_id, s.seq, s.title, s.duration_target, s.performance_mode,
-                s.carry_in, s.carry_out, s.combat_bible, s.content_hash, v.shot_count, v.is_valid, v.violation,
+                s.carry_in, s.carry_out, s.combat_bible, s.soundscape, s.music,
+                s.content_hash, v.shot_count, v.is_valid, v.violation,
                 (SELECT COUNT(*) FROM v_stale_segments st WHERE st.segment_id = s.id) AS stale
            FROM segments s
            JOIN v_segment_validation v ON v.segment_id = s.id
@@ -267,6 +272,21 @@ export function getCanvasBoard(episodeId: string, durationTarget: number | null 
  * 顺序按「角色 → 场景 → 道具」排：模型对人物最敏感，位置靠前更保险。
  * 只取前三张——工作流一般也就留了这么几个位置，多给了也用不上。
  */
+/**
+ * 当前启用的分镜技能是不是 H3 版。
+ *
+ * 看的技能自己声明的 `provides`，不去猜「action 是不是英文」——用户在工作室里
+ * 换一套技能，下一段就该按新写法拼。技能读不出来（文件坏了、目录不在）就退回
+ * 默认的中文拼装，不能因为技能的事把生成卡死。
+ */
+function usesH3Skill(): boolean {
+  try {
+    return (skillForTask('shot-split').manifest.provides ?? []).includes('h3');
+  } catch {
+    return false;
+  }
+}
+
 function referenceImagesOf(segmentId: string): string[] {
   const rows = getDatabase()
     .prepare(
@@ -288,7 +308,7 @@ function referenceImagesOf(segmentId: string): string[] {
   return rows.map((row) => path.resolve(root, row.file)).filter((file) => existsSync(file));
 }
 
-function segmentPromptOf(segment: SegmentRow): string {
+function segmentPromptOf(segment: SegmentRow, referenceCount = 0): string {
   const db = getDatabase();
   const shots = db
     .prepare(
@@ -321,7 +341,7 @@ function segmentPromptOf(segment: SegmentRow): string {
     .prepare('SELECT aspect_ratio FROM episodes WHERE id = ?')
     .get(segment.episode_id) as { aspect_ratio: string } | undefined;
 
-  return buildSegmentPrompt({
+  const payload = {
     seq: segment.seq,
     title: segment.title,
     durationTarget: segment.duration_target,
@@ -344,14 +364,27 @@ function segmentPromptOf(segment: SegmentRow): string {
       role: asset.role,
       description: asset.description,
     })),
-  });
+  };
+
+  // 当前启用的分镜技能决定了这段分镜是哪种写法——H3 版用英文时间轴格式，
+  // 其余（含武戏版）沿用中文的镜头序列表
+  if (usesH3Skill()) {
+    return buildH3Prompt({
+      ...payload,
+      soundscape: segment.soundscape,
+      music: segment.music,
+      referenceCount,
+    });
+  }
+
+  return buildSegmentPrompt(payload);
 }
 
 /** 只给界面看一段会发出去的提示词，不花 token */
 export function previewSegmentPrompt(segmentId: string): string {
   const segment = loadSegment(segmentId);
   if (!segment) throw new Error('这个段落不存在');
-  return segmentPromptOf(segment);
+  return segmentPromptOf(segment, referenceImagesOf(segmentId).length);
 }
 
 export async function generateSegmentVideo(
@@ -369,7 +402,10 @@ export async function generateSegmentVideo(
   const blocked = blockedReason(segment, resolved.service, null);
   if (blocked) throw new Error(blocked);
 
-  const prompt = segmentPromptOf(segment);
+  // 参考图先算出来：H3 的提示词开头要写一句「保持与参考图一致」，
+  // 得先知道这次到底带了几张；后面组装请求时复用同一份，不重复查库
+  const referenceFiles = referenceImagesOf(segmentId);
+  const prompt = segmentPromptOf(segment, referenceFiles.length);
   const controller = new AbortController();
   running.set(segmentId, controller);
 
@@ -427,7 +463,7 @@ export async function generateSegmentVideo(
       durationSeconds: segment.duration_target,
       aspectRatio: resolved.ratio,
       resolution: resolved.service.resolution,
-      referenceImages: referenceImagesOf(segmentId),
+      referenceImages: referenceFiles,
     };
 
     const blockedByBackend = backend.check(request);

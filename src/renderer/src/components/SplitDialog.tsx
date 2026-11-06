@@ -272,6 +272,9 @@ export function SplitDialog({
             promptVersion: draft.promptVersion,
             missing: draft.missing ?? [],
             combatBible: draft.combatBible,
+            // H3 版技能给的两条音轨；其他技能这里是 null，落库为空
+            soundscape: draft.soundscape,
+            music: draft.music,
             shots: draft.shots,
           };
         }),
@@ -630,6 +633,18 @@ export function SplitDialog({
                           <div className="splitcard__bible">
                             <span className="splitcard__biblelabel">武戏设定</span>
                             <p>{draft.combatBible}</p>
+                          </div>
+                        )}
+                        {draft.soundscape && (
+                          <div className="splitcard__bible">
+                            <span className="splitcard__biblelabel">音景</span>
+                            <p>{draft.soundscape}</p>
+                          </div>
+                        )}
+                        {draft.music && (
+                          <div className="splitcard__bible">
+                            <span className="splitcard__biblelabel">配乐</span>
+                            <p>{draft.music}</p>
                           </div>
                         )}
                         <table className="shottable">

@@ -1,7 +1,7 @@
 // 「画」的纯文本逻辑测试：模型档位、画幅映射、整段提示词。
 // 用法：node scripts/test-video.mjs
 
-import { capsOf, comfyCapsOf, ratioOf, buildSegmentPrompt, trimPrompt, PROMPT_LIMIT } from '../src/shared/video.mjs';
+import { capsOf, comfyCapsOf, ratioOf, buildSegmentPrompt, buildH3Prompt, trimPrompt, PROMPT_LIMIT } from '../src/shared/video.mjs';
 
 let pass = 0;
 const failures = [];
@@ -175,6 +175,113 @@ check('镜头内容是剧本里的原文，不做转义替换', () => {
     shots: [{ durationMs: 2000, action: '他说：$& 是原样，$` 也是。', dialogue: null }],
   });
   assert(raw.includes('他说：$& 是原样，$` 也是。'), '不应被替换模式吃掉');
+});
+
+// ── H3：英文时间轴格式 ──
+//
+// 这一版的拼装规则和中文那条完全不同，逐条钉住，免得改一处把别的弄坏。
+const H3_INPUT = {
+  seq: 2,
+  title: '铁门前',
+  durationTarget: 8,
+  aspectRatio: '16:9',
+  referenceCount: 2,
+  soundscape: 'Rain taps on wet concrete while a low wind moves through the alley.',
+  music: 'A single sustained low string note at a slow tempo.',
+  shots: [
+    {
+      durationMs: 3500,
+      shotSize: '中景',
+      camera: 'The camera pushes in with small amplitude at slow speed.',
+      action: '林深 stands before the rusted gate, water sheeting off his coat.',
+      dialogue: null,
+      sfx: 'rain hiss → a rusted groan',
+    },
+    {
+      durationMs: 4500,
+      shotSize: '大特写',
+      camera: 'The camera holds a static shot.',
+      action: 'His eyes narrow as he studies the darkness beyond the gate.',
+      dialogue: '有人在里面。',
+      sfx: null,
+    },
+  ],
+};
+
+check('H3：参考图指令在第一行', () => {
+  const text = buildH3Prompt(H3_INPUT);
+  assert(text.startsWith('The reference images define'), '开头应为参考图指令');
+  assert(text.split('\n')[1] === '', '指令与正文之间应留空行');
+});
+
+check('H3：首镜无时间戳，后续镜写 At MM:SS.mmm', () => {
+  const text = buildH3Prompt(H3_INPUT);
+  assert(/\[Shot 1\] Live-action, cinematic,/.test(text), '首镜应以风格声明开头');
+  assert(!/\[Shot 1\] At /.test(text), '首镜不该带时间戳');
+  assert(text.includes('[Shot 2] At 00:03.500, the camera cuts to an extreme close-up.'),
+    '第二镜应写成切镜加英文景别');
+});
+
+check('H3：景别译成英文，a/an 正确', () => {
+  const text = buildH3Prompt(H3_INPUT);
+  assert(text.includes('a medium shot'), '中景应译为 a medium shot');
+  assert(text.includes('an extreme close-up'), '大特写应译为 an extreme close-up');
+});
+
+check('H3：台词包 d 标签并保留中文原句', () => {
+  const text = buildH3Prompt(H3_INPUT);
+  assert(text.includes('<d>[Chinese] 有人在里面。</d>'), '台词应原样包进标签');
+});
+
+check('H3：两条音轨都在，位置在主体之后', () => {
+  const text = buildH3Prompt(H3_INPUT);
+  assert(text.includes('integrated_multimodal_description:'), '应有主体字段');
+  assert(text.includes('overall_soundscape: Rain taps'), '应带上整段音景');
+  assert(text.includes('non_diegetic_music: A single sustained'), '应带上画外配乐');
+  assert(text.indexOf('integrated_multimodal_description:') < text.indexOf('overall_soundscape:'),
+    '音景应排在主体之后');
+});
+
+check('H3：音效箭头翻成 then', () => {
+  const text = buildH3Prompt(H3_INPUT);
+  assert(text.includes('rain hiss, then a rusted groan'), '箭头应读成一句人话');
+  assert(!text.includes('→'), '不应把界面符号直接塞进英文');
+});
+
+check('H3：中文机位不掺进去', () => {
+  const text = buildH3Prompt({
+    ...H3_INPUT,
+    shots: [{ ...H3_INPUT.shots[0], camera: '跟拍' }],
+  });
+  assert(!text.includes('跟拍'), 'H3 不认中文机位，应丢掉而不是原样拼入');
+  assert(text.includes('a medium shot'), '景别仍要在');
+});
+
+check('H3：没写音景时先用各镜音效兜底', () => {
+  const text = buildH3Prompt({ ...H3_INPUT, soundscape: null, shots: [H3_INPUT.shots[0]] });
+  assert(text.includes('overall_soundscape: Ambient sound runs underneath'), '应从 sfx 拼出整段音景');
+  assert(text.includes('rain hiss, then a rusted groan'), '兜底的音景要带上那一镜的音效');
+});
+
+check('H3：连音效都没有才写 N/A', () => {
+  const text = buildH3Prompt({
+    ...H3_INPUT,
+    soundscape: null,
+    music: null,
+    referenceCount: 0,
+    shots: [{ ...H3_INPUT.shots[0], sfx: null }],
+  });
+  assert(text.includes('overall_soundscape: N/A'), '一句声音都没有应明确写 N/A');
+  assert(text.includes('non_diegetic_music: N/A'), '没写配乐应明确写 N/A');
+  assert(!text.includes('reference images'), '没有参考图时不该出现引用指令');
+});
+
+check('H3：中文句号后不再补英文句号', () => {
+  const text = buildH3Prompt({
+    ...H3_INPUT,
+    shots: [{ durationMs: 2000, shotSize: '近景', camera: '', action: '剑光划开流云。', dialogue: null, sfx: null }],
+  });
+  assert(!text.includes('流云。.'), '不应出现中文句号接英文句号');
 });
 
 console.log(`\n${pass} 项通过，${failures.length} 项失败`);

@@ -34,6 +34,14 @@ export interface SegmentPromptInput {
   assets?: SegmentPromptAsset[];
 }
 
+/** H3 拼装额外要的两条音轨与参考图数量 */
+export interface H3PromptInput extends SegmentPromptInput {
+  soundscape?: string | null;
+  music?: string | null;
+  /** 这次生成带了几张参考图；>0 时开头写一句「保持与参考图一致」 */
+  referenceCount?: number;
+}
+
 export const DEFAULT_CAPS: VideoCaps;
 export const PROMPT_LIMIT: number;
 
@@ -45,4 +53,5 @@ export function ratioOf(aspectRatio: string, ratioMode: 'word' | 'ratio'): {
   note: string | null;
 };
 export function buildSegmentPrompt(input: SegmentPromptInput): string;
+export function buildH3Prompt(input: H3PromptInput): string;
 export function trimPrompt(text: string): string;

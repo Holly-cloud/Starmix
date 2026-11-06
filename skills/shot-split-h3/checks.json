@@ -1,0 +1,41 @@
+{
+  "checks": [
+    {
+      "type": "arrayLengthEq",
+      "path": "shots",
+      "ref": "expectedShots",
+      "message": "镜数必须正好 {{expectedShots}} 镜"
+    },
+    {
+      "type": "sumEq",
+      "path": "shots[].durationMs",
+      "ref": "targetMs",
+      "message": "镜头时长之和必须等于段长 {{targetMs}} 毫秒"
+    },
+    {
+      "type": "subsetOf",
+      "path": "shots[].cast",
+      "ref": "assetNames",
+      "message": "cast 只能从资产库挑：{{unknown}} 不在库里"
+    },
+    {
+      "type": "eachIn",
+      "path": "shots[].shotSize",
+      "ref": "shotSizes",
+      "message": "景别只能用白名单里的词：{{unknown}}"
+    },
+    {
+      "type": "charRange",
+      "fields": ["action"],
+      "min": 100,
+      "max": 600,
+      "message": "第 {{shot}} 镜的 action 长度不对：H3 要 40–70 个英文单词，写太短模型只会给个空镜"
+    },
+    {
+      "type": "noPhrases",
+      "fields": ["camera"],
+      "phrases": ["缓推", "缓拉", "横移", "跟拍", "固定机位", "俯拍", "仰拍", "过肩", "手持", "推近", "拉远"],
+      "message": "第 {{shot}} 镜的 camera 写成了中文：H3 只认英文运动类型（Push In / Pan Left / Tracking Shot…）"
+    }
+  ]
+}

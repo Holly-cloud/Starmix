@@ -272,6 +272,8 @@ export function getSegmentDetail(segmentId: string): SegmentDetail | null {
     carryIn: (row['carry_in'] as string | null) ?? null,
     carryOut: (row['carry_out'] as string | null) ?? null,
     combatBible: (row['combat_bible'] as string | null) ?? null,
+    soundscape: (row['soundscape'] as string | null) ?? null,
+    music: (row['music'] as string | null) ?? null,
     promptVersion: (row['prompt_version'] as string | null) ?? null,
     updatedAt: Number(row['updated_at']),
     shots,
@@ -541,7 +543,8 @@ export function saveSegment(segmentId: string, input: SegmentSaveInput): Segment
 
     db.prepare(
       `UPDATE segments
-          SET title = ?, duration_target = ?, carry_in = ?, carry_out = ?, combat_bible = ?, updated_at = ?
+          SET title = ?, duration_target = ?, carry_in = ?, carry_out = ?, combat_bible = ?,
+              soundscape = ?, music = ?, updated_at = ?
         WHERE id = ?`,
     ).run(
       title,
@@ -549,6 +552,8 @@ export function saveSegment(segmentId: string, input: SegmentSaveInput): Segment
       textOrNull(input.carryIn, 1000, '承上'),
       textOrNull(input.carryOut, 1000, '衔接'),
       textOrNull(input.combatBible, 4000, '武戏设定'),
+      textOrNull(input.soundscape, 1200, '音景'),
+      textOrNull(input.music, 800, '配乐'),
       now,
       segmentId,
     );
@@ -618,6 +623,8 @@ export function applySplit(input: SplitApplyInput): SplitApplyResult {
       promptVersion: item.promptVersion ?? null,
       missing: asNameList(item.missing),
       combatBible: textOrNull(item.combatBible, 4000, '武戏设定'),
+      soundscape: textOrNull(item.soundscape, 1200, '音景'),
+      music: textOrNull(item.music, 800, '配乐'),
       shots,
     };
   });
@@ -653,8 +660,9 @@ export function applySplit(input: SplitApplyInput): SplitApplyResult {
         `INSERT INTO segments (id, episode_id, seq, title, duration_target, carry_in, carry_out,
                                source_script_hash, content_hash, prompt_version,
                                performance_mode, dialogue_mode, combat, missing_assets, combat_bible,
+                               soundscape, music,
                                created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         segmentId,
         input.episodeId,
@@ -670,6 +678,8 @@ export function applySplit(input: SplitApplyInput): SplitApplyResult {
         item.combat ? 1 : 0,
         JSON.stringify(item.missing),
         item.combatBible,
+        item.soundscape,
+        item.music,
         now,
         now,
       );

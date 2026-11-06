@@ -11,9 +11,9 @@ import { createHash } from 'node:crypto';
 import { getDatabase } from './db';
 import { applyExtraction, createAsset, extractAssets, mediaRoot } from './assets';
 import { regenerateAssetPrompt } from './assetprompt';
-import { deleteProvider, getConfigView, saveProvider, setBinding, setVideoProvider } from './config';
+import { deleteProvider, getConfigView, loadConfig, saveProvider, setBinding, setVideoProvider, writeConfig } from './config';
 import { testProvider } from './providers';
-import { activateSkill, listSkills, skillForTask } from './skills';
+import { activateSkill, activeSkillId, listSkills, skillForTask } from './skills';
 import { parseModeSections } from '../shared/modes.mjs';
 import { buildShotsMarkdown, applySplit } from './shots';
 import { prepareSplit, splitSegment } from './split';
@@ -2781,6 +2781,84 @@ export async function runComfyRealQa(window: BrowserWindow): Promise<void> {
   }
 
   console.log(`[qa] 结束：${finished ? '有结果' : '等到超时'}，共 ${stamped()}s`);
+}
+
+/**
+ * H3 分镜技能自检：把它切成当前技能，看同一段分镜拼出来的提示词变没变。
+ *
+ * 验的是一条链：技能能不能装、能不能切、切完生成走的是不是 H3 格式。
+ * 拿库里已有的段落做样本，不动任何分镜数据——切技能只影响拼装那一步。
+ */
+export async function runH3SkillQa(window: BrowserWindow): Promise<void> {
+  void window;
+  const problems: string[] = [];
+  const check = (ok: boolean, message: string): void => {
+    if (ok) console.log(`[qa] ✓ ${message}`);
+    else {
+      problems.push(message);
+      console.log(`[qa] ✗ ${message}`);
+    }
+  };
+
+  // ── ① 技能被认出来，且加载期没有报错 ──
+  const list = listSkills();
+  const h3 = list.find((item) => item.id === 'shot-split-h3');
+  check(Boolean(h3), `技能列表里有 H3 版（${h3?.label ?? '没找到'}）`);
+  check((h3?.provides ?? []).includes('h3'), '声明了 h3 能力——生成时靠它选拼装器');
+  check((h3?.issues ?? []).length === 0, `加载期没有报错（${(h3?.issues ?? []).join('；') || '无'}）`);
+  check(h3?.task === 'shot-split', '归在「分镜拆分」这个任务下，能和另外两套切换');
+
+  // ── ② 拿一段真实分镜做样本 ──
+  const row = getDatabase()
+    .prepare(
+      `SELECT s.id FROM segments s
+         JOIN shots sh ON sh.segment_id = s.id
+        GROUP BY s.id
+        ORDER BY s.seq
+        LIMIT 1`,
+    )
+    .get() as { id: string } | undefined;
+  check(Boolean(row), '库里能找到一段有分镜的段落');
+
+  if (row) {
+    const before = activeSkillId('shot-split');
+    // 原本有没有显式选过技能：没有的话，自检结束后要把这条也擦掉，
+    // 不然用户配置里会多出一条「shot-split: shot-split」的测试痕迹
+    const hadExplicit = 'shot-split' in loadConfig().skills.active;
+    const plain = previewSegmentPrompt(row.id);
+    check(plain.includes('【镜头序列】'), '默认技能拼的是中文镜头序列');
+
+    activateSkill('shot-split', 'shot-split-h3');
+    try {
+      const text = previewSegmentPrompt(row.id);
+      check(text.includes('integrated_multimodal_description:'), '切过去后拼出 H3 的主体字段');
+      check(text.includes('overall_soundscape:'), '带上了整段音景');
+      check(text.includes('non_diegetic_music:'), '带上了画外配乐');
+      check(
+        /\[Shot 1\][\s\S]*?\[Shot 2\] At \d{2}:\d{2}\.\d{3},/.test(text),
+        '第二镜按 H3 写成 At MM:SS.mmm 的切镜',
+      );
+      check(!text.includes('【镜头序列】'), '不再出现中文模板');
+      console.log(`[qa] H3 提示词（前 300 字）：${text.slice(0, 300)}`);
+    } finally {
+      // 自检不能把用户选的技能改掉
+      if (hadExplicit) {
+        activateSkill('shot-split', before);
+      } else {
+        const config = loadConfig();
+        delete config.skills.active['shot-split'];
+        writeConfig(config);
+      }
+    }
+
+    const restored = activeSkillId('shot-split');
+    check(restored === before, `结束后切回了原来的技能（${restored}）`);
+  }
+
+  if (problems.length) {
+    throw new Error(`H3 分镜技能自检 ${problems.length} 项没过：${problems.join('；')}`);
+  }
+  console.log('[qa] H3 分镜技能自检通过');
 }
 
 /**

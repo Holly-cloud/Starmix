@@ -31,6 +31,10 @@ interface SegmentDraft {
   carryOut: string;
   /** 段级武戏设定：能量锁定 / 技能表 / 全局。文戏段落为空 */
   combatBible: string;
+  /** 整段音景（H3 版拆镜产出）：环境音、拟音、非语言人声 */
+  soundscape: string;
+  /** 画外配乐（H3 版拆镜产出）：角色听不到的那一层 */
+  music: string;
   /** 这一段拆镜时开了武戏；空设定也给一个入口，方便手动补 */
   combat: boolean;
   shots: ShotDraft[];
@@ -54,6 +58,8 @@ function toDraft(detail: SegmentDetail): SegmentDraft {
     carryIn: detail.carryIn ?? '',
     carryOut: detail.carryOut ?? '',
     combatBible: detail.combatBible ?? '',
+    soundscape: detail.soundscape ?? '',
+    music: detail.music ?? '',
     combat: detail.combat,
     shots: detail.shots.map((shot) => ({
       key: shot.id,
@@ -215,6 +221,8 @@ export function ShotsView({
         carryIn: draft.carryIn || null,
         carryOut: draft.carryOut || null,
         combatBible: draft.combatBible || null,
+        soundscape: draft.soundscape || null,
+        music: draft.music || null,
         shots: draft.shots.map((shot) => ({
           id: shot.id,
           durationMs: shot.durationMs,
@@ -515,6 +523,35 @@ export function ShotsView({
                     />
                   </details>
                 )}
+
+                {/* H3 要的两条音轨：整段的环境底噪，和角色听不到的画外配乐 */}
+                <details className="shots__bible" open={Boolean(draft.soundscape)}>
+                  <summary>整段音景</summary>
+                  <textarea
+                    rows={3}
+                    value={draft.soundscape}
+                    data-field="soundscape"
+                    placeholder="Rain taps steadily on wet concrete while a low wind moves through the alley."
+                    onChange={(event) => {
+                      setDraft({ ...draft, soundscape: event.target.value });
+                      setDirty(true);
+                    }}
+                  />
+                </details>
+
+                <details className="shots__bible" open={Boolean(draft.music)}>
+                  <summary>画外配乐</summary>
+                  <textarea
+                    rows={2}
+                    value={draft.music}
+                    data-field="music"
+                    placeholder="N/A"
+                    onChange={(event) => {
+                      setDraft({ ...draft, music: event.target.value });
+                      setDirty(true);
+                    }}
+                  />
+                </details>
 
                 <div className={`validate${valid ? ' validate--ok' : ' validate--warn'}`}>
                   <span className="validate__main">

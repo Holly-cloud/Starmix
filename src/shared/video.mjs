@@ -149,6 +149,132 @@ export function buildSegmentPrompt(input) {
   return trimPrompt(lines.join('\n'));
 }
 
+/**
+ * 景别：界面里存的是中文白名单，H3 认的是英文词。
+ *
+ * 词表取自官方示例里出现的写法（medium wide shot / close-up）。中文值不在表里
+ * （用户手填了英文）就原样用，不硬翻。
+ */
+const H3_SHOT_SIZE = {
+  远景: 'wide shot',
+  全景: 'full shot',
+  中景: 'medium shot',
+  近景: 'medium close-up',
+  特写: 'close-up',
+  大特写: 'extreme close-up',
+  超远景: 'extreme wide shot',
+};
+
+/** `00:04.500`——H3 的切镜时间戳固定两位分、两位秒、三位毫秒 */
+function h3Time(ms) {
+  const total = Math.max(0, Math.round(Number(ms) || 0));
+  const seconds = Math.floor(total / 1000);
+  const mm = String(Math.floor(seconds / 60)).padStart(2, '0');
+  const ss = String(seconds % 60).padStart(2, '0');
+  const mmm = String(total % 1000).padStart(3, '0');
+  return `${mm}:${ss}.${mmm}`;
+}
+
+function h3ShotSize(size) {
+  const text = String(size ?? '').trim();
+  if (!text) return 'shot';
+  return H3_SHOT_SIZE[text] ?? text.toLowerCase();
+}
+
+/** 英文句子收个尾——模型给的描述常不带句号，跟下一句粘在一起会读成一个动作 */
+function sentence(text) {
+  const value = String(text ?? '').trim();
+  if (!value) return '';
+  // 中文标点也算收过尾了，别在「流云。」后面再补一个英文句号
+  return /[.!?。！？"'）)]$/.test(value) ? value : `${value}.`;
+}
+
+/** H3 认得的运镜词。「缓推」「跟拍」这种中文机位它不认识，掺进去只会干扰 */
+const H3_MOTION = /\b(zoom|push|pull|pan|truck|tilt|pedestal|arc|tracking|static|shake|pov|roll)\b/i;
+
+/**
+ * 整段音景。没写就退回各镜 sfx 的汇总——H3 要求这个字段有内容，
+ * 空着等于告诉模型「这一段没有声音」。一个 sfx 都没有才写 N/A。
+ */
+function h3Soundscape(input, shots) {
+  const own = String(input.soundscape ?? '').trim();
+  if (own) return own;
+  const cues = [...new Set(shots.map((shot) => String(shot.sfx ?? '').trim()).filter(Boolean))];
+  if (cues.length === 0) return 'N/A';
+  return `Ambient sound runs underneath the whole scene: ${cues.join('; ')}`;
+}
+
+/**
+ * 按 MiniMax H3 的提示词规范拼一段。
+ *
+ * 和 buildSegmentPrompt 的区别不是措辞，是结构：H3 读的是一条带时间轴的
+ * 英文描述——切镜写成 `At 00:04.500, the camera cuts to ...`，运镜按
+ * 「运动类型 + 幅度 + 速度」写，台词包进 `<d>[语种]</d>`，另外单列
+ * `overall_soundscape` 与 `non_diegetic_music` 两条音轨。
+ *
+ * 中文只出现在两处：资产名（「林深」）和台词，这是官方规范明确保留的。
+ */
+export function buildH3Prompt(input) {
+  const shots = Array.isArray(input.shots) ? input.shots : [];
+  const blocks = [];
+  let cursor = 0;
+
+  shots.forEach((shot, index) => {
+    const start = cursor;
+    cursor += Number(shot.durationMs) || 0;
+
+    const parts = [];
+    const size = h3ShotSize(shot.shotSize);
+
+    if (index === 0) {
+      // 风格只在开场声明一次，后面每镜重复会让模型以为要换风格
+      parts.push(`Live-action, cinematic, ${/^[aeiou]/i.test(size) ? 'an' : 'a'} ${size}.`);
+    } else {
+      // 第一个镜头不带时间戳，后续每个镜头都写明切在第几秒
+      parts.push(`At ${h3Time(start)}, the camera cuts to ${/^[aeiou]/i.test(size) ? 'an' : 'a'} ${size}.`);
+    }
+
+    // 机位只认 H3 的英文运动词。老分镜（其他技能拆的）写的是「跟拍」「缓推」，
+    // 原样拼进去会变成 `a wide shot. 跟拍.`——模型读不懂，还挤占了描述的位置
+    const rawCamera = String(shot.camera ?? '').trim();
+    if (rawCamera && H3_MOTION.test(rawCamera)) parts.push(sentence(rawCamera));
+
+    const action = sentence(shot.action);
+    if (action) parts.push(action);
+
+    const dialogue = String(shot.dialogue ?? '').trim();
+    if (dialogue) parts.push(`<d>[Chinese] ${dialogue}</d>`);
+
+    const sfx = String(shot.sfx ?? '').trim();
+    // 界面里用 `A → B` 表示声音怎么变，箭头进英文句子会像个特殊符号，
+    // 换成 then 读起来才是话（技能里教模型这么写，这里负责翻）
+    if (sfx) parts.push(`Synchronized sound: ${sentence(sfx.replace(/\s*→\s*/g, ', then '))}`);
+
+    blocks.push(`[Shot ${index + 1}] ${parts.join(' ')}`);
+  });
+
+  const lines = [];
+
+  // 参考图对齐指令必须在第一行，与正文之间留一个空行
+  if (Number(input.referenceCount) > 0) {
+    lines.push(
+      'The reference images define the appearance of the subjects and the setting; keep each subject\'s face, hair, clothing, and the surrounding environment consistent with them.',
+    );
+    lines.push('');
+  }
+
+  if (blocks.length > 0) {
+    lines.push(`integrated_multimodal_description: ${blocks.join(' ')}`);
+    lines.push('');
+  }
+
+  lines.push(`overall_soundscape: ${h3Soundscape(input, shots)}`);
+  lines.push('');
+  lines.push(`non_diegetic_music: ${String(input.music ?? '').trim() || 'N/A'}`);
+
+  return trimPrompt(lines.join('\n'));
+}
+
 /** 超长就按行截断，并明确标出来——不要悄悄丢掉后半段 */
 export function trimPrompt(text) {
   if (text.length <= PROMPT_LIMIT) return text;

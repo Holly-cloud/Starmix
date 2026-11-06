@@ -436,6 +436,13 @@ export interface SegmentDetail extends SegmentSummary {
    * 它管整段的规矩，不属于任何一镜；文戏段落为空。
    */
   combatBible: string | null;
+  /**
+   * 整段音景（MiniMax H3 用）：环境音、拟音、非语言人声。
+   * 它铺在整段下面，不属于任何一镜；其他分镜技能不产出，为空。
+   */
+  soundscape: string | null;
+  /** 画外配乐（MiniMax H3 用）：角色听不到、只有观众听到的那一层 */
+  music: string | null;
   promptVersion: string | null;
   updatedAt: number;
   shots: ShotView[];
@@ -481,6 +488,9 @@ export interface SegmentSaveInput {
   carryIn: string | null;
   carryOut: string | null;
   combatBible?: string | null;
+  /** H3 的两条音轨；不填表示这一段没有（其他分镜技能不产出） */
+  soundscape?: string | null;
+  music?: string | null;
   shots: ShotInput[];
 }
 
@@ -595,6 +605,10 @@ export interface SplitSegmentDraft {
   missing: string[];
   /** 段级武戏设定；文戏段落为 null */
   combatBible: string | null;
+  /** 整段音景（H3 版产出）；其他技能为 null */
+  soundscape: string | null;
+  /** 画外配乐（H3 版产出）；其他技能为 null */
+  music: string | null;
   /** 检查器结果：不阻断写入，但要让人看见 */
   issues: SplitIssue[];
   shots: SplitShotDraft[];
@@ -611,6 +625,9 @@ export interface SplitItemInput {
   promptVersion: string | null;
   missing?: string[];
   combatBible?: string | null;
+  /** H3 的两条音轨；不传表示这一段没有 */
+  soundscape?: string | null;
+  music?: string | null;
   shots: SplitShotDraft[];
 }
 

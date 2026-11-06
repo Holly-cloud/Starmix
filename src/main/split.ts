@@ -177,6 +177,18 @@ const BIBLE_LABEL: Record<string, string> = {
 };
 
 /**
+ * 段级音轨（H3 版产出）。
+ *
+ * 它是一段连续的话，不是清单：换行在提示词里会被当成两个字段。
+ * 压成一行；N/A 要原样留着——那是「明确没有配乐」，跟「没写」不是一回事。
+ */
+function normalizeTrack(value: unknown, limit: number): string | null {
+  if (typeof value !== 'string') return null;
+  const text = value.replace(/\s+/g, ' ').trim();
+  return text ? text.slice(0, limit) : null;
+}
+
+/**
  * 段级武戏设定（COCO-39）。
  * 模型可能给一段散文，也可能按字段给对象；两种都收，统一成一段文字。
  * 上限 4000 字：这不是正文，写成长篇说明反而会盖过镜头本身。
@@ -239,6 +251,9 @@ function normalizeSegment(
     promptVersion: ctx.promptVersion,
     missing: [],
     combatBible: null,
+    // 只有 H3 版技能给这两段；其他技能这里拿不到东西，留 null
+    soundscape: normalizeTrack(data.soundscape ?? data.overallSoundscape, 1200),
+    music: normalizeTrack(data.music ?? data.nonDiegeticMusic, 800),
     issues: [],
     shots: [],
   };
