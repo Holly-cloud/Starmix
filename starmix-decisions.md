@@ -2559,3 +2559,74 @@ reload 分镜页 → 数 chip、看激活项、点回第 1 套确认段落标题
 **自检创建的资源，必须在 `finally` 里连记录一起删。**
 只关端口不删服务，等于给用户的配置里塞一条永远连不上的地址；
 这种坏数据不会自己消失，只会在下一次点生成时变成一句「fetch failed」。
+
+## 四十八、成片播到第 3 秒就停；顺手去掉生成进度条（2026-11-06）
+
+用户报：一条 15 秒的片子，每次播放都停在 `0:03`；另外要求「移除生成时的进度条」。
+
+### 先确认文件是不是坏的
+
+把那条片子（`02cb6860…mp4`，2.8 MB）逐层拆开看：
+
+| 项 | 实测 |
+|---|---|
+| 容器 | mp4，`moov` 在 `mdat` 之前（faststart），无截断 |
+| 视频轨 | `avc1` 416×256，`stts` 362 个 sample、delta 512 / timescale 12288 → 24 fps |
+| 时长 | `mvhd` 15.083 秒，与数据库记的 15083 ms 一致 |
+| 关键帧 | `stss` 5 个，每约 3 秒一个 |
+| 音频轨 | `mp4a`，AAC-LC、32 kHz、双声道，15.107 秒 |
+
+文件本身没问题，画面也没坏（拖到 10 秒截图很正常）。3 秒恰好是**第二个关键帧的位置**，
+这说明它不是「播完 3 秒的内容」，而是「播到第一个关键帧的边界就卡住了」。
+
+### 根因：本地媒体协议不支持 Range
+
+`starmix-media` 原来的实现是 `net.fetch(pathToFileURL(...))`：一次性把整份文件作为
+200 响应发出去，没有 `Accept-Ranges`、没有 `Content-Range`、也没有 `Content-Type`。
+
+播放器是 `preload="metadata"`，边下边播：播到缓冲区尽头时它会带
+`Range: bytes=<offset>-` 再要一段。服务端不认这个头、照样回整份文件，Chromium 就把
+这条流判定成「不可续」，停在缓冲区边界不动。拖进度条同理——拖动需要重新按偏移取数据，
+拿不到就只能停着。用户看到的就是「每次播到第 3 秒」。
+
+### 改成自己写分段响应
+
+`index.ts` 里新增 `mediaResponse(file, range)`：
+
+- `Range: bytes=a-b` → `206`、`Content-Range: bytes a-b/size`、`Content-Length: b-a+1`
+- `Range: bytes=a-` → 从 a 到末尾
+- `Range: bytes=-n` → 最后 n 字节（很多人漏这一条）
+- 越界 → `416` + `Content-Range: bytes */size`
+- 无 Range → `200`，但仍带 `Accept-Ranges: bytes`
+- 统一补 `Content-Type`（mp4 / webm / png / jpg …）：别让解码器靠扩展名猜
+
+body 用 `Readable.toWeb(createReadStream(file, { start, end }))`，不整份读进内存。
+
+### 实测
+
+```
+[qa] Range 探测 → {"status":206,"contentType":"video/mp4","acceptRanges":"bytes",
+                   "contentRange":"bytes 0-1023/2804225","bytes":1024}
+[qa] 播放 0 {"t":1.47,"buffered":[0,15.08], ...}      ← 改之前是 [0,3.78] 然后每次 +1.5
+[qa] 播放 10 {"t":15.08,"paused":true,"buffered":[0,15.08]}
+[qa] 拖到 10 秒 → {"t":11.1,"readyState":4,"paused":false}
+```
+
+改之前 buffer 是「每次涨 1.5 秒」，说明确实在按需续流；改之后一次就到 15.08，
+播放到末尾自然停，拖到 10 秒也能立刻续上。自检 `STARMIX_QA=video-play` 固化了这三条。
+
+### 顺带去掉生成进度条
+
+用户明确要求去掉。删掉 `.canvas__prog` 那一块（进度条 + 阶段文字 + 百分比 + 用时），
+连视频区占位里的百分比一起去掉。生成中的反馈保留三处，够用且不吵：
+
+- 段落卡片上的「生成中」
+- 视频区黑底上的「生成中…」
+- 顶部按钮变成「取消生成」
+
+第一版还加了一行「正在生成这一段…」，和黑底里的「生成中…」重复，删了。
+
+`canvas` / `canvas-cancel` 自检跟着改了两处断言，同时修掉两个原本就脆的地方：
+
+- 就绪判断从 `.canvas__empty` 改成 `.segitem`——第一段有片子时页面上根本没有空状态；
+- 选段要挑「未生成」的那一段——有片子的段不会出现「生成这一段」按钮，点了也没反应。

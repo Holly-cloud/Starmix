@@ -3377,9 +3377,6 @@ button {
   color: var(--ink-3);
 }
 
-.canvas__prog {
-  padding: 0 2px;
-}
 
 .canvas__takes {
   display: flex;

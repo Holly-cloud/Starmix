@@ -1,13 +1,13 @@
-import { app, BrowserWindow, dialog, net, protocol, shell } from 'electron';
+import { app, BrowserWindow, dialog, protocol, shell } from 'electron';
 import { writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { createReadStream, existsSync, statSync } from 'node:fs';
+import { Readable } from 'node:stream';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { closeDatabase, openDatabase } from './db';
 import { stopTunnel } from './comfy-tunnel';
 import { registerIpcHandlers } from './ipc';
 import { initUpdater, setUpdaterWindow, shutdownUpdater } from './updater';
-import { runComfyQa, runComfyRealQa, runComfyDetailQa, runH3SkillQa, runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runStudioQa, runWuxiQa, runProjectQa, runRailAnimQa, runSettingsAddQa, runSettingsTabQa, runShotsBindQa, runShotsExportQa, runSplitSetsQa, runSplitWriteQa, dropQaProviders, runCanvasEmptyQa, runCanvasQa, runHomeCanvasQa, runImageGenQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from './qa';
+import { runComfyQa, runComfyRealQa, runComfyDetailQa, runH3SkillQa, runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runStudioQa, runWuxiQa, runProjectQa, runRailAnimQa, runSettingsAddQa, runSettingsTabQa, runShotsBindQa, runShotsExportQa, runSplitSetsQa, runSplitWriteQa, runVideoPlayQa, dropQaProviders, runCanvasEmptyQa, runCanvasQa, runHomeCanvasQa, runImageGenQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from './qa';
 import { mediaRoot } from './assets';
 
 function createWindow(): BrowserWindow {
@@ -43,7 +43,7 @@ function createWindow(): BrowserWindow {
   });
 
   const qaFlow = process.env['STARMIX_QA'];
-  const initialView = process.env['STARMIX_VIEW'] ?? (qaFlow === 'tasks-running' ? 'tasks' : qaFlow === 'import' || qaFlow === 'import-apply' ? 'import' : qaFlow === 'script-save' ? 'script' : qaFlow === 'extract-apply' || qaFlow === 'asset-gen' ? 'assets' : qaFlow === 'config-test' || qaFlow === 'prompt-edit' || qaFlow === 'settings-tab' || qaFlow === 'settings-add' || qaFlow === 'update-check' || qaFlow === 'comfy-detail' ? 'settings' : qaFlow?.startsWith('screenplay') ? 'script' : qaFlow === 'shots-save' || qaFlow === 'shots-sets' || qaFlow === 'shots-write' || qaFlow === 'shots-bind' || qaFlow === 'shots-export' || qaFlow === 'shots-split' || qaFlow === 'shots-split-apply' || qaFlow === 'shots-split-empty' || qaFlow === 'shots-split-screenplay' || qaFlow === 'shots-split-modes' || qaFlow === 'shots-split-modes-ui' || qaFlow === 'shots-split-badjson' || qaFlow === 'shots-split-custom' ? 'shots' : qaFlow === 'canvas' || qaFlow === 'canvas-cancel' || qaFlow === 'canvas-empty' ? 'canvas' : undefined);
+  const initialView = process.env['STARMIX_VIEW'] ?? (qaFlow === 'tasks-running' ? 'tasks' : qaFlow === 'import' || qaFlow === 'import-apply' ? 'import' : qaFlow === 'script-save' ? 'script' : qaFlow === 'extract-apply' || qaFlow === 'asset-gen' ? 'assets' : qaFlow === 'config-test' || qaFlow === 'prompt-edit' || qaFlow === 'settings-tab' || qaFlow === 'settings-add' || qaFlow === 'update-check' || qaFlow === 'comfy-detail' ? 'settings' : qaFlow?.startsWith('screenplay') ? 'script' : qaFlow === 'shots-save' || qaFlow === 'shots-sets' || qaFlow === 'shots-write' || qaFlow === 'shots-bind' || qaFlow === 'shots-export' || qaFlow === 'shots-split' || qaFlow === 'shots-split-apply' || qaFlow === 'shots-split-empty' || qaFlow === 'shots-split-screenplay' || qaFlow === 'shots-split-modes' || qaFlow === 'shots-split-modes-ui' || qaFlow === 'shots-split-badjson' || qaFlow === 'shots-split-custom' ? 'shots' : qaFlow === 'canvas' || qaFlow === 'canvas-cancel' || qaFlow === 'canvas-empty' || qaFlow === 'video-play' ? 'canvas' : undefined);
   const query = initialView ? `?view=${encodeURIComponent(initialView)}` : '';
 
   // 视觉自检：设置 STARMIX_SHOT=<png 路径> 时截图后自动退出（开发用）
@@ -66,6 +66,8 @@ function createWindow(): BrowserWindow {
             await runCanvasQa(window, 'cancel');
           } else if (qaFlow === 'canvas-empty') {
             await runCanvasEmptyQa(window);
+          } else if (qaFlow === 'video-play') {
+            await runVideoPlayQa(window);
           } else if (qaFlow === 'home-canvas') {
             await runHomeCanvasQa(window);
           } else if (qaFlow === 'config-test') {
@@ -157,6 +159,73 @@ function createWindow(): BrowserWindow {
   return window;
 }
 
+/**
+ * 本地媒体响应：必须自己处理 Range。
+ *
+ * 为什么不能直接 `net.fetch(file://…)`：播放器是 `preload="metadata"`，边下边播，
+ * 播到缓冲区尽头会带 `Range: bytes=<offset>-` 再要一段。回复整份文件（200、没有
+ * `Accept-Ranges`）时，Chromium 会把它当成不可续的流，卡在缓冲区边界不动——
+ * 用户看到的就是「每播到第 3 秒就停下」。同时补上 Content-Type，别让解码器靠猜。
+ */
+const MEDIA_TYPES: Record<string, string> = {
+  '.mp4': 'video/mp4',
+  '.m4v': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+};
+
+function mediaResponse(file: string, range: string | null): Response {
+  const size = statSync(file).size;
+  const type = MEDIA_TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
+
+  if (range) {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+    if (match) {
+      const [, rawStart, rawEnd] = match;
+      let start = rawStart ? Number(rawStart) : 0;
+      let end = rawEnd ? Number(rawEnd) : size - 1;
+      // `bytes=-1024` 表示「最后 1024 字节」，不是从 0 开始
+      if (!rawStart && rawEnd) {
+        start = Math.max(0, size - Number(rawEnd));
+        end = size - 1;
+      }
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= size) {
+        return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } });
+      }
+      end = Math.min(end, size - 1);
+      const stream = Readable.toWeb(createReadStream(file, { start, end })) as unknown as ReadableStream;
+      return new Response(stream, {
+        status: 206,
+        headers: {
+          'Content-Type': type,
+          'Content-Length': String(end - start + 1),
+          'Content-Range': `bytes ${start}-${end}/${size}`,
+          'Accept-Ranges': 'bytes',
+          'Cache-Control': 'no-store',
+        },
+      });
+    }
+  }
+
+  const stream = Readable.toWeb(createReadStream(file)) as unknown as ReadableStream;
+  return new Response(stream, {
+    status: 200,
+    headers: {
+      'Content-Type': type,
+      'Content-Length': String(size),
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'no-store',
+    },
+  });
+}
+
 // 参考图走自定义协议：既不用把二进制塞进 IPC，也不用关掉 CSP 放行 file://
 protocol.registerSchemesAsPrivileged([
   { scheme: 'starmix-media', privileges: { standard: true, secure: true, stream: true } },
@@ -179,7 +248,7 @@ app.whenReady().then(() => {
         return new Response('forbidden', { status: 403 });
       }
       if (!existsSync(absolute)) return new Response('not found', { status: 404 });
-      return net.fetch(pathToFileURL(absolute).toString());
+      return mediaResponse(absolute, request.headers.get('Range'));
     });
   } catch (error) {
     dialog.showErrorBox('数据库启动失败', error instanceof Error ? error.message : String(error));

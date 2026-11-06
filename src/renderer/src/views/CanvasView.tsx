@@ -29,12 +29,6 @@ function chipOf(segment: CanvasSegmentView, running: boolean): { text: string; t
   return { text: '未生成', tone: 'muted' };
 }
 
-const PHASE_TEXT: Record<CanvasProgress['phase'], string> = {
-  submit: '提交任务',
-  render: '模型生成中',
-  download: '下载文件',
-};
-
 export function CanvasView({
   episodeId,
   focusSegmentId = null,
@@ -506,7 +500,6 @@ export function CanvasView({
                   ) : generatingThis ? (
                     <div className="canvas__empty">
                       <div>生成中…</div>
-                      <span>{progress ? `${progress.percent}%` : ''}</span>
                     </div>
                   ) : active.selected?.missing ? (
                     <div className="canvas__empty">
@@ -529,20 +522,6 @@ export function CanvasView({
                     </div>
                   )}
                 </div>
-
-                {generatingThis && progress && (
-                  <div className="splitprog canvas__prog">
-                    <div className="splitprog__bar">
-                      <span style={{ width: `${progress.percent}%` }} />
-                    </div>
-                    <div className="splitprog__meta">
-                      <span>{PHASE_TEXT[progress.phase]}</span>
-                      <span>
-                        {progress.percent}% · {Math.round(progress.elapsedMs / 1000)} 秒
-                      </span>
-                    </div>
-                  </div>
-                )}
 
                 <div className="canvas__takes">
                   <div className="canvas__takes-head">

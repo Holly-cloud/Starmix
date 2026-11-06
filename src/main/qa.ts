@@ -5,11 +5,11 @@
 // 用法：STARMIX_QA=import STARMIX_SHOT=out.png npx electron .
 
 import type { BrowserWindow } from 'electron';
-import { app } from 'electron';
+import { app, net } from 'electron';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { getDatabase } from './db';
-import { applyExtraction, createAsset, extractAssets, mediaRoot } from './assets';
+import { applyExtraction, createAsset, extractAssets, mediaRoot, toMediaUrl } from './assets';
 import { regenerateAssetPrompt } from './assetprompt';
 import { deleteProvider, getConfigView, loadConfig, saveProvider, setBinding, setVideoProvider, writeConfig } from './config';
 import { testProvider } from './providers';
@@ -2395,6 +2395,127 @@ export async function runSplitWriteQa(window: BrowserWindow): Promise<void> {
 }
 
 /**
+ * 成片播放自检：本地媒体协议必须支持 Range，否则 `preload="metadata"` 的播放器
+ * 拉到缓冲区边界就不动了——用户看到的是「每播到第 3 秒就停」。
+ */
+export async function runVideoPlayQa(window: BrowserWindow): Promise<void> {
+  const ready = await waitFor(window, `Boolean(document.querySelector('.segitem'))`, 10_000);
+  if (!ready) {
+    console.log('[qa] 画页没就绪');
+    return;
+  }
+  await delay(400);
+
+  // 先切到 15 秒档，再找带片子的那一段（用户的片子都在 15 秒档）
+  await window.webContents.executeJavaScript(`(() => {
+    const tab = [...document.querySelectorAll('.segdur__item')].find((el) => el.textContent.includes('15 秒'));
+    if (tab) tab.click();
+    return Boolean(tab);
+  })()`);
+  await delay(1200);
+
+  const picked = (await window.webContents.executeJavaScript(`(() => {
+    const items = [...document.querySelectorAll('.segitem')];
+    const target =
+      items.find((el) => (el.querySelector('.segitem__meta')?.textContent ?? '').includes('版')) ??
+      items.find((el) => el.querySelector('.segitem__seq')?.textContent === '05') ??
+      null;
+    if (!target) return 'none';
+    target.click();
+    const seq = target.querySelector('.segitem__seq')?.textContent ?? '';
+    const title = target.querySelector('.segitem__title')?.textContent ?? '';
+    return seq + ' ' + title;
+  })()`)) as string;
+  console.log('[qa] 选中有片子的段 →', JSON.stringify(picked));
+  await delay(1500);
+
+  const probe = (await window.webContents.executeJavaScript(`(async () => {
+    const v = document.querySelector('.canvas__video');
+    if (!v) return 'no-video';
+    const src = v.currentSrc || v.src;
+    let head = null;
+    try {
+      const res = await fetch(src, { headers: { Range: 'bytes=0-1023' } });
+      head = {
+        status: res.status,
+        accept: res.headers.get('accept-ranges'),
+        range: res.headers.get('content-range'),
+        type: res.headers.get('content-type'),
+        len: res.headers.get('content-length'),
+      };
+    } catch (error) {
+      head = { fetchError: String(error) };
+    }
+    return JSON.stringify({ src: src.slice(0, 70), duration: v.duration, readyState: v.readyState, head });
+  })()`)) as string;
+  console.log('[qa] 媒体探测 →', probe);
+
+  // 主进程侧直接要一段：应该是 206 + Content-Range，这是「能边下边播」的前提
+  const file = getDatabase()
+    .prepare(
+      `SELECT o.local_path FROM outputs o JOIN segments s ON s.id = o.segment_id
+        WHERE o.kind = 'video' AND s.duration_target = 15 ORDER BY o.created_at DESC LIMIT 1`,
+    )
+    .get() as { local_path: string } | undefined;
+  if (file?.local_path) {
+    const res = await net.fetch(toMediaUrl(file.local_path), { headers: { Range: 'bytes=0-1023' } });
+    const body = await res.arrayBuffer();
+    console.log(
+      '[qa] Range 探测 →',
+      JSON.stringify({
+        status: res.status,
+        contentType: res.headers.get('content-type'),
+        acceptRanges: res.headers.get('accept-ranges'),
+        contentRange: res.headers.get('content-range'),
+        bytes: body.byteLength,
+      }),
+    );
+  }
+
+  await window.webContents.executeJavaScript(
+    `(() => { const v = document.querySelector('.canvas__video'); if (!v) return false; v.muted = true; void v.play(); return true; })()`,
+  );
+
+  for (let i = 0; i < 12; i += 1) {
+    // 前 4 秒静音播，之后取消静音：音频解码出问题时，有声播放才会暴露
+    if (i === 3) {
+      await window.webContents.executeJavaScript(
+        `(() => { const v = document.querySelector('.canvas__video'); if (v) v.muted = false; return true; })()`,
+      );
+    }
+    await delay(1500);
+    const state = (await window.webContents.executeJavaScript(`(() => {
+      const v = document.querySelector('.canvas__video');
+      if (!v) return 'gone';
+      const b = v.buffered.length ? [Number(v.buffered.start(0).toFixed(2)), Number(v.buffered.end(0).toFixed(2))] : null;
+      return JSON.stringify({
+        t: Number(v.currentTime.toFixed(2)),
+        paused: v.paused,
+        readyState: v.readyState,
+        buffered: b,
+        error: v.error ? v.error.code : null,
+      });
+    })()`)) as string;
+    console.log('[qa] 播放', i, state);
+  }
+
+  // 拖到 10 秒：不能拖就等于不能看，这正是「卡在某个点」的另一种表现
+  await window.webContents.executeJavaScript(
+    `(() => { const v = document.querySelector('.canvas__video'); if (!v) return false; v.currentTime = 10; void v.play(); return true; })()`,
+  );
+  await delay(1200);
+  const seeked = (await window.webContents.executeJavaScript(`(() => {
+    const v = document.querySelector('.canvas__video');
+    if (!v) return 'gone';
+    return JSON.stringify({ t: Number(v.currentTime.toFixed(2)), readyState: v.readyState, paused: v.paused });
+  })()`)) as string;
+  console.log('[qa] 拖到 10 秒 →', seeked);
+
+  const shot = await window.webContents.capturePage();
+  await writeFile(path.join(process.cwd(), 'data', 'qa-video-play.png'), shot.toPNG()).catch(() => undefined);
+}
+
+/**
  * 多套分镜自检（2026-11-06）：
  * 同一档存两套 → 分镜页出现切换条，切过去段落真的换了 → 画页看板跟着套走
  * → 删掉自检那套回到一套。造出来的数据在 finally 里清干净，不留在用户的库里。
@@ -2627,16 +2748,20 @@ export async function runCanvasQa(window: BrowserWindow, mode: 'generate' | 'can
   console.log('[qa] 模拟服务 id =', mockId, '· 原当前视频服务 =', previousVideoId);
 
   try {
-    const ready = await waitFor(window, `Boolean(document.querySelector('.canvas__empty'))`, 10_000);
+    // 看页面上有没有段落，而不是有没有空状态：第一段可能已经有片子
+    const ready = await waitFor(window, `Boolean(document.querySelector('.segitem'))`, 10_000);
     console.log('[qa] 画页就绪 =', ready, '· 生成前视频条数', before.n);
     if (!ready) return;
 
-    // 选第二段，避开已有产物
-    await window.webContents.executeJavaScript(`(() => {
+    // 挑一段还没生成过的：有片子的段不会出现「生成这一段」按钮
+    const chosen = (await window.webContents.executeJavaScript(`(() => {
       const items = [...document.querySelectorAll('.segitem')];
-      if (items[1]) items[1].click();
-      return items.length;
-    })()`);
+      const target = items.find((el) => el.textContent.includes('未生成')) ?? items[1] ?? null;
+      if (!target) return 'none';
+      target.click();
+      return target.querySelector('.segitem__seq')?.textContent ?? 'clicked';
+    })()`)) as string;
+    console.log('[qa] 选中的段 =', chosen);
     await delay(400);
 
     const promptHead = (await window.webContents.executeJavaScript(`(() => {
@@ -2650,8 +2775,15 @@ export async function runCanvasQa(window: BrowserWindow, mode: 'generate' | 'can
     })()`)) as string;
     console.log('[qa] 提示词开头 →', JSON.stringify(promptHead));
 
-    await clickByText(window, '生成这一段');
-    const moving = await waitFor(window, `Boolean(document.querySelector('.canvas__prog'))`, 8000);
+    const started = await clickByText(window, '生成这一段');
+    console.log('[qa] 点「生成这一段」=', started);
+    // 进度条已被去掉：生成中的凭据是「生成中…」占位 ＋「取消生成」按钮
+    const moving = await waitFor(
+      window,
+      `Boolean([...document.querySelectorAll('.canvas__empty')].some((el) => el.textContent.includes('生成中')) &&
+             [...document.querySelectorAll('button')].some((el) => el.textContent.includes('取消生成')))`,
+      8000,
+    );
     await delay(600);
     const shot = await window.webContents.capturePage();
     await writeFile(path.join(process.cwd(), 'data', 'qa-canvas-running.png'), shot.toPNG());
