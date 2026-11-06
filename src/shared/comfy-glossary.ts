@@ -184,12 +184,29 @@ function isGenericLabel(classType: string): boolean {
 }
 
 /**
+ * 工作流作者常写在节点标题里的几个词，整词对不上就翻不了。
+ * 只收这几个高频的，不做通用翻译。
+ */
+const TITLE_WORDS: Record<string, string> = {
+  steps: '步数',
+  step: '步数',
+  cfg: '提示词强度',
+  guidance: '引导强度',
+  duration: '时长',
+  seconds: '时长',
+  seed: '种子',
+  fps: '帧率',
+  strength: '强度',
+  denoise: '重绘幅度',
+};
+
+/**
  * 把标题里常见的英文说法翻成中文。
  *
  * 只翻固定的几样，不做通用翻译：
- *   `Boolean (Enable Lightning LoRA)` → `启用 Lightning LoRA`
- *   `Enable Lightning LoRA?` → `启用 Lightning LoRA`
+ *   `Boolean (Enable Lightning LoRA)` → `启用 Lightning LoRA（开关）`
  *   `Int (Steps)` → `步数（整数）`
+ *   `Enable Lightning LoRA?` → `启用 Lightning LoRA`
  *
  * 翻不动的原样保留——模型名、LoRA 名这些专有词本来就该照原样显示。
  */
@@ -211,6 +228,10 @@ export function translateTitle(title: string): string {
     const cn = verb[1].toLowerCase() === 'enable' ? '启用' : verb[1].toLowerCase() === 'disable' ? '禁用' : '使用';
     return `${cn} ${verb[2]}`;
   }
+
+  // 整词就是常见参数名
+  const mapped = TITLE_WORDS[text.toLowerCase()];
+  if (mapped) return mapped;
 
   return text;
 }

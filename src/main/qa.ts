@@ -2514,12 +2514,13 @@ export async function runProjectQa(window: BrowserWindow): Promise<void> {
 }
 
 /**
- * 工作流详情界面自检：切到「工作流」标签，展开一个模板的详情。
+ * 工作流详情界面自检。
  *
- * 验的是用户定的三条界面规矩：
- *   1. 只列最外层节点，子图里的不展开
- *   2. 点节点进详情视图，参数表是「参数名 / 所属节点 / 当前值」
- *   3. 参数不写用途说明
+ * 验的是用户定的版式：
+ *   1. 工作流在顶部排开，点哪个切哪个
+ *   2. 切换条以下全部留给「左侧节点栏 + 右侧详情」
+ *   3. 子图算最外层的一项，它的可配置参数能看
+ *   4. 参数表是「参数名 / 所属节点 / 当前值」，不写用途说明
  */
 export async function runComfyDetailQa(window: BrowserWindow): Promise<void> {
   const problems: string[] = [];
@@ -2531,7 +2532,6 @@ export async function runComfyDetailQa(window: BrowserWindow): Promise<void> {
     }
   };
 
-  // 自检过程自己截图：外层那张在 index.ts 里截，这两张补齐列表与详情
   const shotDir = process.env['STARMIX_SHOT']
     ? path.dirname(path.resolve(process.env['STARMIX_SHOT']))
     : path.join(process.cwd(), '.tmp', 'qa');
@@ -2543,116 +2543,227 @@ export async function runComfyDetailQa(window: BrowserWindow): Promise<void> {
 
   await waitFor(window, `Boolean(document.querySelector('.settings__tabs'))`, 8000);
   await clickByText(window, '工作流');
-  await delay(600);
+  await waitFor(window, `Boolean(document.querySelector('.wftabs'))`, 8000);
+  await delay(900);
 
-  // 点开第一个模板的「查看参数」
-  const opened = await waitFor(
-    window,
-    `(() => {
-      const btn = [...document.querySelectorAll('button')].find(
-        (el) => el.textContent && el.textContent.includes('查看参数')
-      );
-      if (!btn) return false;
-      btn.click();
-      return true;
-    })()`,
-    8000,
-  );
-  check(opened, '点开了工作流详情');
-  await waitFor(window, `Boolean(document.querySelector('.wfdetail'))`, 8000);
-  await delay(700);
-
-  const probe = (await window.webContents.executeJavaScript(
+  // ── ① 顶部能切换 ──
+  const tabs = (await window.webContents.executeJavaScript(
     `JSON.stringify({
-      summary: document.querySelector('.wfdetail__summary')?.textContent ?? '',
-      factLabels: [...document.querySelectorAll('.wffact dt')].map((el) => el.textContent),
-      optionTexts: [...document.querySelectorAll('.wfslot__select option')].map((el) => el.textContent),
-      slotHintCount: document.querySelectorAll('.wfslot__hint').length,
-      nodeTypes: [...document.querySelectorAll('.wfnodecard__type')].map((el) => el.textContent),
-      foldedText: document.querySelector('.wfdetail__folded')?.textContent ?? '',
-      paramTable: document.querySelectorAll('.wfparams').length,
+      count: document.querySelectorAll('.wftab').length,
+      names: [...document.querySelectorAll('.wftab__name')].map((el) => el.textContent),
+      active: document.querySelector('.wftab--on .wftab__name')?.textContent ?? '',
     })`,
   )) as string;
-  const data = JSON.parse(probe) as {
-    summary: string;
-    factLabels: string[];
-    optionTexts: string[];
-    slotHintCount: number;
-    nodeTypes: string[];
-    foldedText: string;
-    paramTable: number;
+  const tabData = JSON.parse(tabs) as { count: number; names: string[]; active: string };
+  check(tabData.count > 0, `顶部列出了工作流（${tabData.count} 个：${tabData.names.join('、')}）`);
+  check(tabData.active.length > 0, `有当前选中的工作流（${tabData.active}）`);
+
+  // ── ② 左栏节点 + 右侧详情 ──
+  const shell = (await window.webContents.executeJavaScript(
+    `JSON.stringify({
+      hasSide: Boolean(document.querySelector('.wfside')),
+      hasMain: Boolean(document.querySelector('.wfwork__main')),
+      groups: [...document.querySelectorAll('.wfside__group')].map((el) => el.textContent),
+      items: [...document.querySelectorAll('.wfside__item')].map((el) => el.querySelector('.wfside__label')?.textContent ?? ''),
+      subs: [...document.querySelectorAll('.wfside__item .wfside__sub')].map((el) => el.textContent),
+      panelLabel: document.querySelector('.wfpanel__label')?.textContent ?? '',
+      overview: document.querySelector('.wfoverview__summary')?.textContent ?? '',
+      facts: document.querySelectorAll('.wfoverview__fact').length,
+      slotHint: document.querySelectorAll('.wfslot__hint').length,
+    })`,
+  )) as string;
+  const shellData = JSON.parse(shell) as {
+    hasSide: boolean;
+    hasMain: boolean;
+    groups: string[];
+    items: string[];
+    subs: string[];
+    panelLabel: string;
+    overview: string;
+    facts: number;
+    slotHint: number;
   };
 
-  check(data.summary.length > 0, `有一句话说明（${data.summary}）`);
-  check(data.factLabels.length > 0, `列出了关键参数（${data.factLabels.join('、')}）`);
+  check(shellData.hasSide, '左侧有节点栏');
+  check(shellData.hasMain, '右侧有详情区');
   check(
-    data.optionTexts.every((text) => /[一-鿿]/.test(text)),
-    `下拉选项是中文的（${data.optionTexts.length} 个）`,
+    shellData.groups.some((g) => g.startsWith('节点')),
+    `节点栏有分组（${shellData.groups.join(' / ')}）`,
   );
-  check(data.slotHintCount === 0, '参数不写用途说明');
+  check(shellData.groups.some((g) => g.startsWith('子图')), '节点栏把子图单独列了出来');
+  check(shellData.items.length > 0, `列出了条目（${shellData.items.join('、')}）`);
+  check(/概览/.test(shellData.panelLabel), `默认停在概览（${shellData.panelLabel}）`);
+  check(shellData.overview.length > 0, `概览有一句话说明（${shellData.overview}）`);
+  check(shellData.facts > 0, `概览列出了关键参数（${shellData.facts} 项）`);
 
-  // ① 只列最外层节点
-  check(data.nodeTypes.length > 0, `列出了节点卡片（${data.nodeTypes.length} 个）`);
+  // 子图那一项要报出「几个节点、几个参数」
+  const subItem = shellData.subs.find((text) => /个节点 · \d+ 个参数/.test(text));
+  check(Boolean(subItem), `子图报出了规模（${subItem ?? '无'}）`);
+
+  // 子图内部节点不单列：条目数 = 概览 + 最外层节点 + 子图 + 生成时填入
+  const counted = (await window.webContents.executeJavaScript(
+    `JSON.stringify({
+      items: document.querySelectorAll('.wfside__item').length,
+      declared: [...document.querySelectorAll('.wfside__count')].map((el) => Number(el.textContent)),
+    })`,
+  )) as string;
+  const countData = JSON.parse(counted) as { items: number; declared: number[] };
+  const expectedItems = countData.declared.reduce((sum, n) => sum + n, 0) + 2;
   check(
-    data.nodeTypes.every((type) => !/^sg[0-9a-z]+_/i.test(type)),
-    `节点列表里没有子图内部节点（${data.nodeTypes.join('、')}）`,
+    countData.items === expectedItems,
+    `节点栏条目数与声明一致（${countData.items} 项，节点 ${countData.declared.join('+')} 加「概览」「生成时填入」）`,
   );
-  check(data.foldedText === '' || /子图里/.test(data.foldedText), `子图计数（${data.foldedText}）`);
-  check(data.paramTable === 0, '停在列表时看不到参数表');
 
-  // 列表那一屏
-  await window.webContents.executeJavaScript(
-    `document.querySelector('.wfnodes')?.scrollIntoView({ block: 'center' })`,
+  await shoot('comfy-detail-overview.png');
+
+  // ── ③ 点一个最外层节点 ──
+  const nodeName = await window.webContents.executeJavaScript(
+    `(() => {
+      const groups = [...document.querySelectorAll('.wfside__group')];
+      const nodeGroup = groups.find((el) => el.textContent.startsWith('节点'));
+      const item = nodeGroup?.nextElementSibling;
+      if (!item) return '';
+      item.click();
+      return item.querySelector('.wfside__label')?.textContent ?? '';
+    })()`,
   );
-  await delay(300);
-  await shoot('comfy-detail-nodes.png');
-
-  // ② 点节点进详情视图
-  await window.webContents.executeJavaScript(`document.querySelector('.wfnodecard')?.click()`);
-  await waitFor(window, `Boolean(document.querySelector('.wfparams'))`, 4000);
   await delay(400);
 
-  const detailProbe = (await window.webContents.executeJavaScript(
+  const nodePanel = (await window.webContents.executeJavaScript(
     `JSON.stringify({
+      label: document.querySelector('.wfpanel__label')?.textContent ?? '',
       headers: [...document.querySelectorAll('.wfparams th')].map((el) => el.textContent),
       rows: document.querySelectorAll('.wfparams tbody tr').length,
       fields: [...document.querySelectorAll('.wfparams__field')].map((el) => el.textContent),
       values: [...document.querySelectorAll('.wfparams__value')].map((el) => el.textContent),
-      back: document.querySelector('.wfnodedetail__back')?.textContent ?? '',
-      listGone: document.querySelectorAll('.wfnodecard').length,
+      hint: document.querySelectorAll('.wfslot__hint').length,
     })`,
   )) as string;
-  const detail = JSON.parse(detailProbe) as {
+  const nodeData = JSON.parse(nodePanel) as {
+    label: string;
     headers: string[];
     rows: number;
     fields: string[];
     values: string[];
-    back: string;
-    listGone: number;
+    hint: number;
   };
 
-  check(detail.rows > 0, `详情里有参数行（${detail.rows} 行）`);
+  check(String(nodeName).length > 0, `点开了节点（${nodeName}）`);
+  check(nodeData.label === nodeName, `右侧换成了这个节点（${nodeData.label}）`);
+  check(nodeData.rows > 0, `节点参数表有内容（${nodeData.rows} 行）`);
   check(
-    detail.headers.join('/') === '参数名/所属节点/当前值',
-    `表头是 参数名/所属节点/当前值（${detail.headers.join('/')}）`,
+    nodeData.headers.join('/') === '参数名/所属节点/当前值',
+    `参数表三列（${nodeData.headers.join('/')}）`,
   );
   check(
-    detail.fields.every((f) => /^[a-zA-Z0-9_.]+$/.test(f)),
-    `参数名是工作流原名（${detail.fields.join('、')}）`,
+    nodeData.fields.every((field) => /^[a-zA-Z0-9_.]+$/.test(field)),
+    `参数名是工作流原名（${nodeData.fields.join('、')}）`,
   );
-  check(detail.values.every((v) => v.length > 0), '每个参数都有当前值');
-  check(detail.listGone === 0, '进详情后节点列表让位');
-  check(/节点/.test(detail.back), `有返回入口（${detail.back}）`);
+  check(nodeData.values.every((value) => value.length > 0), '每行都有当前值');
+  check(nodeData.hint === 0, '参数不写用途说明');
 
-  await shoot('comfy-detail-param.png');
+  await shoot('comfy-detail-node.png');
 
-  // ③ 返回列表
-  await window.webContents.executeJavaScript(`document.querySelector('.wfnodedetail__back')?.click()`);
-  await delay(300);
-  const backOk = (await window.webContents.executeJavaScript(
-    `String(document.querySelectorAll('.wfnodecard').length)`,
+  // ── ④ 点开子图，看它对外露出的可配置参数 ──
+  const subName = await window.webContents.executeJavaScript(
+    `(() => {
+      const groups = [...document.querySelectorAll('.wfside__group')];
+      const subGroup = groups.find((el) => el.textContent.startsWith('子图'));
+      const item = subGroup?.nextElementSibling;
+      if (!item) return '';
+      item.click();
+      return item.querySelector('.wfside__label')?.textContent ?? '';
+    })()`,
+  );
+  await delay(400);
+
+  const subPanel = (await window.webContents.executeJavaScript(
+    `JSON.stringify({
+      label: document.querySelector('.wfpanel__label')?.textContent ?? '',
+      rows: document.querySelectorAll('.wfparams tbody tr').length,
+      nodes: [...document.querySelectorAll('.wfparams__node')].map((el) => el.textContent),
+      fields: [...document.querySelectorAll('.wfparams__field')].map((el) => el.textContent),
+      values: [...document.querySelectorAll('.wfparams__value')].map((el) => el.textContent),
+    })`,
   )) as string;
-  check(Number(backOk) > 0, `返回后回到节点列表（${backOk} 个）`);
+  const subData = JSON.parse(subPanel) as {
+    label: string;
+    rows: number;
+    nodes: string[];
+    fields: string[];
+    values: string[];
+  };
+
+  check(String(subName).length > 0, `点开了子图（${subName}）`);
+  check(subData.rows > 0, `子图展示了可配置参数（${subData.rows} 行）`);
+  check(
+    subData.nodes.every((name) => name.length > 0),
+    `每行都指明所属节点（${[...new Set(subData.nodes)].slice(0, 4).join('、')}…）`,
+  );
+  check(
+    subData.fields.every((field) => /^[a-zA-Z0-9_.]+$/.test(field)),
+    `参数名是工作流原名（${subData.fields.slice(0, 4).join('、')}…）`,
+  );
+  check(subData.values.every((value) => value.length > 0), '每行都有当前值');
+
+  await shoot('comfy-detail-subgraph.png');
+
+  // ── ⑤ 生成时填入 ──
+  await window.webContents.executeJavaScript(
+    `(() => {
+      const items = [...document.querySelectorAll('.wfside__item')];
+      items.find((el) => el.textContent.includes('生成时填入'))?.click();
+    })()`,
+  );
+  await delay(400);
+  const slotPanel = (await window.webContents.executeJavaScript(
+    `JSON.stringify({
+      label: document.querySelector('.wfpanel__label')?.textContent ?? '',
+      selects: document.querySelectorAll('.wfslot__select').length,
+      options: [...document.querySelectorAll('.wfslot__select option')].map((el) => el.textContent),
+    })`,
+  )) as string;
+  const slotData = JSON.parse(slotPanel) as { label: string; selects: number; options: string[] };
+  check(/生成时填入/.test(slotData.label), `切到了生成时填入（${slotData.label}）`);
+  check(slotData.selects > 0, `有可选的填入位置（${slotData.selects} 项）`);
+  check(
+    slotData.options.every((text) => /[一-鿿]/.test(text)),
+    `填入位置的选项是中文（${slotData.options.length} 个）`,
+  );
+
+  // ── ⑥ 切工作流 ──
+  const switched = await window.webContents.executeJavaScript(
+    `(() => {
+      const tabs = [...document.querySelectorAll('.wftab')];
+      if (tabs.length < 2) return '';
+      const target = tabs.find((el) => !el.classList.contains('wftab--on'));
+      if (!target) return '';
+      target.click();
+      return target.querySelector('.wftab__name')?.textContent ?? '';
+    })()`,
+  );
+  await delay(900);
+  const afterSwitch = (await window.webContents.executeJavaScript(
+    `JSON.stringify({
+      active: document.querySelector('.wftab--on .wftab__name')?.textContent ?? '',
+      overview: document.querySelector('.wfoverview__summary')?.textContent ?? '',
+      sideItems: [...document.querySelectorAll('.wfside__label')].map((el) => el.textContent),
+    })`,
+  )) as string;
+  const switchData = JSON.parse(afterSwitch) as {
+    active: string;
+    overview: string;
+    sideItems: string[];
+  };
+  if (String(switched).length > 0) {
+    check(switchData.active === switched, `切换到了另一个工作流（${switchData.active}）`);
+    check(switchData.overview.length > 0, `切换后概览跟着换了（${switchData.overview}）`);
+    check(
+      switchData.sideItems.includes('概览'),
+      `切换后节点栏重建（${switchData.sideItems.join('、')}）`,
+    );
+  }
+  await shoot('comfy-detail-switch.png');
 
   if (problems.length) {
     throw new Error(`工作流详情界面自检 ${problems.length} 项没过：${problems.join('；')}`);

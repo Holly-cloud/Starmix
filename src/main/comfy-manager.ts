@@ -23,6 +23,7 @@ import { analyzeSlots, workflowNodeViews } from '../shared/comfy-slots';
 import type { SlotBindings } from '../shared/comfy-slots';
 import { describeOutcome, workflowDisplayName } from '../shared/comfy-outcome';
 import { fieldLabel, nodeLabel, nodePurpose } from '../shared/comfy-glossary';
+import { subgraphKeyOf } from '../shared/comfyui-workflow';
 import { COMFY_REMOTE_PORT, ensureTunnel, parseSshTarget } from './comfy-tunnel';
 
 /** 清单：统一成契约里的视图类型 */
@@ -175,12 +176,46 @@ export async function comfyWorkflowDetail(id: string): Promise<ComfyWorkflowDeta
     facts: outcome.facts,
     switches: outcome.switches,
     nodes,
+    subgraphs: groupSubgraphs(nodes),
     nodeLabels,
     candidates,
     suggested: analysis.suggested,
     bindings: bindings ?? {},
     notes: analysis.notes,
   };
+}
+
+/**
+ * 把子图内部的节点收成「一个子图」。
+ *
+ * 为什么这么做：子图在 ComfyUI 里本身就是一个最外层节点，
+ * 只是存成 API 格式时被摊平了。界面上应该按「一个节点」呈现，
+ * 而不是把里面 21 个零件平铺出来。
+ *
+ * 分组靠 id 前缀（`sg<8位>_`），摊平时留下的，见 `subgraphKeyOf`。
+ */
+function groupSubgraphs(nodes: ComfyWorkflowDetail['nodes']): ComfyWorkflowDetail['subgraphs'] {
+  const groups = new Map<string, ComfyWorkflowDetail['nodes']>();
+
+  for (const node of nodes) {
+    const key = subgraphKeyOf(node.id);
+    if (!key) continue;
+    const list = groups.get(key) ?? [];
+    list.push(node);
+    groups.set(key, list);
+  }
+
+  return [...groups.entries()].map(([key, list], index) => ({
+    key,
+    // 叫「子图 1」「子图 2」而不是编个名字：编名字会让人以为那是有依据的
+    label: groups.size > 1 ? `子图 ${index + 1}` : '子图',
+    nodeCount: list.length,
+    paramCount: list.reduce(
+      (sum, node) => sum + node.inputs.filter((input) => !input.linkedFrom).length,
+      0,
+    ),
+    nodes: list,
+  }));
 }
 
 /** 保存槽位绑定 */

@@ -873,6 +873,20 @@ export interface ComfyNodeView {
   slots: Array<{ kind: ComfySlotKind; field: string }>;
 }
 
+/** 一个子图：它本身在最外层算一个节点，可配置参数摊开给用户看 */
+export interface ComfySubgraphView {
+  /** 分组键（节点 id 的 `sg<8位>_` 前缀），界面用来定位 */
+  key: string;
+  /** 界面显示的名字 */
+  label: string;
+  /** 里面装了多个节点 */
+  nodeCount: number;
+  /** 里面有多少个可配置参数 */
+  paramCount: number;
+  /** 里面的节点，按流程顺序 */
+  nodes: ComfyNodeView[];
+}
+
 /** 工作流详情：结构 + 槽位候选 + 当前绑定 */
 export interface ComfyWorkflowDetail {
   id: string;
@@ -888,6 +902,8 @@ export interface ComfyWorkflowDetail {
   switches: Array<{ label: string; note: string }>;
   /** 节点清单，按分组排好 */
   nodes: ComfyNodeView[];
+  /** 子图：每个子图算一个最外层节点，内部节点收在里面 */
+  subgraphs: ComfySubgraphView[];
   /** 节点 id → 中文名，界面显示连线来源时用 */
   nodeLabels: Record<string, string>;
   /** 每类语义各自有哪些候选位置 */

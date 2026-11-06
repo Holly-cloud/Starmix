@@ -117,6 +117,16 @@ export function isSubgraphNodeId(id: string): boolean {
   return SUBGRAPH_ID.test(id);
 }
 
+/**
+ * 取子图分组键：同一个子图里的节点共用同一个前缀。
+ *
+ * 界面据此把散开的内部节点收成「一个子图」，而不是 21 个平铺的节点。
+ * 不在子图里就返回空串。
+ */
+export function subgraphKeyOf(id: string): string {
+  return id.match(SUBGRAPH_ID)?.[0] ?? '';
+}
+
 /** /object_info 的节点定义（只声明用到的部分） */
 export interface ObjectInfoNode {
   category?: string;
