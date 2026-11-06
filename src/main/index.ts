@@ -1,13 +1,14 @@
-import { app, BrowserWindow, dialog, protocol, shell } from 'electron';
+import { app, BrowserWindow, dialog, net, protocol, shell } from 'electron';
 import { writeFile } from 'node:fs/promises';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { closeDatabase, openDatabase } from './db';
 import { stopTunnel } from './comfy-tunnel';
 import { registerIpcHandlers } from './ipc';
 import { initUpdater, setUpdaterWindow, shutdownUpdater } from './updater';
-import { runComfyQa, runComfyRealQa, runComfyDetailQa, runH3SkillQa, runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runStudioQa, runWuxiQa, runProjectQa, runRailAnimQa, runSettingsAddQa, runSettingsTabQa, runShotsBindQa, runShotsExportQa, runSplitSetsQa, runSplitWriteQa, runVideoPlayQa, dropQaProviders, runCanvasEmptyQa, runCanvasQa, runHomeCanvasQa, runImageGenQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from './qa';
+import { runComfyQa, runComfyRealQa, runComfyDetailQa, runH3SkillQa, runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runStudioQa, runWuxiQa, runProjectQa, runRailAnimQa, runSettingsAddQa, runSettingsTabQa, runShotsBindQa, runShotsExportQa, runSplitSetsQa, runSplitWriteQa, runVideoPlayQa, runVideoDiagQa, runVideoFramesQa, runVideoStallQa, dropQaProviders, runCanvasEmptyQa, runCanvasQa, runHomeCanvasQa, runImageGenQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from './qa';
 import { mediaRoot } from './assets';
 
 function createWindow(): BrowserWindow {
@@ -43,7 +44,7 @@ function createWindow(): BrowserWindow {
   });
 
   const qaFlow = process.env['STARMIX_QA'];
-  const initialView = process.env['STARMIX_VIEW'] ?? (qaFlow === 'tasks-running' ? 'tasks' : qaFlow === 'import' || qaFlow === 'import-apply' ? 'import' : qaFlow === 'script-save' ? 'script' : qaFlow === 'extract-apply' || qaFlow === 'asset-gen' ? 'assets' : qaFlow === 'config-test' || qaFlow === 'prompt-edit' || qaFlow === 'settings-tab' || qaFlow === 'settings-add' || qaFlow === 'update-check' || qaFlow === 'comfy-detail' ? 'settings' : qaFlow?.startsWith('screenplay') ? 'script' : qaFlow === 'shots-save' || qaFlow === 'shots-sets' || qaFlow === 'shots-write' || qaFlow === 'shots-bind' || qaFlow === 'shots-export' || qaFlow === 'shots-split' || qaFlow === 'shots-split-apply' || qaFlow === 'shots-split-empty' || qaFlow === 'shots-split-screenplay' || qaFlow === 'shots-split-modes' || qaFlow === 'shots-split-modes-ui' || qaFlow === 'shots-split-badjson' || qaFlow === 'shots-split-custom' ? 'shots' : qaFlow === 'canvas' || qaFlow === 'canvas-cancel' || qaFlow === 'canvas-empty' || qaFlow === 'video-play' ? 'canvas' : undefined);
+  const initialView = process.env['STARMIX_VIEW'] ?? (qaFlow === 'tasks-running' ? 'tasks' : qaFlow === 'import' || qaFlow === 'import-apply' ? 'import' : qaFlow === 'script-save' ? 'script' : qaFlow === 'extract-apply' || qaFlow === 'asset-gen' ? 'assets' : qaFlow === 'config-test' || qaFlow === 'prompt-edit' || qaFlow === 'settings-tab' || qaFlow === 'settings-add' || qaFlow === 'update-check' || qaFlow === 'comfy-detail' ? 'settings' : qaFlow?.startsWith('screenplay') ? 'script' : qaFlow === 'shots-save' || qaFlow === 'shots-sets' || qaFlow === 'shots-write' || qaFlow === 'shots-bind' || qaFlow === 'shots-export' || qaFlow === 'shots-split' || qaFlow === 'shots-split-apply' || qaFlow === 'shots-split-empty' || qaFlow === 'shots-split-screenplay' || qaFlow === 'shots-split-modes' || qaFlow === 'shots-split-modes-ui' || qaFlow === 'shots-split-badjson' || qaFlow === 'shots-split-custom' ? 'shots' : qaFlow === 'canvas' || qaFlow === 'canvas-cancel' || qaFlow === 'canvas-empty' || qaFlow === 'video-play' || qaFlow === 'video-diag' || qaFlow === 'video-frames' || qaFlow === 'video-stall' ? 'canvas' : undefined);
   const query = initialView ? `?view=${encodeURIComponent(initialView)}` : '';
 
   // 视觉自检：设置 STARMIX_SHOT=<png 路径> 时截图后自动退出（开发用）
@@ -68,6 +69,12 @@ function createWindow(): BrowserWindow {
             await runCanvasEmptyQa(window);
           } else if (qaFlow === 'video-play') {
             await runVideoPlayQa(window);
+          } else if (qaFlow === 'video-diag') {
+            await runVideoDiagQa(window);
+          } else if (qaFlow === 'video-frames') {
+            await runVideoFramesQa(window);
+          } else if (qaFlow === 'video-stall') {
+            await runVideoStallQa(window);
           } else if (qaFlow === 'home-canvas') {
             await runHomeCanvasQa(window);
           } else if (qaFlow === 'config-test') {
@@ -184,6 +191,12 @@ const MEDIA_TYPES: Record<string, string> = {
 function mediaResponse(file: string, range: string | null): Response {
   const size = statSync(file).size;
   const type = MEDIA_TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
+  // STARMIX_MEDIA_LOG=1 时把每次取流打出来，排查「播到某秒就不动」用
+  const log = (status: number, detail: string): void => {
+    if (process.env.STARMIX_MEDIA_LOG === '1') {
+      console.log(`[media] ${status} ${detail} file=${path.basename(file)} size=${size} range=${range ?? '-'}`);
+    }
+  };
 
   if (range) {
     const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
@@ -197,9 +210,11 @@ function mediaResponse(file: string, range: string | null): Response {
         end = size - 1;
       }
       if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= size) {
+        log(416, 'bad range');
         return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } });
       }
       end = Math.min(end, size - 1);
+      log(206, `bytes ${start}-${end}/${size}`);
       const stream = Readable.toWeb(createReadStream(file, { start, end })) as unknown as ReadableStream;
       return new Response(stream, {
         status: 206,
@@ -214,6 +229,7 @@ function mediaResponse(file: string, range: string | null): Response {
     }
   }
 
+  log(200, 'whole file');
   const stream = Readable.toWeb(createReadStream(file)) as unknown as ReadableStream;
   return new Response(stream, {
     status: 200,
@@ -230,6 +246,12 @@ function mediaResponse(file: string, range: string | null): Response {
 protocol.registerSchemesAsPrivileged([
   { scheme: 'starmix-media', privileges: { standard: true, secure: true, stream: true } },
 ]);
+
+// 自检要能测「有声播放」：脚本里的 play() 不算用户手势，默认会被 autoplay 策略拦下。
+// 只在自检进程里放开，正式运行不碰这个开关。
+if (process.env['STARMIX_QA']) {
+  app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+}
 
 app.whenReady().then(() => {
   try {
@@ -248,6 +270,11 @@ app.whenReady().then(() => {
         return new Response('forbidden', { status: 403 });
       }
       if (!existsSync(absolute)) return new Response('not found', { status: 404 });
+      // 对照实验用：STARMIX_MEDIA_LEGACY=1 时回到修复前的 net.fetch(file://) 写法，
+      // 用来验证「播到 3 秒自动暂停」确实是缺 Range 造成的。正式运行不会走这里。
+      if (process.env['STARMIX_MEDIA_LEGACY'] === '1') {
+        return net.fetch(pathToFileURL(absolute).toString());
+      }
       return mediaResponse(absolute, request.headers.get('Range'));
     });
   } catch (error) {

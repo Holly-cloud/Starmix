@@ -39,7 +39,7 @@ import { analyzeSlots, applySlots } from '../shared/comfy-slots';
 import { uiToApi } from '../shared/comfyui-workflow';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createNetServer } from 'node:net';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 const SAMPLE = `第一章 雨夜来客
@@ -2392,6 +2392,279 @@ export async function runSplitWriteQa(window: BrowserWindow): Promise<void> {
   await delay(400);
   const closed = (await window.webContents.executeJavaScript(`!document.querySelector('.splitplan')`)) as boolean;
   console.log('[qa] 关闭对话框 =', closed);
+}
+
+/**
+ * 「飞剑云海间的一问一答」这条片子的定点诊断（2026-11-06）。
+ * 之前几次自检选的是「第一个带版字的段」，根本不是用户报的那条，所以改完 Range
+ * 用户那边依旧卡在第 3 秒。这里按标题精确选中，再用真实鼠标点原生播放按钮，
+ * 逐秒记录 currentTime / buffered / readyState / 呈现帧数，看究竟停在哪一步。
+ */
+export async function runVideoStallQa(window: BrowserWindow): Promise<void> {
+  const NEEDLE = '飞剑云海间的一问一答';
+  const ready = await waitFor(window, `Boolean(document.querySelector('.segitem'))`, 10_000);
+  if (!ready) {
+    console.log('[qa] 画页没就绪');
+    return;
+  }
+  await delay(500);
+  await window.webContents.executeJavaScript(`(() => {
+    const tab = [...document.querySelectorAll('.segdur__item')].find((el) => el.textContent.includes('15 秒'));
+    if (tab) tab.click();
+    return true;
+  })()`);
+  await delay(1300);
+
+  const picked = (await window.webContents.executeJavaScript(`(() => {
+    const item = [...document.querySelectorAll('.segitem')].find((el) =>
+      (el.querySelector('.segitem__title')?.textContent ?? '').includes('${NEEDLE}'));
+    if (!item) return 'none';
+    item.click();
+    return item.querySelector('.segitem__title')?.textContent ?? 'clicked';
+  })()`)) as string;
+  console.log('[qa] 选中段 =', JSON.stringify(picked));
+  if (picked === 'none') return;
+  await delay(1600);
+
+  const rectText = (await window.webContents.executeJavaScript(`(() => {
+    const v = document.querySelector('.canvas__video');
+    if (!v) return 'none';
+    window.__frames = [];
+    window.__events = [];
+    const tick = (_now, meta) => {
+      window.__frames.push([Number(v.currentTime.toFixed(2)), Number(meta.presentedFrames)]);
+      if (window.__frames.length < 900) v.requestVideoFrameCallback(tick);
+    };
+    if ('requestVideoFrameCallback' in v) v.requestVideoFrameCallback(tick);
+    for (const name of ['loadstart', 'loadedmetadata', 'canplay', 'play', 'playing', 'pause',
+                        'waiting', 'stalled', 'suspend', 'seeking', 'seeked', 'error', 'ended']) {
+      v.addEventListener(name, () => window.__events.push(
+        [name, Number(v.currentTime.toFixed(2)), v.readyState, v.networkState]));
+    }
+    const r = v.getBoundingClientRect();
+    return JSON.stringify({ x: r.x, y: r.y, w: r.width, h: r.height,
+                            src: (v.currentSrc || v.src).slice(-46), duration: v.duration });
+  })()`)) as string;
+  console.log('[qa] 播放器 =', rectText);
+  if (rectText === 'none') return;
+  const rect = JSON.parse(rectText) as { x: number; y: number; w: number; h: number };
+
+  // 用户是「点原生播放键、带声音」看的。自检第一版直接点，控件没 hover 出来所以没点上，
+  // 回退成静音脚本 play()，结果一路播到 10 秒都没事——不代表用户那条路径没问题。
+  const x = Math.round(rect.x + 26);
+  const y = Math.round(rect.y + rect.h - 26);
+  window.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(rect.x + rect.w / 2), y: Math.round(rect.y + rect.h / 2) });
+  await delay(350);
+  window.webContents.sendInputEvent({ type: 'mouseMove', x, y });
+  await delay(250);
+  window.webContents.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+  window.webContents.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
+  await delay(400);
+  const afterClick = (await window.webContents.executeJavaScript(`(() => {
+    const v = document.querySelector('.canvas__video');
+    return JSON.stringify({ paused: v ? v.paused : null, muted: v ? v.muted : null, t: v ? Number(v.currentTime.toFixed(2)) : null });
+  })()`)) as string;
+  console.log('[qa] 真实点击播放键 →', afterClick);
+
+  // 无论点没点上，都保证是「有声 + 从 0 开始」这一轮
+  await window.webContents.executeJavaScript(`(() => {
+    const v = document.querySelector('.canvas__video');
+    if (!v) return false;
+    v.muted = false;
+    v.currentTime = 0;
+    void v.play();
+    return true;
+  })()`);
+  await delay(200);
+  const soundOn = (await window.webContents.executeJavaScript(`(() => {
+    const v = document.querySelector('.canvas__video');
+    return JSON.stringify({ muted: v ? v.muted : null, paused: v ? v.paused : null, volume: v ? v.volume : null });
+  })()`)) as string;
+  console.log('[qa] 有声播放起点 →', soundOn);
+
+  type Snap = { t: number; paused: boolean; rs: number; ranges: number[][]; frames: number; err: number | null };
+  let last: Snap | null = null;
+  for (let i = 0; i < 10; i += 1) {
+    await delay(1000);
+    const snap = (await window.webContents.executeJavaScript(`(() => {
+      const v = document.querySelector('.canvas__video');
+      if (!v) return 'gone';
+      const ranges = [];
+      for (let k = 0; k < v.buffered.length; k += 1) {
+        ranges.push([Number(v.buffered.start(k).toFixed(2)), Number(v.buffered.end(k).toFixed(2))]);
+      }
+      const f = window.__frames ?? [];
+      return JSON.stringify({
+        t: Number(v.currentTime.toFixed(2)),
+        paused: v.paused, rs: v.readyState, ns: v.networkState,
+        ranges, frames: f.length,
+        lastFrame: f.length ? f[f.length - 1] : null,
+        err: v.error ? v.error.code : null,
+        events: (window.__events ?? []).slice(-4),
+      });
+    })()`)) as string;
+    console.log('[qa] 秒', i + 1, snap);
+    try { last = JSON.parse(snap) as Snap; } catch { /* 忽略 */ }
+  }
+
+  const bufferedEnd = last?.ranges?.length ? Math.max(...last.ranges.map((r) => r[1])) : 0;
+  const ok = Boolean(
+    last && !last.paused && last.t >= 9 && last.frames >= 150 && bufferedEnd >= 15 && !last.err,
+  );
+  console.log(
+    '[qa] 这条片子有声播放自检',
+    ok ? '通过' : '未通过',
+    JSON.stringify({ t: last?.t, paused: last?.paused, frames: last?.frames, bufferedEnd, err: last?.err }),
+  );
+
+  const shot = await window.webContents.capturePage();
+  await writeFile(path.join(process.cwd(), '.tmp', 'qa', 'video-stall.png'), shot.toPNG()).catch(() => undefined);
+}
+
+/**
+ * 抓帧自检：在第 1 / 2.5 / 3.5 / 5 / 8 / 12 / 14 秒各截一张视频区域，
+ * 用来判断「播到第 3 秒就停」是解码停了，还是画面本身从 3 秒起就不动了。
+ */
+export async function runVideoFramesQa(window: BrowserWindow): Promise<void> {
+  const ready = await waitFor(window, `Boolean(document.querySelector('.segitem'))`, 10_000);
+  if (!ready) return;
+  await delay(500);
+
+  await window.webContents.executeJavaScript(`(() => {
+    const tab = [...document.querySelectorAll('.segdur__item')].find((el) => el.textContent.includes('15 秒'));
+    if (tab) tab.click();
+    return true;
+  })()`);
+  await delay(1200);
+  await window.webContents.executeJavaScript(`(() => {
+    const items = [...document.querySelectorAll('.segitem')];
+    const target = items.find((el) => (el.querySelector('.segitem__meta')?.textContent ?? '').includes('版'));
+    if (target) target.click();
+    return true;
+  })()`);
+  await delay(1500);
+
+  const rectText = (await window.webContents.executeJavaScript(`(() => {
+    const v = document.querySelector('.canvas__video');
+    if (!v) return 'none';
+    const r = v.getBoundingClientRect();
+    return JSON.stringify({ x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), duration: v.duration });
+  })()`)) as string;
+  console.log('[qa] 视频区域 =', rectText);
+  if (rectText === 'none') return;
+  const rect = JSON.parse(rectText) as { x: number; y: number; w: number; h: number; duration: number };
+
+  const dir = path.join(process.cwd(), 'data', 'frames');
+  await mkdir(dir, { recursive: true }).catch(() => undefined);
+
+  for (const at of [1, 2.5, 3.5, 5, 8, 12, 14]) {
+    await window.webContents.executeJavaScript(`(async () => {
+      const v = document.querySelector('.canvas__video');
+      if (!v) return false;
+      await new Promise((resolve) => {
+        const done = () => resolve(true);
+        v.addEventListener('seeked', done, { once: true });
+        v.currentTime = ${at};
+        setTimeout(done, 2500);
+      });
+      return true;
+    })()`);
+    await delay(400);
+    const image = await window.webContents.capturePage({
+      x: rect.x,
+      y: rect.y,
+      width: rect.w,
+      height: rect.h,
+    });
+    await writeFile(path.join(dir, `f-${String(at).replace('.', '_')}.png`), image.toPNG());
+    const state = (await window.webContents.executeJavaScript(`(() => {
+      const v = document.querySelector('.canvas__video');
+      return JSON.stringify({ t: v ? Number(v.currentTime.toFixed(2)) : null, rs: v ? v.readyState : null });
+    })()`)) as string;
+    console.log('[qa] 抓帧', at, '→', state);
+  }
+}
+
+/**
+ * 播放诊断：用真实鼠标点原生播放按钮（不是脚本调 play），
+ * 记录每一帧的呈现时间与 video 事件，看清到底哪一步停了。
+ */
+export async function runVideoDiagQa(window: BrowserWindow): Promise<void> {
+  try {
+    const gpu = app.getGPUFeatureStatus() as unknown as Record<string, string>;
+    console.log('[qa] GPU 视频解码 =', gpu['video_decode'], '· 合成 =', gpu['gpu_compositing']);
+  } catch (error) {
+    console.log('[qa] GPU 状态读不到', error instanceof Error ? error.message : String(error));
+  }
+
+  const ready = await waitFor(window, `Boolean(document.querySelector('.segitem'))`, 10_000);
+  if (!ready) return;
+  await delay(500);
+
+  await window.webContents.executeJavaScript(`(() => {
+    const tab = [...document.querySelectorAll('.segdur__item')].find((el) => el.textContent.includes('15 秒'));
+    if (tab) tab.click();
+    return true;
+  })()`);
+  await delay(1200);
+  await window.webContents.executeJavaScript(`(() => {
+    const items = [...document.querySelectorAll('.segitem')];
+    const target = items.find((el) => (el.querySelector('.segitem__meta')?.textContent ?? '').includes('版'));
+    if (target) target.click();
+    return true;
+  })()`);
+  await delay(1500);
+
+  const rectText = (await window.webContents.executeJavaScript(`(() => {
+    const v = document.querySelector('.canvas__video');
+    if (!v) return 'none';
+    v.muted = false;
+    window.__frames = [];
+    window.__events = [];
+    const tick = (_now, meta) => {
+      window.__frames.push([Number(v.currentTime.toFixed(2)), Number(meta.presentedFrames)]);
+      if (window.__frames.length < 600) v.requestVideoFrameCallback(tick);
+    };
+    v.requestVideoFrameCallback(tick);
+    for (const name of ['play', 'playing', 'pause', 'waiting', 'stalled', 'seeking', 'seeked', 'error', 'ended']) {
+      v.addEventListener(name, () => {
+        window.__events.push([name, Number(v.currentTime.toFixed(2)), v.readyState, v.networkState]);
+      });
+    }
+    const r = v.getBoundingClientRect();
+    return JSON.stringify({ x: r.x, y: r.y, w: r.width, h: r.height });
+  })()`)) as string;
+  console.log('[qa] 播放器位置 =', rectText);
+  if (rectText === 'none') return;
+
+  const rect = JSON.parse(rectText) as { x: number; y: number; w: number; h: number };
+  // 原生控件的播放按钮在左下角
+  const x = Math.round(rect.x + 26);
+  const y = Math.round(rect.y + rect.h - 26);
+  console.log('[qa] 点击播放按钮于', x, y);
+  window.webContents.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+  window.webContents.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
+
+  for (let i = 0; i < 6; i += 1) {
+    await delay(2000);
+    const snap = (await window.webContents.executeJavaScript(`(() => {
+      const v = document.querySelector('.canvas__video');
+      const f = window.__frames ?? [];
+      const last = f[f.length - 1] ?? null;
+      const b = v && v.buffered.length ? [Number(v.buffered.start(0).toFixed(2)), Number(v.buffered.end(0).toFixed(2))] : null;
+      return JSON.stringify({
+        t: v ? Number(v.currentTime.toFixed(2)) : null,
+        paused: v ? v.paused : null,
+        readyState: v ? v.readyState : null,
+        networkState: v ? v.networkState : null,
+        frames: f.length,
+        lastFrame: last,
+        buffered: b,
+        events: (window.__events ?? []).slice(-6),
+      });
+    })()`)) as string;
+    console.log('[qa] 诊断', i, snap);
+  }
 }
 
 /**

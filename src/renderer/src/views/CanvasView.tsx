@@ -490,12 +490,15 @@ export function CanvasView({
 
                 <div className="canvas__stage">
                   {active.selected && !active.selected.missing ? (
+                    // 本地片子只有几 MB，一次读完最稳；metadata 会贴着缓冲边缘边下边播，
+                    // 机器一忙就容易在关键帧边界停住（2026-11-06 用户报「卡在第 3 秒」）。
                     <video
                       key={active.selected.id}
                       className="canvas__video"
                       src={active.selected.url}
                       controls
-                      preload="metadata"
+                      preload="auto"
+                      playsInline
                     />
                   ) : generatingThis ? (
                     <div className="canvas__empty">
