@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
-import type { CanvasBoard, CanvasOutputView, CanvasProgress, CanvasSegmentView } from '../../../shared/contract';
+import type { CanvasBoard, CanvasOutputView, CanvasProgress, CanvasSegmentView, CanvasWorkflowSnapshot } from '../../../shared/contract';
 import { PERFORMANCE_LABEL } from '../../../shared/modes.mjs';
 import { messageOf } from '../lib/errors';
 
@@ -57,6 +57,9 @@ export function CanvasView({
   const [activeId, setActiveId] = useState('');
   const [prompt, setPrompt] = useState<string | null>(null);
   const [progress, setProgress] = useState<CanvasProgress | null>(null);
+  /** 打开着哪条片子的工作流快照 */
+  const [snapshot, setSnapshot] = useState<CanvasWorkflowSnapshot | null>(null);
+  const [snapshotOpen, setSnapshotOpen] = useState(false);
   const [queue, setQueue] = useState<{ done: number; total: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -118,8 +121,28 @@ export function CanvasView({
     void load('', next).catch(fail);
   };
 
+  // 进度回调里要用最新的 load，但又不想因为 load 变化重挂监听
+  const loadRef = useRef(load);
   useEffect(() => {
-    const off = window.starmix.onCanvasProgress((next) => setProgress(next));
+    loadRef.current = load;
+  }, [load]);
+
+  useEffect(() => {
+    const off = window.starmix.onCanvasProgress((next) => {
+      setProgress(next);
+      // 100% 说明后台已经把文件写完、记录也进库了。
+      // 这时主动拉一次看板，不等那次 invoke 返回——长连接抖一下它可能
+      // 一直悬着，界面就会卡在「生成中 100%」，可实际上视频早就在库里了。
+      if (next.percent < 100) return;
+      void loadRef
+        .current(next.segmentId)
+        .then(() => {
+          setProgress((current) =>
+            current && current.segmentId === next.segmentId && current.percent >= 100 ? null : current,
+          );
+        })
+        .catch(() => undefined);
+    });
     return off;
   }, []);
 
@@ -225,8 +248,19 @@ export function CanvasView({
     void window.starmix.cancelSegmentVideo(runningId);
   };
 
-  const selectOutput = async (output: CanvasOutputView): Promise<void> => {
-    setBusy(true);
+  /** 看这条片子当时是用哪份工作流、哪些参数生成的 */
+  const openWorkflow = async (output: CanvasOutputView): Promise<void> => {
+    setSnapshotOpen(true);
+    setSnapshot(null);
+    try {
+      setSnapshot(await window.starmix.readOutputWorkflow(output.id));
+    } catch (cause) {
+      fail(cause);
+      setSnapshotOpen(false);
+    }
+  };
+
+  const selectOutput = async (output: CanvasOutputView): Promise<void> => {    setBusy(true);
     setError(null);
     try {
       apply(await window.starmix.selectCanvasOutput(output.id));
@@ -506,6 +540,15 @@ export function CanvasView({
                               设为主片
                             </button>
                           )}
+                          {output.workflow?.hasSnapshot && (
+                            <button
+                              type="button"
+                              className="btn btn--small btn--ghost"
+                              onClick={() => void openWorkflow(output)}
+                            >
+                              工作流
+                            </button>
+                          )}
                           <button
                             type="button"
                             className={`btn btn--small${confirmDelete === output.id ? ' btn--danger' : ' btn--ghost'}`}
@@ -532,6 +575,98 @@ export function CanvasView({
               </>
             )}
           </section>
+        </div>
+      )}
+
+      {snapshotOpen && (
+        <div className="overlay" role="dialog" aria-modal="true" aria-label="生成这条片子的工作流">
+          <div className="dialog dialog--wide">
+            <header className="dialog__head">
+              <div>
+                <div className="view__eyebrow">这条片子是怎么来的</div>
+                <h2 className="dialog__title">{snapshot?.workflowName ?? '读取中…'}</h2>
+              </div>
+              <button type="button" className="btn btn--ghost" onClick={() => setSnapshotOpen(false)}>
+                关闭
+              </button>
+            </header>
+            <div className="dialog__body">
+              {!snapshot ? (
+                <p className="wfdetail__loading">读取中…</p>
+              ) : (
+                <>
+                  <dl className="wfsnap">
+                    <div className="wfsnap__row">
+                      <dt>工作流</dt>
+                      <dd>{snapshot.workflowId}</dd>
+                    </div>
+                    <div className="wfsnap__row">
+                      <dt>生成的</dt>
+                      <dd>{new Date(snapshot.generatedAt).toLocaleString()}</dd>
+                    </div>
+                    <div className="wfsnap__row">
+                      <dt>服务</dt>
+                      <dd>{snapshot.provider}</dd>
+                    </div>
+                    <div className="wfsnap__row">
+                      <dt>时长</dt>
+                      <dd>{snapshot.durationSeconds} 秒</dd>
+                    </div>
+                    <div className="wfsnap__row">
+                      <dt>画幅</dt>
+                      <dd>{snapshot.aspectRatio}</dd>
+                    </div>
+                    <div className="wfsnap__row">
+                      <dt>参考图</dt>
+                      <dd>{snapshot.referenceImages.length} 张</dd>
+                    </div>
+                  </dl>
+
+                  {snapshot.referenceImages.length > 0 && (
+                    <ul className="wfsnap__files">
+                      {snapshot.referenceImages.map((file, index) => (
+                        <li key={`${file}-${index}`}>{file}</li>
+                      ))}
+                    </ul>
+                  )}
+
+                  {Object.keys(snapshot.overrides).length > 0 && (
+                    <details className="splitpeek" open>
+                      <summary>改过的参数（{Object.keys(snapshot.overrides).length} 项）</summary>
+                      <table className="wfparams">
+                        <thead>
+                          <tr>
+                            <th>参数</th>
+                            <th>节点</th>
+                            <th>值</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {Object.entries(snapshot.overrides).map(([key, value]) => {
+                            const cut = key.lastIndexOf('.');
+                            return (
+                              <tr key={key}>
+                                <td className="wfparams__field">{key.slice(cut + 1)}</td>
+                                <td className="wfparams__node">{key.slice(0, cut)}</td>
+                                <td className="wfparams__value">{String(value)}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </details>
+                  )}
+
+                  <details className="splitpeek">
+                    <summary>完整工作流</summary>
+                    <pre className="canvas__prompt wfsnap__code">
+                      {JSON.stringify(snapshot.workflow, null, 2)}
+                    </pre>
+                  </details>
+                </>
+              )}
+            </div>
+          </div>
         </div>
       )}
 

@@ -7,7 +7,7 @@ import { closeDatabase, openDatabase } from './db';
 import { stopTunnel } from './comfy-tunnel';
 import { registerIpcHandlers } from './ipc';
 import { initUpdater, setUpdaterWindow, shutdownUpdater } from './updater';
-import { runComfyQa, runComfyDetailQa, runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runStudioQa, runWuxiQa, runProjectQa, runRailAnimQa, runSettingsAddQa, runSettingsTabQa, runShotsBindQa, runShotsExportQa, runCanvasEmptyQa, runCanvasQa, runHomeCanvasQa, runImageGenQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from './qa';
+import { runComfyQa, runComfyRealQa, runComfyDetailQa, runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runStudioQa, runWuxiQa, runProjectQa, runRailAnimQa, runSettingsAddQa, runSettingsTabQa, runShotsBindQa, runShotsExportQa, runCanvasEmptyQa, runCanvasQa, runHomeCanvasQa, runImageGenQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from './qa';
 import { mediaRoot } from './assets';
 
 function createWindow(): BrowserWindow {
@@ -76,6 +76,8 @@ function createWindow(): BrowserWindow {
             await runWuxiQa();
           } else if (qaFlow === 'comfy') {
             await runComfyQa();
+          } else if (qaFlow === 'comfy-real') {
+            await runComfyRealQa(window);
           } else if (qaFlow === 'comfy-detail') {
             await runComfyDetailQa(window);
           } else if (qaFlow === 'project') {

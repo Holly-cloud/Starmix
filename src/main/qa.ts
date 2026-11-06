@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { getDatabase } from './db';
 import { applyExtraction, createAsset, extractAssets, mediaRoot } from './assets';
 import { regenerateAssetPrompt } from './assetprompt';
-import { deleteProvider, getConfigView, saveProvider, setBinding } from './config';
+import { deleteProvider, getConfigView, saveProvider, setBinding, setVideoProvider } from './config';
 import { testProvider } from './providers';
 import { activateSkill, listSkills, skillForTask } from './skills';
 import { parseModeSections } from '../shared/modes.mjs';
@@ -2312,13 +2312,19 @@ export async function runCanvasQa(window: BrowserWindow, mode: 'generate' | 'can
     n: number;
   };
 
-  saveProvider({
+  const mockSaved = saveProvider({
     kind: 'video',
     name: '本地模拟视频',
     baseUrl: `http://127.0.0.1:${videoServerPort}`,
     model: 'wan-3.0',
     apiKey: 'sk-mock',
   });
+  // 必须把它设成当前视频服务：生成走 config.videoProviderId，
+  // 不设的话画页会用用户真正的 ComfyUI 服务，自检就打到真机上去了
+  const mockId = mockSaved.providers.find((item) => item.name === '本地模拟视频')?.id ?? null;
+  const previousVideoId = getConfigView().videoProviderId;
+  if (mockId) setVideoProvider(mockId);
+  console.log('[qa] 模拟服务 id =', mockId, '· 原当前视频服务 =', previousVideoId);
 
   const ready = await waitFor(window, `Boolean(document.querySelector('.canvas__empty'))`, 10_000);
   console.log('[qa] 画页就绪 =', ready, '· 生成前视频条数', before.n);
@@ -2421,6 +2427,8 @@ export async function runCanvasQa(window: BrowserWindow, mode: 'generate' | 'can
   console.log('[qa] 任务页去画页 →', JSON.stringify({ nav, back, backOk, activeSeq }));
 
   server.close();
+  // 自检用完把当前视频服务还给用户原来那个
+  if (previousVideoId) setVideoProvider(previousVideoId);
 }
 
 /** 没配视频服务时的画页：验证「为什么不能生成」说得清楚 */
@@ -2647,6 +2655,132 @@ export async function runProjectQa(window: BrowserWindow): Promise<void> {
   await clickByText(window, '关闭');
   await delay(400);
   await shoot('project-9-remaining.png');
+}
+
+/**
+ * 真实链路自检：用配置里那个 ComfyUI 服务，真的生成一段。
+ *
+ * 为的是复现「ComfyUI 已经出片，Starmix 却停在 100% 不动」。
+ * 只读 DOM 的进度，不碰业务代码，跑多久就记多久。
+ *
+ * 用法（要指到隔离配置，别动真实的那份）：
+ *   STARMIX_CONFIG_DIR=<临时目录> STARMIX_QA=comfy-real npx electron .
+ * 超时上限给足：15 秒的段在 4070 上约 3 分钟。
+ */
+export async function runComfyRealQa(window: BrowserWindow): Promise<void> {
+  const shotDir = process.env['STARMIX_SHOT']
+    ? path.dirname(path.resolve(process.env['STARMIX_SHOT']))
+    : path.join(process.cwd(), '.tmp', 'qa');
+  const shoot = async (name: string): Promise<void> => {
+    mkdirSync(shotDir, { recursive: true });
+    const image = await window.webContents.capturePage();
+    await writeFileSync(path.join(shotDir, name), image.toPNG());
+  };
+
+  const ready = await waitFor(window, `Boolean(document.querySelector('.segitem'))`, 20_000);
+  console.log('[qa] 画页就绪 =', ready);
+  if (!ready) return;
+
+  // 挑一个还没生成过的段：有片子的段不会有「生成这一段」按钮
+  const picked = (await window.webContents.executeJavaScript(
+    `(() => {
+      const items = [...document.querySelectorAll('.segitem')];
+      const fresh = items.find((el) => el.textContent.includes('未生成'));
+      const target = fresh ?? items[0];
+      if (!target) return '';
+      target.click();
+      return target.textContent.trim().slice(0, 30);
+    })()`,
+  )) as string;
+  console.log('[qa] 选中的段 =', picked);
+  await delay(600);
+
+  const started = Date.now();
+  const stamped = (): string => ((Date.now() - started) / 1000).toFixed(1).padStart(6);
+
+  const probe = async (): Promise<{
+    stage: string;
+    progress: string;
+    hasVideo: boolean;
+    alert: string;
+    button: string;
+  }> =>
+    JSON.parse(
+      (await window.webContents.executeJavaScript(
+        `JSON.stringify({
+          stage: document.querySelector('.canvas__empty div')?.textContent ?? '',
+          progress: document.querySelector('.splitprog__meta')?.textContent ?? '',
+          hasVideo: Boolean(document.querySelector('.canvas__video')),
+          alert: document.querySelector('.alert')?.textContent ?? '',
+          button: [...document.querySelectorAll('button')].find((el) => el.textContent.trim() === '取消生成')?.textContent ?? '',
+        })`,
+      )) as string,
+    ) as { stage: string; progress: string; hasVideo: boolean; alert: string; button: string };
+
+  const clicked = (await window.webContents.executeJavaScript(
+    `(() => {
+      const btn = [...document.querySelectorAll('button')].find((el) => el.textContent.trim() === '生成这一段');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`,
+  )) as boolean;
+  console.log(`[qa] ${stamped()}s 点了生成 =`, clicked);
+
+  // 每 3 秒看一眼，直到出现视频或报错，最多 15 分钟
+  let last = '';
+  let finished = false;
+  for (let i = 0; i < 300; i += 1) {
+    await delay(3000);
+    const now = await probe();
+    const line = `${now.stage} | ${now.progress}`.trim();
+    if (line !== last) {
+      console.log(`[qa] ${stamped()}s ${line}`);
+      last = line;
+    }
+    if (now.hasVideo) {
+      console.log(`[qa] ${stamped()}s 视频上屏`);
+      finished = true;
+      break;
+    }
+    if (now.alert && !now.button) {
+      console.log(`[qa] ${stamped()}s 报错：${now.alert}`);
+      finished = true;
+      break;
+    }
+  }
+
+  await shoot('comfy-real.png');
+
+  // 片子出来之后，「工作流」按钮要能把当时的快照叫出来
+  const workflowBtn = (await window.webContents.executeJavaScript(
+    `(() => {
+      const btn = [...document.querySelectorAll('.canvas__take-actions button')].find(
+        (el) => el.textContent.trim() === '工作流'
+      );
+      if (!btn) return 'none';
+      btn.click();
+      return 'clicked';
+    })()`,
+  )) as string;
+  console.log(`[qa] ${stamped()}s 工作流按钮 =`, workflowBtn);
+
+  if (workflowBtn === 'clicked') {
+    await waitFor(window, `Boolean(document.querySelector('.wfsnap'))`, 8000);
+    await delay(400);
+    const snap = (await window.webContents.executeJavaScript(
+      `JSON.stringify({
+        title: document.querySelector('.dialog__title')?.textContent ?? '',
+        rows: [...document.querySelectorAll('.wfsnap__row')].map((el) => el.textContent),
+        files: [...document.querySelectorAll('.wfsnap__files li')].length,
+        hasJson: Boolean(document.querySelector('.wfsnap__code')),
+      })`,
+    )) as string;
+    console.log('[qa] 快照 =', snap);
+    await shoot('comfy-real-workflow.png');
+  }
+
+  console.log(`[qa] 结束：${finished ? '有结果' : '等到超时'}，共 ${stamped()}s`);
 }
 
 /**

@@ -27,6 +27,20 @@ export interface VideoRequest {
 }
 
 /** 一次视频生成的产出 */
+/** 生成这条片子时用的工作流，留给事后追溯 */
+export interface WorkflowTrace {
+  /** 工作流模板 id */
+  id: string;
+  /** 给人看的名字，如「视频生成 · minimax_h3_ref2va」 */
+  name: string;
+  /** 真正提交给后端的那份工作流（参数已填好） */
+  api: Record<string, unknown>;
+  /** 用户在工作流面板里改过的参数 */
+  overrides: Record<string, unknown>;
+  /** 这次填进去的参考图（本地绝对路径，或远端文件名） */
+  referenceImages: string[];
+}
+
 export interface VideoResult {
   /** 视频字节 */
   buffer: Buffer;
@@ -41,6 +55,8 @@ export interface VideoResult {
   height: number | null;
   /** 实际时长（毫秒），不认识就 null */
   durationMs: number | null;
+  /** 本地工作流后端才有：这次用的什么工作流 */
+  workflow?: WorkflowTrace;
 }
 
 /** 进度回调 */

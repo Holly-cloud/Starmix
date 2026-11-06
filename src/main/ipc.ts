@@ -93,6 +93,7 @@ import {
   generateSegmentVideo,
   getCanvasBoard,
   previewSegmentPrompt,
+  readOutputWorkflow,
   selectCanvasOutput,
 } from './videogen';
 import { activateSkill, listSkills, readSkill, resetSkillFile, saveSkillFile, skillsOverrideDir } from './skills';
@@ -511,6 +512,10 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC.canvasSelectOutput, (_event, outputId: unknown) => {
     return selectCanvasOutput(asString(outputId, 'outputId'));
+  });
+
+  ipcMain.handle(IPC.canvasOutputWorkflow, (_event, outputId: unknown) => {
+    return readOutputWorkflow(asString(outputId, 'outputId'));
   });
 
   ipcMain.handle(IPC.canvasDeleteOutput, (_event, outputId: unknown) => {

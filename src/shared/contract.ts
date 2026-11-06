@@ -70,6 +70,7 @@ export const IPC = {
   canvasPrompt: 'canvas:prompt',
   canvasSelectOutput: 'canvas:select-output',
   canvasDeleteOutput: 'canvas:delete-output',
+  canvasOutputWorkflow: 'canvas:output-workflow',
   configGet: 'config:get',
   configSaveProvider: 'config:save-provider',
   configDeleteProvider: 'config:delete-provider',
@@ -1059,6 +1060,31 @@ export interface CanvasOutputView {
   /** 段落内容变了（或上游标黄），这条片子已作废 */
   stale: boolean;
   createdAt: number;
+  /** 生成它时用的工作流；线上 API 没有这一项 */
+  workflow: { id: string | null; name: string | null; hasSnapshot: boolean } | null;
+}
+
+/**
+ * 一条片子的工作流快照。
+ *
+ * 存的是「当时真正提交出去的那份」，不是现在的工作流——
+ * 工作流会被重新导入、参数会被改，事后要看的是他生成时的那一版。
+ */
+export interface CanvasWorkflowSnapshot {
+  generatedAt: string;
+  provider: string;
+  workflowId: string;
+  workflowName: string;
+  prompt: string;
+  durationSeconds: number;
+  aspectRatio: string;
+  resolution: string;
+  /** 传进去的参考图（ComfyUI 是它那边的文件名） */
+  referenceImages: string[];
+  /** 在工作流面板里改过的参数：`节点id.字段名` → 值 */
+  overrides: Record<string, unknown>;
+  /** 提交出去的完整工作流（API 格式） */
+  workflow: Record<string, unknown>;
 }
 
 export interface CanvasSegmentView {
@@ -1194,6 +1220,8 @@ export interface StarmixApi {
   cancelSegmentVideo(segmentId: string): Promise<void>;
   selectCanvasOutput(outputId: string): Promise<CanvasBoard>;
   deleteCanvasOutput(outputId: string): Promise<CanvasBoard>;
+  /** 读一条片子的工作流快照；线上 API 生成的没有，返回 null */
+  readOutputWorkflow(outputId: string): Promise<CanvasWorkflowSnapshot | null>;
   onCanvasProgress(handler: (progress: CanvasProgress) => void): () => void;
   /** 当前更新状态；「检查更新」等主动操作都返回最新状态 */
   updateState(): Promise<UpdateState>;

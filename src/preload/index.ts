@@ -85,6 +85,7 @@ const api: StarmixApi = {
   cancelSegmentVideo: (segmentId: string) => ipcRenderer.invoke(IPC.canvasCancel, segmentId),
   selectCanvasOutput: (outputId: string) => ipcRenderer.invoke(IPC.canvasSelectOutput, outputId),
   deleteCanvasOutput: (outputId: string) => ipcRenderer.invoke(IPC.canvasDeleteOutput, outputId),
+  readOutputWorkflow: (outputId: string) => ipcRenderer.invoke(IPC.canvasOutputWorkflow, outputId),
   onCanvasProgress: (handler) => {
     const listener = (_event: IpcRendererEvent, payload: CanvasProgress): void => handler(payload);
     ipcRenderer.on(IPC.canvasProgress, listener);

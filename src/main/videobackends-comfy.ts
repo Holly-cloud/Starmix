@@ -18,7 +18,8 @@ import { randomUUID } from 'node:crypto';
 import type { ApiWorkflow } from '../shared/comfyui-workflow';
 import { directBaseOf, fetchObjectInfo, uploadComfyImage } from './comfy-client';
 import { loadSlotBindings } from './comfy-bindings';
-import { applyParamOverrides, loadParamOverrides } from './comfy-params';
+import { applyParamOverrides, flattenOverrides, loadParamOverrides } from './comfy-params';
+import { workflowDisplayName } from '../shared/comfy-outcome';
 import { comfyWorkflowsDir, listComfyWorkflows, loadComfyWorkflow } from './comfy-workflows';
 import { analyzeSlots, applySlots, SLOT_LABEL } from '../shared/comfy-slots';
 import { COMFY_REMOTE_PORT, ensureTunnel, parseSshTarget } from './comfy-tunnel';
@@ -178,6 +179,8 @@ export const comfyVideoBackend: VideoBackend = {
 
     const workflowId = resolveWorkflowId(ctx);
     const api = loadWorkflow(workflowId);
+    // 事后追溯要用：这次改过哪些参数、用的哪份工作流
+    const overrides = flattenOverrides(loadParamOverrides(workflowId));
     // object_info 用来查候选值（画幅选项）和校验节点类型
     const objectInfo = await fetchObjectInfo(base);
 
@@ -290,6 +293,14 @@ export const comfyVideoBackend: VideoBackend = {
       width: product.width,
       height: product.height,
       durationMs: product.durationMs ?? request.durationSeconds * 1000,
+      workflow: {
+        id: workflowId,
+        name: workflowDisplayName(api, 'video'),
+        // 这是填好参数之后、真正提交出去的那份
+        api: api as unknown as Record<string, unknown>,
+        overrides,
+        referenceImages: referenceFiles,
+      },
     };
   },
 

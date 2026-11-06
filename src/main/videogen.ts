@@ -9,7 +9,7 @@
 // 落库：outputs（kind='video'，source_hash = 段落 content_hash）+ jobs（video_gen）。
 
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type {
@@ -18,6 +18,7 @@ import type {
   CanvasProgress,
   CanvasSegmentView,
   CanvasVideoService,
+  CanvasWorkflowSnapshot,
 } from '../shared/contract';
 import { capsOf, comfyCapsOf, buildSegmentPrompt, ratioOf } from '../shared/video.mjs';
 import { mediaRoot, toMediaUrl } from './assets';
@@ -151,6 +152,7 @@ function outputsOf(segmentId: string): CanvasOutputView[] {
     .prepare(
       `SELECT o.id, o.local_path, o.duration_ms, o.width, o.height, o.size_bytes,
               o.provider, o.is_selected, o.created_at,
+              o.workflow_id, o.workflow_name, o.workflow_snapshot,
               (SELECT COUNT(*) FROM v_stale_outputs so WHERE so.id = o.id) AS stale
          FROM outputs o
         WHERE o.segment_id = ? AND o.kind = 'video'
@@ -166,6 +168,9 @@ function outputsOf(segmentId: string): CanvasOutputView[] {
     provider: string | null;
     is_selected: number;
     created_at: number;
+    workflow_id: string | null;
+    workflow_name: string | null;
+    workflow_snapshot: string | null;
     stale: number;
   }>;
 
@@ -185,6 +190,16 @@ function outputsOf(segmentId: string): CanvasOutputView[] {
     isSelected: row.is_selected === 1,
     stale: row.stale > 0,
     createdAt: row.created_at,
+    workflow:
+      row.workflow_id || row.workflow_name
+        ? {
+            id: row.workflow_id,
+            name: row.workflow_name,
+            hasSnapshot: Boolean(
+              row.workflow_snapshot && existsSync(path.join(mediaRoot(), row.workflow_snapshot)),
+            ),
+          }
+        : null,
     };
   });
 }
@@ -243,6 +258,34 @@ export function getCanvasBoard(episodeId: string, durationTarget: number | null 
     segments,
     runningSegmentId: [...running.keys()].find((id) => segments.some((s) => s.id === id)) ?? null,
   };
+}
+
+/**
+ * 这一段该用哪些参考图。
+ *
+ * 来源：段内镜头绑定的资产版本 → 它们的图（有主图用主图）。
+ * 顺序按「角色 → 场景 → 道具」排：模型对人物最敏感，位置靠前更保险。
+ * 只取前三张——工作流一般也就留了这么几个位置，多给了也用不上。
+ */
+function referenceImagesOf(segmentId: string): string[] {
+  const rows = getDatabase()
+    .prepare(
+      `SELECT ai.file_path AS file
+         FROM shot_assets sa
+         JOIN shots s ON s.id = sa.shot_id
+         JOIN asset_images ai ON ai.asset_version_id = sa.asset_version_id
+        WHERE s.segment_id = ?
+        GROUP BY ai.id
+        ORDER BY CASE sa.role WHEN 'subject' THEN 0 WHEN 'scene' THEN 1 ELSE 2 END,
+                 ai.is_primary DESC,
+                 ai.created_at ASC
+        LIMIT 3`,
+    )
+    .all(segmentId) as Array<{ file: string }>;
+
+  const root = mediaRoot();
+  // 文件可能在但记录过时（素材被手动删过），先过滤掉，别把不存在的路径传给上传
+  return rows.map((row) => path.resolve(root, row.file)).filter((file) => existsSync(file));
 }
 
 function segmentPromptOf(segment: SegmentRow): string {
@@ -384,7 +427,7 @@ export async function generateSegmentVideo(
       durationSeconds: segment.duration_target,
       aspectRatio: resolved.ratio,
       resolution: resolved.service.resolution,
-      referenceImages: [],
+      referenceImages: referenceImagesOf(segmentId),
     };
 
     const blockedByBackend = backend.check(request);
@@ -401,9 +444,35 @@ export async function generateSegmentVideo(
 
     const dir = path.join(mediaRoot(), 'outputs', segment.episode_id);
     await mkdir(dir, { recursive: true });
+    const outputId = `out_${randomUUID()}`;
     const fileName = `${randomUUID()}${result.ext}`;
     await writeFile(path.join(dir, fileName), result.buffer);
     const relative = path.join('outputs', segment.episode_id, fileName).split(path.sep).join('/');
+
+    // 工作流快照：工作流会被重新导入、参数会被改，只记名字将来对不上。
+    // 存成文件，和这条视频放在一起，谁什么时候想复查都能翻出来。
+    let snapshotPath: string | null = null;
+    if (result.workflow) {
+      const snapshotName = `${outputId}.workflow.json`;
+      const snapshot = {
+        generatedAt: new Date().toISOString(),
+        provider: resolved.context.providerName,
+        workflowId: result.workflow.id,
+        workflowName: result.workflow.name,
+        prompt,
+        durationSeconds: segment.duration_target,
+        aspectRatio: resolved.ratio,
+        resolution: resolved.service.resolution,
+        // 传进工作流的参考图（ComfyUI 那边是文件名，线上是 URL）
+        referenceImages: result.workflow.referenceImages,
+        // 在工作流面板里改过的参数
+        overrides: result.workflow.overrides,
+        // 真正提交出去的那份工作流
+        workflow: result.workflow.api,
+      };
+      await writeFile(path.join(dir, snapshotName), JSON.stringify(snapshot, null, 2), 'utf8');
+      snapshotPath = path.join('outputs', segment.episode_id, snapshotName).split(path.sep).join('/');
+    }
 
     const hasSelected = (
       db
@@ -414,10 +483,11 @@ export async function generateSegmentVideo(
     db.prepare(
       `INSERT INTO outputs (id, job_id, episode_id, segment_id, kind, provider, provider_task_id,
                             remote_url, local_path, duration_ms, width, height, size_bytes,
-                            source_hash, is_selected, created_at)
-       VALUES (?, ?, ?, ?, 'video', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                            source_hash, is_selected, created_at,
+                            workflow_id, workflow_name, workflow_snapshot)
+       VALUES (?, ?, ?, ?, 'video', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
-      `out_${randomUUID()}`,
+      outputId,
       jobId,
       segment.episode_id,
       segmentId,
@@ -432,6 +502,9 @@ export async function generateSegmentVideo(
       segment.content_hash,
       hasSelected > 0 ? 0 : 1,
       Date.now(),
+      result.workflow?.id ?? null,
+      result.workflow?.name ?? null,
+      snapshotPath,
     );
 
     db.prepare(`UPDATE jobs SET status = 'succeeded', progress = 100, output_json = ?, finished_at = ? WHERE id = ?`).run(
@@ -446,7 +519,6 @@ export async function generateSegmentVideo(
       Date.now(),
       jobId,
     );
-    report('download', 100);
   } catch (error) {
     const aborted = controller.signal.aborted;
     const message = error instanceof Error ? error.message : String(error);
@@ -456,6 +528,9 @@ export async function generateSegmentVideo(
     running.delete(segmentId);
   }
 
+  // 这两步要放在 finally 之后：running 里还有这一段时生成的看板，
+  // 会把「正在生成」一起带回去，界面拿到它就不会切到「已生成」。
+  report('download', 100);
   return getCanvasBoard(segment.episode_id, segment.duration_target);
 }
 
@@ -475,6 +550,27 @@ function contextOfOutput(outputId: string): { episodeId: string; durationTarget:
     .get(outputId) as { episode_id: string; duration_target: number } | undefined;
   if (!row) throw new Error('这条视频不存在');
   return { episodeId: row.episode_id, durationTarget: row.duration_target };
+}
+
+/**
+ * 读一条片子的工作流快照。
+ *
+ * 线上 API 生成的没有快照，返回 null；文件被手工删了也返回 null，
+ * 界面据此隐藏入口而不是弹一个空窗。
+ */
+export function readOutputWorkflow(outputId: string): CanvasWorkflowSnapshot | null {
+  const row = getDatabase()
+    .prepare(`SELECT workflow_snapshot FROM outputs WHERE id = ? AND kind = 'video'`)
+    .get(outputId) as { workflow_snapshot: string | null } | undefined;
+  if (!row?.workflow_snapshot) return null;
+
+  const file = path.join(mediaRoot(), row.workflow_snapshot);
+  if (!existsSync(file)) return null;
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')) as CanvasWorkflowSnapshot;
+  } catch {
+    return null;
+  }
 }
 
 export function selectCanvasOutput(outputId: string): CanvasBoard {

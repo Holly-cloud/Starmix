@@ -368,20 +368,36 @@ export function applySlots(
   // 有图就填进 LoadImage 槽位；没有图就别动（工作流里原来的图保留）
   const referenceFiles = request.referenceFiles ?? [];
   if (referenceFiles.length) {
-    const slot = target('reference');
-    if (slot) {
-      const node = api[slot.nodeId];
-      if (node) {
-        node.inputs[slot.field] = referenceFiles[0];
+    // 一个工作流可能留了多个放参考图的位置（r2v 常见：人物一张、场景一张）。
+    // 绑定了就只填那一个；没绑定就按候选顺序依次填，多出来的图如实说出来。
+    const bound = bindings?.reference;
+    const slots = bound
+      ? analysis.candidates.reference.filter(
+          (item) => item.nodeId === bound.nodeId && item.field === bound.field,
+        )
+      : analysis.candidates.reference;
+
+    if (!slots.length) {
+      warnings.push('这个工作流里没有找到放参考图的位置，参考图没用上');
+    } else {
+      const used = Math.min(slots.length, referenceFiles.length);
+      for (let index = 0; index < used; index += 1) {
+        const slot = slots[index];
+        const node = api[slot.nodeId];
+        if (!node) continue;
+        node.inputs[slot.field] = referenceFiles[index];
         filled.push({
           kind: 'reference',
           nodeId: slot.nodeId,
           field: slot.field,
-          value: referenceFiles[0],
+          value: referenceFiles[index],
         });
       }
-    } else {
-      warnings.push('这个工作流里没有找到放参考图的位置，参考图没用上');
+      if (referenceFiles.length > used) {
+        warnings.push(
+          `有 ${referenceFiles.length} 张参考图，这个工作流只留了 ${used} 个位置，多出的没用上`,
+        );
+      }
     }
   }
 
