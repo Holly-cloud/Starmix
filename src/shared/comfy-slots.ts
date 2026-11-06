@@ -172,6 +172,15 @@ function classifySlot(input: {
   // ── 负提示词 ──
   if (isString && /negative|neg_prompt/i.test(field)) return 'negative';
 
+  // ── 提示词（包装节点）──
+  // ComfyUI 里提示词常常装在一个 PrimitiveString* 里，字段名只是无意义的
+  // `value`，真正的意思写在标题上（`Input Text (Prompt)`）。
+  // 这种情况只能靠标题认，和下面时长那条一个道理。
+  if (isString && field === 'value' && /^Primitive(String|Text)/.test(node.class_type)) {
+    if (/negative|负向|负面/i.test(title)) return 'negative';
+    if (/prompt|提示词|text|描述|文案/i.test(title)) return 'prompt';
+  }
+
   // ── 提示词 ──
   // 排除明显不是提示词的字段：文件名、模型名这些也是字符串
   if (isString && /prompt|text|positive|caption/i.test(field)) {

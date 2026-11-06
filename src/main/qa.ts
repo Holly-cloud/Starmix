@@ -2721,16 +2721,27 @@ export async function runComfyDetailQa(window: BrowserWindow): Promise<void> {
 
   check(shellData.hasSide, '左侧有节点栏');
   check(shellData.hasMain, '右侧有详情区');
-  check(shellData.groups.length === 2, `左栏只有两组（${shellData.groups.join(' / ')}）`);
+  // 有节点就有「节点」组；带子图的工作流才多一组。别的不该有
+  check(
+    shellData.groups.length >= 1 && shellData.groups.length <= 2,
+    `左栏最多两组（${shellData.groups.join(' / ')}）`,
+  );
+  check(
+    shellData.groups.some((group) => group.startsWith('节点')),
+    '左栏有「节点」分组',
+  );
   check(!shellData.items.includes('概览'), '左栏没有「概览」');
   check(!shellData.items.includes('生成时填入'), '左栏没有「生成时填入」');
   check(shellData.overview === 0, '页面上没有概览面板');
   check(shellData.slotSelect === 0, '页面上没有槽位下拉');
   check(shellData.items.length > 0, `列出了节点条目（${shellData.items.join('、')}）`);
 
-  // 子图那一项要报出「几个节点、几个参数」
-  const subItem = shellData.subs.find((text) => /个节点 · \d+ 个参数/.test(text));
-  check(Boolean(subItem), `子图报出了规模（${subItem ?? '无'}）`);
+  // 有子图的话，那一项要报出「几个节点、几个参数」
+  const hasSubgroup = shellData.groups.some((group) => group.startsWith('子图'));
+  if (hasSubgroup) {
+    const subItem = shellData.subs.find((text) => /个节点 · \d+ 个参数/.test(text));
+    check(Boolean(subItem), `子图报出了规模（${subItem ?? '无'}）`);
+  }
 
   // ── ③ 默认就停在第一个节点的参数表上 ──
   check(shellData.rows > 0, `进来就能看到参数表（${shellData.rows} 行，当前 ${shellData.panelLabel}）`);
@@ -2829,6 +2840,7 @@ export async function runComfyDetailQa(window: BrowserWindow): Promise<void> {
   }
 
   // ── ⑤ 点开子图，看它对外露出的可配置参数 ──
+  // 不是每份工作流都有子图（r2v 那份就没有），所以找不到就跳过这一节
   const subName = (await window.webContents.executeJavaScript(
     `(() => {
       const groups = [...document.querySelectorAll('.wfside__group')];
@@ -2839,28 +2851,32 @@ export async function runComfyDetailQa(window: BrowserWindow): Promise<void> {
       return item.querySelector('.wfside__label')?.textContent ?? '';
     })()`,
   )) as string;
-  await delay(500);
 
-  const subPanel = JSON.parse(
-    (await window.webContents.executeJavaScript(
-      `JSON.stringify({
-        label: document.querySelector('.wfpanel__label')?.textContent ?? '',
-        rows: document.querySelectorAll('.wfparams tbody tr').length,
-        nodes: [...document.querySelectorAll('.wfparams__node')].map((el) => el.textContent),
-        editables: document.querySelectorAll('.wfparam__input').length,
-      })`,
-    )) as string,
-  ) as { label: string; rows: number; nodes: string[]; editables: number };
+  if (String(subName).length > 0) {
+    await delay(500);
 
-  check(String(subName).length > 0, `点开了子图（${subName}）`);
-  check(subPanel.rows > 0, `子图展示了可配置参数（${subPanel.rows} 行）`);
-  check(
-    subPanel.nodes.every((name) => name.length > 0),
-    `每行都指明所属节点（${[...new Set(subPanel.nodes)].slice(0, 4).join('、')}…）`,
-  );
-  check(subPanel.editables > 0, `子图的参数也能改（${subPanel.editables} 个编辑框）`);
+    const subPanel = JSON.parse(
+      (await window.webContents.executeJavaScript(
+        `JSON.stringify({
+          label: document.querySelector('.wfpanel__label')?.textContent ?? '',
+          rows: document.querySelectorAll('.wfparams tbody tr').length,
+          nodes: [...document.querySelectorAll('.wfparams__node')].map((el) => el.textContent),
+          editables: document.querySelectorAll('.wfparam__input').length,
+        })`,
+      )) as string,
+    ) as { label: string; rows: number; nodes: string[]; editables: number };
 
-  await shoot('comfy-detail-subgraph.png');
+    check(subPanel.rows > 0, `子图展示了可配置参数（${subPanel.rows} 行）`);
+    check(
+      subPanel.nodes.every((name) => name.length > 0),
+      `每行都指明所属节点（${[...new Set(subPanel.nodes)].slice(0, 4).join('、')}…）`,
+    );
+    check(subPanel.editables > 0, `子图的参数也能改（${subPanel.editables} 个编辑框）`);
+
+    await shoot('comfy-detail-subgraph.png');
+  } else {
+    console.log('[qa] · 这份工作流没有子图，跳过子图那一节');
+  }
 
   // ── ⑥ 切工作流 ──
   const switched = (await window.webContents.executeJavaScript(
