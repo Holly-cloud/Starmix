@@ -2516,11 +2516,10 @@ export async function runProjectQa(window: BrowserWindow): Promise<void> {
 /**
  * 工作流详情界面自检：切到「工作流」标签，展开一个模板的详情。
  *
- * 验的是界面上那些「说人话」的地方有没有真的出现：
- *   - 有没有一句话说明这个工作流会出什么
- *   - 关键参数是不是中文名
- *   - 参数填到哪里的下拉框里是不是中文
- *   - 节点结构是不是默认收起（不懂 ComfyUI 的人不用面对那堆零件）
+ * 验的是用户定的三条界面规矩：
+ *   1. 只列最外层节点，子图里的不展开
+ *   2. 点节点进详情视图，参数表是「参数名 / 所属节点 / 当前值」
+ *   3. 参数不写用途说明
  */
 export async function runComfyDetailQa(window: BrowserWindow): Promise<void> {
   const problems: string[] = [];
@@ -2532,7 +2531,7 @@ export async function runComfyDetailQa(window: BrowserWindow): Promise<void> {
     }
   };
 
-  // 自检过程自己截图：默认那张在外层截，这两张补齐上下半屏
+  // 自检过程自己截图：外层那张在 index.ts 里截，这两张补齐列表与详情
   const shotDir = process.env['STARMIX_SHOT']
     ? path.dirname(path.resolve(process.env['STARMIX_SHOT']))
     : path.join(process.cwd(), '.tmp', 'qa');
@@ -2567,78 +2566,93 @@ export async function runComfyDetailQa(window: BrowserWindow): Promise<void> {
     `JSON.stringify({
       summary: document.querySelector('.wfdetail__summary')?.textContent ?? '',
       factLabels: [...document.querySelectorAll('.wffact dt')].map((el) => el.textContent),
-      switchNotes: [...document.querySelectorAll('.wfswitch__note')].map((el) => el.textContent),
-      slotHints: [...document.querySelectorAll('.wfslot__hint')].map((el) => el.textContent),
       optionTexts: [...document.querySelectorAll('.wfslot__select option')].map((el) => el.textContent),
-      toggleText: document.querySelector('.wfdetail__toggle')?.textContent ?? '',
-      nodesVisible: document.querySelectorAll('.wfnode').length,
-      rawTypeCount: document.querySelectorAll('.wfnode__raw').length,
+      slotHintCount: document.querySelectorAll('.wfslot__hint').length,
+      nodeTypes: [...document.querySelectorAll('.wfnodecard__type')].map((el) => el.textContent),
+      foldedText: document.querySelector('.wfdetail__folded')?.textContent ?? '',
+      paramTable: document.querySelectorAll('.wfparams').length,
     })`,
   )) as string;
   const data = JSON.parse(probe) as {
     summary: string;
     factLabels: string[];
-    switchNotes: string[];
-    slotHints: string[];
     optionTexts: string[];
-    toggleText: string;
-    nodesVisible: number;
-    rawTypeCount: number;
+    slotHintCount: number;
+    nodeTypes: string[];
+    foldedText: string;
+    paramTable: number;
   };
 
   check(data.summary.length > 0, `有一句话说明（${data.summary}）`);
-  check(
-    data.factLabels.every((label) => /[一-鿿]/.test(label)),
-    `关键参数都是中文名（${data.factLabels.join('、')}）`,
-  );
-  check(
-    data.factLabels.length > 0,
-    `列出了关键参数（${data.factLabels.length} 项）`,
-  );
-  check(
-    data.slotHints.every((hint) => /[一-鿿]/.test(hint)),
-    `每个参数都写了用途（${data.slotHints.length} 条）`,
-  );
+  check(data.factLabels.length > 0, `列出了关键参数（${data.factLabels.join('、')}）`);
   check(
     data.optionTexts.every((text) => /[一-鿿]/.test(text)),
     `下拉选项是中文的（${data.optionTexts.length} 个）`,
   );
-  check(data.nodesVisible === 0, '节点结构默认收起');
-  check(data.rawTypeCount === 0, '收起时不显示原始类型名');
+  check(data.slotHintCount === 0, '参数不写用途说明');
+
+  // ① 只列最外层节点
+  check(data.nodeTypes.length > 0, `列出了节点卡片（${data.nodeTypes.length} 个）`);
   check(
-    /展开节点结构/.test(data.toggleText),
-    `有展开入口（${data.toggleText}）`,
+    data.nodeTypes.every((type) => !/^sg[0-9a-z]+_/i.test(type)),
+    `节点列表里没有子图内部节点（${data.nodeTypes.join('、')}）`,
   );
+  check(data.foldedText === '' || /子图里/.test(data.foldedText), `子图计数（${data.foldedText}）`);
+  check(data.paramTable === 0, '停在列表时看不到参数表');
 
-  // 收起态：参数区（这一屏是用户真正会看的）
+  // 列表那一屏
   await window.webContents.executeJavaScript(
-    `(() => {
-      const el = document.querySelector('.wfdetail');
-      if (el) el.scrollIntoView({ block: 'start' });
-    })()`,
+    `document.querySelector('.wfnodes')?.scrollIntoView({ block: 'center' })`,
   );
-  await delay(400);
-  await shoot('comfy-detail-slots.png');
-
-  // 展开看看
-  await window.webContents.executeJavaScript(
-    `document.querySelector('.wfdetail__toggle')?.click()`,
-  );
-  await delay(500);
-  const opened2 = (await window.webContents.executeJavaScript(
-    `String(document.querySelectorAll('.wfnode').length)`,
-  )) as string;
-  check(Number(opened2) > 0, `展开后能看到节点（${opened2} 个）`);
-
-  // 展开态：节点结构那一屏
-  await window.webContents.executeJavaScript(
-    `(() => {
-      const el = document.querySelector('.wfgroup');
-      if (el) el.scrollIntoView({ block: 'start' });
-    })()`,
-  );
-  await delay(400);
+  await delay(300);
   await shoot('comfy-detail-nodes.png');
+
+  // ② 点节点进详情视图
+  await window.webContents.executeJavaScript(`document.querySelector('.wfnodecard')?.click()`);
+  await waitFor(window, `Boolean(document.querySelector('.wfparams'))`, 4000);
+  await delay(400);
+
+  const detailProbe = (await window.webContents.executeJavaScript(
+    `JSON.stringify({
+      headers: [...document.querySelectorAll('.wfparams th')].map((el) => el.textContent),
+      rows: document.querySelectorAll('.wfparams tbody tr').length,
+      fields: [...document.querySelectorAll('.wfparams__field')].map((el) => el.textContent),
+      values: [...document.querySelectorAll('.wfparams__value')].map((el) => el.textContent),
+      back: document.querySelector('.wfnodedetail__back')?.textContent ?? '',
+      listGone: document.querySelectorAll('.wfnodecard').length,
+    })`,
+  )) as string;
+  const detail = JSON.parse(detailProbe) as {
+    headers: string[];
+    rows: number;
+    fields: string[];
+    values: string[];
+    back: string;
+    listGone: number;
+  };
+
+  check(detail.rows > 0, `详情里有参数行（${detail.rows} 行）`);
+  check(
+    detail.headers.join('/') === '参数名/所属节点/当前值',
+    `表头是 参数名/所属节点/当前值（${detail.headers.join('/')}）`,
+  );
+  check(
+    detail.fields.every((f) => /^[a-zA-Z0-9_.]+$/.test(f)),
+    `参数名是工作流原名（${detail.fields.join('、')}）`,
+  );
+  check(detail.values.every((v) => v.length > 0), '每个参数都有当前值');
+  check(detail.listGone === 0, '进详情后节点列表让位');
+  check(/节点/.test(detail.back), `有返回入口（${detail.back}）`);
+
+  await shoot('comfy-detail-param.png');
+
+  // ③ 返回列表
+  await window.webContents.executeJavaScript(`document.querySelector('.wfnodedetail__back')?.click()`);
+  await delay(300);
+  const backOk = (await window.webContents.executeJavaScript(
+    `String(document.querySelectorAll('.wfnodecard').length)`,
+  )) as string;
+  check(Number(backOk) > 0, `返回后回到节点列表（${backOk} 个）`);
 
   if (problems.length) {
     throw new Error(`工作流详情界面自检 ${problems.length} 项没过：${problems.join('；')}`);

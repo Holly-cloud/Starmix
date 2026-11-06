@@ -12,6 +12,7 @@
 // 选定的存成绑定；生成时优先按绑定走，没有绑定才回落到自动匹配。
 
 import type { ApiWorkflow, ObjectInfo } from './comfyui-workflow';
+import { isSubgraphNodeId } from './comfyui-workflow';
 import { fieldLabel } from './comfy-glossary';
 
 /** Starmix 会往工作流里填的几类参数 */
@@ -80,6 +81,8 @@ export interface WorkflowNodeView {
   title: string;
   /** 这个节点属于哪一组 */
   group: NodeGroup;
+  /** 是不是子图内部的节点（不在最外层） */
+  isSubgraph: boolean;
   /** 节点的输入参数（值是连线时显示连线来源） */
   inputs: Array<{ field: string; label: string; value: unknown; linkedFrom?: string }>;
   /** 这个节点上被识别成槽位的位置 */
@@ -269,6 +272,7 @@ export function workflowNodeViews(api: ApiWorkflow, analysis: SlotAnalysis): Wor
       classType: node.class_type,
       title: node._meta?.title || node.class_type,
       group: classifyGroup(node.class_type, node._meta?.title ?? ''),
+      isSubgraph: isSubgraphNodeId(id),
       inputs: Object.entries(inputs).map(([field, value]) => {
         const isLink = Array.isArray(value) && value.length === 2 && typeof value[0] === 'string';
         return {

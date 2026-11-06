@@ -866,6 +866,8 @@ export interface ComfyNodeView {
   /** 这个节点负责什么 */
   purpose: string;
   group: ComfyNodeGroup;
+  /** 是不是子图内部的节点（不在最外层） */
+  isSubgraph: boolean;
   inputs: Array<{ field: string; label: string; value: unknown; linkedFrom?: string }>;
   /** 这个节点上被识别成槽位的位置 */
   slots: Array<{ kind: ComfySlotKind; field: string }>;

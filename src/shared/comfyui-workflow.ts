@@ -101,6 +101,22 @@ export interface ApiNode {
 /** API 格式的工作流 */
 export type ApiWorkflow = Record<string, ApiNode>;
 
+/**
+ * 子图内部节点的 id 前缀。
+ *
+ * 摊平子图时，内部节点被改名为 `sg<子图 id 前 8 位>_<原 id>`，
+ * 见 `flattenSubgraph`。所以**看到这个前缀就知道它藏在子图里**。
+ *
+ * 为什么靠前缀认：工作流存到磁盘时只有摊平后的 API 格式，
+ * 层级信息除了 id 前缀没有别处可查。
+ */
+const SUBGRAPH_ID = /^sg[0-9a-z]{1,8}_/i;
+
+/** 这个节点是不是子图内部的（不在最外层） */
+export function isSubgraphNodeId(id: string): boolean {
+  return SUBGRAPH_ID.test(id);
+}
+
 /** /object_info 的节点定义（只声明用到的部分） */
 export interface ObjectInfoNode {
   category?: string;

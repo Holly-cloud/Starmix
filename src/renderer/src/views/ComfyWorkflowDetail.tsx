@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { JSX } from 'react';
 import type {
-  ComfyNodeGroup,
   ComfyNodeView,
   ComfySlotCandidate,
   ComfySlotKind,
@@ -18,23 +17,6 @@ const SLOT_LABEL: Record<ComfySlotKind, string> = {
   height: '高',
   seed: '随机种子',
   reference: '参考图',
-};
-
-/**
- * 每个槽位是干什么的、Starmix 会往里填什么。
- *
- * 这句话是给用户看的「这东西对我有什么用」，
- * 不是给开发者看的字段名说明。
- */
-const SLOT_HINT: Record<ComfySlotKind, string> = {
-  prompt: '写这一段画面的描述',
-  negative: '写不希望出现的东西',
-  duration: '这一段的时长',
-  aspect: '画面的宽高比',
-  width: '画面的宽度',
-  height: '画面的高度',
-  seed: '换一个数就换一张画面',
-  reference: '这一段用到的参考图',
 };
 
 /**
@@ -58,17 +40,14 @@ const KIND_LABEL: Record<ComfyWorkflowDetail['kind'], string> = {
   unknown: '类型未知',
 };
 
-const GROUP_LABEL: Record<ComfyNodeGroup, string> = {
-  model: '模型',
-  prompt: '提示词',
-  sampling: '采样',
-  output: '输出',
-  other: '其他',
-};
-
-const GROUP_ORDER: ComfyNodeGroup[] = ['model', 'prompt', 'sampling', 'output', 'other'];
-
-/** 一张卡片：这个工作流会出什么、参数填到哪儿 */
+/**
+ * 工作流详情：先看这个工作流出什么，再看节点，点进节点看参数。
+ *
+ * 三条界面规矩（用户 2026-11-06 定）：
+ *   1. 只列**最外层**节点。子图（subgraph）里的节点是打包好的零件，不展开。
+ *   2. 点节点进详情视图，节点之间界线分明。
+ *   3. 参数只给三样：在工作流里的参数名、属于哪个节点、当前值。不写用途说明。
+ */
 export function ComfyWorkflowDetailView({
   workflowId,
   onClose,
@@ -82,8 +61,8 @@ export function ComfyWorkflowDetailView({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
-  /** 节点结构要不要展开 */
-  const [showNodes, setShowNodes] = useState(false);
+  /** 当前点开的节点 id；null = 停在节点列表 */
+  const [openNode, setOpenNode] = useState<string | null>(null);
 
   const fail = useCallback((cause: unknown) => {
     setError(messageOf(cause));
@@ -180,11 +159,11 @@ export function ComfyWorkflowDetailView({
       </div>
     );
   }
-  const grouped = GROUP_ORDER.map((group) => ({
-    group,
-    nodes: detail.nodes.filter((node) => node.group === group),
-  })).filter((item) => item.nodes.length > 0);
 
+  // 只留最外层节点：子图里的不展开
+  const outerNodes = detail.nodes.filter((node) => !node.isSubgraph);
+  const subgraphCount = detail.nodeCount - outerNodes.length;
+  const openedNode = openNode ? detail.nodes.find((node) => node.id === openNode) : undefined;
   const boundCount = Object.keys(detail.bindings).length;
 
   return (
@@ -192,9 +171,7 @@ export function ComfyWorkflowDetailView({
       <div className="wfdetail__head">
         <span className="wfdetail__title">
           {detail.displayName || workflowId}
-          <span className="wfdetail__meta">
-            {KIND_LABEL[detail.kind]} · {detail.nodeCount} 个节点
-          </span>
+          <span className="wfdetail__meta">{KIND_LABEL[detail.kind]}</span>
         </span>
         <div className="wfdetail__actions">
           {boundCount > 0 && (
@@ -217,7 +194,6 @@ export function ComfyWorkflowDetailView({
 
       {/* ── 这个工作流会出什么 ── */}
       <section className="wfdetail__section">
-        <h4 className="wfdetail__h4">这个工作流会出什么</h4>
         <p className="wfdetail__summary">{detail.summary}</p>
         {detail.facts.length > 0 && (
           <dl className="wffacts">
@@ -241,10 +217,32 @@ export function ComfyWorkflowDetailView({
         )}
       </section>
 
-      {/* ── 参数填到哪里 ── */}
+      {/* ── 节点列表 / 节点详情 ── */}
+      <section className="wfdetail__section">
+        {openedNode ? (
+          <NodeDetail node={openedNode} onBack={() => setOpenNode(null)} />
+        ) : (
+          <>
+            <div className="wfdetail__h4row">
+              <h4 className="wfdetail__h4">
+                节点<span className="wfdetail__count">{outerNodes.length}</span>
+              </h4>
+              {subgraphCount > 0 && (
+                <span className="wfdetail__folded">另有 {subgraphCount} 个在子图里，未展开</span>
+              )}
+            </div>
+            <div className="wfnodes">
+              {outerNodes.map((node) => (
+                <NodeCard key={node.id} node={node} onOpen={() => setOpenNode(node.id)} />
+              ))}
+            </div>
+          </>
+        )}
+      </section>
+
+      {/* ── 生成时参数填到哪里 ── */}
       <section className="wfdetail__section">
         <h4 className="wfdetail__h4">生成时参数填到哪里</h4>
-        <p className="wfdetail__summary">画每一段时，Starmix 会把提示词、时长这些填进下面选中的位置。</p>
         {(() => {
           // 有位置的排前面，「这个工作流用不上」的收成一行
           const usable = VISIBLE_SLOTS.filter((kind) => (detail.candidates[kind] ?? []).length > 0);
@@ -255,22 +253,16 @@ export function ComfyWorkflowDetailView({
                 const list = detail.candidates[kind] ?? [];
                 const current = effective(kind);
                 const label = SLOT_LABEL[kind];
-                // 选中位置现在放的值：告诉用户「改这里之后会被换成什么」
-                const currentValue = current
-                  ? (() => {
-                      const hit = list.find(
-                        (item) => item.nodeId === current.nodeId && item.field === current.field,
-                      );
-                      if (!hit || hit.value === undefined) return '';
-                      return shorten(hit.value, 40);
-                    })()
-                  : '';
+                // 选中位置属于哪个节点、现在放的值
+                const targetNode = current
+                  ? detail.nodes.find((node) => node.id === current.nodeId)
+                  : undefined;
+                const hit = current
+                  ? list.find((item) => item.nodeId === current.nodeId && item.field === current.field)
+                  : undefined;
                 return (
                   <div className="wfslot" key={kind}>
-                    <div className="wfslot__what">
-                      <span className="wfslot__label">{label}</span>
-                      <span className="wfslot__hint">{SLOT_HINT[kind]}</span>
-                    </div>
+                    <span className="wfslot__label">{label}</span>
                     <div className="wfslot__pick">
                       <select
                         className="wfslot__select"
@@ -291,19 +283,24 @@ export function ComfyWorkflowDetailView({
                             key={`${candidate.nodeId}|${candidate.field}`}
                             value={`${candidate.nodeId}|${candidate.field}`}
                           >
-                            {candidate.nodeLabel} · {candidate.fieldLabel}
+                            {candidate.nodeLabel} · {candidate.field}
                           </option>
                         ))}
                       </select>
-                      {currentValue && (
-                        <span className="wfslot__now">这个位置现在放着：{currentValue}</span>
+                      {hit && hit.value !== undefined && (
+                        <span className="wfslot__now">当前值：{shorten(hit.value, 40)}</span>
                       )}
                     </div>
-                    {detail.bindings[kind] ? (
-                      <span className="wfslot__tag">你指定的</span>
-                    ) : (
-                      <span className="wfslot__tag wfslot__tag--auto">自动选的</span>
-                    )}
+                    <div className="wfslot__tags">
+                      {targetNode?.isSubgraph && (
+                        <span className="wfslot__tag wfslot__tag--auto">子图内</span>
+                      )}
+                      {detail.bindings[kind] ? (
+                        <span className="wfslot__tag">你指定的</span>
+                      ) : (
+                        <span className="wfslot__tag wfslot__tag--auto">自动选的</span>
+                      )}
+                    </div>
                   </div>
                 );
               })}
@@ -311,7 +308,7 @@ export function ComfyWorkflowDetailView({
                 <div className="wfslot wfslot--empty">
                   <span className="wfslot__label">用不上的</span>
                   <span className="wfslot__none">
-                    这个工作流里没有{missing.map((kind) => SLOT_LABEL[kind]).join('、')}这些位置
+                    没有{missing.map((kind) => SLOT_LABEL[kind]).join('、')}
                   </span>
                 </div>
               )}
@@ -326,82 +323,72 @@ export function ComfyWorkflowDetailView({
           </ul>
         )}
       </section>
-
-      {/* ── 节点结构（要精调的人才看） ── */}
-      <section className="wfdetail__section">
-        <button
-          type="button"
-          className="wfdetail__toggle"
-          onClick={() => setShowNodes((prev) => !prev)}
-          aria-expanded={showNodes}
-        >
-          {showNodes ? '收起节点结构' : `展开节点结构（${detail.nodeCount} 个节点）`}
-        </button>
-        {showNodes &&
-          grouped.map((item) => (
-            <div className="wfgroup" key={item.group}>
-              <div className="wfgroup__head">
-                <span className="wfgroup__title">{GROUP_LABEL[item.group]}</span>
-                <span className="wfgroup__count">{item.nodes.length}</span>
-              </div>
-              {item.nodes.map((node) => (
-                <NodeCard key={node.id} node={node} labels={detail.nodeLabels} />
-              ))}
-            </div>
-          ))}
-      </section>
     </div>
   );
 }
 
-/** 一个节点卡片 */
-function NodeCard({
-  node,
-  labels,
-}: {
-  node: ComfyNodeView;
-  labels: Record<string, string>;
-}): JSX.Element {
+/** 最外层节点的一个卡片：点进去看参数 */
+function NodeCard({ node, onOpen }: { node: ComfyNodeView; onOpen: () => void }): JSX.Element {
+  // 可编辑参数 = 值直接写在节点上的那些；连线过来的值由上游决定，改不了
+  const editable = node.inputs.filter((input) => !input.linkedFrom);
   return (
-    <article className="wfnode">
-      <div className="wfnode__head">
-        <span className="wfnode__label">{node.label}</span>
-        {node.purpose && <span className="wfnode__purpose">{node.purpose}</span>}
-        {node.slots.length > 0 && (
-          <span className="wfnode__slots">
-            {node.slots.map((slot) => (
-              <span className="wfnode__slot" key={`${slot.kind}-${slot.field}`}>
-                {SLOT_LABEL[slot.kind]}
-              </span>
-            ))}
-          </span>
-        )}
+    <button type="button" className="wfnodecard" onClick={onOpen}>
+      <div className="wfnodecard__top">
+        <span className="wfnodecard__label">{node.label}</span>
+        <span className="wfnodecard__go">详情</span>
       </div>
-      <div className="wfnode__raw">{node.classType}</div>
-      {node.inputs.length > 0 && (
-        <dl className="wfnode__params">
-          {node.inputs.map((input) => (
-            <div className="wfnode__param" key={input.field}>
-              <dt>
-                {input.label}
-                {input.label !== input.field && (
-                  <span className="wfnode__field">{input.field}</span>
-                )}
-              </dt>
-              <dd>
-                {input.linkedFrom ? (
-                  <span className="wfnode__link">
-                    ← {labels[input.linkedFrom] ?? input.linkedFrom}
-                  </span>
-                ) : (
-                  shorten(input.value)
-                )}
-              </dd>
-            </div>
-          ))}
-        </dl>
+      <div className="wfnodecard__type">{node.classType}</div>
+      <div className="wfnodecard__meta">
+        {editable.length > 0 ? `${editable.length} 个参数` : '没有可编辑参数'}
+      </div>
+    </button>
+  );
+}
+
+/** 一个节点的参数表：参数名 / 所属节点 / 当前值 */
+function NodeDetail({ node, onBack }: { node: ComfyNodeView; onBack: () => void }): JSX.Element {
+  const editable = node.inputs.filter((input) => !input.linkedFrom);
+  const linked = node.inputs.filter((input) => input.linkedFrom);
+
+  return (
+    <div className="wfnodedetail">
+      <div className="wfnodedetail__head">
+        <button type="button" className="wfnodedetail__back" onClick={onBack}>
+          ← 节点
+        </button>
+        <span className="wfnodedetail__label">{node.label}</span>
+        <span className="wfnodedetail__type">{node.classType}</span>
+      </div>
+
+      {editable.length > 0 ? (
+        <table className="wfparams">
+          <thead>
+            <tr>
+              <th>参数名</th>
+              <th>所属节点</th>
+              <th>当前值</th>
+            </tr>
+          </thead>
+          <tbody>
+            {editable.map((input) => (
+              <tr key={input.field}>
+                <td className="wfparams__field">{input.field}</td>
+                <td className="wfparams__node">{node.label}</td>
+                <td className="wfparams__value">{shorten(input.value, 80)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="wfdetail__summary">这个节点没有可编辑参数，值都由上游节点给。</p>
       )}
-    </article>
+
+      {linked.length > 0 && (
+        <div className="wfparams__linked">
+          由上游决定的：{linked.map((input) => input.field).join('、')}
+        </div>
+      )}
+    </div>
   );
 }
 
