@@ -1,54 +1,32 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { JSX } from 'react';
-import type {
-  ComfyNodeView,
-  ComfySlotKind,
-  ComfySubgraphView,
-  ComfyWorkflowDetail,
-} from '../../../shared/contract';
+import type { JSX, KeyboardEvent as ReactKeyboardEvent } from 'react';
+import type { ComfyNodeView, ComfySubgraphView, ComfyWorkflowDetail } from '../../../shared/contract';
 import { messageOf } from '../lib/errors';
 
-const SLOT_LABEL: Record<ComfySlotKind, string> = {
-  prompt: '提示词',
-  negative: '负提示词',
-  duration: '时长（秒）',
-  aspect: '画幅',
-  width: '宽',
-  height: '高',
-  seed: '随机种子',
-  reference: '参考图',
-};
-
-/**
- * 界面上列出哪些槽位。
- * 顺序按「参数从大到小」排：先看提示词，再看时长与画幅。
- */
-const VISIBLE_SLOTS: ComfySlotKind[] = [
-  'prompt',
-  'negative',
-  'duration',
-  'aspect',
-  'width',
-  'height',
-  'reference',
-  'seed',
-];
-
 /** 侧边栏选中的是哪个 */
-type Selection =
-  | { type: 'overview' }
-  | { type: 'node'; id: string }
-  | { type: 'subgraph'; key: string }
-  | { type: 'slots' };
+type Selection = { type: 'node'; id: string } | { type: 'subgraph'; key: string };
+
+/** 参数表里的一行 */
+interface ParamRow {
+  nodeId: string;
+  node: string;
+  field: string;
+  value: unknown;
+}
+
+const keyOf = (nodeId: string, field: string): string => `${nodeId}.${field}`;
 
 /**
  * 工作流详情：左边一列节点，右边整块给选中的那一项。
  *
  * 用户 2026-11-06 定的几条：
  *   1. 子图本身也算最外层的一个节点，它对外露出的可配置参数要能看
- *      （所以子图不是「藏起来」，而是收成侧边栏里的一项）
  *   2. 节点之间界线分明，点哪个看哪个
  *   3. 参数只给三样：工作流里的参数名、所属节点、当前值。不写用途说明
+ *   4. 参数要能直接改（2026-11-06 追加）
+ *
+ * 改的值存在工作流旁边的 <id>.params.json，不动工作流文件本身——
+ * 内置模板在程序目录里是只读的，而且改原文件就回不到原样了。
  */
 export function ComfyWorkflowDetailView({
   workflowId,
@@ -59,19 +37,17 @@ export function ComfyWorkflowDetailView({
 }): JSX.Element {
   const [detail, setDetail] = useState<ComfyWorkflowDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [selection, setSelection] = useState<Selection | null>(null);
+  const [savingKey, setSavingKey] = useState<string | null>(null);
 
   const fail = useCallback((cause: unknown) => {
     setError(messageOf(cause));
   }, []);
 
   const refresh = useCallback(async () => {
-    setLoading(true);
     try {
-      const next = await window.starmix.getComfyWorkflowDetail(workflowId);
-      setDetail(next);
+      setDetail(await window.starmix.getComfyWorkflowDetail(workflowId));
     } catch (cause) {
       fail(cause);
     } finally {
@@ -89,47 +65,63 @@ export function ComfyWorkflowDetailView({
     [detail],
   );
 
-  // 默认停在概览：先告诉人这个工作流出什么，再往细处点
+  // 默认停在第一个节点：进来就能看到参数，不用先点一下
   useEffect(() => {
     if (!detail || selection) return;
-    setSelection({ type: 'overview' });
-  }, [detail, selection]);
+    if (outerNodes.length > 0) setSelection({ type: 'node', id: outerNodes[0].id });
+    else if (detail.subgraphs.length > 0) setSelection({ type: 'subgraph', key: detail.subgraphs[0].key });
+  }, [detail, outerNodes, selection]);
 
-  /** 当前生效的位置：绑定优先，没有绑定就看建议 */
-  const effective = (kind: ComfySlotKind): { nodeId: string; field: string } | undefined => {
-    if (!detail) return undefined;
-    return detail.bindings[kind] ?? detail.suggested[kind];
-  };
-
-  const pick = async (kind: ComfySlotKind, nodeId: string, field: string): Promise<void> => {
-    if (!detail) return;
-    setBusy(true);
+  /**
+   * 改一个参数。
+   *
+   * 主进程把收好类型、写好文件之后的新详情直接还回来，
+   * 所以这里不用再请求一次，也就不会闪一下「正在读取」。
+   */
+  const save = async (row: ParamRow, value: unknown): Promise<void> => {
+    const key = keyOf(row.nodeId, row.field);
     setError(null);
+    setSavingKey(key);
     try {
-      const next = { ...detail.bindings };
-      if (!nodeId) delete next[kind];
-      else next[kind] = { nodeId, field };
-      await window.starmix.saveComfySlotBindings(workflowId, next);
-      await refresh();
-      onSaved('已更新');
+      setDetail(
+        await window.starmix.saveComfyParam(workflowId, {
+          nodeId: row.nodeId,
+          field: row.field,
+          value,
+        }),
+      );
     } catch (cause) {
       fail(cause);
     } finally {
-      setBusy(false);
+      setSavingKey(null);
+    }
+  };
+
+  const reset = async (row: ParamRow): Promise<void> => {
+    const key = keyOf(row.nodeId, row.field);
+    setError(null);
+    setSavingKey(key);
+    try {
+      setDetail(
+        await window.starmix.resetComfyParam(workflowId, {
+          nodeId: row.nodeId,
+          field: row.field,
+        }),
+      );
+    } catch (cause) {
+      fail(cause);
+    } finally {
+      setSavingKey(null);
     }
   };
 
   const resetAll = async (): Promise<void> => {
-    setBusy(true);
     setError(null);
     try {
-      await window.starmix.clearComfySlotBindings(workflowId);
-      await refresh();
-      onSaved('已恢复自动匹配');
+      setDetail(await window.starmix.resetAllComfyParams(workflowId));
+      onSaved('已还原全部改动');
     } catch (cause) {
       fail(cause);
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -156,7 +148,7 @@ export function ComfyWorkflowDetailView({
     selection?.type === 'subgraph'
       ? detail.subgraphs.find((item) => item.key === selection.key)
       : undefined;
-  const boundCount = Object.keys(detail.bindings).length;
+  const editedCount = Object.keys(detail.overrides).length;
 
   return (
     <div className="wfwork">
@@ -170,13 +162,6 @@ export function ComfyWorkflowDetailView({
       <div className="wfwork__body">
         {/* ── 左：节点栏 ── */}
         <aside className="wfside">
-          <div className="wfside__group">工作流</div>
-          <SideItem
-            label="概览"
-            on={selection?.type === 'overview'}
-            onClick={() => setSelection({ type: 'overview' })}
-          />
-
           <div className="wfside__group">
             节点<span className="wfside__count">{outerNodes.length}</span>
           </div>
@@ -205,33 +190,31 @@ export function ComfyWorkflowDetailView({
               ))}
             </>
           )}
-
-          <div className="wfside__group">生成</div>
-          <SideItem
-            label="生成时填入"
-            sub={boundCount > 0 ? `${boundCount} 处手动指定` : '全部自动匹配'}
-            on={selection?.type === 'slots'}
-            onClick={() => setSelection({ type: 'slots' })}
-          />
         </aside>
 
         {/* ── 右：选中项详情 ── */}
         <div className="wfwork__main">
-          {selection?.type === 'overview' && (
-            <OverviewPanel detail={detail} />
+          {openedNode && (
+            <NodePanel
+              node={openedNode}
+              overrides={detail.overrides}
+              savingKey={savingKey}
+              onSave={save}
+              onReset={reset}
+              onResetAll={resetAll}
+              editedCount={editedCount}
+            />
           )}
 
-          {openedNode && <NodePanel node={openedNode} />}
-
-          {openedSubgraph && <SubgraphPanel subgraph={openedSubgraph} />}
-
-          {selection?.type === 'slots' && (
-            <SlotsPanel
-              detail={detail}
-              busy={busy}
-              effective={effective}
-              onPick={pick}
-              onReset={resetAll}
+          {openedSubgraph && (
+            <SubgraphPanel
+              subgraph={openedSubgraph}
+              overrides={detail.overrides}
+              savingKey={savingKey}
+              onSave={save}
+              onReset={reset}
+              onResetAll={resetAll}
+              editedCount={editedCount}
             />
           )}
         </div>
@@ -260,11 +243,19 @@ function SideItem({
   );
 }
 
-/** 参数表：参数名 / 所属节点 / 当前值 */
+/** 参数表：参数名 / 所属节点 / 当前值（可改） */
 function ParamTable({
   rows,
+  overrides,
+  savingKey,
+  onSave,
+  onReset,
 }: {
-  rows: Array<{ node: string; field: string; value: string }>;
+  rows: ParamRow[];
+  overrides: Record<string, unknown>;
+  savingKey: string | null;
+  onSave: (row: ParamRow, value: unknown) => Promise<void>;
+  onReset: (row: ParamRow) => Promise<void>;
 }): JSX.Element {
   if (!rows.length) {
     return <p className="wfdetail__summary">这一项没有可配置参数，值都由上游节点给。</p>;
@@ -279,59 +270,173 @@ function ParamTable({
         </tr>
       </thead>
       <tbody>
-        {rows.map((row) => (
-          <tr key={`${row.node}-${row.field}`}>
-            <td className="wfparams__field">{row.field}</td>
-            <td className="wfparams__node">{row.node}</td>
-            <td className="wfparams__value">{row.value}</td>
-          </tr>
-        ))}
+        {rows.map((row) => {
+          const key = keyOf(row.nodeId, row.field);
+          return (
+            <tr key={key}>
+              <td className="wfparams__field">
+                {row.field}
+                {overrides[key] !== undefined && <span className="wftag">已改</span>}
+              </td>
+              <td className="wfparams__node">{row.node}</td>
+              <td className="wfparams__value">
+                <div className="wfparam">
+                  <ValueEditor
+                    value={row.value}
+                    disabled={savingKey === key}
+                    onCommit={(next) => void onSave(row, next)}
+                  />
+                  {overrides[key] !== undefined && (
+                    <button
+                      type="button"
+                      className="wfparam__reset"
+                      disabled={savingKey === key}
+                      onClick={() => void onReset(row)}
+                    >
+                      恢复
+                    </button>
+                  )}
+                </div>
+              </td>
+            </tr>
+          );
+        })}
       </tbody>
     </table>
   );
 }
 
-/** 概览：这个工作流出什么、关键参数是多少、哪些参数由开关决定 */
-function OverviewPanel({ detail }: { detail: ComfyWorkflowDetail }): JSX.Element {
-  return (
-    <div className="wfpanel">
-      <div className="wfpanel__head">
-        <span className="wfpanel__label">概览</span>
-        <span className="wfpanel__type">{detail.nodeCount} 个节点</span>
-      </div>
+/**
+ * 一个参数值的编辑框。
+ *
+ * 类型跟着原值走：原来是数字就给数字框，原来是开关就给开/关，
+ * 原来是文本就给文本——换类型 ComfyUI 那边会拒收。
+ * 按回车或点别处就存，不用额外的保存按钮。
+ */
+function ValueEditor({
+  value,
+  disabled,
+  onCommit,
+}: {
+  value: unknown;
+  disabled: boolean;
+  onCommit: (next: unknown) => void;
+}): JSX.Element {
+  const [draft, setDraft] = useState(() => textOf(value));
 
-      <p className="wfoverview__summary">{detail.summary}</p>
+  useEffect(() => {
+    setDraft(textOf(value));
+  }, [value]);
 
-      {detail.facts.length > 0 && (
-        <dl className="wfoverview__facts">
-          {detail.facts.map((fact) => (
-            <div className="wfoverview__fact" key={fact.label}>
-              <dt>{fact.label}</dt>
-              <dd>{fact.value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
+  if (typeof value === 'boolean') {
+    return (
+      <select
+        className="wfparam__input wfparam__input--bool"
+        value={String(value)}
+        disabled={disabled}
+        onChange={(event) => onCommit(event.target.value === 'true')}
+      >
+        <option value="true">开</option>
+        <option value="false">关</option>
+      </select>
+    );
+  }
 
-      {detail.switches.length > 0 && (
-        <div className="wfoverview__switches">
-          {detail.switches.map((item) => (
-            <div className="wfswitch" key={item.label}>
-              <span className="wfswitch__label">{item.label}</span>
-              <span className="wfswitch__note">{item.note}</span>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+  if (typeof value === 'number') {
+    return (
+      <input
+        className="wfparam__input wfparam__input--num"
+        type="number"
+        value={draft}
+        disabled={disabled}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => {
+          const next = Number(draft.trim());
+          if (!draft.trim() || !Number.isFinite(next)) {
+            // 不是数字就退回原值，不要静默存一个 NaN 进去
+            setDraft(textOf(value));
+            return;
+          }
+          if (next !== value) onCommit(next);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.currentTarget.blur();
+        }}
+      />
+    );
+  }
+
+  if (typeof value === 'string') {
+    // 长文本（提示词这种）给多行框，短值一行就够
+    const long = value.length > 80 || value.includes('\n');
+    const commit = (): void => {
+      if (draft !== value) onCommit(draft);
+    };
+    const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement | HTMLTextAreaElement>): void => {
+      if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        event.currentTarget.blur();
+      }
+    };
+
+    if (!long) {
+      return (
+        <input
+          className="wfparam__input"
+          type="text"
+          value={draft}
+          disabled={disabled}
+          spellCheck={false}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={onKeyDown}
+        />
+      );
+    }
+    return (
+      <textarea
+        className="wfparam__input"
+        rows={3}
+        value={draft}
+        disabled={disabled}
+        spellCheck={false}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={onKeyDown}
+      />
+    );
+  }
+
+  // 对象、数组这类改不了：如实显示，不给假的可编辑入口
+  return <span className="wfparams__value">{textOf(value) || '—'}</span>;
 }
 
 /** 一个节点的参数 */
-function NodePanel({ node }: { node: ComfyNodeView }): JSX.Element {
+function NodePanel({
+  node,
+  overrides,
+  savingKey,
+  onSave,
+  onReset,
+  onResetAll,
+  editedCount,
+}: {
+  node: ComfyNodeView;
+  overrides: Record<string, unknown>;
+  savingKey: string | null;
+  onSave: (row: ParamRow, value: unknown) => Promise<void>;
+  onReset: (row: ParamRow) => Promise<void>;
+  onResetAll: () => Promise<void>;
+  editedCount: number;
+}): JSX.Element {
   const rows = node.inputs
     .filter((input) => !input.linkedFrom)
-    .map((input) => ({ node: node.label, field: input.field, value: shorten(input.value, 90) }));
+    .map((input) => ({
+      nodeId: node.id,
+      node: node.label,
+      field: input.field,
+      value: input.value,
+    }));
   const linked = node.inputs.filter((input) => input.linkedFrom);
 
   return (
@@ -339,8 +444,23 @@ function NodePanel({ node }: { node: ComfyNodeView }): JSX.Element {
       <div className="wfpanel__head">
         <span className="wfpanel__label">{node.label}</span>
         <span className="wfpanel__type">{node.classType}</span>
+        {editedCount > 0 && (
+          <button
+            type="button"
+            className="btn btn--small btn--ghost wfpanel__reset"
+            onClick={() => void onResetAll()}
+          >
+            还原全部
+          </button>
+        )}
       </div>
-      <ParamTable rows={rows} />
+      <ParamTable
+        rows={rows}
+        overrides={overrides}
+        savingKey={savingKey}
+        onSave={onSave}
+        onReset={onReset}
+      />
       {linked.length > 0 && (
         <div className="wfparams__linked">
           由上游决定的：{linked.map((input) => input.field).join('、')}
@@ -356,11 +476,32 @@ function NodePanel({ node }: { node: ComfyNodeView }): JSX.Element {
  * 子图在 ComfyUI 里本身就是一个最外层节点，所以这里把里面所有能改的参数
  * 摊成一张表，用「所属节点」列指出它在子图里哪一步。
  */
-function SubgraphPanel({ subgraph }: { subgraph: ComfySubgraphView }): JSX.Element {
+function SubgraphPanel({
+  subgraph,
+  overrides,
+  savingKey,
+  onSave,
+  onReset,
+  onResetAll,
+  editedCount,
+}: {
+  subgraph: ComfySubgraphView;
+  overrides: Record<string, unknown>;
+  savingKey: string | null;
+  onSave: (row: ParamRow, value: unknown) => Promise<void>;
+  onReset: (row: ParamRow) => Promise<void>;
+  onResetAll: () => Promise<void>;
+  editedCount: number;
+}): JSX.Element {
   const rows = subgraph.nodes.flatMap((node) =>
     node.inputs
       .filter((input) => !input.linkedFrom)
-      .map((input) => ({ node: node.label, field: input.field, value: shorten(input.value, 90) })),
+      .map((input) => ({
+        nodeId: node.id,
+        node: node.label,
+        field: input.field,
+        value: input.value,
+      })),
   );
 
   return (
@@ -370,126 +511,34 @@ function SubgraphPanel({ subgraph }: { subgraph: ComfySubgraphView }): JSX.Eleme
         <span className="wfpanel__type">
           {subgraph.nodeCount} 个节点 · {subgraph.paramCount} 个可配置参数
         </span>
-      </div>
-      <ParamTable rows={rows} />
-    </div>
-  );
-}
-
-/** 生成时参数填到哪里 */
-function SlotsPanel({
-  detail,
-  busy,
-  effective,
-  onPick,
-  onReset,
-}: {
-  detail: ComfyWorkflowDetail;
-  busy: boolean;
-  effective: (kind: ComfySlotKind) => { nodeId: string; field: string } | undefined;
-  onPick: (kind: ComfySlotKind, nodeId: string, field: string) => Promise<void>;
-  onReset: () => Promise<void>;
-}): JSX.Element {
-  const usable = VISIBLE_SLOTS.filter((kind) => (detail.candidates[kind] ?? []).length > 0);
-  const missing = VISIBLE_SLOTS.filter((kind) => (detail.candidates[kind] ?? []).length === 0);
-  const boundCount = Object.keys(detail.bindings).length;
-
-  return (
-    <div className="wfpanel">
-      <div className="wfpanel__head">
-        <span className="wfpanel__label">生成时填入</span>
-        <span className="wfpanel__type">画每一段时，这些参数会填进工作流</span>
-        {boundCount > 0 && (
+        {editedCount > 0 && (
           <button
             type="button"
             className="btn btn--small btn--ghost wfpanel__reset"
-            disabled={busy}
-            onClick={() => void onReset()}
+            onClick={() => void onResetAll()}
           >
-            恢复自动匹配
+            还原全部
           </button>
         )}
       </div>
-
-      {usable.map((kind) => {
-        const list = detail.candidates[kind] ?? [];
-        const current = effective(kind);
-        const targetNode = current ? detail.nodes.find((node) => node.id === current.nodeId) : undefined;
-        const hit = current
-          ? list.find((item) => item.nodeId === current.nodeId && item.field === current.field)
-          : undefined;
-        return (
-          <div className="wfslot" key={kind}>
-            <span className="wfslot__label">{SLOT_LABEL[kind]}</span>
-            <div className="wfslot__pick">
-              <select
-                className="wfslot__select"
-                value={current ? `${current.nodeId}|${current.field}` : ''}
-                disabled={busy}
-                onChange={(event) => {
-                  const raw = event.target.value;
-                  if (!raw) {
-                    void onPick(kind, '', '');
-                    return;
-                  }
-                  const [nodeId, field] = raw.split('|');
-                  void onPick(kind, nodeId, field);
-                }}
-              >
-                {list.map((candidate) => (
-                  <option
-                    key={`${candidate.nodeId}|${candidate.field}`}
-                    value={`${candidate.nodeId}|${candidate.field}`}
-                  >
-                    {candidate.nodeLabel} · {candidate.field}
-                  </option>
-                ))}
-              </select>
-              {hit && hit.value !== undefined && (
-                <span className="wfslot__now">当前值：{shorten(hit.value, 40)}</span>
-              )}
-            </div>
-            <div className="wfslot__tags">
-              {targetNode?.isSubgraph && <span className="wfslot__tag wfslot__tag--auto">子图内</span>}
-              {detail.bindings[kind] ? (
-                <span className="wfslot__tag">你指定的</span>
-              ) : (
-                <span className="wfslot__tag wfslot__tag--auto">自动选的</span>
-              )}
-            </div>
-          </div>
-        );
-      })}
-
-      {missing.length > 0 && (
-        <div className="wfslot wfslot--empty">
-          <span className="wfslot__label">用不上的</span>
-          <span className="wfslot__none">没有{missing.map((kind) => SLOT_LABEL[kind]).join('、')}</span>
-        </div>
-      )}
-
-      {detail.notes.length > 0 && (
-        <ul className="wfdetail__notes">
-          {detail.notes.map((note) => (
-            <li key={note}>{note}</li>
-          ))}
-        </ul>
-      )}
+      <ParamTable
+        rows={rows}
+        overrides={overrides}
+        savingKey={savingKey}
+        onSave={onSave}
+        onReset={onReset}
+      />
     </div>
   );
 }
 
-/** 值显示得太长就截断 */
-function shorten(value: unknown, limit = 60): string {
-  if (value === undefined || value === null) return '—';
-  if (typeof value === 'string') {
-    if (!value) return '（空）';
-    return value.length > limit ? `${value.slice(0, limit)}…` : value;
-  }
+/** 编辑框里显示的文本 */
+function textOf(value: unknown): string {
+  if (value === undefined || value === null) return '';
+  if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
   try {
-    const text = JSON.stringify(value);
-    return text.length > limit ? `${text.slice(0, limit)}…` : text;
+    return JSON.stringify(value);
   } catch {
     return String(value);
   }

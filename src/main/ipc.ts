@@ -54,7 +54,10 @@ import {
   comfyWorkflowViews,
   importComfyWorkflowFile,
   removeComfyWorkflow,
+  resetAllComfyParams,
+  resetComfyParam,
   resetComfySlotBindings,
+  writeComfyParam,
   writeComfySlotBindings,
 } from './comfy-manager';
 import {
@@ -663,6 +666,43 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC.comfySlotBindingsClear, (_event, id: unknown): void => {
     resetComfySlotBindings(asString(id, 'id'));
   });
+
+  // 改参数：存完直接把新的详情还回去，界面不用再请求一次
+  ipcMain.handle(
+    IPC.comfyParamSave,
+    (_event, input: unknown): Promise<ComfyWorkflowDetail> => {
+      const payload = (input ?? {}) as Record<string, unknown>;
+      const id = asString(payload.id, 'id');
+      writeComfyParam(id, {
+        nodeId: asString(payload.nodeId, 'nodeId'),
+        field: asString(payload.field, 'field'),
+        value: payload.value,
+      });
+      return comfyWorkflowDetail(id);
+    },
+  );
+
+  ipcMain.handle(
+    IPC.comfyParamReset,
+    (_event, input: unknown): Promise<ComfyWorkflowDetail> => {
+      const payload = (input ?? {}) as Record<string, unknown>;
+      const id = asString(payload.id, 'id');
+      resetComfyParam(id, {
+        nodeId: asString(payload.nodeId, 'nodeId'),
+        field: asString(payload.field, 'field'),
+      });
+      return comfyWorkflowDetail(id);
+    },
+  );
+
+  ipcMain.handle(
+    IPC.comfyParamsResetAll,
+    (_event, id: unknown): Promise<ComfyWorkflowDetail> => {
+      const workflowId = asString(id, 'id');
+      resetAllComfyParams(workflowId);
+      return comfyWorkflowDetail(workflowId);
+    },
+  );
 
   ipcMain.handle(IPC.configReveal, (_event, target: unknown): void => {
     const resolved = asRevealTarget(target);

@@ -84,6 +84,9 @@ export const IPC = {
   comfySlotBindingsGet: 'comfy:slot-bindings-get',
   comfySlotBindingsSave: 'comfy:slot-bindings-save',
   comfySlotBindingsClear: 'comfy:slot-bindings-clear',
+  comfyParamSave: 'comfy:param-save',
+  comfyParamReset: 'comfy:param-reset',
+  comfyParamsResetAll: 'comfy:params-reset-all',
   configReveal: 'config:reveal',
   skillsList: 'skills:list',
   skillsRead: 'skills:read',
@@ -912,6 +915,11 @@ export interface ComfyWorkflowDetail {
   suggested: Partial<Record<ComfySlotKind, { nodeId: string; field: string }>>;
   /** 用户当前指定的绑定 */
   bindings: Partial<Record<ComfySlotKind, { nodeId: string; field: string }>>;
+  /**
+   * 用户改过原值的参数：`节点id.字段名` → 改后的值。
+   * 有这一项就说明这行被改过，可以「恢复原值」。
+   */
+  overrides: Record<string, unknown>;
   /** 说不准的地方，要如实告诉用户 */
   notes: string[];
 }
@@ -1234,6 +1242,15 @@ export interface StarmixApi {
   saveComfySlotBindings(id: string, bindings: Record<string, { nodeId: string; field: string }>): Promise<void>;
   /** 清掉绑定，回到自动匹配 */
   clearComfySlotBindings(id: string): Promise<void>;
+  /** 改一个工作流参数的值 */
+  saveComfyParam(
+    id: string,
+    input: { nodeId: string; field: string; value: unknown },
+  ): Promise<ComfyWorkflowDetail>;
+  /** 把一个参数恢复成工作流里的原值 */
+  resetComfyParam(id: string, input: { nodeId: string; field: string }): Promise<ComfyWorkflowDetail>;
+  /** 把这个工作流改过的参数全部还原 */
+  resetAllComfyParams(id: string): Promise<ComfyWorkflowDetail>;
   listSkills(): Promise<SkillSummary[]>;
   readSkill(id: string): Promise<SkillDetail>;
   saveSkillFile(id: string, file: string, text: string): Promise<SkillSaveResult>;

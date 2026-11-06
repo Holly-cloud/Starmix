@@ -192,6 +192,11 @@ export function importComfyWorkflow(
   const target = path.join(dir, `${id}.json`);
   writeFileSync(target, JSON.stringify(api, null, 2), 'utf8');
 
+  // 覆盖导入等于换了份工作流：旧的槽位绑定和参数改动都作废。
+  // 留着的话，键还能对上就会静默生效，用户会莫名看到旧值。
+  rmSync(path.join(dir, `${id}.slots.json`), { force: true });
+  rmSync(path.join(dir, `${id}.params.json`), { force: true });
+
   return {
     id,
     path: target,
@@ -211,4 +216,7 @@ export function deleteComfyWorkflow(id: string): void {
     throw new Error('这个工作流不在你的目录里，删不了');
   }
   rmSync(file, { force: true });
+  // 删工作流要连它的 sidecar 一起删：留着就是认不出归属的孤儿文件
+  rmSync(path.join(comfyWorkflowsDir(), `${id}.slots.json`), { force: true });
+  rmSync(path.join(comfyWorkflowsDir(), `${id}.params.json`), { force: true });
 }

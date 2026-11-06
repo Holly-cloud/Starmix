@@ -18,6 +18,7 @@ import { randomUUID } from 'node:crypto';
 import type { ApiWorkflow } from '../shared/comfyui-workflow';
 import { directBaseOf, fetchObjectInfo, uploadComfyImage } from './comfy-client';
 import { loadSlotBindings } from './comfy-bindings';
+import { applyParamOverrides, loadParamOverrides } from './comfy-params';
 import { comfyWorkflowsDir, listComfyWorkflows, loadComfyWorkflow } from './comfy-workflows';
 import { analyzeSlots, applySlots, SLOT_LABEL } from '../shared/comfy-slots';
 import { COMFY_REMOTE_PORT, ensureTunnel, parseSshTarget } from './comfy-tunnel';
@@ -37,7 +38,9 @@ const SUBMIT_TIMEOUT = 60_000;
 const DOWNLOAD_TIMEOUT = 10 * 60_000;
 
 function loadWorkflow(id: string): ApiWorkflow {
-  return loadComfyWorkflow(id);
+  // 用户在工作流面板里改过的参数，先生效；
+  // 提示词、时长这些由分段内容决定的，随后会被 applySlots 覆盖掉。
+  return applyParamOverrides(loadComfyWorkflow(id), loadParamOverrides(id));
 }
 
 /**

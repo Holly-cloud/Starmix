@@ -9,6 +9,14 @@ import type { Provider } from './config';
 import { fetchObjectInfo } from './comfy-client';
 import { clearSlotBindings, loadSlotBindings, saveSlotBindings } from './comfy-bindings';
 import {
+  applyParamOverrides,
+  clearAllParamOverrides,
+  clearParamOverride,
+  flattenOverrides,
+  loadParamOverrides,
+  saveParamOverride,
+} from './comfy-params';
+import {
   deleteComfyWorkflow,
   importComfyWorkflow,
   listComfyWorkflows,
@@ -120,29 +128,19 @@ export function removeComfyWorkflow(id: string): ComfyWorkflowView[] {
 
 
 /**
- * 工作流详情：节点结构 + 槽位候选 + 当前绑定。
+ * 工作流详情：节点结构 + 参数 + 用户改过的值。
  *
- * 界面用它来画「这个工作流长什么样、参数会填到哪儿」。
- * object_info 拿不到也能看——只是画幅的下拉候选列表会少几个。
+ * 界面用它来画「这个工作流长什么样、每个节点有哪些参数、现在是多少」。
+ * 这里不再连 ComfyUI——改参数不需要节点定义，省掉一次隧道连接，
+ * 打开面板是即时的。
  */
 export async function comfyWorkflowDetail(id: string): Promise<ComfyWorkflowDetail> {
-  const api = loadComfyWorkflow(id);
+  const stored = loadComfyWorkflow(id);
+  const overrides = loadParamOverrides(id);
+  const api = applyParamOverrides(stored, overrides);
   const info = listComfyWorkflows().find((item) => item.id === id);
 
-  // 有连接就顺手拉节点定义：画幅候选列表要用
-  let objectInfo = null;
-  try {
-    const connection = resolveConnection(null);
-    const base = connection.direct
-      ? connection.target.replace(/\/+$/, '')
-      : await ensureTunnel(connection.target, COMFY_REMOTE_PORT);
-    objectInfo = await fetchObjectInfo(base);
-  } catch {
-    // 连不上也不挡着：结构与槽位照样能看
-    objectInfo = null;
-  }
-
-  const analysis = analyzeSlots(api, objectInfo);
+  const analysis = analyzeSlots(api);
   const bindings = loadSlotBindings(id);
   const outcome = describeOutcome(api, info?.kind ?? 'unknown');
 
@@ -181,6 +179,7 @@ export async function comfyWorkflowDetail(id: string): Promise<ComfyWorkflowDeta
     candidates,
     suggested: analysis.suggested,
     bindings: bindings ?? {},
+    overrides: flattenOverrides(overrides),
     notes: analysis.notes,
   };
 }
@@ -229,4 +228,22 @@ export function writeComfySlotBindings(
 /** 清掉绑定 */
 export function resetComfySlotBindings(id: string): void {
   clearSlotBindings(id);
+}
+
+/** 改一个参数的值（存 sidecar，不动工作流文件） */
+export function writeComfyParam(
+  id: string,
+  input: { nodeId: string; field: string; value: unknown },
+): void {
+  saveParamOverride(id, input);
+}
+
+/** 把一个参数恢复成工作流里的原值 */
+export function resetComfyParam(id: string, input: { nodeId: string; field: string }): void {
+  clearParamOverride(id, input);
+}
+
+/** 把这个工作流改过的参数全部还原 */
+export function resetAllComfyParams(id: string): void {
+  clearAllParamOverrides(id);
 }

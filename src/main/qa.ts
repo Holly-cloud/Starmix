@@ -2514,13 +2514,12 @@ export async function runProjectQa(window: BrowserWindow): Promise<void> {
 }
 
 /**
- * 工作流详情界面自检。
+ * 工作流详情界面自检：切到「工作流」标签，看节点栏、参数表与参数编辑。
  *
- * 验的是用户定的版式：
- *   1. 工作流在顶部排开，点哪个切哪个
- *   2. 切换条以下全部留给「左侧节点栏 + 右侧详情」
- *   3. 子图算最外层的一项，它的可配置参数能看
- *   4. 参数表是「参数名 / 所属节点 / 当前值」，不写用途说明
+ * 验的是用户定的几条界面规矩：
+ *   1. 左栏只有节点与子图，不再有「概览」「生成时填入」
+ *   2. 参数表三列：参数名 / 所属节点 / 当前值
+ *   3. 参数的值能直接改，改完能恢复原值
  */
 export async function runComfyDetailQa(window: BrowserWindow): Promise<void> {
   const problems: string[] = [];
@@ -2558,18 +2557,18 @@ export async function runComfyDetailQa(window: BrowserWindow): Promise<void> {
   check(tabData.count > 0, `顶部列出了工作流（${tabData.count} 个：${tabData.names.join('、')}）`);
   check(tabData.active.length > 0, `有当前选中的工作流（${tabData.active}）`);
 
-  // ── ② 左栏节点 + 右侧详情 ──
+  // ── ② 左栏只有节点与子图 ──
   const shell = (await window.webContents.executeJavaScript(
     `JSON.stringify({
       hasSide: Boolean(document.querySelector('.wfside')),
       hasMain: Boolean(document.querySelector('.wfwork__main')),
       groups: [...document.querySelectorAll('.wfside__group')].map((el) => el.textContent),
-      items: [...document.querySelectorAll('.wfside__item')].map((el) => el.querySelector('.wfside__label')?.textContent ?? ''),
+      items: [...document.querySelectorAll('.wfside__label')].map((el) => el.textContent),
       subs: [...document.querySelectorAll('.wfside__item .wfside__sub')].map((el) => el.textContent),
       panelLabel: document.querySelector('.wfpanel__label')?.textContent ?? '',
-      overview: document.querySelector('.wfoverview__summary')?.textContent ?? '',
-      facts: document.querySelectorAll('.wfoverview__fact').length,
-      slotHint: document.querySelectorAll('.wfslot__hint').length,
+      rows: document.querySelectorAll('.wfparams tbody tr').length,
+      overview: document.querySelectorAll('.wfoverview__summary').length,
+      slotSelect: document.querySelectorAll('.wfslot__select').length,
     })`,
   )) as string;
   const shellData = JSON.parse(shell) as {
@@ -2579,93 +2578,122 @@ export async function runComfyDetailQa(window: BrowserWindow): Promise<void> {
     items: string[];
     subs: string[];
     panelLabel: string;
-    overview: string;
-    facts: number;
-    slotHint: number;
+    rows: number;
+    overview: number;
+    slotSelect: number;
   };
 
   check(shellData.hasSide, '左侧有节点栏');
   check(shellData.hasMain, '右侧有详情区');
-  check(
-    shellData.groups.some((g) => g.startsWith('节点')),
-    `节点栏有分组（${shellData.groups.join(' / ')}）`,
-  );
-  check(shellData.groups.some((g) => g.startsWith('子图')), '节点栏把子图单独列了出来');
-  check(shellData.items.length > 0, `列出了条目（${shellData.items.join('、')}）`);
-  check(/概览/.test(shellData.panelLabel), `默认停在概览（${shellData.panelLabel}）`);
-  check(shellData.overview.length > 0, `概览有一句话说明（${shellData.overview}）`);
-  check(shellData.facts > 0, `概览列出了关键参数（${shellData.facts} 项）`);
+  check(shellData.groups.length === 2, `左栏只有两组（${shellData.groups.join(' / ')}）`);
+  check(!shellData.items.includes('概览'), '左栏没有「概览」');
+  check(!shellData.items.includes('生成时填入'), '左栏没有「生成时填入」');
+  check(shellData.overview === 0, '页面上没有概览面板');
+  check(shellData.slotSelect === 0, '页面上没有槽位下拉');
+  check(shellData.items.length > 0, `列出了节点条目（${shellData.items.join('、')}）`);
 
   // 子图那一项要报出「几个节点、几个参数」
   const subItem = shellData.subs.find((text) => /个节点 · \d+ 个参数/.test(text));
   check(Boolean(subItem), `子图报出了规模（${subItem ?? '无'}）`);
 
-  // 子图内部节点不单列：条目数 = 概览 + 最外层节点 + 子图 + 生成时填入
-  const counted = (await window.webContents.executeJavaScript(
-    `JSON.stringify({
-      items: document.querySelectorAll('.wfside__item').length,
-      declared: [...document.querySelectorAll('.wfside__count')].map((el) => Number(el.textContent)),
-    })`,
+  // ── ③ 默认就停在第一个节点的参数表上 ──
+  check(shellData.rows > 0, `进来就能看到参数表（${shellData.rows} 行，当前 ${shellData.panelLabel}）`);
+  const headers = (await window.webContents.executeJavaScript(
+    `JSON.stringify([...document.querySelectorAll('.wfparams th')].map((el) => el.textContent))`,
   )) as string;
-  const countData = JSON.parse(counted) as { items: number; declared: number[] };
-  const expectedItems = countData.declared.reduce((sum, n) => sum + n, 0) + 2;
   check(
-    countData.items === expectedItems,
-    `节点栏条目数与声明一致（${countData.items} 项，节点 ${countData.declared.join('+')} 加「概览」「生成时填入」）`,
+    (JSON.parse(headers) as string[]).join('/') === '参数名/所属节点/当前值',
+    `参数表三列（${(JSON.parse(headers) as string[]).join('/')}）`,
   );
-
-  await shoot('comfy-detail-overview.png');
-
-  // ── ③ 点一个最外层节点 ──
-  const nodeName = await window.webContents.executeJavaScript(
-    `(() => {
-      const groups = [...document.querySelectorAll('.wfside__group')];
-      const nodeGroup = groups.find((el) => el.textContent.startsWith('节点'));
-      const item = nodeGroup?.nextElementSibling;
-      if (!item) return '';
-      item.click();
-      return item.querySelector('.wfside__label')?.textContent ?? '';
-    })()`,
-  );
-  await delay(400);
-
-  const nodePanel = (await window.webContents.executeJavaScript(
-    `JSON.stringify({
-      label: document.querySelector('.wfpanel__label')?.textContent ?? '',
-      headers: [...document.querySelectorAll('.wfparams th')].map((el) => el.textContent),
-      rows: document.querySelectorAll('.wfparams tbody tr').length,
-      fields: [...document.querySelectorAll('.wfparams__field')].map((el) => el.textContent),
-      values: [...document.querySelectorAll('.wfparams__value')].map((el) => el.textContent),
-      hint: document.querySelectorAll('.wfslot__hint').length,
-    })`,
-  )) as string;
-  const nodeData = JSON.parse(nodePanel) as {
-    label: string;
-    headers: string[];
-    rows: number;
-    fields: string[];
-    values: string[];
-    hint: number;
-  };
-
-  check(String(nodeName).length > 0, `点开了节点（${nodeName}）`);
-  check(nodeData.label === nodeName, `右侧换成了这个节点（${nodeData.label}）`);
-  check(nodeData.rows > 0, `节点参数表有内容（${nodeData.rows} 行）`);
-  check(
-    nodeData.headers.join('/') === '参数名/所属节点/当前值',
-    `参数表三列（${nodeData.headers.join('/')}）`,
-  );
-  check(
-    nodeData.fields.every((field) => /^[a-zA-Z0-9_.]+$/.test(field)),
-    `参数名是工作流原名（${nodeData.fields.join('、')}）`,
-  );
-  check(nodeData.values.every((value) => value.length > 0), '每行都有当前值');
-  check(nodeData.hint === 0, '参数不写用途说明');
 
   await shoot('comfy-detail-node.png');
 
-  // ── ④ 点开子图，看它对外露出的可配置参数 ──
-  const subName = await window.webContents.executeJavaScript(
+  // ── ④ 改一个数字参数 ──
+  // 逐个点左栏节点，找到第一个带数字参数的
+  let found = -1;
+  for (let index = 0; index < 8; index += 1) {
+    const clicked = (await window.webContents.executeJavaScript(
+      `(() => {
+        const items = [...document.querySelectorAll('.wfside__item')];
+        if (!items[${index}]) return false;
+        items[${index}].click();
+        return true;
+      })()`,
+    )) as boolean;
+    if (!clicked) break;
+    await delay(260);
+    const nums = (await window.webContents.executeJavaScript(
+      `String(document.querySelectorAll('.wfparam__input--num').length)`,
+    )) as string;
+    if (Number(nums) > 0) {
+      found = index;
+      break;
+    }
+  }
+  check(found >= 0, `找到了带数字参数的节点（第 ${found + 1} 项）`);
+
+  if (found >= 0) {
+    const before = JSON.parse(
+      (await window.webContents.executeJavaScript(
+        `JSON.stringify({
+          field: document.querySelector('.wfparams__field')?.textContent ?? '',
+          value: document.querySelector('.wfparam__input--num')?.value ?? '',
+        })`,
+      )) as string,
+    ) as { field: string; value: string };
+
+    // 先聚焦再改值再失焦：React 的受控输入要经过 input 事件才认
+    await window.webContents.executeJavaScript(
+      `(() => {
+        const input = document.querySelector('.wfparam__input--num');
+        input.focus();
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        setter.call(input, String(Number(input.value) + 3));
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      })()`,
+    );
+    await delay(150);
+    await window.webContents.executeJavaScript(
+      `(() => { document.querySelector('.wfparam__input--num').blur(); return true; })()`,
+    );
+    await delay(700);
+
+    const after = JSON.parse(
+      (await window.webContents.executeJavaScript(
+        `JSON.stringify({
+          value: document.querySelector('.wfparam__input--num')?.value ?? '',
+          tags: [...document.querySelectorAll('.wftag')].map((el) => el.textContent),
+          resets: document.querySelectorAll('.wfparam__reset').length,
+        })`,
+      )) as string,
+    ) as { value: string; tags: string[]; resets: number };
+
+    check(Number(after.value) === Number(before.value) + 3, `改的值存下来了（${before.value} → ${after.value}）`);
+    check(after.tags.includes('已改'), `改过的行有标记（${after.tags.join('、')}）`);
+    check(after.resets > 0, `改过的行有「恢复」入口（${after.resets} 个）`);
+
+    await shoot('comfy-detail-edit.png');
+
+    // 恢复原值
+    await window.webContents.executeJavaScript(
+      `(() => { document.querySelector('.wfparam__reset').click(); return true; })()`,
+    );
+    await delay(700);
+    const restored = JSON.parse(
+      (await window.webContents.executeJavaScript(
+        `JSON.stringify({
+          value: document.querySelector('.wfparam__input--num')?.value ?? '',
+          tags: document.querySelectorAll('.wftag').length,
+        })`,
+      )) as string,
+    ) as { value: string; tags: number };
+    check(restored.value === before.value, `恢复回了原值（${restored.value}）`);
+    check(restored.tags === 0, '恢复后「已改」标记消失');
+  }
+
+  // ── ⑤ 点开子图，看它对外露出的可配置参数 ──
+  const subName = (await window.webContents.executeJavaScript(
     `(() => {
       const groups = [...document.querySelectorAll('.wfside__group')];
       const subGroup = groups.find((el) => el.textContent.startsWith('子图'));
@@ -2674,65 +2702,32 @@ export async function runComfyDetailQa(window: BrowserWindow): Promise<void> {
       item.click();
       return item.querySelector('.wfside__label')?.textContent ?? '';
     })()`,
-  );
-  await delay(400);
-
-  const subPanel = (await window.webContents.executeJavaScript(
-    `JSON.stringify({
-      label: document.querySelector('.wfpanel__label')?.textContent ?? '',
-      rows: document.querySelectorAll('.wfparams tbody tr').length,
-      nodes: [...document.querySelectorAll('.wfparams__node')].map((el) => el.textContent),
-      fields: [...document.querySelectorAll('.wfparams__field')].map((el) => el.textContent),
-      values: [...document.querySelectorAll('.wfparams__value')].map((el) => el.textContent),
-    })`,
   )) as string;
-  const subData = JSON.parse(subPanel) as {
-    label: string;
-    rows: number;
-    nodes: string[];
-    fields: string[];
-    values: string[];
-  };
+  await delay(500);
+
+  const subPanel = JSON.parse(
+    (await window.webContents.executeJavaScript(
+      `JSON.stringify({
+        label: document.querySelector('.wfpanel__label')?.textContent ?? '',
+        rows: document.querySelectorAll('.wfparams tbody tr').length,
+        nodes: [...document.querySelectorAll('.wfparams__node')].map((el) => el.textContent),
+        editables: document.querySelectorAll('.wfparam__input').length,
+      })`,
+    )) as string,
+  ) as { label: string; rows: number; nodes: string[]; editables: number };
 
   check(String(subName).length > 0, `点开了子图（${subName}）`);
-  check(subData.rows > 0, `子图展示了可配置参数（${subData.rows} 行）`);
+  check(subPanel.rows > 0, `子图展示了可配置参数（${subPanel.rows} 行）`);
   check(
-    subData.nodes.every((name) => name.length > 0),
-    `每行都指明所属节点（${[...new Set(subData.nodes)].slice(0, 4).join('、')}…）`,
+    subPanel.nodes.every((name) => name.length > 0),
+    `每行都指明所属节点（${[...new Set(subPanel.nodes)].slice(0, 4).join('、')}…）`,
   );
-  check(
-    subData.fields.every((field) => /^[a-zA-Z0-9_.]+$/.test(field)),
-    `参数名是工作流原名（${subData.fields.slice(0, 4).join('、')}…）`,
-  );
-  check(subData.values.every((value) => value.length > 0), '每行都有当前值');
+  check(subPanel.editables > 0, `子图的参数也能改（${subPanel.editables} 个编辑框）`);
 
   await shoot('comfy-detail-subgraph.png');
 
-  // ── ⑤ 生成时填入 ──
-  await window.webContents.executeJavaScript(
-    `(() => {
-      const items = [...document.querySelectorAll('.wfside__item')];
-      items.find((el) => el.textContent.includes('生成时填入'))?.click();
-    })()`,
-  );
-  await delay(400);
-  const slotPanel = (await window.webContents.executeJavaScript(
-    `JSON.stringify({
-      label: document.querySelector('.wfpanel__label')?.textContent ?? '',
-      selects: document.querySelectorAll('.wfslot__select').length,
-      options: [...document.querySelectorAll('.wfslot__select option')].map((el) => el.textContent),
-    })`,
-  )) as string;
-  const slotData = JSON.parse(slotPanel) as { label: string; selects: number; options: string[] };
-  check(/生成时填入/.test(slotData.label), `切到了生成时填入（${slotData.label}）`);
-  check(slotData.selects > 0, `有可选的填入位置（${slotData.selects} 项）`);
-  check(
-    slotData.options.every((text) => /[一-鿿]/.test(text)),
-    `填入位置的选项是中文（${slotData.options.length} 个）`,
-  );
-
   // ── ⑥ 切工作流 ──
-  const switched = await window.webContents.executeJavaScript(
+  const switched = (await window.webContents.executeJavaScript(
     `(() => {
       const tabs = [...document.querySelectorAll('.wftab')];
       if (tabs.length < 2) return '';
@@ -2741,27 +2736,23 @@ export async function runComfyDetailQa(window: BrowserWindow): Promise<void> {
       target.click();
       return target.querySelector('.wftab__name')?.textContent ?? '';
     })()`,
-  );
-  await delay(900);
-  const afterSwitch = (await window.webContents.executeJavaScript(
-    `JSON.stringify({
-      active: document.querySelector('.wftab--on .wftab__name')?.textContent ?? '',
-      overview: document.querySelector('.wfoverview__summary')?.textContent ?? '',
-      sideItems: [...document.querySelectorAll('.wfside__label')].map((el) => el.textContent),
-    })`,
   )) as string;
-  const switchData = JSON.parse(afterSwitch) as {
-    active: string;
-    overview: string;
-    sideItems: string[];
-  };
+  await delay(900);
+  const afterSwitch = JSON.parse(
+    (await window.webContents.executeJavaScript(
+      `JSON.stringify({
+        active: document.querySelector('.wftab--on .wftab__name')?.textContent ?? '',
+        rows: document.querySelectorAll('.wfparams tbody tr').length,
+        sideItems: [...document.querySelectorAll('.wfside__label')].map((el) => el.textContent),
+        slots: document.querySelectorAll('.wfslot__select').length,
+      })`,
+    )) as string,
+  ) as { active: string; rows: number; sideItems: string[]; slots: number };
+
   if (String(switched).length > 0) {
-    check(switchData.active === switched, `切换到了另一个工作流（${switchData.active}）`);
-    check(switchData.overview.length > 0, `切换后概览跟着换了（${switchData.overview}）`);
-    check(
-      switchData.sideItems.includes('概览'),
-      `切换后节点栏重建（${switchData.sideItems.join('、')}）`,
-    );
+    check(afterSwitch.active === switched, `切换到了另一个工作流（${afterSwitch.active}）`);
+    check(afterSwitch.rows > 0, `切换后参数表跟着换了（${afterSwitch.rows} 行）`);
+    check(!afterSwitch.sideItems.includes('概览'), '切换后左栏仍然没有「概览」');
   }
   await shoot('comfy-detail-switch.png');
 
@@ -2811,6 +2802,13 @@ export async function runComfyQa(): Promise<void> {
       null,
       2,
     ),
+    'utf8',
+  );
+
+  // 参数覆盖：改一个不会被槽位盖掉的参数（输出前缀），验提交时用的是改后的值
+  writeFileSync(
+    path.join(dir, 'qa_sample_video.params.json'),
+    JSON.stringify({ '92': { filename_prefix: 'qa_custom' } }, null, 2),
     'utf8',
   );
 
@@ -2868,6 +2866,10 @@ export async function runComfyQa(): Promise<void> {
     check(prompt['1']?.inputs?.text === '林深站在雨夜的仓库门口', '提示词被填进了槽位');
     check(prompt['2']?.inputs?.width === 1024, `画幅 16:9 换算成宽 1024（实际 ${prompt['2']?.inputs?.width}）`);
     check(prompt['2']?.inputs?.height === 576, `画幅 16:9 换算成高 576（实际 ${prompt['2']?.inputs?.height}）`);
+    check(
+      prompt['92']?.inputs?.filename_prefix === 'qa_custom',
+      `改过的参数按改后的值提交（输出前缀 ${String(prompt['92']?.inputs?.filename_prefix)}）`,
+    );
     check(fake.state.clientIds.length >= 1, '提交时带上了 client_id');
     check(fake.state.historyQueries >= 1, `history 被查了 ${fake.state.historyQueries} 次（说明等到了记录）`);
 
@@ -3032,6 +3034,7 @@ export async function runComfyQa(): Promise<void> {
   } finally {
     await fake.stop();
     rmSync(path.join(userDataRoot(), 'comfy-workflows', 'qa_sample_video.json'), { force: true });
+    rmSync(path.join(userDataRoot(), 'comfy-workflows', 'qa_sample_video.params.json'), { force: true });
     rmSync(path.join(userDataRoot(), 'comfy-workflows', 'qa_imported.json'), { force: true });
     rmSync(path.join(userDataRoot(), 'comfy-workflows', 'qa_bind.json'), { force: true });
     rmSync(path.join(userDataRoot(), 'comfy-workflows', 'qa_bind.slots.json'), { force: true });

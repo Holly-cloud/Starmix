@@ -121,6 +121,9 @@ const api: StarmixApi = {
   saveComfySlotBindings: (id, bindings) =>
     ipcRenderer.invoke(IPC.comfySlotBindingsSave, { id, bindings }),
   clearComfySlotBindings: (id) => ipcRenderer.invoke(IPC.comfySlotBindingsClear, id),
+  saveComfyParam: (id, input) => ipcRenderer.invoke(IPC.comfyParamSave, { id, ...input }),
+  resetComfyParam: (id, input) => ipcRenderer.invoke(IPC.comfyParamReset, { id, ...input }),
+  resetAllComfyParams: (id) => ipcRenderer.invoke(IPC.comfyParamsResetAll, id),
   listSkills: () => ipcRenderer.invoke(IPC.skillsList),
   readSkill: (id: string) => ipcRenderer.invoke(IPC.skillsRead, id),
   saveSkillFile: (id: string, file: string, text: string) => ipcRenderer.invoke(IPC.skillsSave, id, file, text),
