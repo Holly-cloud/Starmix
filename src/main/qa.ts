@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { getDatabase } from './db';
 import { applyExtraction, createAsset, extractAssets, mediaRoot } from './assets';
 import { regenerateAssetPrompt } from './assetprompt';
-import { saveProvider, setBinding } from './config';
+import { deleteProvider, getConfigView, saveProvider, setBinding } from './config';
 import { testProvider } from './providers';
 import { activateSkill, listSkills, skillForTask } from './skills';
 import { parseModeSections } from '../shared/modes.mjs';
@@ -611,12 +611,148 @@ export async function runSettingsTabQa(window: BrowserWindow, label: string): Pr
   }
 }
 
-/** 打开「添加服务」对话框，核对表单布局 */
+/**
+ * 添加服务自检：走一遍「视频 → 本地 ComfyUI」的保存。
+ *
+ * 这条路径踩过坑：ComfyUI 走 SSH，没有「接口地址」这回事，
+ * 但保存时被接口地址的校验挡住了（「必须以 http:// 或 https:// 开头」）。
+ * 所以这里连界面带保存一起验：不该出现的字段别出现，该能存下来的要存下来，
+ * 重读配置也还在。
+ */
 export async function runSettingsAddQa(window: BrowserWindow): Promise<void> {
-  await waitFor(window, `Boolean(document.querySelector('.settings__tabs'))`, 8000);
-  await clickByText(window, '添加服务');
-  await waitFor(window, `Boolean(document.querySelector('.dialog--wide'))`, 6000);
-  await delay(400);
+  const problems: string[] = [];
+  const check = (ok: boolean, message: string): void => {
+    if (ok) console.log(`[qa] ✓ ${message}`);
+    else {
+      problems.push(message);
+      console.log(`[qa] ✗ ${message}`);
+    }
+  };
+
+  const shotDir = process.env['STARMIX_SHOT']
+    ? path.dirname(path.resolve(process.env['STARMIX_SHOT']))
+    : path.join(process.cwd(), '.tmp', 'qa');
+  const shoot = async (name: string): Promise<void> => {
+    mkdirSync(shotDir, { recursive: true });
+    const image = await window.webContents.capturePage();
+    await writeFileSync(path.join(shotDir, name), image.toPNG());
+  };
+
+  const fillByLabel = async (label: string, value: string): Promise<boolean> =>    (await window.webContents.executeJavaScript(
+      `(() => {
+        const hit = [...document.querySelectorAll('.dialog label.formrow')].find(
+          (el) => (el.querySelector('span')?.textContent ?? '').trim() === '${label}'
+        );
+        const input = hit?.querySelector('input');
+        if (!input) return false;
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        input.focus();
+        setter.call(input, '${value}');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.blur();
+        return true;
+      })()`,
+    )) as boolean;
+
+  const NAME = '自检 ComfyUI';
+  const SSH = 'holly@127.0.0.1';
+  let createdId: string | null = null;
+
+  try {
+    await waitFor(window, `Boolean(document.querySelector('.settings__tabs'))`, 8000);
+    await clickByText(window, '添加服务');
+    await waitFor(window, `Boolean(document.querySelector('.dialog--wide'))`, 6000);
+    await delay(400);
+
+    // ── 选视频 + 本地 ComfyUI ──
+    // 按文字点 .kindpick__item：页面别处也有「视频」字样，用全局找会点错
+    const pick = async (label: string): Promise<boolean> =>
+      (await window.webContents.executeJavaScript(
+        `(() => {
+          const btn = [...document.querySelectorAll('.dialog .kindpick__item')].find(
+            (el) => (el.textContent ?? '').trim() === '${label}'
+          );
+          if (!btn) return false;
+          btn.click();
+          return true;
+        })()`,
+      )) as boolean;
+
+    check(await pick('视频'), '切到「视频」类型');
+    await delay(300);
+    check(await pick('本地 ComfyUI'), '切到「本地 ComfyUI」');
+    await delay(300);
+
+    const fields = JSON.parse(
+      (await window.webContents.executeJavaScript(
+        `JSON.stringify({
+          labels: [...document.querySelectorAll('.dialog label.formrow > span')].map((el) => el.textContent),
+          hasSsh: [...document.querySelectorAll('.dialog label.formrow > span')].some((el) => el.textContent === 'SSH 地址'),
+          hasBaseUrl: [...document.querySelectorAll('.dialog label.formrow > span')].some((el) => el.textContent === '接口地址'),
+          hasKey: [...document.querySelectorAll('.dialog label.formrow > span')].some((el) => el.textContent === 'API Key'),
+        })`,
+      )) as string,
+    ) as { labels: string[]; hasSsh: boolean; hasBaseUrl: boolean; hasKey: boolean };
+
+    check(fields.hasSsh, `有「SSH 地址」一栏（${fields.labels.join('、')}）`);
+    check(!fields.hasBaseUrl, '没有「接口地址」一栏');
+    check(!fields.hasKey, '没有「API Key」一栏');
+
+    // ── 填名字与地址，保存 ──
+    check(await fillByLabel('名称', NAME), '填了服务名称');
+    check(await fillByLabel('SSH 地址', SSH), '填了 SSH 地址');
+    await delay(200);
+    await shoot('settings-add-comfy.png');
+    await window.webContents.executeJavaScript(
+      `(() => { document.querySelector('.dialog__foot .btn--primary')?.click(); return true; })()`,
+    );
+
+    const closed = await waitFor(window, `!document.querySelector('.dialog--wide')`, 8000);
+    check(closed, '保存后对话框关上了');
+
+    const listed = JSON.parse(
+      (await window.webContents.executeJavaScript(
+        `JSON.stringify({
+          names: [...document.querySelectorAll('.provider__name')].map((el) => el.textContent),
+          addresses: [...document.querySelectorAll('.provider__meta code')].map((el) => el.textContent),
+          alert: document.querySelector('.alert')?.textContent ?? '',
+        })`,
+      )) as string,
+    ) as { names: string[]; addresses: string[]; alert: string };
+
+    check(!listed.alert, `没有报错（${listed.alert || '无'}）`);
+    check(listed.names.includes(NAME), `列表里出现了这条服务（${listed.names.join('、')}）`);
+    check(listed.addresses.includes(SSH), `卡片上显示的是 SSH 地址（${listed.addresses.join('、')}）`);
+
+    // ── 读回来的配置也对 ──
+    const saved = getConfigView().providers.find((item) => item.name === NAME);
+    createdId = saved?.id ?? null;
+    check(Boolean(saved), '配置里能读到这条服务');
+    check(saved?.kind === 'video', `类型是视频（${saved?.kind}）`);
+    check(saved?.params.videoBackend === 'comfy', `生成方式是本地 ComfyUI（${saved?.params.videoBackend}）`);
+    check(saved?.baseUrl === '', `接口地址是空的（实际「${saved?.baseUrl}」）`);
+    check(saved?.params.comfySshHost === SSH, `SSH 地址存对了（${saved?.params.comfySshHost}）`);
+  } finally {
+    // 这条是自检造出来的，别留在用户配置里
+    if (createdId) {
+      try {
+        deleteProvider(createdId);
+      } catch {
+        // 删不掉也别让自检结果变红：删除失败会由下一次读配置暴露
+      }
+    }
+  }
+
+  // 删完之后「当前视频服务」不能还指着这条已经不存在的服务
+  check(
+    !createdId || getConfigView().videoProviderId !== createdId,
+    '删掉服务后当前视频服务不再指向它',
+  );
+
+  if (problems.length) {
+    throw new Error(`添加服务自检 ${problems.length} 项没过：${problems.join('；')}`);
+  }
+  console.log('[qa] 添加服务自检通过');
 }
 
 /** 分镜自检：改第一镜对白 → 保存 → 等提示（验证校验条与落库） */

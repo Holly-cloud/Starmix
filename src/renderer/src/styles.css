@@ -2387,6 +2387,10 @@ button {
   gap: 12px;
 }
 
+.formrow--wide {
+  grid-column: 1 / -1;
+}
+
 .formgrid--three {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }

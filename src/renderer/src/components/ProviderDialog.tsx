@@ -66,6 +66,12 @@ export function ProviderDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  /**
+   * 本地 ComfyUI 不用接口地址，也没有线上模型名——
+   * 它跑的是工作流，地址填在「SSH 地址」那一栏。
+   */
+  const comfy = kind === 'video' && videoBackend === 'comfy';
+
   // 只有选了 ComfyUI 才需要工作流清单
   useEffect(() => {
     if (kind !== 'video' || videoBackend !== 'comfy') return;
@@ -92,16 +98,17 @@ export function ProviderDialog({
         id: provider?.id,
         kind,
         name,
-        baseUrl,
-        model,
+        // 本地 ComfyUI 用不到这两项：地址在 comfySshHost、模型名是工作流
+        baseUrl: comfy ? '' : baseUrl,
+        model: comfy ? '' : model,
         params: {
           temperature: toNumber(temperature),
           maxTokens: toNumber(maxTokens),
           timeoutMs: toNumber(timeoutMs),
           videoMaxSeconds: toNumber(videoMaxSeconds),
           videoBackend: kind === 'video' ? videoBackend : null,
-          comfyWorkflowId: kind === 'video' && videoBackend === 'comfy' ? comfyWorkflowId.trim() : null,
-          comfySshHost: kind === 'video' && videoBackend === 'comfy' ? comfySshHost.trim() : null,
+          comfyWorkflowId: comfy ? comfyWorkflowId.trim() : null,
+          comfySshHost: comfy ? comfySshHost.trim() : null,
         },
         apiKey: clearKey ? '' : apiKey.trim() ? apiKey.trim() : undefined,
       });
@@ -148,7 +155,7 @@ export function ProviderDialog({
           </div>
 
           <div className="formgrid">
-            <label className="formrow">
+            <label className={`formrow${comfy ? ' formrow--wide' : ''}`}>
               <span>名称</span>
               <input
                 value={name}
@@ -158,26 +165,30 @@ export function ProviderDialog({
               />
             </label>
 
+            {!comfy && (
+              <label className="formrow">
+                <span>模型名称</span>
+                <input
+                  value={model}
+                  onChange={(event) => setModel(event.target.value)}
+                  placeholder="deepseek-chat"
+                  spellCheck={false}
+                />
+              </label>
+            )}
+          </div>
+
+          {!comfy && (
             <label className="formrow">
-              <span>模型名称</span>
+              <span>接口地址</span>
               <input
-                value={model}
-                onChange={(event) => setModel(event.target.value)}
-                placeholder="deepseek-chat"
+                value={baseUrl}
+                onChange={(event) => setBaseUrl(event.target.value)}
+                placeholder="https://api.deepseek.com/v1"
                 spellCheck={false}
               />
             </label>
-          </div>
-
-          <label className="formrow">
-            <span>接口地址</span>
-            <input
-              value={baseUrl}
-              onChange={(event) => setBaseUrl(event.target.value)}
-              placeholder="https://api.deepseek.com/v1"
-              spellCheck={false}
-            />
-          </label>
+          )}
           {kind === 'video' && (
             <>
               <div className="formrow">
@@ -311,9 +322,11 @@ export function ProviderDialog({
             </div>
           )}
 
-          <p className="dialog__note dialog__note--warn">
-            密钥以明文保存在本机文件，不会写进数据库，也不会传给界面；任何能读取你用户目录的程序都能拿到它。
-          </p>
+          {!comfy && (
+            <p className="dialog__note dialog__note--warn">
+              密钥以明文保存在本机文件，不会写进数据库，也不会传给界面；任何能读取你用户目录的程序都能拿到它。
+            </p>
+          )}
         </div>
 
         <footer className="dialog__foot">

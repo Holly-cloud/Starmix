@@ -291,8 +291,9 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
                         </div>
 
                         <div className="provider__meta">
-                          <code>{provider.baseUrl}</code>
-                          <span className="provider__model">{provider.model}</span>
+                          {/* ComfyUI 的地址在 comfySshHost 里，没有接口地址可显示 */}
+                          <code>{isComfy ? (provider.params.comfySshHost ?? '') : provider.baseUrl}</code>
+                          {!isComfy && <span className="provider__model">{provider.model}</span>}
                         </div>
 
                         {test && (

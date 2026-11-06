@@ -199,6 +199,35 @@ function cleanBaseUrl(value: unknown): string {
   return text;
 }
 
+/**
+ * 接口地址，允许留空。
+ *
+ * 本地 ComfyUI 走 SSH 或直连地址（`params.comfySshHost`），压根没有
+ * 「接口地址」这回事——不能让这条规则把它挡在保存之外。
+ */
+function optionalBaseUrl(value: unknown): string {
+  const text = typeof value === 'string' ? value.trim().replace(/\/+$/, '') : '';
+  if (!text) return '';
+  if (!/^https?:\/\/[^\s/]+/i.test(text)) throw new Error('接口地址必须以 http:// 或 https:// 开头');
+  return text;
+}
+
+/** 这个服务是不是本地 ComfyUI（它不需要接口地址，也不需要真实的模型名） */
+function isComfyService(kind: ProviderKind, params: ProviderParams): boolean {
+  return kind === 'video' && params.videoBackend === 'comfy';
+}
+
+/**
+ * ComfyUI 服务的「模型名称」。
+ *
+ * 它跑的是工作流，没有线上模型名这回事。留空就记个占位，
+ * 别逼用户去编一个——但配置里这个字段不能空着（老代码到处按有值处理）。
+ */
+function cleanComfyModel(value: unknown): string {
+  const text = typeof value === 'string' ? value.trim() : '';
+  return text ? text.slice(0, 120) : 'comfyui';
+}
+
 function cleanNumber(value: unknown, field: string, min: number, max: number): number | null {
   if (value === null || value === undefined || value === '') return null;
   const num = typeof value === 'number' ? value : Number(value);
@@ -311,13 +340,17 @@ function normalizeProvider(raw: unknown): Provider | null {
   if (!raw || typeof raw !== 'object') return null;
   const item = raw as Partial<Provider>;
   try {
+    const kind = cleanKind(item.kind);
+    const params = cleanParams(item.params);
+    const comfy = isComfyService(kind, params);
     return {
       id: typeof item.id === 'string' && item.id ? item.id : newProviderId(),
-      kind: cleanKind(item.kind),
+      kind,
       name: cleanText(item.name, '服务名称', 40),
-      baseUrl: cleanBaseUrl(item.baseUrl),
-      model: cleanText(item.model, '模型名称', 120),
-      params: cleanParams(item.params),
+      // 本地 ComfyUI 的连接地址在 params.comfySshHost 里，接口地址可以空着
+      baseUrl: comfy ? optionalBaseUrl(item.baseUrl) : cleanBaseUrl(item.baseUrl),
+      model: comfy ? cleanComfyModel(item.model) : cleanText(item.model, '模型名称', 120),
+      params,
       createdAt: typeof item.createdAt === 'number' ? item.createdAt : Date.now(),
       updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : Date.now(),
     };
@@ -534,13 +567,22 @@ export function saveProvider(input: ProviderInput): ConfigView {
   if (input.id && !existing) throw new Error('这个服务不存在，可能已被删除');
 
   const now = Date.now();
+  const kind = cleanKind(input.kind);
+  const params = cleanParams(input.params, existing?.params);
+  const comfy = isComfyService(kind, params);
+
+  // 本地 ComfyUI 真正要填的是「连到哪台机器」，空着就没法出片，保存时先挡住
+  if (comfy && !params.comfySshHost) {
+    throw new Error('填上跑 ComfyUI 的那台机器的地址，例如 holly@172.20.128.1');
+  }
+
   const provider: Provider = {
     id: existing?.id ?? newProviderId(),
-    kind: cleanKind(input.kind),
+    kind,
     name: cleanText(input.name, '服务名称', 40),
-    baseUrl: cleanBaseUrl(input.baseUrl),
-    model: cleanText(input.model, '模型名称', 120),
-    params: cleanParams(input.params, existing?.params),
+    baseUrl: comfy ? optionalBaseUrl(input.baseUrl) : cleanBaseUrl(input.baseUrl),
+    model: comfy ? cleanComfyModel(input.model) : cleanText(input.model, '模型名称', 120),
+    params,
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };
@@ -585,6 +627,11 @@ export function deleteProvider(providerId: string): ConfigView {
   }
 
   config.providers = config.providers.filter((item) => item.id !== providerId);
+  // 删掉的正好是当前选中的视频服务：落到剩下的第一个，没有就空着。
+  // 不清的话配置里会留一个指向不存在服务的 id。
+  if (config.videoProviderId === providerId) {
+    config.videoProviderId = config.providers.find((item) => item.kind === 'video')?.id ?? null;
+  }
   writeConfig(config);
 
   const items = loadSecrets();
