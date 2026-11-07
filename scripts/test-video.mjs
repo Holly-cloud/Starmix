@@ -2,6 +2,7 @@
 // 用法：node scripts/test-video.mjs
 
 import { capsOf, comfyCapsOf, ratioOf, buildSegmentPrompt, buildH3Prompt, trimPrompt, PROMPT_LIMIT } from '../src/shared/video.mjs';
+import { chooseReferenceImages, imageDataUrl, imageMimeType } from '../src/shared/video-references.mjs';
 
 let pass = 0;
 const failures = [];
@@ -115,6 +116,11 @@ check('带出出场角色与承上收尾', () => {
   assert(prompt.includes('【承接上一段】上一段结束时灯笼刚刚熄灭。'), '承上');
   assert(prompt.includes('【本段收尾】两人贴着墙根往巷子深处走。'), '收尾');
 });
+check('普通视频提示词说明已带入资产参考图', () => {
+  const text = buildSegmentPrompt({ ...INPUT, referenceCount: 4 });
+  assert(text.includes('【参考图】本段已带入 4 张资产参考图'), '应写明参考图数量');
+  assert(text.includes('角色、场景和道具的外观以参考图为准'), '应要求按参考图保持一致');
+});
 check('明确要求一致性、禁字幕', () => {
   assert(prompt.includes('【一致性】'), '一致性');
   assert(prompt.includes('不要出现字幕'), '禁字幕');
@@ -212,6 +218,22 @@ check('H3：参考图指令在第一行', () => {
   const text = buildH3Prompt(H3_INPUT);
   assert(text.startsWith('The reference images define'), '开头应为参考图指令');
   assert(text.split('\n')[1] === '', '指令与正文之间应留空行');
+});
+
+check('参考图按资产版本去重且主图优先', () => {
+  const files = chooseReferenceImages([
+    { id: 'prop-old', assetVersionId: 'prop-1', role: 'prop', file: 'prop-old.png', isPrimary: 0, createdAt: 1, firstShot: 2 },
+    { id: 'character', assetVersionId: 'character-1', role: 'subject', file: 'character.png', isPrimary: 1, createdAt: 4, firstShot: 3 },
+    { id: 'prop-primary', assetVersionId: 'prop-1', role: 'prop', file: 'prop.png', isPrimary: 1, createdAt: 5, firstShot: 2 },
+    { id: 'scene', assetVersionId: 'scene-1', role: 'scene', file: 'scene.png', isPrimary: 1, createdAt: 2, firstShot: 1 },
+  ]);
+  eq(files.join('|'), 'character.png|scene.png|prop.png', '应带入全部资产版本且每个版本一张主图');
+});
+
+check('线上 API 参考图转 data URL', () => {
+  eq(imageMimeType('portrait.JPG'), 'image/jpeg', 'jpg 类型');
+  eq(imageMimeType('asset.png'), 'image/png', 'png 类型');
+  eq(imageDataUrl('asset.png', Buffer.from([0, 1, 2])), 'data:image/png;base64,AAEC', 'data URL');
 });
 
 check('H3：首镜无时间戳，后续镜写 At MM:SS.mmm', () => {

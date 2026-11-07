@@ -5,11 +5,11 @@
 //   GET  {base}/v1/api/result?id=...
 // 换厂商时只需要替换下面两个请求函数，其余（任务、落库、主图、标黄）都不用动。
 
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { AssetDetail, AssetType } from '../shared/contract';
+import type { AssetDetail, AssetType, AssetImagePreview } from '../shared/contract';
 import { getAssetDetail, mediaRoot } from './assets';
 import { loadConfig } from './config';
 import { getDatabase } from './db';
@@ -19,6 +19,9 @@ import { sanitize } from './providers';
 import { loadSecrets } from './secrets';
 import { assetImageAspectRatio, assetImageRole, buildAssetImagePrompt } from '../shared/asset-image.mjs';
 import type { CharacterImageMode } from '../shared/asset-image.mjs';
+
+import { assetPromptContent } from '../shared/asset-style.mjs';
+import { getProjectAssetStyle } from './asset-style';
 
 const POLL_INTERVAL = 2000;
 const MAX_WAIT_MS = 5 * 60_000;
@@ -40,8 +43,7 @@ function resolveImageTarget(): GrsaiTarget {
   };
 }
 
-/** 生成图的扩展名从 content-type 推，别把 jpeg 写进 .png */
-export async function generateAssetImage(versionId: string, characterMode: CharacterImageMode = 'sheet'): Promise<AssetDetail> {
+function imageInput(versionId: string, characterMode: CharacterImageMode) {
   const db = getDatabase();
   const row = db
     .prepare(
@@ -66,11 +68,29 @@ export async function generateAssetImage(versionId: string, characterMode: Chara
     | undefined;
   if (!row) throw new Error('这个造型不存在');
 
-  const target = resolveImageTarget();
+  const style = getProjectAssetStyle(row.project_id);
+  if (!style.configured) throw new Error('请先在「项目全局风格」中确定画风，再预览生成');
   const mode = characterMode === 'portrait' ? 'portrait' : 'sheet';
-  const prompt = buildAssetImagePrompt(row.asset_type, row.name, row.description, row.gen_prompt, mode);
+  const prompt = buildAssetImagePrompt(row.asset_type, row.name, row.description, row.gen_prompt, mode, style.profile);
   const aspectRatio = assetImageAspectRatio(row.asset_type, mode);
   const imageRole = assetImageRole(row.asset_type, mode);
+  const fingerprint = createHash('sha256').update(JSON.stringify({ versionId, row, styleHash: style.hash, mode, prompt, aspectRatio, imageRole })).digest('hex');
+  const preview: AssetImagePreview = { filteredStyleHints: assetPromptContent(row.gen_prompt).removed, versionId, mode, prompt, aspectRatio, imageRole, style, fingerprint };
+  return { row, preview };
+}
+
+/** 只读预览，不创建任务，也不调用图像服务。 */
+export function previewAssetImage(versionId: string, characterMode: CharacterImageMode = 'sheet'): AssetImagePreview {
+  return imageInput(versionId, characterMode).preview;
+}
+
+/** 提交必须对应用户刚核对过的内容；请求开始后始终保存这份快照。 */
+export async function generateAssetImage(versionId: string, characterMode: CharacterImageMode, previewFingerprint: string): Promise<AssetDetail> {
+  const { row, preview } = imageInput(versionId, characterMode);
+  if (!previewFingerprint || previewFingerprint !== preview.fingerprint) throw new Error('资产或全局风格已变化，请重新预览后生成');
+  const { prompt, aspectRatio, imageRole, mode, style } = preview;
+  const target = resolveImageTarget();
+  const db = getDatabase();
 
   const jobId = `job_${randomUUID()}`;
   const now = Date.now();
@@ -84,7 +104,7 @@ export async function generateAssetImage(versionId: string, characterMode: Chara
     row.origin_episode_id,
     versionId,
     `${versionId}:image:${now}:${randomUUID().slice(0, 8)}`,
-    JSON.stringify({ provider: target.providerName, model: target.model, prompt, aspectRatio, imageRole, characterMode: mode }),
+    JSON.stringify({ provider: target.providerName, model: target.model, prompt, aspectRatio, imageRole, characterMode: mode, style: style.profile, styleHash: style.hash, previewFingerprint }),
     now,
     now,
   );
@@ -128,8 +148,8 @@ export async function generateAssetImage(versionId: string, characterMode: Chara
 
     db.prepare(
       `INSERT INTO asset_images (id, asset_version_id, role, file_path, source, is_primary,
-                                 version_content_hash, job_id, created_at)
-       VALUES (?, ?, ?, ?, 'generated', ?, ?, ?, ?)`,
+                                 version_content_hash, asset_style_hash, job_id, created_at)
+       VALUES (?, ?, ?, ?, 'generated', ?, ?, ?, ?, ?)`,
     ).run(
       `img_${randomUUID()}`,
       versionId,
@@ -137,6 +157,7 @@ export async function generateAssetImage(versionId: string, characterMode: Chara
       relative,
       hasPrimary ? 0 : 1,
       row.content_hash,
+      style.hash,
       jobId,
       Date.now(),
     );

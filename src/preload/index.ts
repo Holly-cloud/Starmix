@@ -27,6 +27,10 @@ const api: StarmixApi = {
   getEpisodeDetail: (episodeId: string) => ipcRenderer.invoke(IPC.episodeDetail, episodeId),
   saveEpisodeScript: (episodeId: string, text: string) =>
     ipcRenderer.invoke(IPC.episodeSaveScript, episodeId, text),
+  getProjectAssetStyle: (projectId) => ipcRenderer.invoke(IPC.projectAssetStyle, projectId),
+  updateProjectAssetStyle: (projectId, profile, hash) => ipcRenderer.invoke(IPC.projectAssetStyleUpdate, projectId, profile, hash),
+  confirmAssetImageStyle: (imageId, hash) => ipcRenderer.invoke(IPC.assetImageStyleConfirm, imageId, hash),
+  previewAssetImage: (versionId, mode) => ipcRenderer.invoke(IPC.assetImagePreview, versionId, mode),
   listAssets: (projectId: string) => ipcRenderer.invoke(IPC.assetsList, projectId),
   getAssetDetail: (assetId: string) => ipcRenderer.invoke(IPC.assetDetail, assetId),
   createAsset: (input) => ipcRenderer.invoke(IPC.assetCreate, input),
@@ -40,8 +44,9 @@ const api: StarmixApi = {
   setActiveAssetVersion: (assetId: string, versionId: string) =>
     ipcRenderer.invoke(IPC.assetSetActiveVersion, assetId, versionId),
   addAssetImage: (versionId: string) => ipcRenderer.invoke(IPC.assetImageAdd, versionId),
-  generateAssetImage: (versionId: string, mode?: 'sheet' | 'portrait') =>
-    ipcRenderer.invoke(IPC.assetImageGenerate, versionId, mode),
+  generateAssetImage: (versionId, mode, fingerprint) =>
+    ipcRenderer.invoke(IPC.assetImageGenerate, versionId, mode, fingerprint),
+  prepareAssetPromptDraft: (versionId, allowDesignDetails) => ipcRenderer.invoke(IPC.assetPromptPrepare, versionId, allowDesignDetails),
   regenerateAssetPrompt: (versionId: string) => ipcRenderer.invoke(IPC.assetPromptRegenerate, versionId),
   removeAssetImage: (imageId: string) => ipcRenderer.invoke(IPC.assetImageRemove, imageId),
   setPrimaryAssetImage: (imageId: string) => ipcRenderer.invoke(IPC.assetImagePrimary, imageId),
@@ -59,7 +64,14 @@ const api: StarmixApi = {
     ipcRenderer.invoke(IPC.shotsExport, episodeId, durationTarget),
   prepareSplit: (episodeId: string, durationTarget: number, segmentCount: number | null) =>
     ipcRenderer.invoke(IPC.splitPrepare, episodeId, durationTarget, segmentCount),
+  prepareSplitSnapshot: (input) => ipcRenderer.invoke(IPC.splitSnapshotPrepare, input),
+  cancelSplitSnapshot: (requestId: string) => ipcRenderer.invoke(IPC.splitSnapshotCancel, requestId),
+  retrySplitJob: (jobId: string, seq: number) => ipcRenderer.invoke(IPC.splitJobRetry, jobId, seq),
   splitSegment: (input) => ipcRenderer.invoke(IPC.splitSegment, input),
+  retrySplitReview: (jobId, seq) => ipcRenderer.invoke(IPC.splitReviewRetry, jobId, seq),
+  acceptSplitReview: (jobId, seq, reviewId, note) => ipcRenderer.invoke(IPC.splitReviewAccept, jobId, seq, reviewId, note),
+  reviewSegment: (segmentId) => ipcRenderer.invoke(IPC.segmentReview, segmentId),
+  acceptSegmentReview: (segmentId, reviewId, note) => ipcRenderer.invoke(IPC.segmentReviewAccept, segmentId, reviewId, note),
   applySplit: (input) => ipcRenderer.invoke(IPC.splitApply, input),
   activateSegmentSet: (setId: string) => ipcRenderer.invoke(IPC.segmentSetActivate, setId),
   deleteSegmentSet: (setId: string) => ipcRenderer.invoke(IPC.segmentSetDelete, setId),
@@ -81,10 +93,13 @@ const api: StarmixApi = {
       ipcRenderer.removeListener(IPC.screenplayProgress, listener);
     };
   },
-  getCanvasBoard: (episodeId: string, durationTarget: number | null) =>
-    ipcRenderer.invoke(IPC.canvasBoard, episodeId, durationTarget),
-  previewSegmentPrompt: (segmentId: string) => ipcRenderer.invoke(IPC.canvasPrompt, segmentId),
-  generateSegmentVideo: (segmentId: string) => ipcRenderer.invoke(IPC.canvasGenerate, segmentId),
+  getCanvasBoard: (episodeId: string, durationTarget: number | null, setId?: string | null) =>
+    ipcRenderer.invoke(IPC.canvasBoard, episodeId, durationTarget, setId),
+  previewSegmentPrompt: (segmentId: string, selectedImageIds?: string[]) =>
+    ipcRenderer.invoke(IPC.canvasPrompt, segmentId, selectedImageIds),
+  previewSegmentReferences: (segmentId: string) => ipcRenderer.invoke(IPC.canvasReferences, segmentId),
+  generateSegmentVideo: (segmentId: string, selectedImageIds?: string[]) =>
+    ipcRenderer.invoke(IPC.canvasGenerate, segmentId, selectedImageIds),
   cancelSegmentVideo: (segmentId: string) => ipcRenderer.invoke(IPC.canvasCancel, segmentId),
   selectCanvasOutput: (outputId: string) => ipcRenderer.invoke(IPC.canvasSelectOutput, outputId),
   deleteCanvasOutput: (outputId: string) => ipcRenderer.invoke(IPC.canvasDeleteOutput, outputId),
@@ -99,7 +114,7 @@ const api: StarmixApi = {
   updateState: () => ipcRenderer.invoke(IPC.updateState),
   updateCheck: () => ipcRenderer.invoke(IPC.updateCheck),
   updateDownload: () => ipcRenderer.invoke(IPC.updateDownload),
-  updateInstall: () => ipcRenderer.invoke(IPC.updateInstall),
+  updateInstall: () => ipcRenderer.invoke(IPC.updateInstall) as Promise<void>,
   updateSaveSettings: (input) => ipcRenderer.invoke(IPC.updateSaveSettings, input),
   updatePickDir: () => ipcRenderer.invoke(IPC.updatePickDir),
   updateMakeLatest: () => ipcRenderer.invoke(IPC.updateMakeLatest),

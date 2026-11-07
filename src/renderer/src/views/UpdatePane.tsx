@@ -55,6 +55,7 @@ export function UpdatePane(): JSX.Element {
   const [repo, setRepo] = useState('');
   const [autoDownload, setAutoDownload] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [installing, setInstalling] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<UpdateSourceTest | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -254,6 +255,21 @@ export function UpdatePane(): JSX.Element {
     }
   };
 
+  const install = (): void => {
+    if (installing) return;
+    setInstalling(true);
+    setError(null);
+    // Let the pending state paint before quitAndInstall starts the installer and exits.
+    window.requestAnimationFrame(() => {
+      window.setTimeout(() => {
+        void window.starmix.updateInstall().catch((cause) => {
+          setInstalling(false);
+          fail(cause);
+        });
+      }, 120);
+    });
+  };
+
   if (!state) return <section className="settings__pane">{error ?? '读取中…'}</section>;
 
   const dirty =
@@ -345,14 +361,19 @@ export function UpdatePane(): JSX.Element {
                 <button
                   type="button"
                   className="btn btn--primary"
-                  onClick={() => {
-                    window.starmix.updateInstall();
-                  }}
+                  disabled={installing}
+                  onClick={install}
                 >
-                  退出并安装（未保存的编辑会丢）
+                  {installing ? '正在退出并启动安装程序…' : '退出并安装（未保存的编辑会丢）'}
                 </button>
               )}
             </div>
+
+            {installing && (
+              <p className="updatepanel__installing" role="status" aria-live="polite">
+                更新已下载，正在关闭织星并启动安装程序…
+              </p>
+            )}
 
             {state.releaseNotes && <pre className="updatepanel__notes">{state.releaseNotes}</pre>}
           </div>

@@ -1,6 +1,7 @@
 // 主进程与渲染进程之间的唯一契约。
 // 两侧都从这里取类型与通道名，避免字符串各写一份。
 
+import type { AssetStyleProfile } from './asset-style.mjs';
 import type { DialogueMode, PerformanceMode } from './modes.mjs';
 
 export const IPC = {
@@ -20,6 +21,8 @@ export const IPC = {
   projectsRename: 'projects:rename',
   projectsUpdateDefaults: 'projects:update-defaults',
   projectsDelete: 'projects:delete',
+  projectAssetStyle: 'projects:asset-style',
+  projectAssetStyleUpdate: 'projects:asset-style-update',
   episodesList: 'episodes:list',
   pickTextFile: 'dialog:pick-text',
   importParse: 'import:parse',
@@ -38,9 +41,12 @@ export const IPC = {
   assetSetActiveVersion: 'assets:set-active-version',
   assetImageAdd: 'assets:image-add',
   assetImageGenerate: 'assets:image-generate',
+  assetImagePreview: 'assets:image-preview',
+  assetImageStyleConfirm: 'assets:image-style-confirm',
   assetImageRemove: 'assets:image-remove',
   assetImagePrimary: 'assets:image-primary',
   assetPromptRegenerate: 'assets:prompt-regenerate',
+  assetPromptPrepare: 'assets:prompt-prepare',
   assetExtract: 'assets:extract',
   assetVersions: 'assets:versions',
   shotsBoard: 'shots:board',
@@ -51,6 +57,13 @@ export const IPC = {
   shotAssetsSet: 'shots:set-assets',
   shotsExport: 'shots:export',
   splitPrepare: 'shots:split-prepare',
+  splitSnapshotPrepare: 'shots:split-snapshot-prepare',
+  splitSnapshotCancel: 'shots:split-snapshot-cancel',
+  splitJobRetry: 'tasks:split-retry',
+  splitReviewRetry: 'tasks:split-review-retry',
+  splitReviewAccept: 'tasks:split-review-accept',
+  segmentReview: 'shots:semantic-review',
+  segmentReviewAccept: 'shots:semantic-review-accept',
   splitSegment: 'shots:split-segment',
   splitApply: 'shots:split-apply',
   segmentSetActivate: 'shots:set-activate',
@@ -70,6 +83,7 @@ export const IPC = {
   canvasCancel: 'canvas:cancel',
   canvasProgress: 'canvas:progress',
   canvasPrompt: 'canvas:prompt',
+  canvasReferences: 'canvas:references',
   canvasSelectOutput: 'canvas:select-output',
   canvasDeleteOutput: 'canvas:delete-output',
   canvasOutputWorkflow: 'canvas:output-workflow',
@@ -315,6 +329,24 @@ export interface ScreenplayProgress {
 
 // ---------------- 「图」：资产 ----------------
 
+export interface ProjectAssetStyle {
+  profile: AssetStyleProfile;
+  hash: string;
+  configured: boolean;
+  prompt: string;
+}
+
+export interface AssetImagePreview {
+  filteredStyleHints: string[];
+  versionId: string;
+  mode: 'sheet' | 'portrait';
+  prompt: string;
+  aspectRatio: string;
+  imageRole: string;
+  style: ProjectAssetStyle;
+  fingerprint: string;
+}
+
 export type AssetType = 'character' | 'prop' | 'scene';
 
 export interface AssetListItem {
@@ -343,6 +375,9 @@ export interface AssetVersionView {
 }
 
 export interface AssetImageView {
+  /** 包含描述变化和全局风格复核状态。 */
+  stale: boolean;
+  styleStatus: 'unconfigured' | 'unverified' | 'changed' | 'current';
   id: string;
   versionId: string;
   role: string;
@@ -359,6 +394,22 @@ export interface AssetDetail extends AssetListItem {
   updatedAt: number;
   versions: AssetVersionView[];
   images: AssetImageView[];
+}
+
+export interface AssetPromptDraft {
+  versionId: string;
+  assetName: string;
+  assetType: AssetType;
+  sourceFingerprint: string;
+  promptVersion: string;
+  episodeTitle: string | null;
+  evidence: import('./asset-prompt.mjs').AssetPromptEvidence[];
+  peers: Array<{ id: string; name: string; label: string; description: string; genPrompt: string | null }>;
+  details: import('./asset-prompt.mjs').AssetPromptDetail[];
+  designs: import('./asset-prompt.mjs').AssetPromptDesign[];
+  unresolved: string[];
+  warnings: string[];
+  prompt: string;
 }
 
 export interface ExtractionResult {
@@ -430,6 +481,20 @@ export interface SegmentSummary {
 }
 
 export interface SegmentDetail extends SegmentSummary {
+  provenance?: {
+    snapshotId: string;
+    sourceIndex: number;
+    sourceText: string;
+    locations: string[];
+    entities: string[];
+    sourceIssue: string | null;
+    modified: boolean;
+    priorContext?: SplitPriorContext;
+    reviewSources?: SplitSourceSpan[];
+    reviewRequired?: boolean;
+    review?: SplitSemanticReview | null;
+    reviewStale?: boolean;
+  } | null;
   episodeId: string;
   carryIn: string | null;
   carryOut: string | null;
@@ -524,8 +589,125 @@ export interface ShotsExportResult {
 // 换成本次的结果。不同段长各存一份，互不影响（2026-11-02 用户要求）。
 
 /** 切好的一块剧本，还没花 token */
-export interface SplitBlock {
+export interface SplitSourceSpan {
+  id: string;
+  start: number;
+  end: number;
+  text: string;
+  kind: 'body' | 'heading';
+}
+
+export interface SplitPriorFact {
+  id: string; kind: 'location' | 'time'; value: string;
+  episodeId: string; episodeSeq: number; episodeTitle: string; source: ScriptSource; spans: SplitSourceSpan[];
+}
+export interface SplitPriorContext {
+  enabled: boolean; note: string; facts: SplitPriorFact[];
+  dependency?: {
+    episodeId: string; episodeSeq: number; episodeTitle: string; setId: string; setLabel: string; snapshotId: string;
+    segments: Array<{ id: string; sourceIndex: number; hash: string; reviewId: string }>;
+  };
+}
+
+export interface SplitStoryEntity {
+  priorFactIds?: string[];
+  id: string;
+  name: string;
+  aliases: string[];
+  type: 'character' | 'scene' | 'prop';
+  sourceSpanIds: string[];
+  assetId: string | null;
+  userEdited?: boolean;
+}
+
+export interface SplitStoryScene {
+  inheritedFrom?: { location?: string; time?: string };
+  id: string;
+  entityId?: string;
+  location: string | null;
+  time: string | null;
+  sourceSpanIds: string[];
+  /** 无证据的地点保持待确定；用户改写单独记录。 */
+  status: 'source' | 'inherited' | 'unknown' | 'user';
+}
+
+export interface SplitBlockFacts {
+  beatIds?: string[];
   index: number;
+  sceneIds: string[];
+  entityIds: string[];
+  events: string[];
+  openingState: string | null;
+  closingState: string | null;
+  userEdited?: boolean;
+}
+
+export interface SplitStoryBeat {
+  id: string; sceneId: string; kind: 'action' | 'dialogue' | 'inner' | 'memory' | 'background';
+  sourceSpanIds: string[]; entityIds: string[]; event: string; openingState: string | null; closingState: string | null;
+}
+export interface SplitGrouping {
+  version: string; requestedCount: number | null; recommendedCount: number; actualCount: number;
+  sceneCount: number; eventCount: number; warnings: string[];
+}
+export interface SplitFactPlan {
+  beats?: SplitStoryBeat[];
+  scenes: SplitStoryScene[];
+  entities: SplitStoryEntity[];
+  blocks: SplitBlockFacts[];
+}
+
+export interface SplitSnapshotAsset {
+  id: string;
+  name: string;
+  type: 'character' | 'scene' | 'prop';
+  description: string;
+  versionId: string | null;
+  versionHash: string | null;
+}
+
+export type SemanticCategory = 'location' | 'character' | 'event' | 'dialogue' | 'continuity' | 'narrative';
+export interface SplitSemanticFinding {
+  id: string; category: SemanticCategory; severity: 'block' | 'uncertain' | 'warn'; kind: 'conflict' | 'omission';
+  shotSeq: number | null; field: string | null; actual: string | null; expected: string; message: string; suggestion: string; sourceSpanIds: string[];
+}
+export interface SplitSemanticReport {
+  summary: string; status: 'passed' | 'blocked' | 'uncertain';
+  checks: Array<{ category: SemanticCategory; result: 'pass' | 'fail' | 'uncertain'; detail: string }>;
+  findings: SplitSemanticFinding[];
+}
+export interface SplitSemanticReview {
+  id: string; snapshotId: string; sourceIndex: number; contentHash: string; version: string;
+  status: SplitSemanticReport['status'] | 'error' | 'accepted';
+  summary: string; checks: SplitSemanticReport['checks']; findings: SplitSemanticFinding[];
+  modelLabel: string; createdAt: number; elapsedMs: number;
+  parentReviewId?: string | null; acceptanceNote?: string | null;
+}
+
+export interface SplitSnapshotView {
+  priorContext?: SplitPriorContext;
+  grouping?: SplitGrouping;
+  reviewRequired?: boolean;
+  id: string;
+  episodeId: string;
+  source: ScriptSource;
+  sourceHash: string;
+  sourceText: string;
+  spans: SplitSourceSpan[];
+  blocks: SplitBlock[];
+  facts: SplitFactPlan;
+  assets: SplitSnapshotAsset[];
+  modelLabel: string;
+  skillLabel: string;
+  sealed: boolean;
+  warnings: string[];
+}
+
+export interface SplitBlock {
+  beatIds?: string[];
+  dialogueChars?: number;
+  index: number;
+  sourceSpanIds?: string[];
   chars: number;
   estimateMs: number;
   /** 开头几十字，用来在预览里辨认边界 */
@@ -563,6 +745,7 @@ export interface SplitPlan {
 }
 
 export interface SplitSegmentInput {
+  snapshotId?: string;
   episodeId: string;
   seq: number;
   text: string;
@@ -577,6 +760,10 @@ export interface SplitSegmentInput {
 }
 
 export interface SplitShotDraft {
+  beatIds?: string[];
+  sceneId?: string;
+  entityIds?: string[];
+  sourceSpanIds?: string[];
   durationMs: number;
   shotSize: string | null;
   camera: string | null;
@@ -600,6 +787,9 @@ export interface SplitIssue {
 }
 
 export interface SplitSegmentDraft {
+  review?: SplitSemanticReview | null;
+  snapshotId?: string;
+  sourceIndex?: number;
   seq: number;
   title: string;
   carryIn: string | null;
@@ -613,7 +803,7 @@ export interface SplitSegmentDraft {
   totalMs: number;
   /** 模型给的时长被修正过（加起来不等于段长） */
   repaired: boolean;
-  /** 空表示可以写入；有值就说明这段要先重试或剔除 */
+  /** 格式或来源问题；语义审阅另由 review 表示，全部通过后才可写入 */
   problem: string | null;
   promptVersion: string;
   /** 这一段要用、但资产库里没有的名字；提示补建，不写进任何镜头 */
@@ -624,12 +814,15 @@ export interface SplitSegmentDraft {
   soundscape: string | null;
   /** 画外配乐（H3 版产出）；其他技能为 null */
   music: string | null;
-  /** 检查器结果：不阻断写入，但要让人看见 */
+  /** 检查器结果；must 问题阻断写入 */
   issues: SplitIssue[];
   shots: SplitShotDraft[];
 }
 
 export interface SplitItemInput {
+  reviewId?: string | null;
+  snapshotId?: string;
+  sourceIndex?: number;
   title: string;
   durationTarget: number;
   carryIn: string | null;
@@ -647,6 +840,7 @@ export interface SplitItemInput {
 }
 
 export interface SplitApplyInput {
+  snapshotId?: string;
   episodeId: string;
   /** 写到哪一档：只影响这个段长的分镜，其他档不动 */
   durationTarget: number;
@@ -733,6 +927,9 @@ export interface TaskBoard {
 }
 
 export interface StartSplitJobInput {
+  inheritPrevious?: boolean;
+  snapshotId?: string;
+  facts?: SplitFactPlan;
   episodeId: string;
   durationTarget: number;
   count: number | null;
@@ -744,6 +941,8 @@ export interface StartSplitJobInput {
 
 /** 后台拆镜的完整结果：断点重试要原文，写入要段落与段长 */
 export interface SplitJobDetail {
+  snapshot: SplitSnapshotView | null;
+  sourceIssue: string | null;
   id: string;
   status: TaskStatus;
   progress: number;
@@ -1154,6 +1353,39 @@ export interface CanvasWorkflowSnapshot {
   setSeq?: number | null;
 }
 
+export interface CanvasReferenceImageView {
+  stale: boolean;
+  staleReason: string | null;
+  id: string;
+  assetVersionId: string;
+  assetName: string;
+  versionLabel: string;
+  role: ShotAssetRole;
+  url: string | null;
+  filePath: string;
+  available: boolean;
+  isPrimary: boolean;
+  createdAt: number;
+  selected: boolean;
+}
+
+export interface CanvasReferenceGroupView {
+  assetVersionId: string;
+  assetName: string;
+  versionLabel: string;
+  role: ShotAssetRole;
+  firstShot: number;
+  selectedImageId: string | null;
+  images: CanvasReferenceImageView[];
+}
+
+export interface CanvasReferencePreview {
+  segmentId: string;
+  groups: CanvasReferenceGroupView[];
+  defaultImageIds: string[];
+  selectedImageIds: string[];
+}
+
 export interface CanvasSegmentView {
   id: string;
   seq: number;
@@ -1224,6 +1456,10 @@ export interface StarmixApi {
   applyImport(input: { projectId: string; token: string; mode: ImportMode; perEpisode: number }): Promise<ImportResult>;
   getEpisodeDetail(episodeId: string): Promise<EpisodeDetail | null>;
   saveEpisodeScript(episodeId: string, text: string): Promise<SaveScriptResult>;
+  getProjectAssetStyle(projectId: string): Promise<ProjectAssetStyle>;
+  updateProjectAssetStyle(projectId: string, profile: AssetStyleProfile, expectedHash: string): Promise<ProjectAssetStyle>;
+  confirmAssetImageStyle(imageId: string, expectedHash: string): Promise<void>;
+  previewAssetImage(versionId: string, mode: 'sheet' | 'portrait'): Promise<AssetImagePreview>;
   listAssets(projectId: string): Promise<AssetListItem[]>;
   getAssetDetail(assetId: string): Promise<AssetDetail | null>;
   createAsset(input: {
@@ -1238,18 +1474,19 @@ export interface StarmixApi {
   createAssetVersion(assetId: string, label: string): Promise<string>;
   updateAssetVersion(
     versionId: string,
-    input: { label?: string; description?: string; genPrompt?: string | null; isLocked?: boolean },
+    input: { label?: string; description?: string; genPrompt?: string | null; isLocked?: boolean; promptSourceFingerprint?: string },
   ): Promise<void>;
   deleteAssetVersion(versionId: string): Promise<void>;
   setActiveAssetVersion(assetId: string, versionId: string): Promise<void>;
   addAssetImage(versionId: string): Promise<number>;
   /** 用图像服务给这个造型生成一张定妆图，完成后返回最新资产详情 */
-  generateAssetImage(versionId: string, mode?: 'sheet' | 'portrait'): Promise<AssetDetail>;
+  generateAssetImage(versionId: string, mode: 'sheet' | 'portrait', previewFingerprint: string): Promise<AssetDetail>;
   /**
    * 让模型按这个造型的描述重写一版生图提示词。
    * 只返回文本，不落库、不出图——填进输入框由人过目，改完再保存。
    */
   regenerateAssetPrompt(versionId: string): Promise<string>;
+  prepareAssetPromptDraft(versionId: string, allowDesignDetails: boolean): Promise<AssetPromptDraft>;
   removeAssetImage(imageId: string): Promise<void>;
   setPrimaryAssetImage(imageId: string): Promise<void>;
   extractAssets(episodeId: string): Promise<ExtractionResult>;
@@ -1270,6 +1507,13 @@ export interface StarmixApi {
     durationTarget: number,
     segmentCount: number | null,
   ): Promise<SplitPlan>;
+  prepareSplitSnapshot(input: StartSplitJobInput & { requestId: string }): Promise<SplitSnapshotView>;
+  cancelSplitSnapshot(requestId: string): Promise<void>;
+  retrySplitJob(jobId: string, seq: number): Promise<SplitJobDetail>;
+  retrySplitReview(jobId: string, seq: number): Promise<SplitJobDetail>;
+  acceptSplitReview(jobId: string, seq: number, reviewId: string, note: string): Promise<SplitJobDetail>;
+  reviewSegment(segmentId: string): Promise<SegmentDetail>;
+  acceptSegmentReview(segmentId: string, reviewId: string, note: string): Promise<SegmentDetail>;
   splitSegment(input: SplitSegmentInput): Promise<SplitSegmentDraft>;
   applySplit(input: SplitApplyInput): Promise<SplitApplyResult>;
   /** 把这一套设为这一档默认打开的 */
@@ -1296,9 +1540,11 @@ export interface StarmixApi {
     setId?: string | null,
   ): Promise<CanvasBoard>;
   /** 这一段会发给模型的提示词（只读，不调模型） */
-  previewSegmentPrompt(segmentId: string): Promise<string>;
+  previewSegmentPrompt(segmentId: string, selectedImageIds?: string[]): Promise<string>;
+  /** 预览这一段将带入的全部资产参考图，生成前可编辑选择 */
+  previewSegmentReferences(segmentId: string): Promise<CanvasReferencePreview>;
   /** 生成一段视频；完成后返回最新看板 */
-  generateSegmentVideo(segmentId: string): Promise<CanvasBoard>;
+  generateSegmentVideo(segmentId: string, selectedImageIds?: string[]): Promise<CanvasBoard>;
   /** 中断正在跑的生成；已经下载的文件不会入账 */
   cancelSegmentVideo(segmentId: string): Promise<void>;
   selectCanvasOutput(outputId: string): Promise<CanvasBoard>;
@@ -1311,7 +1557,7 @@ export interface StarmixApi {
   updateCheck(): Promise<UpdateState>;
   updateDownload(): Promise<UpdateState>;
   /** 退出并安装：未保存的编辑会丢，按钮上要写清楚 */
-  updateInstall(): void;
+  updateInstall(): Promise<void>;
   updateSaveSettings(input: UpdateSettingsInput): Promise<UpdateState>;
   /** 选发布目录（服务器角色用），取消返回 null */
   updatePickDir(): Promise<string | null>;

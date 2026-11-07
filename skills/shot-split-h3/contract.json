@@ -1,27 +1,117 @@
 {
   "type": "object",
-  "required": ["title", "shots", "soundscape", "music"],
+  "required": [
+    "title",
+    "shots",
+    "soundscape",
+    "music"
+  ],
   "properties": {
-    "title": { "type": "string", "minLength": 1, "maxLength": 40 },
-    "carryIn": { "type": ["string", "null"] },
-    "carryOut": { "type": ["string", "null"] },
-    "missing": { "type": "array", "items": { "type": "string" } },
-    "soundscape": { "type": "string", "maxLength": 1200 },
-    "music": { "type": "string", "maxLength": 800 },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "carryIn": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "carryOut": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "missing": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "soundscape": {
+      "type": "string",
+      "maxLength": 1200
+    },
+    "music": {
+      "type": "string",
+      "maxLength": 800
+    },
     "shots": {
       "type": "array",
       "minItems": 1,
       "items": {
         "type": "object",
-        "required": ["durationMs", "shotSize", "camera", "action"],
+        "required": [
+          "durationMs",
+          "shotSize",
+          "camera",
+          "action",
+          "sceneId",
+          "entityIds",
+          "sourceSpanIds"
+        ],
         "properties": {
-          "durationMs": { "type": "number", "minimum": 1000 },
-          "shotSize": { "type": "string" },
-          "camera": { "type": "string", "maxLength": 160 },
-          "action": { "type": "string", "maxLength": 600 },
-          "dialogue": { "type": ["string", "null"] },
-          "sfx": { "type": ["string", "null"] },
-          "cast": { "type": "array", "items": { "type": "string" } }
+          "durationMs": {
+            "type": "number",
+            "minimum": 1000
+          },
+          "shotSize": {
+            "type": "string"
+          },
+          "camera": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "action": {
+            "type": "string",
+            "maxLength": 600
+          },
+          "dialogue": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sfx": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cast": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sceneId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "entityIds": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string"
+            }
+          },
+          "sourceSpanIds": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string"
+            }
+          },
+          "beatIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "提供事件规划时必须引用本段完整事件ID；历史无事件规划时可省略"
+          }
         }
       }
     }

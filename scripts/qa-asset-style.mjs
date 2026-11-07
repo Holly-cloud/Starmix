@@ -1,0 +1,165 @@
+// 实际 AssetsView 的 Electron 界面检查；使用内存 API，不加载真实数据库或调用模型。
+import { build } from 'vite';
+import react from '@vitejs/plugin-react';
+import electron from 'electron';
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import path from 'node:path';
+const root = process.cwd();
+const tmpRoot = path.join(root, '.tmp'); mkdirSync(tmpRoot, { recursive: true });
+const scratch = mkdtempSync(path.join(tmpRoot, 'asset-style-ui-'));
+const file = name => path.join(scratch, name);
+const src = name => path.join(root, name).replaceAll('\\', '/');
+writeFileSync(file('entry.tsx'), `
+import React from 'react';import{createRoot}from'react-dom/client';
+import{AssetsView}from${JSON.stringify(src('src/renderer/src/views/AssetsView.tsx'))};
+import{normalizeAssetStyle,composeAssetStyle,isAssetStyleConfigured,assetPromptContent}from${JSON.stringify(src('src/shared/asset-style.mjs'))};
+import{buildAssetImagePrompt}from${JSON.stringify(src('src/shared/asset-image.mjs'))};
+import${JSON.stringify(src('src/renderer/src/styles.css'))};
+let profile=normalizeAssetStyle(),hash='';
+const style=()=>({profile,hash,configured:isAssetStyleConfigured(profile),prompt:composeAssetStyle(profile)});
+const img='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270"><rect width="480" height="270" fill="#e2e5e4"/><circle cx="240" cy="78" r="30" fill="#697d7c"/><path d="M190 118 Q240 100 290 118 L310 250 L170 250 Z" fill="#697d7c"/><text x="20" y="30" fill="#334">模拟参考图</text></svg>');
+const asset={id:'hero',type:'character',name:'陆景行',description:'黑发，青灰色长衫，朴素布带。',versionCount:1,imageCount:1,isLocked:false,stale:false,originEpisodeId:'ep8'};
+const version={id:'v1',label:'书院常服',seq:1,description:asset.description,genPrompt:'black hair, blue gray robe, cinematic portrait',contentHash:'original',isLocked:false,promptVersion:null,imageCount:1,staleImages:0};
+const image={id:'legacy',versionId:'v1',role:'sheet',url:img,filePath:'fixture.svg',isPrimary:true,createdAt:Date.now(),stale:false,styleStatus:'unconfigured'};
+const detail=()=>({...asset,sourceQuote:'陆景行身着青灰长衫，走进书院。',promptVersion:null,activeVersionId:'v1',updatedAt:Date.now(),versions:[version],images:[image]});
+window.__generated=0;window.__previews=0;window.__confirmed=0;window.__expire=false;
+window.starmix={
+ listAssets:async()=>[asset],getAssetDetail:async()=>detail(),getProjectAssetStyle:async()=>style(),
+ updateProjectAssetStyle:async(id,p,expected)=>{if(expected!==hash)throw Error('项目风格已被修改，请重新载入后核对');profile=p;hash='style_'+Date.now();image.styleStatus='unverified';image.stale=true;version.staleImages=1;return style()},
+ updateAssetVersion:async(id,v)=>{if(v.promptSourceFingerprint&&window.__staleDraft)throw Error('资产、原文、同类资产或全局风格已变化，请重新展开提示词后再保存');window.__savedPromptFingerprint=v.promptSourceFingerprint;Object.assign(version,v,{contentHash:'edited'});},
+ previewAssetImage:async(id,mode)=>{window.__previews++;return{filteredStyleHints:assetPromptContent(version.genPrompt).removed,versionId:id,mode,prompt:buildAssetImagePrompt('character',asset.name,version.description,version.genPrompt,mode,profile),aspectRatio:mode==='portrait'?'3:4':'16:9',imageRole:mode==='portrait'?'front':'sheet',style:style(),fingerprint:hash+'_'+mode+'_'+version.contentHash}},
+ generateAssetImage:async(id,mode,fp)=>{if(window.__expire)throw Error('资产或全局风格已变化，请重新预览后生成');if(fp!==hash+'_'+mode+'_'+version.contentHash)throw Error('预览无效');window.__generated++;window.__submission={id,mode,fp};return detail()},
+ confirmAssetImageStyle:async()=>{window.__confirmed++;image.styleStatus='current';image.stale=false;version.staleImages=0},
+ prepareAssetPromptDraft:async(id,allow)=>{window.__allowDesign=allow;const draft={versionId:id,assetName:asset.name,assetType:'character',sourceFingerprint:'source_fingerprint',promptVersion:'asset-prompt@test',episodeTitle:'第8集 · 书院',
+ evidence:[{id:'description',kind:'description',label:'当前描述',text:version.description},{id:'source_1',kind:'excerpt',label:'原文片段',text:'陆景行身着青灰长衫，走进书院。'}],
+ peers:[{id:'peer_1',name:'张铁柱',label:'书院常服',description:'肩背宽厚，脸部轮廓短而宽，头发束得紧实。',genPrompt:null}],
+ details:[{id:'detail_1',dimension:'identity',label:'身份与整体轮廓',description:'保留青灰长衫和朴素布带形成的整体轮廓，衣袖的已有磨损仅表现于资料明确的位置。',evidenceIds:['description']},{id:'detail_2',dimension:'hair',label:'发型与外被',description:'黑发的前侧轮廓与背面发量保持一致，不移用同类角色的发式。',evidenceIds:['description']}],
+ designs:allow?[{id:'design_1',dimension:'head',label:'面部与识别结构',description:'较长的脸部轮廓，平缓的眉峰与收窄的下颌形成克制的识别组合。',reason:'原文未锁定面部形态，可与张铁柱较短较宽的轮廓区别；不改变身份或服装。'},{id:'design_2',dimension:'material',label:'材质与配色',description:'现有青灰衣料使用低光泽、细密织纹，配色保持不变。',reason:'只细化已有衣料表面，不增添挂饰和纹章。'}]:[],
+ unresolved:['年龄与具体面部结构缺少明确原文依据，不能冒充剧情事实。'],warnings:[],prompt:'基于资料展开的视觉细节'};
+ if(window.__deferPrompt)return await new Promise(resolve=>{window.__finishPrompt=()=>resolve(draft)});return draft;},renameAsset:async()=>{},extractAssets:async()=>({created:0,skipped:[]}),
+};
+createRoot(document.getElementById('root')!).render(<main style={{padding:24,height:'100vh',boxSizing:'border-box'}}><AssetsView projectId="project" episodeId="ep8" onOpenSettings={()=>{}}/></main>);
+`);
+async function runQa(options) {
+  const { app, BrowserWindow } = require('electron');
+  const assert = require('node:assert/strict');
+  const fs = require('node:fs');
+  app.setPath('userData', options.profile);
+  await app.whenReady();
+  const win = new BrowserWindow({ width: 1440, height: 1100, show: false, webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false } });
+  const js = async code => { try { return await win.webContents.executeJavaScript(code, true); } catch (error) { throw Error(code + ': ' + error.message); } };
+  win.webContents.on('console-message', event => { if (event.level === 'error') console.error(event.message); });
+  const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const until = async expression => { for (let i = 0; i < 100; i++) { if (await js(expression)) return; await delay(35); } throw Error('等待界面超时：' + expression); };
+  const click = async label => { await js(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)});if(!b||b.disabled)throw Error('按钮不可用:'+${JSON.stringify(label)});b.click()})()`); await delay(60); };
+  const edit = (label, value) => js(`(()=>{const e=document.querySelector('[aria-label="${label}"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+  try {
+    await win.loadFile(options.html);
+    await until('Boolean(document.querySelector(".thumb--gen"))');
+    assert.equal(await js('document.querySelector(".thumb--gen").disabled'), true);
+    assert.equal(await js('window.__generated'), 0);
+    await js('(()=>{const e=document.querySelector("select[aria-label=统一画风]");e.value="anime";e.dispatchEvent(new Event("change",{bubbles:true}))})()');
+    await edit('剧情时代与世界观', '架空古代书院，木构院落');
+    await edit('统一美术细节', '二维赛璐璐，青灰与赭石，统一线条与柔和阴影');
+    await edit('禁用元素', '霓虹灯、现代玻璃幕墙、塑料质感');
+    await until('document.body.innerText.includes("有未保存修改")');
+    assert.equal(await js('document.querySelector(".thumb--gen").disabled'), true);
+    await click('保存全局风格');
+    await until('document.body.innerText.includes("风格待核对")');
+    fs.writeFileSync(options.styleShot, (await win.webContents.capturePage()).toPNG());
+    console.log('  ok   未确定风格时禁止出图；全局方向可编辑保存，旧图提示核对');
+    await js('document.querySelector(".assetstyle__toggle").click()');
+    await click('✦ 预览设定板');
+    await until('Boolean(document.querySelector(".dialog--asset-preview"))');
+    assert.equal(await js('window.__generated'), 0);
+    assert.equal(await js('document.querySelector(".dialog--asset-preview textarea").value.includes("cinematic portrait")'), false);
+    assert.equal(await js('document.querySelector(".dialog--asset-preview").innerText.includes("已忽略旧提示词")'), true);
+    for (const phrase of ['架空古代书院', '青灰与赭石', '霓虹灯', '青灰色长衫', '同一套服装']) {
+      assert.equal(await js(`document.querySelector('[aria-label="实际提交提示词"]').value.includes(${JSON.stringify(phrase)})`), true);
+    }
+    fs.writeFileSync(options.previewShot, (await win.webContents.capturePage()).toPNG());
+    await click('返回编辑');
+    await edit('资产描述', '黑发，青灰色长衫，朴素布带，衣袖有磨损。');
+    await until('document.body.innerText.includes("有未保存的改动")');
+    assert.equal(await js('document.querySelector(".thumb--gen").disabled'), true);
+    await click('保存');
+    await until('!document.querySelector(".thumb--gen").disabled');
+    await click('✦ 预览设定板');
+    assert.equal(await js('document.querySelector(".dialog--asset-preview textarea").value.includes("衣袖有磨损")'), true);
+    await click('确认生成');
+    await until('window.__generated===1 && !document.querySelector(".dialog--asset-preview")');
+    assert.equal(await js('window.__submission.mode'), 'sheet');
+    console.log('  ok   查看实际提示后仍可返回编辑，保存后重新预览，确认才提交');
+    await js('[...document.querySelectorAll(".assetimage__mode button")][1].click()');
+    await click('✦ 预览单人像');
+    assert.equal(await js('document.querySelector(".dialog__note").textContent.includes("3:4")'), true);
+    await js('window.__expire=true');
+    await click('确认生成');
+    await until('document.body.innerText.includes("请重新预览后生成")');
+    assert.equal(await js('window.__generated'), 1);
+    assert.equal(await js('Boolean(document.querySelector(".dialog--asset-preview"))'), false);
+    await click('确认风格');
+    await until('window.__confirmed===1');
+    assert.equal(await js('Boolean(document.querySelector(".thumb__style"))'), false);
+    console.log('  ok   模式切换更新预览；过期请求报错；人工风格核对可记录');
+    const previousPrompt = await js('document.querySelector("[aria-label=生图提示词]").value');
+    await js('document.querySelector("[aria-label=允许提出美术补全建议]").click()');
+    await click('✦ 展开视觉细节');
+    await until('Boolean(document.querySelector(".dialog--asset-prompt"))');
+    assert.equal(await js('window.__allowDesign'), true);
+    assert.equal(await js('document.querySelector("[aria-label=生图提示词]").value'), previousPrompt);
+    assert.equal(await js('document.querySelector("[aria-label=待应用资产提示词]").value.includes("较长的脸部轮廓")'), false);
+    await js('document.querySelector("[aria-label=采用美术建议-design_1]").click()');
+    await edit('美术建议-head', '较长的脸部轮廓，平缓眉峰与偏窄下颌形成稳定辨识点。');
+    await until('document.querySelector("[aria-label=待应用资产提示词]").value.includes("稳定辨识点")');
+    assert.equal(await js('document.querySelector("[aria-label=待应用资产提示词]").value.includes("细密织纹")'), false);
+    assert.equal(await js('document.querySelector("[aria-label=待应用资产提示词]").value.includes("非原文事实")'), true);
+    await js('document.querySelector(".assetprompt__sources").open=true');
+    await js('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+    await delay(150);
+    fs.writeFileSync(options.richShot, (await win.webContents.capturePage()).toPNG());
+    await click('应用到编辑框');
+    assert.equal(await js('document.querySelector(".thumb--gen").disabled'), true);
+    assert.equal(await js('window.__generated'), 1);
+    await click('保存');
+    await until('!document.querySelector(".thumb--gen").disabled');
+    assert.equal(await js('window.__savedPromptFingerprint'), 'source_fingerprint');
+    assert.equal(await js('document.querySelector("[aria-label=生图提示词]").value.includes("稳定辨识点")'), true);
+    console.log('  ok   原文与同类对照可查看；美术建议默认不采用、可编辑且逐项选择；保存前不出图');
+    await js('document.querySelector("[aria-label=允许提出美术补全建议]").click()');
+    await click('✦ 展开视觉细节');
+    await until('Boolean(document.querySelector(".dialog--asset-prompt"))');
+    assert.equal(await js('window.__allowDesign'), false);
+    assert.equal(await js('Boolean(document.querySelector(".assetprompt__designs"))'), false);
+    await click('应用到编辑框');
+    await js('window.__staleDraft=true');
+    await click('保存');
+    await until('document.body.innerText.includes("请重新展开提示词后再保存")');
+    await js('window.__staleDraft=false');
+    await click('撤销提示词修改');
+    await js('window.__deferPrompt=true');
+    await click('✦ 展开视觉细节');
+    await until('typeof window.__finishPrompt==="function"');
+    await edit('资产描述', '等待生成时修改的描述，应保留这段本地编辑。');
+    await js('window.__finishPrompt()');
+    await until('document.body.innerText.includes("已保留当前编辑")');
+    assert.equal(await js('Boolean(document.querySelector(".dialog--asset-prompt"))'), false);
+    assert.equal(await js('document.querySelector("[aria-label=资产描述]").value.includes("应保留")'), true);
+    console.log('  ok   保守模式不补设计；过期保存报错可撤销；迟到结果不覆盖本地编辑');
+    win.destroy(); app.exit(0);
+  } catch (error) { console.error(error); win.destroy(); app.exit(1); }
+}
+try {
+  const out = file('ui');
+  await build({ configFile: false, define: { 'process.env.NODE_ENV': '"production"' }, plugins: [react()], logLevel: 'warn', build: { outDir: out, emptyOutDir: false, lib: { entry: file('entry.tsx'), name: 'AssetStyleQa', formats: ['iife'], fileName: () => 'qa.js', cssFileName: 'qa' } } });
+  writeFileSync(path.join(out, 'index.html'), `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self';script-src 'self';style-src 'self' 'unsafe-inline';img-src 'self' data:;connect-src 'none'"><link rel="stylesheet" href="qa.css"><div id="root"></div><script src="qa.js"></script>`);
+  writeFileSync(file('main.cjs'), '(' + runQa.toString() + ')(' + JSON.stringify({ profile: file('profile'), html: path.join(out, 'index.html'), styleShot: path.join(tmpRoot, 'qa-asset-global-style.png'), previewShot: path.join(tmpRoot, 'qa-asset-style-preview.png'), richShot: path.join(tmpRoot, 'qa-asset-rich-prompt.png') }) + ');');
+  const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
+  const child = spawn(electron, [file('main.cjs')], { env, stdio: 'inherit', windowsHide: true });
+  const timer = setTimeout(() => child.kill(), 45000);
+  const code = await new Promise((resolve, reject) => { child.on('error', reject); child.on('exit', resolve); }); clearTimeout(timer);
+  if (code !== 0) throw Error('资产风格界面验证失败：' + code);
+} finally {
+  if (path.dirname(scratch) === tmpRoot && path.basename(scratch).startsWith('asset-style-ui-')) rmSync(scratch, { recursive: true, force: true });
+}

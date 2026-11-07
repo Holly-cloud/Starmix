@@ -18,6 +18,8 @@ import {
   MAX_MISSING_PER_SEGMENT,
 } from '../src/shared/split.mjs';
 
+import { selectSplitAssets, splitStoryContext, unsupportedSplitAssets } from '../src/shared/split-grounding.mjs';
+
 let pass = 0;
 const failures = [];
 const check = (name, fn) => {
@@ -320,8 +322,68 @@ check('缺失名单忽略非字符串与空白', () => {
   eq(missing.join(','), '老周', '只留干净的名字');
 });
 
-console.log(`\n${pass} 项通过，${failures.length} 项失败`);
+console.log('\n[10] 拆镜剧情依据与资产串场');
+
+const CLASSROOM_SOURCE = '第8章 引气修炼\n隔天，陆景行怀着激动的心情到教室门口。\n一脚踏进教室，他愣住了。\n里面已经坐了三个人。\n李俞文端坐在靠窗的位置闭目养神，张铁柱趴在桌上，林木坐在角落里翻书。';
+const PROJECT_ASSETS = ['上塘村', '山间小湖', '旧仓库', '云海高空', '陆景行'].map((name) => ({ name }));
+
+check('本集没有教室资产时，不以早期场景替代', () => {
+  eq(selectSplitAssets(PROJECT_ASSETS, CLASSROOM_SOURCE).map((row) => row.name).join(','), '陆景行', '只保留原文匹配的资产');
+});
+
+check('资产先匹配本集再限数，早期资产不会挤掉本集角色', () => {
+  const rows = [...Array.from({ length: 45 }, (_, i) => ({ name: '旧角色' + i })), { name: '陆景行' }];
+  eq(selectSplitAssets(rows, CLASSROOM_SOURCE, 40)[0]?.name, '陆景行', '末尾的本集角色仍能选到');
+});
+
+check('本集完全没有匹配资产时返回空候选', () => {
+  eq(selectSplitAssets(PROJECT_ASSETS, '另一人在传授堂上课。').length, 0, '不能退回整个项目资产库');
+});
+
+check('第一块也能通过原文上下文辨认教室里的三个人', () => {
+  const context = splitStoryContext(CLASSROOM_SOURCE, '隔天，陆景行怀着激动的心情到教室门口。');
+  assert(context.includes('教室') && context.includes('李俞文') && context.includes('林木'), '上下文须来自当前集原文');
+});
+
+check('长篇提供当前位置附近上下文，不拿开篇作当前地点', () => {
+  const source = '上塘村的土路。' + '很早以前的经历。'.repeat(900) + '现在来到宗门教室。\n陆景行抬头看向讲台。' + '老师继续授课。'.repeat(600);
+  const context = splitStoryContext(source, '陆景行抬头看向讲台。');
+  assert(context.includes('现在来到宗门教室。'), '保留附近地点依据');
+  assert(!context.includes('上塘村'), '不把开篇拼为当前地点');
+  assert(context.length < 4600, '上下文限制长度');
+});
+
+check('长篇按句切块增加换行后，仍能定位原文附近场景', () => {
+  const source = '旧事。'.repeat(2200) + '教室里，老师开始讲课。陆景行抬头。林木翻书。' + '后文。'.repeat(1000);
+  const context = splitStoryContext(source, '陆景行抬头。\n林木翻书。');
+  assert(context.includes('教室里，老师开始讲课。'), '空白变化不能丢失上下文');
+});
+
+check('长篇重复句无法确定位置时，不冒用另一处场景', () => {
+  const source = '旧事。'.repeat(2100) + '教室里。陆景行点头。' + '后来回到村里。陆景行点头。';
+  eq(splitStoryContext(source, '陆景行点头。'), '陆景行点头。', '重复位置保守回退');
+});
+
+check('长篇定位不到手改段落时，不以开篇冒充当前场景', () => {
+  eq(splitStoryContext('上塘村的土路。'.repeat(1000), '教室里，老师开始讲课。'), '教室里，老师开始讲课。', '仅使用可确认的本段');
+});
+
+check('承上、衔接、镜头、绑定与音景的串场均会被查出', () => {
+  const payload = { carryIn: '上塘村的土路上', carryOut: '走进旧仓库', shots: [{ action: '躲在山间小湖旁', cast: ['云海高空'] }], soundscape: '二虎在一旁喊叫' };
+  eq(unsupportedSplitAssets(payload, ['上塘村', '旧仓库', '山间小湖', '云海高空', '二虎']).length, 5, '覆盖实际画面与声音');
+});
+
+check('missing 中未采用的资产不算串场，正常教室画面通过', () => {
+  eq(unsupportedSplitAssets({ carryIn: '教室门口', missing: ['上塘村'], shots: [{ action: '陆景行走进教室' }] }, ['上塘村']).length, 0, '不扫描缺失说明');
+});
+
+check('格式异常时剧情检查不会抢走原有字段错误', () => {
+  eq(unsupportedSplitAssets(null, ['上塘村']).length, 0, 'null 安全');
+  eq(unsupportedSplitAssets({ shots: [null, 7, {}, { cast: 42 }] }, ['上塘村']).length, 0, '异常镜头安全');
+});
+
+console.log('\n' + pass + ' 项通过，' + failures.length + ' 项失败');
 if (failures.length) {
-  console.log(`失败：${failures.join('、')}`);
+  console.log('失败：' + failures.join('、'));
   process.exit(1);
 }

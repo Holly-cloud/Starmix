@@ -1,8 +1,9 @@
+import { selectedPriorContext } from '../shared/split-context.mjs';
 // 「镜」的自动拆分：切块 → 逐块调模型 → 归一化。
 //
 // 三处刻意的取舍：
 // 1. 切块在本地做，不花 token。切完的边界先给人看，再决定要不要生成。
-// 2. 一次只拆一段。段与段靠 carryOut 串起来，某一段失败不影响其他段，
+// 2. 一次只拆一段。段与段使用已确认规划中的起止状态，某一段失败不影响其他段，
 //    重试也只重花那一段的钱。
 // 3. 模型给的镜长一律过一遍 fitDurations。它能修就静默修，修不了就把这段标成
 //    「问题段」——不猜、不凑数，让重试或手改来兜底。
@@ -23,22 +24,23 @@ import {
   TARGETS,
   toMillis,
 } from '../shared/split.mjs';
-import { hashText } from '../../db/lib/hash.mjs';
+import { SPLIT_GROUNDING_RULES } from '../shared/split-grounding.mjs';
+import { validatePlannedDraft } from '../shared/split-provenance.mjs';
+import { assertSnapshotCurrent, loadSplitSnapshot } from './split-snapshots';
 import { runChecks } from '../shared/checks.mjs';
 import type { CheckRule } from '../shared/checks.mjs';
 import { getDatabase } from './db';
+import { reviewSplitCandidate } from './split-review';
 import { chatJson } from './llm';
 import { pickSet, segmentSetsOf } from './shots';
-import { renderPrompt, skillForTask } from './skills';
+import { renderPrompt } from './skills';
 
 const TYPE_LABEL: Record<string, string> = { character: '角色', prop: '道具', scene: '场景' };
 
 /** 景别白名单：模型偶尔会写「超远视角」这类镜头语言，不算错，但不该当景别用 */
 const SHOT_SIZES = ['远景', '全景', '中景', '近景', '特写', '大特写', '超远景'];
-const MAX_ASSETS = 40;
 const MAX_SCRIPT_CHARS = 4000;
 /** 准备页那栏手写提示词的硬上限：再长会把分镜规则挤出模型的注意力 */
-const MAX_EXTRA_PROMPT = 2000;
 const SEGMENT_TIMEOUT = 120_000;
 
 function clip(value: unknown, max: number): string | null {
@@ -151,34 +153,6 @@ export function prepareSplit(
     existingSets: counts.sets,
     activeSetId: activeSet?.id ?? null,
     activeSetLabel: activeSet?.label ?? null,
-  };
-}
-
-/**
- * 资产清单有两份用途：拼进提示词给人看，以及当作 cast 的白名单。
- * 白名单必须是**真实存在的名字**，所以两份都从同一次查询来，不会出现
- * 「提示词里写了、白名单里没有」的错位。
- */
-function describeAssets(projectId: string): { text: string; names: string[] } {
-  const rows = getDatabase()
-    .prepare(
-      `SELECT a.name, a.asset_type, COALESCE(v.description, a.description) AS description
-         FROM assets a
-         LEFT JOIN asset_versions v ON v.id = a.active_version_id
-        WHERE a.project_id = ?
-        ORDER BY CASE a.asset_type WHEN 'character' THEN 0 WHEN 'scene' THEN 1 ELSE 2 END, a.name
-        LIMIT ${MAX_ASSETS}`,
-    )
-    .all(projectId) as Array<{ name: string; asset_type: string; description: string }>;
-
-  if (rows.length === 0) {
-    return { text: '（项目里还没有资产，按剧本里的人名与地点写即可）', names: [] };
-  }
-  return {
-    text: rows
-      .map((row) => `- ${row.name}（${TYPE_LABEL[row.asset_type] ?? '资产'}）：${clip(row.description, 70) ?? ''}`)
-      .join('\n'),
-    names: rows.map((row) => row.name),
   };
 }
 
@@ -309,6 +283,10 @@ function normalizeSegment(
     const picked = normalizeCast(item.cast ?? item.assets, ctx.assetNames);
     unknown.push(...picked.unknown);
     return {
+      sceneId: typeof item.sceneId === 'string' ? item.sceneId : undefined,
+      ...(item.beatIds === undefined ? {} : { beatIds: Array.isArray(item.beatIds) ? item.beatIds.filter((id): id is string => typeof id === 'string') : [] }),
+      entityIds: Array.isArray(item.entityIds) ? item.entityIds.filter((id): id is string => typeof id === 'string') : [],
+      sourceSpanIds: Array.isArray(item.sourceSpanIds) ? item.sourceSpanIds.filter((id): id is string => typeof id === 'string') : [],
       durationMs: ms ?? 3000,
       shotSize: clip(item.shotSize ?? item.size ?? item.shot_size, 30),
       camera: clip(item.camera ?? item.cameraMove, CAMERA_MAX),
@@ -372,84 +350,69 @@ export async function splitSegment(
   input: SplitSegmentInput,
   options: { signal?: AbortSignal } = {},
 ): Promise<SplitSegmentDraft> {
+  if (!input.snapshotId) throw new Error('这份旧任务没有固定的剧情依据，请先重新分析剧情');
+  const snapshot = loadSplitSnapshot(input.snapshotId, true);
+  if (snapshot.episodeId !== input.episodeId) throw new Error('剧情规划不属于这一集');
+  assertSnapshotCurrent(snapshot);
   const seq = Number(input.seq);
-  const target = Number(input.durationTarget);
-  const text = String(input.text ?? '').trim();
-  const performanceMode = input.performanceMode ?? 'normal';
-  const dialogueMode = input.dialogueMode ?? 'locked';
-  const combat = Boolean(input.combat);
-  const extraPrompt = String(input.extraPrompt ?? '').trim();
-
-  if (!TARGETS.includes(target)) throw new Error('段长只能是 15 / 20 / 30 秒');
-  if (!Number.isInteger(seq) || seq < 1) throw new Error('段号不合法');
-  if (!text) throw new Error('这一段没有剧本内容');
-  if (Array.from(text).length > MAX_SCRIPT_CHARS) throw new Error('单段剧本太长了，先缩小段长再试');
-  if (!isPerformanceMode(performanceMode)) throw new Error('表演模式不合法');
-  if (!isDialogueMode(dialogueMode)) throw new Error('台词模式不合法');
-  if (Array.from(extraPrompt).length > MAX_EXTRA_PROMPT) {
-    throw new Error(`系统提示词最多 ${MAX_EXTRA_PROMPT} 字`);
-  }
-
-  const db = getDatabase();
-  const episode = db
-    .prepare('SELECT id, project_id, aspect_ratio FROM episodes WHERE id = ?')
-    .get(input.episodeId) as { id: string; project_id: string; aspect_ratio: string } | undefined;
-  if (!episode) throw new Error('这一集不存在');
-
-  // 技能自带提示词、段落库与系统指令；槽位里装的是哪套，这里拿到的就是哪套
-  const skill = skillForTask('shot-split');
-  const template = { text: skill.prompt };
-  const modeTemplate = { text: skill.sections ?? '' };
+  const block = snapshot.blocks.find((item) => item.index === seq);
+  const facts = snapshot.facts.blocks.find((item) => item.index === seq);
+  if (!block || !facts || !block.sourceSpanIds) throw new Error('这一段不在已确认的剧情规划中');
+  const { durationTarget: target, performanceMode, dialogueMode, combat, extraPrompt, skill } = snapshot;
+  const text = block.text;
+  if (Array.from(text).length > MAX_SCRIPT_CHARS) throw new Error('单段剧本太长，请调整分段后重新分析');
+  if (!isPerformanceMode(performanceMode) || !isDialogueMode(dialogueMode)) throw new Error('规划中的模式不合法');
   const keys = [`performance-${performanceMode}`, `dialogue-${dialogueMode}`];
   if (combat) keys.push('combat-on');
-
-  let sections: Record<string, string>;
-  try {
-    sections = pickModeSections(modeTemplate.text, keys);
-  } catch (cause) {
-    // 用户改坏了模式文件：说清是哪个文件缺哪一段，不要发出一份没有规则的提示词
-    throw new Error(`技能 ${skill.manifest.id} 的段落库 ${cause instanceof Error ? cause.message : String(cause)}`);
+  const sections = pickModeSections(skill.sections ?? '', keys);
+  const entities = snapshot.facts.entities.filter((entity) => facts.entityIds.includes(entity.id));
+  const assetIds = new Set(entities.map((entity) => entity.assetId).filter(Boolean));
+  const assets = snapshot.assets.filter((asset) => assetIds.has(asset.id));
+  const assetNames = assets.map((asset) => asset.name);
+  const context = {
+    priorContext: selectedPriorContext(snapshot.priorContext, snapshot.facts, facts),
+    scenes: snapshot.facts.scenes.filter((scene) => facts.sceneIds.includes(scene.id)).map((scene) => ({ ...scene, entityId: scene.location ? scene.entityId : undefined })),
+    entities: entities.map((entity) => ({ ...entity, asset: assets.find((asset) => asset.id === entity.assetId) ?? null })),
+    beats: snapshot.facts.beats?.filter(beat => facts.beatIds?.includes(beat.id)),
+    events: facts.events, openingState: facts.openingState, closingState: facts.closingState,
+    source: snapshot.spans.filter((span) => block.sourceSpanIds!.includes(span.id)),
+  };
+  const provenanceRule = [
+    '【已经由用户确认的剧情规划】以下规划的场景与实体身份是本段约束，不能用其他场景或角色替代。',
+    '每镜必须额外输出 sceneId、entityIds、sourceSpanIds。sceneId 取本段 scenes 的 ID；entityIds 只取本段实际出场实体的 ID；sourceSpanIds 必须来自本段 source。每个原文片段、规划场景和出场实体至少有一镜承载；转场按 scenes 及本段 sceneIds 顺序；每镜的 entityIds 包括当前场景的 entityId。',
+    ...(facts.beatIds ? ['每镜额外输出beatIds，仅取本段beats的ID；每个已确认事件至少有一镜承载，事件sceneId须与镜头相同，原文依据须与该事件相交。事件类型为inner/memory/background时不能误作当前现实动作。'] : []),
+    '动作中使用故事实体的原文名字；cast 只写该镜实体已绑定的 asset.name，未绑定时不填。实体缺少资产仍需按原文出场。',
+    '本段地点为 null 时不补具体地名；回忆、比喻、内心活动不得变成新的现实地点或事件。',
+    'openingState 与 closingState 是本段有依据的承接。priorContext只证明已确认继承的地点/时间，不得把前集事件搬入本段，也不能用前文覆盖本集明确事实；不要继承其他生成结果。',
+  ].join('\n');
+  const user = '【已确认的本段事实和原文依据】\n' + JSON.stringify(context) + '\n\n' + renderPrompt(skill.prompt, {
+    target, targetMs: target * 1000, shots: expectedShots(target), seq, aspect: snapshot.aspect,
+    carryIn: facts.openingState ?? '（起始状态以本段原文为准）',
+    assets: assets.length ? assets.map((asset) => `- ${asset.name}（${TYPE_LABEL[asset.type]}）：${asset.description.slice(0, 200)}`).join('\n') : '（本段尚未绑定资产，按原文出场，缺失项写入 missing）',
+    script: text, dialogueRule: sections[`dialogue-${dialogueMode}`], performanceRule: sections[`performance-${performanceMode}`], combatRule: combat ? sections['combat-on'] : '',
+  });
+  const payload = await chatJson({ task: 'shot-split',
+    system: composeSplitSystem([skill.system.trim() || '你是短剧分镜师。只输出 JSON。', SPLIT_GROUNDING_RULES, provenanceRule].join('\n\n'), extraPrompt),
+    user, timeoutMs: SEGMENT_TIMEOUT,
+  }, { signal: options.signal, target: snapshot.llm });
+  assertSnapshotCurrent(snapshot);
+  const draft = normalizeSegment(payload, {
+    seq, text, target, promptVersion: skill.version + '+plan@' + snapshot.planHash?.slice(-8),
+    performanceMode, dialogueMode, combat, assetNames, checks: (skill.checks as CheckRule[] | null) ?? null,
+  });
+  draft.snapshotId = snapshot.id;
+  draft.sourceIndex = seq;
+  draft.carryIn = facts.openingState;
+  draft.carryOut = facts.closingState;
+  draft.missing = mergeMissing(draft.missing, entities.filter((entity) => !entity.assetId).map((entity) => entity.name));
+  const errors = validatePlannedDraft(draft, facts, { ...block, sourceSpanIds: block.sourceSpanIds }, snapshot.facts, snapshot.assets);
+  for (const error of errors) draft.issues.push({ rule: 'story-provenance', level: 'must', message: error, shotSeq: null });
+  if (!draft.problem) draft.problem = draft.issues.find((issue) => issue.level === 'must')?.message ?? null;
+  // 与实际落库的资产绑定保持一致，不能让模型漏填 cast 导致保存后立即失效。
+  for (const shot of draft.shots) {
+    const assetIds = new Set(entities.filter(entity => shot.entityIds?.includes(entity.id)).map(entity => entity.assetId));
+    shot.cast = snapshot.assets.filter(asset => assetIds.has(asset.id) && asset.versionId && asset.versionHash).map(asset => asset.name);
   }
-
-  const assets = describeAssets(episode.project_id);
-  const user = renderPrompt(template.text, {
-    target,
-    targetMs: target * 1000,
-    shots: expectedShots(target),
-    seq,
-    aspect: episode.aspect_ratio,
-    carryIn: clip(input.carryIn, 400) ?? '（这是第 1 段，没有上一段）',
-    assets: assets.text,
-    script: text,
-    dialogueRule: sections[`dialogue-${dialogueMode}`],
-    performanceRule: sections[`performance-${performanceMode}`],
-    combatRule: combat ? sections['combat-on'] : '',
-  });
-
-  const payload = await chatJson(
-    {
-      task: 'shot-split',
-      // 手写提示词在最前面，后面才是身份与输出格式；没有手写时与原样一致
-      system: composeSplitSystem(skill.system.trim() || '你是短剧分镜师。只输出 JSON 对象，不要解释。', extraPrompt),
-      user,
-      timeoutMs: SEGMENT_TIMEOUT,
-    },
-    { signal: options.signal },
-  );
-
-  return normalizeSegment(payload, {
-    seq,
-    text,
-    target,
-    // 技能版本覆盖提示词+段落库+系统指令；手写提示词只记指纹，不存原文
-    promptVersion: extraPrompt
-      ? `${skill.version}+custom@${hashText(extraPrompt).slice(-8)}`
-      : skill.version,
-    performanceMode,
-    dialogueMode,
-    combat,
-    assetNames: assets.names,
-    // 检查器跟着技能走：标准版只查字段，武戏版还会查代词、方位、禁用说法
-    checks: (skill.checks as CheckRule[] | null) ?? null,
-  });
+  if (snapshot.reviewPolicy && !draft.problem) draft.review = await reviewSplitCandidate(snapshot, draft, options.signal);
+  return draft;
 }

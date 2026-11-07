@@ -1,3 +1,4 @@
+import { priorEvidence, selectedPriorContext } from '../shared/split-context.mjs';
 // 「镜」：段落与镜头。
 //
 // 两条底线：
@@ -23,6 +24,7 @@ import type {
   ShotView,
   SplitApplyInput,
   SplitApplyResult,
+  SplitItemInput,
 } from '../shared/contract';
 import { getDatabase } from './db';
 import { mediaRoot } from './assets';
@@ -30,6 +32,11 @@ import { effectiveScriptHash } from './screenplay';
 import { isDefaultModes, isDialogueMode, isPerformanceMode, modeSummary } from '../shared/modes.mjs';
 import { CAMERA_MAX, MAX_CAST_PER_SHOT, MAX_MISSING_PER_SEGMENT } from '../shared/split.mjs';
 import { hashFields, segmentHash } from '../../db/lib/hash.mjs';
+import { assertSnapshotCurrent, loadSplitSnapshot, segmentReviewHash, snapshotIssue, splitSourceStaleness } from './split-snapshots';
+import { assertCandidateReviewed, segmentSemanticReview } from './split-review';
+import { validatePlannedDraft, validateSplitCoverage } from '../shared/split-provenance.mjs';
+import { runChecks } from '../shared/checks.mjs';
+import type { CheckRule } from '../shared/checks.mjs';
 
 const TARGETS = [15, 20, 30];
 const ROLES: ShotAssetRole[] = ['subject', 'prop', 'scene'];
@@ -48,7 +55,7 @@ function toSummary(row: Record<string, unknown>): SegmentSummary {
     totalMs: Number(row['total_ms']),
     isValid: Number(row['is_valid']) === 1,
     violation: (row['violation'] as SegmentSummary['violation']) ?? null,
-    stale: Number(row['stale']) === 1,
+    stale: Number(row['stale']) === 1 || Boolean(row['sourceIssue']),
     assetCount: Number(row['asset_count'] ?? 0),
     missingAssets: parseMissing(row['missing_assets']),
   };
@@ -348,6 +355,7 @@ export function getShotsBoard(
     )
     .all(set.id) as Array<Record<string, unknown>>;
 
+  const sourceStale = splitSourceStaleness(episodeId).segmentIds;
   return {
     episodeId: episode.id,
     episodeSeq: episode.seq,
@@ -357,7 +365,7 @@ export function getShotsBoard(
     segmentSets,
     activeSetId: set.id,
     defaultDuration: episode.duration_target,
-    segments: rows.map(toSummary),
+    segments: rows.map(row => toSummary({ ...row, stale: sourceStale.has(String(row.id)) ? 1 : row.stale })),
   };
 }
 
@@ -457,8 +465,24 @@ export function getSegmentDetail(segmentId: string): SegmentDetail | null {
     stale: Number(shot['stale']) === 1,
   }));
 
+  let provenance: SegmentDetail['provenance'] = null;
+  if (row['split_snapshot_id']) {
+    const snapshot = loadSplitSnapshot(String(row['split_snapshot_id']), true);
+    const index = Number(row['source_index']);
+    const block = snapshot.blocks.find((item) => item.index === index);
+    const facts = snapshot.facts.blocks.find((item) => item.index === index);
+    const semantic = segmentSemanticReview(segmentId);
+    const priorContext = selectedPriorContext(snapshot.priorContext, snapshot.facts, snapshot.facts.blocks.find(item => item.index === index));
+    provenance = { priorContext, reviewSources: [...snapshot.spans, ...priorEvidence(priorContext)].filter(span => block?.sourceSpanIds?.includes(span.id) || semantic.review?.findings.some(finding => finding.sourceSpanIds.includes(span.id))), reviewRequired: semantic.required, review: semantic.review, reviewStale: semantic.stale, snapshotId: snapshot.id, sourceIndex: index,
+      sourceText: snapshot.spans.filter((span) => block?.sourceSpanIds?.includes(span.id)).map((span) => span.text.trim()).join('\n'),
+      locations: snapshot.facts.scenes.filter((scene) => facts?.sceneIds.includes(scene.id)).map((scene) => scene.location ?? '地点待确定'),
+      entities: snapshot.facts.entities.filter((entity) => facts?.entityIds.includes(entity.id)).map((entity) => entity.name),
+      sourceIssue: snapshotIssue(snapshot), modified: row['review_hash'] !== segmentReviewHash(segmentId),
+    };
+  }
   return {
-    ...toSummary(row),
+    ...toSummary({ ...row, sourceIssue: provenance?.sourceIssue }),
+    provenance,
     episodeId: String(row['episode_id']),
     carryIn: (row['carry_in'] as string | null) ?? null,
     carryOut: (row['carry_out'] as string | null) ?? null,
@@ -551,73 +575,6 @@ function normalizeShots(list: unknown): NormalizedShot[] {
       cast: asNameList(shot.cast, MAX_CAST_PER_SHOT),
     };
   });
-}
-
-interface ActiveVersion {
-  versionId: string;
-  hash: string;
-  role: ShotAssetRole;
-}
-
-/**
- * 这一集所属项目里，每个资产**当前生效**的造型。
- * cast 绑定只认 active_version_id：资产换了新造型，旧绑定靠 asset_version_hash
- * 不一致被标黄，这一点与手动绑定走同一条规则。
- */
-function loadActiveVersions(episodeId: string): Map<string, ActiveVersion> {
-  const rows = getDatabase()
-    .prepare(
-      `SELECT a.name, a.asset_type, av.id AS version_id, av.content_hash
-         FROM assets a
-         JOIN asset_versions av ON av.id = a.active_version_id
-        WHERE a.project_id = (SELECT project_id FROM episodes WHERE id = ?)`,
-    )
-    .all(episodeId) as Array<{
-    name: string;
-    asset_type: string;
-    version_id: string;
-    content_hash: string;
-  }>;
-
-  const map = new Map<string, ActiveVersion>();
-  for (const row of rows) {
-    map.set(row.name, {
-      versionId: row.version_id,
-      hash: row.content_hash,
-      role:
-        row.asset_type === 'character'
-          ? 'subject'
-          : row.asset_type === 'scene'
-            ? 'scene'
-            : 'prop',
-    });
-  }
-  return map;
-}
-
-/**
- * 把一镜的 cast 名单绑成 shot_assets。
- *
- * 名单在 splitSegment 里已经过白名单，正常都能查到；这里再兜一次：
- * 查不到、或这个资产还没定妆（没有 active_version），就跳过——不写半条绑定，
- * 也不让整个写入失败。缺的情况已经记在 segments.missing_assets 里提示补建。
- */
-function bindCastAssets(
-  db: ReturnType<typeof getDatabase>,
-  shotId: string,
-  cast: string[],
-  versions: Map<string, ActiveVersion>,
-  now: number,
-): void {
-  for (const name of cast) {
-    const version = versions.get(name);
-    if (!version) continue;
-    db.prepare(
-      `INSERT OR IGNORE INTO shot_assets
-        (shot_id, asset_version_id, role, asset_version_hash, created_at)
-       VALUES (?, ?, ?, ?, ?)`,
-    ).run(shotId, version.versionId, version.role, version.hash, now);
-  }
 }
 
 function insertShot(
@@ -770,6 +727,25 @@ export function deleteSegment(segmentId: string): void {
   db.prepare('DELETE FROM segments WHERE id = ?').run(segmentId);
 }
 
+function validateSnapshotItems(snapshot: ReturnType<typeof loadSplitSnapshot>, items: SplitItemInput[]): void {
+  validateSplitCoverage(items, snapshot.blocks, snapshot.id);
+  for (const item of items) {
+    const block = snapshot.blocks.find((entry) => entry.index === item.sourceIndex)!;
+    const facts = snapshot.facts.blocks.find((entry) => entry.index === item.sourceIndex)!;
+    if (item.durationTarget !== snapshot.durationTarget || item.performanceMode !== snapshot.performanceMode || item.dialogueMode !== snapshot.dialogueMode || item.combat !== snapshot.combat) throw new Error('分镜参数与本次规划不同');
+    if (item.carryIn !== facts.openingState || item.carryOut !== facts.closingState) throw new Error('承接与已确认的剧情规划不同，请重新核对');
+    const errors = validatePlannedDraft(item, facts, { ...block, sourceSpanIds: block.sourceSpanIds! }, snapshot.facts, snapshot.assets);
+    const issues = runChecks(snapshot.skill.checks as CheckRule[] | null, {
+      title: item.title, shots: item.shots.map((shot, index) => ({ ...shot, seq: index + 1 })),
+    }, { expectedShots: snapshot.durationTarget === 15 ? 5 : snapshot.durationTarget === 20 ? 7 : 10,
+      targetMs: snapshot.durationTarget * 1000, assetNames: snapshot.assets.map((asset) => asset.name), shotSizes: ['远景', '全景', '中景', '近景', '特写', '大特写', '超远景'] });
+    errors.push(...issues.filter((issue) => issue.level === 'must').map((issue) => issue.message));
+    if (item.shots.length !== (snapshot.durationTarget === 15 ? 5 : snapshot.durationTarget === 20 ? 7 : 10) || item.shots.reduce((sum, shot) => sum + shot.durationMs, 0) !== snapshot.durationTarget * 1000) errors.push('镜数或总时长不符合交付要求');
+    if (errors.length) throw new Error('第 ' + item.sourceIndex + ' 段尚未通过核验：' + errors.slice(0, 4).join('；'));
+    assertCandidateReviewed(snapshot, item, item.reviewId);
+  }
+}
+
 /**
  * 自动拆分的落库入口。
  *
@@ -791,6 +767,11 @@ export function applySplit(input: SplitApplyInput): SplitApplyResult {
   if (!TARGETS.includes(input.durationTarget)) throw new Error('段长只能是 15 / 20 / 30 秒');
   if (!Array.isArray(input.items) || input.items.length === 0) throw new Error('没有可以写入的段落');
   if (input.items.length > 60) throw new Error('一次最多写入 60 段');
+  if (!input.snapshotId) throw new Error('这份草稿没有固定的剧情依据，请先重新分析剧情');
+  const snapshot = loadSplitSnapshot(input.snapshotId, true);
+  if (snapshot.episodeId !== input.episodeId || snapshot.durationTarget !== input.durationTarget) throw new Error('这份规划不属于当前集或段长');
+  assertSnapshotCurrent(snapshot);
+  validateSnapshotItems(snapshot, input.items);
 
   const prepared = input.items.map((item, index) => {
     const title = String(item.title ?? '').trim();
@@ -810,6 +791,9 @@ export function applySplit(input: SplitApplyInput): SplitApplyResult {
     if (shots.length === 0) throw new Error(`第 ${index + 1} 段没有镜头`);
 
     return {
+      reviewId: snapshot.reviewPolicy ? item.reviewId ?? null : null,
+      sourceIndex: item.sourceIndex!,
+      provenance: item.shots.map((shot) => ({ sceneId: shot.sceneId, entityIds: shot.entityIds, sourceSpanIds: shot.sourceSpanIds, beatIds: shot.beatIds })),
       title,
       carryIn: textOrNull(item.carryIn, 1000, '承上'),
       carryOut: textOrNull(item.carryOut, 1000, '衔接'),
@@ -844,16 +828,15 @@ export function applySplit(input: SplitApplyInput): SplitApplyResult {
     : [];
 
   const now = Date.now();
-  const sourceHash = effectiveScriptHash(episode);
+  const sourceHash = snapshot.sourceHash;
   const promptVersion = prepared[0]?.promptVersion ?? null;
 
-  // cast 名 → 当前生效造型。一次查完，段内每镜都从这里取，不逐镜查库
-  const assetVersions = loadActiveVersions(input.episodeId);
-
+  // 资产绑定使用已确认快照里的实体与造型版本。
   let setRef: { id: string; seq: number; label: string };
 
   db.exec('BEGIN');
   try {
+    assertSnapshotCurrent(snapshot);
     if (target) {
       setRef = { id: target.id, seq: target.seq, label: target.label };
       db.prepare('DELETE FROM segments WHERE set_id = ?').run(target.id);
@@ -900,12 +883,21 @@ export function applySplit(input: SplitApplyInput): SplitApplyResult {
         now,
       );
 
-      for (const shot of item.shots) {
+      for (const [shotIndex, shot] of item.shots.entries()) {
         const shotId = insertShot(db, segmentId, shot, now);
-        bindCastAssets(db, shotId, shot.cast, assetVersions, now);
+        const provenance = item.provenance[shotIndex];
+        const entityIds = new Set(provenance.entityIds ?? []);
+        const assetIds = new Set(snapshot.facts.entities.filter((entity) => entityIds.has(entity.id)).map((entity) => entity.assetId));
+        for (const asset of snapshot.assets.filter((entry) => assetIds.has(entry.id) && entry.versionId && entry.versionHash)) {
+          db.prepare('INSERT OR IGNORE INTO shot_assets (shot_id, asset_version_id, role, asset_version_hash, created_at) VALUES (?, ?, ?, ?, ?)').run(shotId, asset.versionId, asset.type === 'character' ? 'subject' : asset.type === 'scene' ? 'scene' : 'prop', asset.versionHash, now);
+        }
+        db.prepare('UPDATE shots SET source_json = ? WHERE id = ?').run(JSON.stringify(provenance), shotId);
       }
+      db.prepare('UPDATE segments SET split_snapshot_id = ?, source_index = ? WHERE id = ?').run(snapshot.id, item.sourceIndex, segmentId);
       // 必须在绑定之后再算指纹：绑定关系进 segments.content_hash，换过造型的旧视频才标黄
       recomputeSegmentHash(db, segmentId);
+      const reviewedHash = segmentReviewHash(segmentId);
+      db.prepare('UPDATE segments SET review_hash = ?, semantic_review_id = ?, semantic_review_hash = ? WHERE id = ?').run(reviewedHash, item.reviewId, item.reviewId ? reviewedHash : null, segmentId);
     });
 
     db.prepare('UPDATE episodes SET updated_at = ? WHERE id = ?').run(now, input.episodeId);

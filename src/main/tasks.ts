@@ -73,20 +73,21 @@ function detailOf(row: JobRow, output: Record<string, unknown>): string | null {
   if (row.kind === 'shot_split') {
     const drafts = (Array.isArray(output.drafts) ? output.drafts : []) as Array<{
       problem?: string | null;
+      review?: { status: string } | null;
       shots?: unknown[];
     }>;
     const errors = Array.isArray(output.errors) ? output.errors.length : 0;
     const total = Number(output.total ?? 0);
     if (row.status === 'succeeded') {
-      // 有 problem 的段不会写入，任务卡上的「N 段」必须是会写进去的段数
-      const writable = drafts.filter((draft) => !draft.problem);
+      // 存在问题或缺段时不能保存，任务卡说明还有多少段需要处理
+      const writable = drafts.filter((draft) => !draft.problem && (!draft.review || ['passed', 'accepted'].includes(draft.review.status)));
       const shots = writable.reduce(
         (sum, draft) => sum + (Array.isArray(draft.shots) ? draft.shots.length : 0),
         0,
       );
       const skipped = drafts.length - writable.length + errors;
       const applied = output.applied === true;
-      return `${writable.length} 段 · ${shots} 镜${skipped > 0 ? ` · ${skipped} 段跳过` : ''}${
+      return `${writable.length} 段 · ${shots} 镜${skipped > 0 ? ` · ${skipped} 段待处理` : ''}${
         applied ? ' · 已写入' : ''
       }`;
     }

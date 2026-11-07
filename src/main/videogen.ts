@@ -16,20 +16,27 @@ import type {
   CanvasBoard,
   CanvasOutputView,
   CanvasProgress,
+  CanvasReferenceGroupView,
+  CanvasReferenceImageView,
+  CanvasReferencePreview,
   CanvasSegmentView,
   CanvasVideoService,
   CanvasWorkflowSnapshot,
+  ShotAssetRole,
 } from '../shared/contract';
 import { capsOf, comfyCapsOf, buildSegmentPrompt, buildH3Prompt, ratioOf } from '../shared/video.mjs';
 import { mediaRoot, toMediaUrl } from './assets';
 import { loadConfig } from './config';
 import type { Provider } from './config';
 import { getDatabase } from './db';
+import { assertSegmentReviewed } from './split-review';
+import { assertSegmentSnapshotCurrent, splitSourceStaleness } from './split-snapshots';
 import { loadSecrets } from './secrets';
 import { skillForTask } from './skills';
 import { durationSetsOf, pickDuration, pickSet, segmentSetsOf } from './shots';
 import { videoBackendOf } from './videobackend-registry';
 import type { VideoBackendContext, VideoRequest } from './videobackends';
+import { chooseReferenceRows } from '../shared/video-references.mjs';
 
 const CANCEL_MESSAGE = '已取消生成，没有写入任何文件';
 
@@ -152,7 +159,7 @@ function blockedReason(
   return null;
 }
 
-function outputsOf(segmentId: string): CanvasOutputView[] {
+function outputsOf(segmentId: string, sourceStale = false): CanvasOutputView[] {
   const rows = getDatabase()
     .prepare(
       `SELECT o.id, o.local_path, o.duration_ms, o.width, o.height, o.size_bytes,
@@ -193,7 +200,7 @@ function outputsOf(segmentId: string): CanvasOutputView[] {
     sizeBytes: row.size_bytes,
     provider: row.provider,
     isSelected: row.is_selected === 1,
-    stale: row.stale > 0,
+    stale: sourceStale || row.stale > 0,
     createdAt: row.created_at,
     workflow:
       row.workflow_id || row.workflow_name
@@ -243,8 +250,10 @@ export function getCanvasBoard(
         .all(set.id) as SegmentRow[])
     : [];
 
+  const sourceState = splitSourceStaleness(episodeId);
   const segments: CanvasSegmentView[] = rows.map((row) => {
-    const outputs = outputsOf(row.id);
+    const sourceStale = sourceState.segmentIds.has(row.id);
+    const outputs = outputsOf(row.id, sourceStale);
     return {
       id: row.id,
       seq: row.seq,
@@ -254,10 +263,10 @@ export function getCanvasBoard(
       shotCount: row.shot_count,
       valid: row.is_valid === 1,
       violation: row.violation,
-      stale: row.stale > 0,
+      stale: sourceStale || row.stale > 0,
       outputs,
       selected: outputs.find((item) => item.isSelected) ?? null,
-      blocked: running.has(row.id) ? null : blockedReason(row, service, serviceError),
+      blocked: sourceState.segmentIssues.get(row.id) ?? (running.has(row.id) ? null : blockedReason(row, service, serviceError)),
     };
   });
 
@@ -280,8 +289,8 @@ export function getCanvasBoard(
  * 这一段该用哪些参考图。
  *
  * 来源：段内镜头绑定的资产版本 → 它们的图（有主图用主图）。
- * 顺序按「角色 → 场景 → 道具」排：模型对人物最敏感，位置靠前更保险。
- * 只取前三张——工作流一般也就留了这么几个位置，多给了也用不上。
+ * 每个绑定的资产版本取一张图：主图优先，主图文件失效时回退到该资产最早的有效图。
+ * 顺序按「角色 → 场景 → 道具」排；不再限制整个段落只能带三张。
  */
 /**
  * 当前启用的分镜技能是不是 H3 版。
@@ -298,25 +307,165 @@ function usesH3Skill(): boolean {
   }
 }
 
-function referenceImagesOf(segmentId: string): string[] {
+interface ReferenceRow {
+  staleReason: string | null;
+  id: string;
+  assetVersionId: string;
+  assetName: string;
+  versionLabel: string;
+  role: ShotAssetRole;
+  filePath: string;
+  file: string;
+  roleRank: number;
+  firstShot: number;
+  isPrimary: number;
+  createdAt: number;
+  available: boolean;
+}
+
+interface ReferenceDbRow {
+  stale_reason: string | null;
+  id: string;
+  asset_version_id: string;
+  asset_name: string;
+  version_label: string;
+  file_path: string;
+  role_rank: number;
+  first_shot: number;
+  is_primary: number;
+  created_at: number;
+}
+
+const REFERENCE_ROLES: ShotAssetRole[] = ['subject', 'scene', 'prop'];
+
+function referenceRowsOf(segmentId: string): ReferenceRow[] {
   const rows = getDatabase()
     .prepare(
-      `SELECT ai.file_path AS file
+      `SELECT ai.id, ai.asset_version_id, a.name AS asset_name, av.label AS version_label,
+              ai.file_path, ai.is_primary, ai.created_at,
+              (SELECT reason FROM v_stale_images x WHERE x.image_id = ai.id) AS stale_reason,
+              MIN(CASE sa.role WHEN 'subject' THEN 0 WHEN 'scene' THEN 1 ELSE 2 END) AS role_rank,
+              MIN(s.seq) AS first_shot
          FROM shot_assets sa
          JOIN shots s ON s.id = sa.shot_id
          JOIN asset_images ai ON ai.asset_version_id = sa.asset_version_id
+         JOIN asset_versions av ON av.id = ai.asset_version_id
+         JOIN assets a ON a.id = av.asset_id
         WHERE s.segment_id = ?
-        GROUP BY ai.id
-        ORDER BY CASE sa.role WHEN 'subject' THEN 0 WHEN 'scene' THEN 1 ELSE 2 END,
-                 ai.is_primary DESC,
-                 ai.created_at ASC
-        LIMIT 3`,
+        GROUP BY ai.id, ai.asset_version_id, a.name, av.label,
+                 ai.file_path, ai.is_primary, ai.created_at`,
     )
-    .all(segmentId) as Array<{ file: string }>;
+    .all(segmentId) as ReferenceDbRow[];
 
   const root = mediaRoot();
-  // 文件可能在但记录过时（素材被手动删过），先过滤掉，别把不存在的路径传给上传
-  return rows.map((row) => path.resolve(root, row.file)).filter((file) => existsSync(file));
+  return rows.map((row) => {
+    const file = path.resolve(root, row.file_path);
+    const roleRank = Math.max(0, Math.min(2, Number(row.role_rank)));
+    return {
+      id: row.id,
+      assetVersionId: row.asset_version_id,
+      staleReason: row.stale_reason,
+      assetName: row.asset_name,
+      versionLabel: row.version_label,
+      role: REFERENCE_ROLES[roleRank],
+      filePath: row.file_path,
+      file,
+      roleRank,
+      firstShot: Number(row.first_shot ?? 0),
+      isPrimary: Number(row.is_primary ?? 0),
+      createdAt: Number(row.created_at ?? 0),
+      available: existsSync(file),
+    };
+  });
+}
+
+function referencePreviewOf(segmentId: string): CanvasReferencePreview {
+  const rows = referenceRowsOf(segmentId);
+  const validRows = rows.filter((row) => row.available);
+  const defaultRows = chooseReferenceRows(validRows);
+  const defaultIds = new Set(defaultRows.map((row) => row.id));
+  const grouped = new Map<string, {
+    assetVersionId: string;
+    assetName: string;
+    versionLabel: string;
+    role: ShotAssetRole;
+    roleRank: number;
+    firstShot: number;
+    images: CanvasReferenceImageView[];
+  }>();
+
+  for (const row of rows) {
+    let group = grouped.get(row.assetVersionId);
+    if (!group) {
+      group = {
+        assetVersionId: row.assetVersionId,
+        assetName: row.assetName,
+        versionLabel: row.versionLabel,
+        role: row.role,
+        roleRank: row.roleRank,
+        firstShot: row.firstShot,
+        images: [],
+      };
+      grouped.set(row.assetVersionId, group);
+    }
+    group.images.push({
+      id: row.id,
+      stale: Boolean(row.staleReason),
+      staleReason: row.staleReason,
+      assetVersionId: row.assetVersionId,
+      assetName: row.assetName,
+      versionLabel: row.versionLabel,
+      role: row.role,
+      url: row.available ? toMediaUrl(row.filePath) : null,
+      filePath: row.filePath,
+      available: row.available,
+      isPrimary: row.isPrimary === 1,
+      createdAt: row.createdAt,
+      selected: defaultIds.has(row.id),
+    });
+  }
+
+  const groups = [...grouped.values()]
+    .sort((left, right) => left.roleRank - right.roleRank || left.firstShot - right.firstShot || left.assetName.localeCompare(right.assetName))
+    .map<CanvasReferenceGroupView>((group) => {
+      group.images.sort((left, right) => Number(right.isPrimary) - Number(left.isPrimary) || left.createdAt - right.createdAt || left.id.localeCompare(right.id));
+      return {
+        assetVersionId: group.assetVersionId,
+        assetName: group.assetName,
+        versionLabel: group.versionLabel,
+        role: group.role,
+        firstShot: group.firstShot,
+        selectedImageId: group.images.find((image) => image.selected)?.id ?? null,
+        images: group.images,
+      };
+    });
+
+  return {
+    segmentId,
+    groups,
+    defaultImageIds: defaultRows.map((row) => row.id),
+    selectedImageIds: groups.flatMap((group) => (group.selectedImageId ? [group.selectedImageId] : [])),
+  };
+}
+
+function referenceImagesOf(segmentId: string, selectedImageIds?: readonly string[]): string[] {
+  const rows = referenceRowsOf(segmentId);
+  if (selectedImageIds === undefined) {
+    return chooseReferenceRows(rows.filter((row) => row.available)).map((row) => row.file);
+  }
+
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const selectedRows: ReferenceRow[] = [];
+  const selectedVersions = new Set<string>();
+  for (const id of new Set(selectedImageIds)) {
+    const row = byId.get(id);
+    if (!row) throw new Error('参考图选择已过期，请重新打开预览后再生成');
+    if (!row.available) throw new Error(`参考图文件不存在：${row.filePath}`);
+    if (selectedVersions.has(row.assetVersionId)) throw new Error('同一资产版本只能选择一张参考图');
+    selectedVersions.add(row.assetVersionId);
+    selectedRows.push(row);
+  }
+  return chooseReferenceRows(selectedRows).map((row) => row.file);
 }
 
 function segmentPromptOf(segment: SegmentRow, referenceCount = 0): string {
@@ -388,20 +537,29 @@ function segmentPromptOf(segment: SegmentRow, referenceCount = 0): string {
     });
   }
 
-  return buildSegmentPrompt(payload);
+  return buildSegmentPrompt({ ...payload, referenceCount });
 }
 
 /** 只给界面看一段会发出去的提示词，不花 token */
-export function previewSegmentPrompt(segmentId: string): string {
+export function previewSegmentReferences(segmentId: string): CanvasReferencePreview {
+  if (!loadSegment(segmentId)) throw new Error('这个段落不存在');
+  return referencePreviewOf(segmentId);
+}
+
+export function previewSegmentPrompt(segmentId: string, selectedImageIds?: string[]): string {
+  assertSegmentSnapshotCurrent(segmentId);
+  assertSegmentReviewed(segmentId);
   const segment = loadSegment(segmentId);
   if (!segment) throw new Error('这个段落不存在');
-  return segmentPromptOf(segment, referenceImagesOf(segmentId).length);
+  return segmentPromptOf(segment, referenceImagesOf(segmentId, selectedImageIds).length);
 }
 
 export async function generateSegmentVideo(
   segmentId: string,
-  hooks: { onProgress?: (progress: CanvasProgress) => void } = {},
+  hooks: { selectedImageIds?: string[]; onProgress?: (progress: CanvasProgress) => void } = {},
 ): Promise<CanvasBoard> {
+  assertSegmentSnapshotCurrent(segmentId);
+  assertSegmentReviewed(segmentId);
   const segment = loadSegment(segmentId);
   if (!segment) throw new Error('这个段落不存在');
   if (running.has(segmentId)) throw new Error('这一段正在生成，等它结束或先取消');
@@ -415,7 +573,7 @@ export async function generateSegmentVideo(
 
   // 参考图先算出来：H3 的提示词开头要写一句「保持与参考图一致」，
   // 得先知道这次到底带了几张；后面组装请求时复用同一份，不重复查库
-  const referenceFiles = referenceImagesOf(segmentId);
+  const referenceFiles = referenceImagesOf(segmentId, hooks.selectedImageIds);
   const prompt = segmentPromptOf(segment, referenceFiles.length);
   const controller = new AbortController();
   running.set(segmentId, controller);
@@ -453,6 +611,7 @@ export async function generateSegmentVideo(
       resolution: resolved.service.resolution,
       aspectRatio: resolved.ratio,
       backend: resolved.context.params.videoBackend ?? 'api',
+      referenceImageCount: referenceFiles.length,
     }),
     now,
     now,
@@ -476,6 +635,8 @@ export async function generateSegmentVideo(
       resolution: resolved.service.resolution,
       referenceImages: referenceFiles,
     };
+
+    report('submit', 4, referenceFiles.length ? `已带入 ${referenceFiles.length} 张资产参考图` : '本段没有可用资产参考图');
 
     const blockedByBackend = backend.check(request);
     if (blockedByBackend) throw new Error(blockedByBackend);

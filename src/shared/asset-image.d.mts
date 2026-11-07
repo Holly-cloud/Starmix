@@ -7,4 +7,5 @@ export function buildAssetImagePrompt(
   description: string,
   genPrompt: string | null,
   mode?: CharacterImageMode,
+  projectStyle?: import('./asset-style.mjs').AssetStyleProfile,
 ): string;

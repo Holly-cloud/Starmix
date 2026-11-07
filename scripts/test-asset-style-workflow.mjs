@@ -1,0 +1,266 @@
+// 真实主进程模块、独立数据库/配置/媒体目录；所有网络均为进程内模拟。
+import assert from 'node:assert/strict';
+import { rolldown } from 'rolldown';
+import { mkdtempSync, mkdirSync, rmSync, existsSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { seedDemo } from '../db/seed.mjs';
+import { compileAssetPromptDraft } from '../src/shared/asset-prompt.mjs';
+import { assetVersionHash } from '../db/lib/hash.mjs';
+
+const root = process.cwd();
+const tmpRoot = path.join(root, '.tmp');
+mkdirSync(tmpRoot, { recursive: true });
+const scratch = mkdtempSync(path.join(tmpRoot, 'asset-style-test-'));
+process.env.STARMIX_DB = path.join(scratch, 'test.db');
+process.env.STARMIX_CONFIG_DIR = path.join(scratch, 'config');
+process.env.STARMIX_MEDIA_DIR = path.join(scratch, 'media');
+let api;
+let calls = [];
+let onSubmit;
+let failSubmit = false;
+let promptPayloadOverride;
+let llmResponseOverride;
+let onPromptResponse;
+let checks = 0;
+const check = (name, fn) => { fn(); checks++; console.log('  ok   ' + name); };
+const json = value => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } });
+globalThis.fetch = async (url, opts) => {
+  assert.ok(String(url).startsWith('http://127.0.0.1:19998/'), '测试禁止外部网络');
+  if (String(url).endsWith('/chat/completions')) {
+    const body = JSON.parse(opts.body); calls.push({ kind: 'llm', body });
+    if (llmResponseOverride) return json(llmResponseOverride);
+    const extract = body.messages[0].content.includes('genPrompt 仅写资产专属');
+    if (extract) return json({ choices: [{ message: { content: '{"assets":[]}' } }] });
+    const context = JSON.parse(body.messages[1].content.split('【本次资产上下文 JSON】\n')[1]);
+    const keys = Object.keys(context.dimensions);
+    const value = promptPayloadOverride ?? { details: [
+      { dimension: keys[0], description: context.evidence[0].text, evidenceIds: ['description'] },
+      { dimension: keys[1], description: '保留当前描述中明确的主体结构与可见方向，不移用其他资产造型。', evidenceIds: ['description'] },
+    ], designs: context.allowDesignDetails ? [
+      { dimension: keys[1], description: '较长的面部轮廓，眉峰平缓，与已记录的短发轮廓衔接。', reason: '只在未明确的五官结构维度提出方案，区别同类角色；不改身份与服装。' },
+      { dimension: keys[4], description: '现有深色衣料以低光泽的织纹区分同类资产的材质响应。', reason: '细化已有衣料表面，不新增部件或挂饰。' },
+    ] : [], unresolved: ['面部细节未见明确原文依据，新增内容需人工确认'] };
+    onPromptResponse?.(); onPromptResponse = undefined;
+    return json({ choices: [{ message: { content: JSON.stringify(value) } }] });
+  }
+  if (String(url).endsWith('/v1/api/generate')) {
+    const body = JSON.parse(opts.body); calls.push({ kind: 'image', body });
+    if (failSubmit) throw new Error('模拟服务暂时不可用');
+    onSubmit?.(); onSubmit = undefined;
+    return json({ id: 'fake_image_task' });
+  }
+  if (String(url).includes('/v1/api/result?')) return json({ status: 'succeeded', results: [{ url: 'http://127.0.0.1:19998/image.png' }] });
+  if (String(url).endsWith('/image.png')) return new Response(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jzWQAAAAASUVORK5CYII=', 'base64'), { headers: { 'content-type': 'image/png' } });
+  throw new Error('未模拟的请求 ' + url);
+};
+try {
+  const bundle = await rolldown({ input: '\0asset-style-test', platform: 'node',
+    external: id => id !== 'electron' && !id.startsWith('.') && !id.startsWith('\0') && !path.isAbsolute(id),
+    plugins: [{ name: 'isolated-runtime',
+      resolveId(id) { if (id === 'electron') return '\0electron-stub'; if (id === '\0asset-style-test') return id; },
+      load(id) {
+        if (id === '\0electron-stub') return `export const app={isPackaged:false,getAppPath:()=>${JSON.stringify(root)},getPath:()=>${JSON.stringify(scratch)}}; export const dialog={};export class BrowserWindow {}`;
+        if (id === '\0asset-style-test') return ['db', 'config', 'assets', 'asset-style', 'assetprompt', 'imagegen', 'projects', 'videogen'].map(name => 'export * from ' + JSON.stringify(path.join(root, 'src/main', name + '.ts')) + ';').join('\n');
+      },
+    }], logLevel: 'silent',
+  });
+  await bundle.write({ file: path.join(scratch, 'backend.mjs'), format: 'esm' }); await bundle.close();
+  api = await import(pathToFileURL(path.join(scratch, 'backend.mjs')));
+  const { db, migrated } = api.openDatabase(); seedDemo(db);
+  const projectId = db.prepare('SELECT id FROM projects LIMIT 1').get().id;
+  const versionId = 'av_lin_shen_01';
+  const styleA = { medium: 'anime', world: '架空古代书院', visual: '青灰与赭石，柔和赛璐璐光影', avoid: '现代建筑，霓虹灯，塑料质感' };
+  const styleB = { ...styleA, medium: 'ink', visual: '宣纸肌理，淡墨层次' };
+  let state = api.getProjectAssetStyle(projectId);
+  check('新增迁移保留旧数据且不会指定默认画风', () => {
+    assert.ok(migrated.some(name => name.startsWith('0014')));
+    assert.equal(state.configured, false); assert.equal(state.hash, '');
+    assert.equal(api.getAssetDetail('ast_lin_shen').images[0].styleStatus, 'unconfigured');
+    assert.throws(() => api.previewAssetImage(versionId), /确定画风/);
+    assert.equal(calls.length, 0);
+  });
+  // 演示夹具仍使用早期的提示词字段名；本工作流采用实际主进程的内容指纹。
+  const fixtureHash = assetVersionHash(db.prepare('SELECT description, gen_prompt FROM asset_versions WHERE id=?').get(versionId));
+  db.prepare('UPDATE asset_versions SET content_hash=? WHERE id=?').run(fixtureHash, versionId);
+  db.prepare('UPDATE asset_images SET version_content_hash=? WHERE asset_version_id=?').run(fixtureHash, versionId);
+  assert.throws(() => api.updateProjectAssetStyle(projectId, { ...styleA, medium: 'custom', visual: '' }, ''), /必|填写/);
+  state = api.updateProjectAssetStyle(projectId, styleA, state.hash);
+  check('保存项目方向，旧图待核对；其他项目相互独立', () => {
+    assert.equal(state.configured, true); assert.ok(state.hash);
+    const detail = api.getAssetDetail('ast_lin_shen');
+    assert.ok(detail.images.every(image => image.styleStatus === 'unverified' && image.stale));
+    assert.equal(detail.versions[0].staleImages, detail.images.filter(i => i.versionId === detail.versions[0].id).length);
+    const other = api.createProject({ name: '无关项目', durationTarget: 15, aspectRatio: '16:9' });
+    assert.equal(api.getProjectAssetStyle(other.id).hash, '');
+    assert.throws(() => api.updateProjectAssetStyle(projectId, styleB, ''), /已被修改/);
+  });
+  const originalPrompt = db.prepare('SELECT gen_prompt FROM asset_versions WHERE id=?').get(versionId).gen_prompt;
+  const preview = api.previewAssetImage(versionId, 'sheet');
+  check('三类资产共享方向，预览不出图也不创建任务', () => {
+    for (const asset of api.listAssets(projectId)) {
+      const detail = api.getAssetDetail(asset.id);
+      const p = api.previewAssetImage(detail.versions[0].id, 'sheet');
+      assert.ok(p.prompt.includes(styleA.world) && p.prompt.includes(styleA.visual) && p.prompt.includes(styleA.avoid));
+      assert.ok(p.prompt.includes(detail.versions[0].description));
+    }
+    assert.equal(api.previewAssetImage(versionId, 'portrait').aspectRatio, '3:4');
+    assert.equal(calls.length, 0);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM jobs WHERE kind='image_gen'").get().n, 0);
+    assert.equal(db.prepare('SELECT gen_prompt FROM asset_versions WHERE id=?').get(versionId).gen_prompt, originalPrompt);
+  });
+  await assert.rejects(api.generateAssetImage(versionId, 'portrait', preview.fingerprint), /重新预览/);
+  await assert.rejects(api.generateAssetImage(versionId, 'sheet', ''), /重新预览/);
+  api.renameAsset('ast_lin_shen', '林深新名字');
+  await assert.rejects(api.generateAssetImage(versionId, 'sheet', preview.fingerprint), /重新预览/);
+  api.renameAsset('ast_lin_shen', '林深');
+  state = api.updateProjectAssetStyle(projectId, styleB, state.hash);
+  await assert.rejects(api.generateAssetImage(versionId, 'sheet', preview.fingerprint), /重新预览/);
+  check('模式、名称和全局风格变化会拦截旧预览，调用服务前就终止', () => assert.equal(calls.length, 0));
+  api.saveProvider({ name: '模拟图像服务', kind: 'image', baseUrl: 'http://127.0.0.1:19998', model: 'test-image', apiKey: 'not-a-real-key' });
+  const config = api.saveProvider({ name: '模拟文字服务', kind: 'llm', baseUrl: 'http://127.0.0.1:19998/v1', model: 'test-text', apiKey: 'not-a-real-key' });
+  const llmId = config.providers.find(p => p.kind === 'llm').id;
+  for (const task of ['asset-extract', 'asset-prompt']) api.setBinding({ task, providerId: llmId, model: 'test-text', temperature: 0.2 });
+  // 模拟已存在的用户技能覆盖：不要求旧模板加入新变量。
+  for (const skill of ['asset-prompt', 'asset-extract']) {
+    const dir = path.join(scratch, 'config', 'skills', skill); mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, 'system.md'), '旧版用户技能：固定使用真人写实风格。');
+  }
+  await api.regenerateAssetPrompt(versionId);
+  await api.extractAssets('ep_demo_01');
+  check('抽取和重写都收到项目方向，技能覆盖也无法绕过应用约束', () => {
+    for (const call of calls.filter(c => c.kind === 'llm')) {
+      assert.ok(call.body.messages[0].content.includes(styleB.visual));
+      assert.ok(call.body.messages[0].content.includes(styleB.world));
+      assert.ok(call.body.messages[0].content.includes('旧版用户技能'));
+      assert.ok(call.body.messages[0].content.includes('优先于技能中固定的画风'));
+    }
+    assert.equal(db.prepare('SELECT gen_prompt FROM asset_versions WHERE id=?').get(versionId).gen_prompt, originalPrompt);
+  });
+  const p2 = api.previewAssetImage(versionId, 'sheet');
+  const generated = await api.generateAssetImage(versionId, 'sheet', p2.fingerprint);
+  const newest = generated.images.toSorted((a, b) => b.createdAt - a.createdAt)[0];
+  const job = db.prepare("SELECT * FROM jobs WHERE kind='image_gen' ORDER BY created_at DESC LIMIT 1").get();
+  check('实际请求等于预览，任务和图片记录冻结风格，媒体写入独立目录', () => {
+    const sent = calls.find(c => c.kind === 'image').body;
+    assert.equal(sent.prompt, p2.prompt); assert.equal(sent.aspectRatio, '16:9'); assert.equal(sent.imageSize, '1K');
+    assert.deepEqual(sent.images, []);
+    assert.equal(job.status, 'succeeded');
+    const input = JSON.parse(job.input_json);
+    assert.deepEqual(input.style, styleB); assert.equal(input.styleHash, state.hash); assert.equal(input.previewFingerprint, p2.fingerprint);
+    assert.equal(newest.styleStatus, 'current'); assert.equal(newest.stale, false);
+    assert.equal(db.prepare('SELECT asset_style_hash FROM asset_images WHERE id=?').get(newest.id).asset_style_hash, state.hash);
+    assert.ok(existsSync(path.join(scratch, 'media', newest.filePath)));
+  });
+  const legacyImage = generated.images.find(i => i.id === 'img_lin_side');
+  api.confirmAssetImageStyle(legacyImage.id, state.hash);
+  check('旧图支持人工确认；确认风格不掩盖文字不一致', () => {
+    assert.equal(api.getAssetDetail('ast_lin_shen').images.find(i => i.id === legacyImage.id).styleStatus, 'current');
+    const description = db.prepare('SELECT description FROM asset_versions WHERE id=?').get(versionId).description;
+    api.updateAssetVersion(versionId, { isLocked: false });
+    api.updateAssetVersion(versionId, { description: description + '，眼角有旧伤' });
+    api.confirmAssetImageStyle(legacyImage.id, state.hash);
+    assert.equal(api.getAssetDetail('ast_lin_shen').images.find(i => i.id === legacyImage.id).stale, true);
+    api.updateAssetVersion(versionId, { description });
+  });
+  const p3 = api.previewAssetImage(versionId, 'portrait');
+  onSubmit = () => { state = api.updateProjectAssetStyle(projectId, styleA, state.hash); };
+  const inflight = await api.generateAssetImage(versionId, 'portrait', p3.fingerprint);
+  const inflightImage = inflight.images.find(i => !generated.images.some(old => old.id === i.id));
+  check('生成途中更改风格，完成图仍记原方向并标为风格已变', () => {
+    assert.equal(inflightImage.styleStatus, 'changed');
+    assert.equal(inflightImage.stale, true);
+    assert.equal(inflightImage.role, 'front');
+    assert.throws(() => api.confirmAssetImageStyle(newest.id, p3.style.hash), /全局风格已变化/);
+    assert.equal(inflight.images.find(i => i.id === newest.id).isPrimary, true, '不自动替换人工主图');
+    const segmentId = db.prepare('SELECT id FROM segments LIMIT 1').get().id;
+    const refs = api.previewSegmentReferences(segmentId);
+    assert.equal(refs.groups.flatMap(group => group.images).find(image => image.id === newest.id).staleReason, 'style_changed');
+  });
+  failSubmit = true;
+  const p4 = api.previewAssetImage(versionId, 'sheet');
+  await assert.rejects(api.generateAssetImage(versionId, 'sheet', p4.fingerprint), /模拟服务/);
+  check('服务失败保留失败任务，既有图片不受影响', () => {
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM jobs WHERE kind='image_gen' AND status='failed'").get().n, 1);
+    assert.equal(api.getAssetDetail('ast_lin_shen').images.length, inflight.images.length);
+    assert.deepEqual(db.pragma('foreign_key_check'), []);
+  });
+  const peerId = api.createAsset({ projectId, episodeId: 'ep_demo_01', type: 'character', name: '张铁柱', description: '短而宽的脸部轮廓，肩背宽厚，穿无徽记的深色常服。' });
+  const otherProject = db.prepare("SELECT id FROM projects WHERE name='无关项目'").get().id;
+  api.createAsset({ projectId: otherProject, episodeId: 'ep_demo_01', type: 'character', name: '外部角色', description: '只属于另一项目的角色，不应被用来对照。' });
+  const beforeDraft = db.prepare('SELECT description,gen_prompt FROM asset_versions WHERE id=?').get(versionId);
+  const draft = await api.prepareAssetPromptDraft(versionId, true);
+  check('丰富草稿提供原文与同类资产，默认文本不包含未选择的美术建议', () => {
+    assert.ok(draft.evidence.some(e => e.kind === 'excerpt'));
+    assert.ok(draft.peers.some(p => p.id === peerId));
+    assert.ok(!draft.peers.some(p => p.name === '外部角色'));
+    assert.equal(draft.designs.length, 2);
+    assert.ok(!draft.prompt.includes(draft.designs[0].description));
+    assert.ok(draft.prompt.includes(beforeDraft.description));
+    assert.deepEqual(db.prepare('SELECT description,gen_prompt FROM asset_versions WHERE id=?').get(versionId), beforeDraft);
+    assert.equal(calls.filter(c => c.kind === 'llm').at(-1).body.max_tokens, 8192);
+  });
+  const accepted = compileAssetPromptDraft(draft.details, [draft.designs[0]]);
+  api.updateAssetVersion(versionId, { genPrompt: accepted, promptSourceFingerprint: draft.sourceFingerprint });
+  check('人工选择的建议标明非原文事实，保存不修改资产事实或创建生图任务', () => {
+    assert.equal(db.prepare('SELECT description FROM asset_versions WHERE id=?').get(versionId).description, beforeDraft.description);
+    assert.ok(api.getAssetDetail('ast_lin_shen').versions[0].genPrompt.includes('非原文事实'));
+    assert.throws(() => api.updateAssetVersion(versionId, { genPrompt: '不应写入', promptSourceFingerprint: draft.sourceFingerprint }), /重新展开/);
+    assert.equal(db.prepare('SELECT gen_prompt FROM asset_versions WHERE id=?').get(versionId).gen_prompt, accepted);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM jobs WHERE kind='image_gen'").get().n, 3);
+  });
+  const peerDraft = await api.prepareAssetPromptDraft(versionId, false);
+  api.renameAsset(peerId, '张铁柱改名');
+  assert.throws(() => api.updateAssetVersion(versionId, { genPrompt: peerDraft.prompt, promptSourceFingerprint: peerDraft.sourceFingerprint }), /同类资产/);
+  const originalSource = db.prepare("SELECT script_text FROM episodes WHERE id='ep_demo_01'").get().script_text;
+  onPromptResponse = () => db.prepare("UPDATE episodes SET script_text=script_text||'新补充内容' WHERE id='ep_demo_01'").run();
+  await assert.rejects(api.prepareAssetPromptDraft(versionId, false), /原文/);
+  db.prepare("UPDATE episodes SET script_text=? WHERE id='ep_demo_01'").run(originalSource);
+  check('同类资产变化拦截过期保存，生成期间原文变动拒收迟到草稿', () => {
+    assert.equal(db.prepare('SELECT gen_prompt FROM asset_versions WHERE id=?').get(versionId).gen_prompt, accepted);
+  });
+  promptPayloadOverride = { details: [{ dimension: 'identity', description: '无效引用内容', evidenceIds: ['peer_1'] }], designs: [], unresolved: [] };
+  await assert.rejects(api.prepareAssetPromptDraft(versionId, false), /不存在的依据/);
+  promptPayloadOverride = { details: [{ dimension: 'identity', description: '有记录的视觉细节', evidenceIds: ['description'] }], designs: [{ dimension: 'head', description: '未经授权的细节', reason: '模拟错误输出' }], unresolved: [] };
+  await assert.rejects(api.prepareAssetPromptDraft(versionId, false), /未允许/);
+  check('不接受无效来源或越权美术补全，原有提示词保持不变', () => {
+    assert.equal(db.prepare('SELECT gen_prompt FROM asset_versions WHERE id=?').get(versionId).gen_prompt, accepted);
+  });
+  promptPayloadOverride = undefined;
+  const llmProvider = config.providers.find(provider => provider.kind === 'llm');
+  const setOutputLimit = maxTokens => api.saveProvider({ id: llmProvider.id, name: llmProvider.name, kind: 'llm', baseUrl: llmProvider.baseUrl, model: llmProvider.model, params: { maxTokens } });
+  setOutputLimit(12288);
+  await api.prepareAssetPromptDraft(versionId, false);
+  const configuredPromptLimit = calls.filter(call => call.kind === 'llm').at(-1).body.max_tokens;
+  await api.extractAssets('ep_demo_01');
+  check('真实服务设置的最大输出优先于两个资产任务默认值', () => {
+    assert.equal(configuredPromptLimit, 12288);
+    assert.equal(calls.filter(call => call.kind === 'llm').at(-1).body.max_tokens, 12288);
+  });
+  const beforeTruncated = db.prepare('SELECT description,gen_prompt FROM asset_versions WHERE id=?').get(versionId);
+  const assetCount = db.prepare('SELECT COUNT(*) n FROM assets').get().n;
+  setOutputLimit(2048);
+  llmResponseOverride = { choices: [{ message: { content: '{"assets":[]}' }, finish_reason: 'length' }] };
+  await assert.rejects(api.prepareAssetPromptDraft(versionId, true), /2048 tokens/);
+  await assert.rejects(api.extractAssets('ep_demo_01'), /资产抽取.*2048 tokens/);
+  check('截断的资产抽取与细节草稿均拒收，错误显示真实额度且既有资产未变化', () => {
+    assert.deepEqual(db.prepare('SELECT description,gen_prompt FROM asset_versions WHERE id=?').get(versionId), beforeTruncated);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM assets').get().n, assetCount);
+  });
+  llmResponseOverride = { choices: [{ message: { content: '{"assets":[{"name":"绝不能保存的半截道具"}' } }] };
+  await assert.rejects(api.extractAssets('ep_demo_01'), /没写完/);
+  llmResponseOverride = undefined;
+  setOutputLimit(null);
+  await api.extractAssets('ep_demo_01');
+  const extractDefault = calls.filter(call => call.kind === 'llm').at(-1).body.max_tokens;
+  await api.prepareAssetPromptDraft(versionId, false);
+  check('未配置时采用更充足的默认额度，不把半截 JSON 写入数据库', () => {
+    assert.equal(extractDefault, 16384);
+    assert.equal(calls.filter(call => call.kind === 'llm').at(-1).body.max_tokens, 8192);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM assets').get().n, assetCount);
+  });
+  console.log(`asset style and detailed prompt workflow: ${checks} checks passed`);
+} finally {
+  api?.closeDatabase();
+  if (path.dirname(scratch) === tmpRoot && path.basename(scratch).startsWith('asset-style-test-')) rmSync(scratch, { recursive: true, force: true });
+}

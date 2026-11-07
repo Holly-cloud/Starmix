@@ -1,0 +1,130 @@
+// 拆镜来源、身份和覆盖约束：纯逻辑回归，不访问用户数据库或模型。
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { splitScript, splitScreenplay } from '../src/shared/split.mjs';
+import { mapSplitSources, normalizeFactPlan, markFactEdits, validateFactPlan, validatePlannedDraft, validateSplitCoverage, assertSplitSourceFresh } from '../src/shared/split-provenance.mjs';
+
+const source = '第8章 引气修炼\r\n隔天，陆景行到教室门口。\r\n“陆景行，进来。”\r\n陆景行走进教室。\r\n陆景行走进教室。';
+const mapped = mapSplitSources(source, splitScript(source, 15, 2).blocks);
+const allIds = mapped.spans.filter(s => s.kind === 'body').map(s => s.id);
+const makePlan = () => ({
+  scenes: [{ id: 'scene_1', entityId: 'place_1', location: '教室', time: '隔天', sourceSpanIds: allIds, status: 'source' }],
+  entities: [
+    { id: 'person_1', name: '陆景行', aliases: [], type: 'character', sourceSpanIds: allIds, assetId: 'hero' },
+    { id: 'place_1', name: '教室', aliases: [], type: 'scene', sourceSpanIds: allIds, assetId: null },
+  ],
+  blocks: mapped.blocks.map(b => ({ index: b.index, sceneIds: ['scene_1'], entityIds: ['person_1', 'place_1'], events: ['陆景行进入教室'], openingState: null, closingState: null })),
+});
+const assets = [{ id: 'hero', name: '陆景行', type: 'character', versionId: 'hero_v1', versionHash: 'hash', description: '学生' }, { id: 'village', name: '上塘村', type: 'scene', versionId: 'village_v1', versionHash: 'old', description: '旧村庄' }];
+const makeDraft = (plan = makePlan(), block = mapped.blocks[0]) => ({ shots: [{ sceneId: 'scene_1', entityIds: ['person_1', 'place_1'], sourceSpanIds: block.sourceSpanIds, cast: ['陆景行'] }] });
+
+test('原文坐标准确、重复句按顺序消费，所有正文文字都有且仅有一份来源', () => {
+  let previous = -1;
+  const spans = mapped.spans.filter(s => s.kind === 'body');
+  for (const span of spans) {
+    assert.equal(span.text, source.slice(span.start, span.end));
+    assert.ok(span.start >= previous);
+    previous = span.end;
+  }
+  const letters = t => t.replace(/[^\p{L}\p{N}]/gu, '');
+  assert.equal(letters(spans.map(s => s.text).join('')), letters(source.split('\r\n').slice(1).join('')));
+  assert.equal(new Set(allIds).size, allIds.length);
+});
+
+test('书名行、分隔线、标点独立行和超长句均保留有效原句', () => {
+  for (const raw of ['第一章 开始\n\n“他进门。”\n”\n---\n他坐下。', '“𠀀走进教室。”\n他坐下。', '他'.repeat(900) + '。\n她'.repeat(70) + '。']) {
+    const result = mapSplitSources(raw, splitScript(raw, 15, 3).blocks);
+    for (const span of result.spans) assert.equal(span.text, raw.slice(span.start, span.end));
+    assert.ok(result.spans.filter(s => s.kind === 'body')[0].text.startsWith(raw.startsWith('第一章') ? '“' : raw[0]));
+  }
+});
+
+test('剧本场景标题在跨段重复时不会被当作新增正文', () => {
+  const raw = '【场景1】教室 日 内\n陆景行走进教室。\n陆景行：老师好。\n' + '陆景行坐下，翻开书本。\n'.repeat(20) + '【场景2】走廊 日 外\n陆景行走出教室。';
+  const result = mapSplitSources(raw, splitScreenplay(raw, 15, 4).blocks);
+  assert.ok(result.blocks.length > 1);
+  assert.equal(result.spans.filter(s => s.kind === 'heading').length, 2);
+});
+
+test('漏文、调序、重复及非法段序在映射时拒绝', () => {
+  assert.throws(() => mapSplitSources('甲。乙。', [{ index: 1, text: '乙。甲。' }]));
+  assert.throws(() => mapSplitSources('甲。乙。', [{ index: 1, text: '甲。' }]));
+  assert.throws(() => mapSplitSources('甲。', [{ index: 2, text: '甲。' }]));
+  assert.throws(() => mapSplitSources('甲。', [{ index: 1, text: '甲。甲。' }]));
+});
+
+test('教室无资产仍是教室；不被旧村庄绑定，合法计划可通过', () => {
+  assert.deepEqual(validateFactPlan(makePlan(), mapped.blocks, mapped.spans, assets), []);
+  assert.equal(makePlan().entities[1].assetId, null);
+});
+
+test('模型不能用 user 状态绕过出处，也不能签署资产绑定', () => {
+  const raw = makePlan(); raw.scenes[0].status = 'user'; raw.entities[0].userEdited = true;
+  const plan = normalizeFactPlan(raw);
+  assert.equal(plan.scenes[0].status, 'unknown');
+  assert.equal(plan.entities[0].assetId, null);
+  assert.equal(plan.entities[0].userEdited, undefined);
+  plan.scenes[0].location = '上塘村';
+  assert.ok(validateFactPlan(plan, mapped.blocks, mapped.spans).some(e => e.includes('上塘村')));
+});
+
+test('错误来源、凭空别名、错误类型或无版本资产都会拒绝', () => {
+  for (const mutate of [p => p.scenes[0].sourceSpanIds = ['fake'], p => p.entities[0].aliases = ['二虎'], p => p.entities[0].assetId = 'village', p => p.entities[0].assetId = 'unknown', p => p.scenes[0].entityId = 'person_1', p => p.blocks[0].entityIds = ['person_1'], p => p.blocks.pop(), p => p.blocks[0].events = []]) {
+    const plan = makePlan(); mutate(plan);
+    assert.ok(validateFactPlan(plan, mapped.blocks, mapped.spans, assets).length);
+  }
+  assert.ok(validateFactPlan(makePlan(), mapped.blocks, mapped.spans, [{ ...assets[0], versionId: null }]).length);
+});
+
+test('用户真实修订单独标记，原有身份与证据不能被伪造删除', () => {
+  const base = makePlan(), edited = structuredClone(base);
+  edited.scenes[0].location = '用户确认的教室';
+  edited.entities[1].name = '用户确认的教室';
+  edited.entities[0].aliases = ['小陆'];
+  edited.entities[0].assetId = 'hero';
+  const plan = markFactEdits(base, edited);
+  assert.equal(plan.scenes[0].status, 'user');
+  assert.equal(plan.entities[0].userEdited, true);
+  assert.equal(plan.entities[0].assetId, 'hero');
+  assert.deepEqual(validateFactPlan(plan, mapped.blocks, mapped.spans, assets), []);
+  edited.entities.pop(); assert.throws(() => markFactEdits(base, edited));
+});
+
+test('未知地点可保留空值，不能被要求选用无关场景', () => {
+  const plan = makePlan(); plan.scenes[0].location = null; plan.scenes[0].time = null; plan.scenes[0].status = 'unknown';
+  assert.deepEqual(validateFactPlan(plan, mapped.blocks, mapped.spans, assets), []);
+});
+
+test('写入拒绝缺段、重段、换序及不同快照', () => {
+  const items = mapped.blocks.map(b => ({ snapshotId: 'snapshot', sourceIndex: b.index }));
+  validateSplitCoverage(items, mapped.blocks, 'snapshot');
+  assert.throws(() => validateSplitCoverage(items.slice(1), mapped.blocks, 'snapshot'));
+  assert.throws(() => validateSplitCoverage(items.map(i => ({ ...i, sourceIndex: 1 })), mapped.blocks, 'snapshot'));
+  assert.throws(() => validateSplitCoverage(items.toReversed(), mapped.blocks, 'snapshot'));
+  assert.throws(() => validateSplitCoverage(items, mapped.blocks, 'another'));
+});
+
+test('每镜身份与本段依据合法且整体覆盖，才能通过', () => {
+  const plan = makePlan(), block = mapped.blocks[0];
+  assert.deepEqual(validatePlannedDraft(makeDraft(), plan.blocks[0], block, plan, assets), []);
+  for (const mutate of [d => d.shots[0].sceneId = 'village', d => d.shots[0].entityIds.push('二虎'), d => d.shots[0].sourceSpanIds = ['source_other'], d => d.shots[0].sourceSpanIds = [], d => d.shots[0].cast = ['上塘村'], d => d.shots[0].entityIds = ['place_1'], d => d.shots[0].entityIds = ['person_1']]) {
+    const draft = makeDraft(); mutate(draft);
+    assert.ok(validatePlannedDraft(draft, plan.blocks[0], block, plan, assets).length);
+  }
+});
+
+test('同段转场按确认顺序进行，不能跳过场景或倒退', () => {
+  const plan = makePlan(); plan.scenes.push({ ...plan.scenes[0], id: 'scene_2' });
+  const facts = { ...plan.blocks[0], sceneIds: ['scene_1', 'scene_2'] };
+  const a = makeDraft().shots[0], b = { ...a, sceneId: 'scene_2' };
+  assert.deepEqual(validatePlannedDraft({ shots: [a, b] }, facts, mapped.blocks[0], plan, assets), []);
+  assert.ok(validatePlannedDraft({ shots: [a] }, facts, mapped.blocks[0], plan, assets).length);
+  assert.ok(validatePlannedDraft({ shots: [b, a] }, facts, mapped.blocks[0], plan, assets).some(e => e.includes('转场顺序')));
+});
+
+test('原文逐字、来源类型与画幅一致才允许继续', () => {
+  const snapshot = { source: 'novel', sourceText: source, aspect: '16:9' };
+  const ep = { screenplay_text: '', script_text: source, aspect_ratio: '16:9' };
+  assertSplitSourceFresh(snapshot, ep);
+  for (const patch of [{ script_text: source + '\n' }, { screenplay_text: source }, { aspect_ratio: '9:16' }]) assert.throws(() => assertSplitSourceFresh(snapshot, { ...ep, ...patch }), /过期/);
+});

@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
-import type { AssetDetail, AssetListItem, AssetType } from '../../../shared/contract';
+import type { AssetDetail, AssetListItem, AssetType, AssetImagePreview, ProjectAssetStyle, AssetPromptDraft } from '../../../shared/contract';
+import { normalizeAssetStyle, ASSET_STYLE_PRESETS } from '../../../shared/asset-style.mjs';
+import { AssetPromptDraftDialog } from '../components/AssetPromptDraftDialog';
+import { AssetStyleEditor } from '../components/AssetStyleEditor';
 import { Lightbox } from '../components/Lightbox';
 import { messageOf } from '../lib/errors';
 
@@ -27,7 +30,7 @@ export function AssetsView({
   const [detail, setDetail] = useState<AssetDetail | null>(null);
   const [versionId, setVersionId] = useState('');
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<null | 'extract' | 'save' | 'image' | 'gen' | 'prompt'>(null);
+  const [busy, setBusy] = useState<null | 'extract' | 'save' | 'image' | 'gen' | 'prompt' | 'style' | 'preview'>(null);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -42,6 +45,17 @@ export function AssetsView({
   const [broken, setBroken] = useState<string[]>([]);
   // 点缩略图看大图：记下标，关掉时置 null
   const [lightbox, setLightbox] = useState<number | null>(null);
+  const [styleState, setStyleState] = useState<ProjectAssetStyle | null>(null);
+  const [styleDraft, setStyleDraft] = useState(() => normalizeAssetStyle());
+  const [styleOpen, setStyleOpen] = useState(false);
+  const [imagePreview, setImagePreview] = useState<AssetImagePreview | null>(null);
+  const [promptPreparation, setPromptPreparation] = useState<AssetPromptDraft | null>(null);
+  const [allowDesignDetails, setAllowDesignDetails] = useState(false);
+  const [promptSourceFingerprint, setPromptSourceFingerprint] = useState<string | null>(null);
+  const editorState = useRef({ projectId, versionId, labelDraft, descDraft, promptDraft });
+  editorState.current = { projectId, versionId, labelDraft, descDraft, promptDraft };
+  const styleDirty = Boolean(styleState) && JSON.stringify(styleDraft) !== JSON.stringify(styleState?.profile);
+
 
   const fail = (cause: unknown): void => {
     setError(messageOf(cause));
@@ -72,9 +86,13 @@ export function AssetsView({
     let cancelled = false;
     void (async () => {
       try {
-        const list = await window.starmix.listAssets(projectId);
+        const [list, style] = await Promise.all([window.starmix.listAssets(projectId), window.starmix.getProjectAssetStyle(projectId)]);
         if (cancelled) return;
         setAssets(list);
+        setStyleState(style);
+        setStyleDraft(style.profile);
+        setStyleOpen(!style.configured);
+        setImagePreview(null);
         const first = list[0]?.id ?? '';
         setSelectedId(first);
         if (first) await loadDetail(first);
@@ -104,6 +122,8 @@ export function AssetsView({
     setLabelDraft(version?.label ?? '');
     setDescDraft(version?.description ?? '');
     setPromptDraft(version?.genPrompt ?? '');
+    setPromptPreparation(null);
+    setPromptSourceFingerprint(null);
   }, [version?.id, version?.label, version?.description, version?.genPrompt]);
 
   const dirty =
@@ -166,6 +186,7 @@ export function AssetsView({
         label: labelDraft,
         description: descDraft,
         genPrompt: promptDraft.trim() ? promptDraft : null,
+        ...(promptSourceFingerprint ? { promptSourceFingerprint } : {}),
       });
       await refresh(detail?.id);
       setError(null);
@@ -177,17 +198,22 @@ export function AssetsView({
   };
 
   /**
-   * 让模型按当前描述重写一版生图提示词。
-   * 结果只填进输入框，不自动保存、也不出图——写得好不好由人判断。
+   * 结合已保存描述、原文和同类资产生成可核对的视觉细节草稿。
+   * 草稿经用户编辑、逐项选择并应用后才进入编辑框，另行保存后用于生图。
    */
   const regeneratePrompt = async (): Promise<void> => {
     if (!version || busy !== null) return;
+    if (dirty || styleDirty) { setError('请先保存造型文字与全局风格，再重新生成提示词'); return; }
     setBusy('prompt');
     setError(null);
     try {
-      const text = await window.starmix.regenerateAssetPrompt(version.id);
-      setPromptDraft(text);
-      setToast('已填入新的生图提示词，可以继续改，改完点保存');
+      const before = { ...editorState.current };
+      const draft = await window.starmix.prepareAssetPromptDraft(version.id, allowDesignDetails);
+      if (JSON.stringify(before) !== JSON.stringify(editorState.current)) {
+        setError('生成期间切换了资产或修改了文字，已保留当前编辑；请重新展开视觉细节');
+        return;
+      }
+      setPromptPreparation(draft);
     } catch (cause) {
       fail(cause);
     } finally {
@@ -252,19 +278,55 @@ export function AssetsView({
     }
   };
 
-  const generateImage = async (): Promise<void> => {
-    if (!version || !detail || busy !== null) return;
-    setBusy('gen');
+  const saveStyle = async (): Promise<void> => {
+    if (!styleState || busy !== null) return;
+    setBusy('style');
+    setError(null);
     try {
-      await window.starmix.generateAssetImage(version.id, characterImageMode);
+      const next = await window.starmix.updateProjectAssetStyle(projectId, styleDraft, styleState.hash);
+      setStyleState(next);
+      setStyleDraft(next.profile);
+      setImagePreview(null);
+      await refresh(detail?.id);
+      setToast('已保存项目全局风格，现有图片的风格状态已更新');
+    } catch (cause) { fail(cause); } finally { setBusy(null); }
+  };
+
+  const previewImage = async (): Promise<void> => {
+    if (!version || !detail || busy !== null) return;
+    if (dirty || styleDirty) { setError('请先保存造型文字与全局风格，再预览生成'); return; }
+    setBusy('preview');
+    setError(null);
+    try { setImagePreview(await window.starmix.previewAssetImage(version.id, characterImageMode)); }
+    catch (cause) { fail(cause); } finally { setBusy(null); }
+  };
+
+  const generateImage = async (): Promise<void> => {
+    if (!imagePreview || !detail || busy !== null) return;
+    const preview = imagePreview;
+    setBusy('gen');
+    setError(null);
+    try {
+      await window.starmix.generateAssetImage(preview.versionId, preview.mode, preview.fingerprint);
+      setImagePreview(null);
       await refresh(detail.id);
       setBroken([]);
-      setToast('定妆图已生成');
+      setToast('参考图已按项目全局风格生成');
     } catch (cause) {
+      setImagePreview(null);
       fail(cause);
-    } finally {
-      setBusy(null);
-    }
+    } finally { setBusy(null); }
+  };
+
+  const confirmImageStyle = async (imageId: string): Promise<void> => {
+    if (!styleState || busy !== null || styleDirty) return;
+    setBusy('image');
+    setError(null);
+    try {
+      await window.starmix.confirmAssetImageStyle(imageId, styleState.hash);
+      await refresh(detail?.id);
+      setToast('已记录人工风格核对');
+    } catch (cause) { fail(cause); } finally { setBusy(null); }
   };
 
   const removeImage = async (imageId: string): Promise<void> => {
@@ -325,7 +387,7 @@ export function AssetsView({
           <button type="button" className="btn" onClick={() => setCreating(true)}>
             新增资产
           </button>
-          <button type="button" className="btn btn--primary" disabled={busy !== null} onClick={() => void extract()}>
+          <button type="button" className="btn btn--primary" disabled={busy !== null || styleDirty} onClick={() => void extract()}>
             {busy === 'extract' ? '抽取中…' : '从剧本抽取'}
           </button>
         </div>
@@ -337,6 +399,26 @@ export function AssetsView({
           <span>{error}</span>
         </div>
       )}
+
+      <div className="assetstyle">
+        <button type="button" className="assetstyle__toggle" aria-expanded={styleOpen} onClick={() => setStyleOpen(value => !value)}>
+          <strong>项目全局风格</strong>
+          <span>{styleState ? ASSET_STYLE_PRESETS.find(item => item.id === styleState.profile.medium)?.label : '读取中…'} · 角色 / 道具 / 场景共用{styleDirty ? ' · 有未保存修改' : ''}</span>
+          <span>{styleOpen ? '收起' : '编辑'}</span>
+        </button>
+        {styleOpen && styleState && <div className="assetstyle__body">
+          <p className="muted">依据剧情设定统一画风。资产文字中明确的身份、服装、材质和空间事实优先；风格改动后，已有参考图需重新核对。</p>
+          <AssetStyleEditor value={styleDraft} onChange={setStyleDraft} disabled={busy !== null} />
+          <div className="assetstyle__actions">
+            <button type="button" className="btn" disabled={busy !== null} onClick={() => { setStyleDraft(styleState.profile); setError(null); }}>撤销未保存修改</button>
+            <button type="button" className="btn" disabled={busy !== null} onClick={() => {
+              void window.starmix.getProjectAssetStyle(projectId).then(async next => { setStyleState(next); setStyleDraft(next.profile); setImagePreview(null); await refresh(detail?.id); }).catch(fail);
+            }}>重新载入风格</button>
+            <button type="button" className="btn btn--primary" disabled={!styleDirty || busy !== null} onClick={() => void saveStyle()}>{busy === 'style' ? '保存中…' : '保存全局风格'}</button>
+          </div>
+        </div>}
+        {!styleState?.configured && <p className="warnline assetstyle__notice">请先确定项目画风，再生成参考图。</p>}
+      </div>
 
       <div className="assets">
         <aside className="assetlist">
@@ -474,28 +556,33 @@ export function AssetsView({
 
                   <label className="formrow">
                     <span>描述</span>
-                    <textarea rows={5} value={descDraft} onChange={(event) => setDescDraft(event.target.value)} />
+                    <textarea aria-label="资产描述" rows={5} value={descDraft} onChange={(event) => setDescDraft(event.target.value)} />
                   </label>
 
                   <label className="formrow">
                     <span>生图提示词</span>
                     <textarea
                       rows={3}
+                      aria-label="生图提示词"
                       value={promptDraft}
                       onChange={(event) => setPromptDraft(event.target.value)}
-                      placeholder="英文短语，逗号分隔"
+                      placeholder="写清轮廓、结构、材质与辨识点，可按视觉维度分段描述"
                     />
                   </label>
 
+                  <p className="muted">写清这个资产的轮廓、结构、材质和辨识点。全局画风统一追加；可结合原文和同类资产对照展开细节。</p>
+                  <label className="checkline"><input type="checkbox" aria-label="允许提出美术补全建议" disabled={busy !== null} checked={allowDesignDetails} onChange={e => setAllowDesignDetails(e.target.checked)} />允许提出美术补全建议（逐项确认后采用）</label>
                   <div className="formrow formrow--act">
                     <button
                       type="button"
                       className="btn btn--small"
-                      disabled={busy !== null || !version}
+                      disabled={busy !== null || !version || dirty || styleDirty}
+                      title={dirty || styleDirty ? '请先保存修改' : '结合原文依据与同类资产展开专属视觉细节'}
                       onClick={() => void regeneratePrompt()}
                     >
-                      {busy === 'prompt' ? '重写中…' : '✦ 重新生成'}
+                      {busy === 'prompt' ? '展开中…' : '✦ 展开视觉细节'}
                     </button>
+                    <button type="button" className="btn btn--ghost btn--small" disabled={busy !== null || promptDraft === (version.genPrompt ?? '')} onClick={() => { setPromptDraft(version.genPrompt ?? ''); setPromptSourceFingerprint(null); setError(null); }}>撤销提示词修改</button>
                   </div>
 
                   <div className="assetedit__foot">
@@ -527,7 +614,7 @@ export function AssetsView({
                 )}
                 <div className="images">
                   {images.map((image) => (
-                    <figure key={image.id} className={`thumb${image.isPrimary ? ' thumb--primary' : ''}${['sheet', 'prop', 'scene'].includes(image.role) ? ' thumb--wide' : ''}`}>
+                    <figure key={image.id} className={`thumb${image.stale ? ' thumb--stale' : ''}${image.isPrimary ? ' thumb--primary' : ''}${['sheet', 'prop', 'scene'].includes(image.role) ? ' thumb--wide' : ''}`}>
                       {broken.includes(image.id) ? (
                         <div className="thumb__missing">
                           <span>文件缺失</span>
@@ -543,7 +630,9 @@ export function AssetsView({
                         />
                       )}
                       <span className="thumb__role">{{ sheet: '设定板', front: '单人像', prop: '道具', scene: '场景' }[image.role] ?? '参考图'}</span>
+                      {(image.styleStatus === 'unverified' || image.styleStatus === 'changed') && <span className="thumb__style">{image.styleStatus === 'unverified' ? '风格待核对' : '全局风格已变'}</span>}
                       <div className="thumb__tools">
+                        {(image.styleStatus === 'unverified' || image.styleStatus === 'changed') && <button type="button" disabled={busy !== null || styleDirty} onClick={() => void confirmImageStyle(image.id)} title="查看大图核对后，确认符合当前全局风格">确认风格</button>}
                         <button type="button" onClick={() => void makePrimary(image.id)} title="设为主图">
                           主
                         </button>
@@ -556,10 +645,11 @@ export function AssetsView({
                   <button
                     type="button"
                     className="thumb thumb--add thumb--gen"
-                    disabled={busy !== null}
-                    onClick={() => void generateImage()}
+                    disabled={busy !== null || dirty || styleDirty || !styleState?.configured}
+                    title={dirty || styleDirty ? '请先保存修改' : '查看实际提交提示词后确认生成'}
+                    onClick={() => void previewImage()}
                   >
-                    <span>{busy === 'gen' ? '生成中…' : detail.type === 'character' ? `✦ ${characterImageMode === 'sheet' ? '生成设定板' : '生成单人像'}` : '✦ 生成'}</span>
+                    <span>{busy === 'gen' ? '生成中…' : busy === 'preview' ? '准备预览…' : detail.type === 'character' ? `✦ ${characterImageMode === 'sheet' ? '预览设定板' : '预览单人像'}` : '✦ 预览生成'}</span>
                   </button>
                   <button
                     type="button"
@@ -571,7 +661,7 @@ export function AssetsView({
                   </button>
                 </div>
                 {version && version.staleImages > 0 && (
-                  <p className="warnline">{version.staleImages} 张图与当前文字不一致，出图前确认是否复用。</p>
+                  <p className="warnline">{version.staleImages} 张图的文字或风格需要复核，复用前请查看大图确认。</p>
                 )}
               </div>
 
@@ -586,6 +676,30 @@ export function AssetsView({
           )}
         </section>
       </div>
+
+      {promptPreparation && <AssetPromptDraftDialog key={promptPreparation.sourceFingerprint} draft={promptPreparation} onClose={() => setPromptPreparation(null)} onApply={(text, fingerprint) => {
+        if (promptPreparation.versionId !== versionId) { setPromptPreparation(null); return; }
+        setPromptDraft(text);
+        setPromptSourceFingerprint(fingerprint);
+        setPromptPreparation(null);
+        setToast('已应用视觉细节草稿，可继续编辑；保存后才用于生成');
+      }} />}
+
+      {imagePreview && <div className="overlay" role="presentation">
+        <section className="dialog dialog--asset-preview" role="dialog" aria-modal="true" aria-label="资产生成预览">
+          <div className="dialog__head"><h3 className="dialog__title">资产生成预览</h3></div>
+          <div className="dialog__body">
+            <p className="dialog__note">{detail?.name} · {imagePreview.aspectRatio} · {ASSET_STYLE_PRESETS.find(item => item.id === imagePreview.style.profile.medium)?.label}</p>
+            <p className="dialog__note">以下是实际提交给图像服务的完整提示词。需要调整时，返回编辑资产描述、生图提示词或全局风格，保存后重新预览。</p>
+            {imagePreview.filteredStyleHints.length > 0 && <p className="dialog__note">已忽略旧提示词中的通用画风词：{imagePreview.filteredStyleHints.join('、')}。统一使用项目画风。</p>}
+            <label className="formrow"><span>实际提交提示词</span><textarea aria-label="实际提交提示词" readOnly rows={17} value={imagePreview.prompt} /></label>
+          </div>
+          <div className="dialog__foot">
+            <button type="button" className="btn" disabled={busy !== null} onClick={() => setImagePreview(null)}>返回编辑</button>
+            <button type="button" className="btn btn--primary" disabled={busy !== null} onClick={() => void generateImage()}>{busy === 'gen' ? '生成中…' : '确认生成'}</button>
+          </div>
+        </section>
+      </div>}
 
       {lightbox !== null && detail && (
         <Lightbox

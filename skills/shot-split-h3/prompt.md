@@ -15,7 +15,7 @@ H3 不是「读一段剧情、还你一段画面」的模型。它读的是一�
 
 ## 输入
 
-【上一段结尾】
+【已确认的本段起始状态】
 {{carryIn}}
 
 【可用资产】
@@ -144,23 +144,30 @@ H3 是音视频一体的模型，声音不是附属品。除了每镜的声音�
 
 只输出一个 JSON 对象，不要 Markdown 代码块，不要解释：
 
+以下仅说明字段结构，内容必须根据本段剧本填写；cast 从本段实际出场且【可用资产】中存在的名字选择。
+
 ```json
 {
-  "title": "8–14 字，写这一段的画面事件，例如「铁门前的等待」",
+  "title": "8–14 字，只概括本段原文的画面事件",
   "carryIn": "这一段第一帧的可见状态，15–40 字",
   "carryOut": "这一段最后一帧停在什么状态，15–40 字",
-  "missing": ["剧本需要但【可用资产】里没有的人或物，没有就写 []"],
-  "soundscape": "Rain taps steadily on wet concrete while a low wind moves through the alley. Footsteps approach from off-screen and stop, followed by the groan of rusted iron.",
-  "music": "A single sustained low string note at a slow tempo, rising slightly in volume before cutting off.",
+  "missing": [
+    "剧本需要但【可用资产】里没有的人或物，没有就写 []"
+  ],
+  "soundscape": "Describe only the environment and physical sounds supported by this segment. Use N/A if silent.",
+  "music": "Describe suitable non-diegetic instruments, tempo and changes, or use N/A.",
   "shots": [
     {
+      "sceneId": "照抄本段规划中实际所在场景的 ID",
+      "entityIds": ["本镜出场实体的 ID，含当前场景的 entityId"],
+      "sourceSpanIds": ["本镜所依据的本段原文编号"],
       "durationMs": 3000,
       "shotSize": "中景",
-      "camera": "The camera pushes in with small amplitude at slow speed toward the gap of light.",
-      "action": "Rain streaks the rusted iron gate while a single bulb burns above the doorway, throwing hard light down the wet concrete. 林深, a lean man in his thirties with a scar across one brow, stands motionless in a dark trench coat, water sheeting off its hem. His right hand closes around the gate's cold handle and pushes; the gate gives an inch, scraping rust onto the ground.",
+      "camera": "Describe the camera movement, amplitude and speed for this shot in English.",
+      "action": "Describe this shot in English using the setting, characters and visible actions established by this segment. Keep asset names unchanged.",
       "dialogue": null,
-      "sfx": "rain hiss on wet concrete → the gate's rusted groan",
-      "cast": ["林深", "旧仓库"]
+      "sfx": null,
+      "cast": []
     }
   ]
 }
@@ -173,8 +180,8 @@ H3 是音视频一体的模型，声音不是附属品。除了每镜的声音�
 - 没有对白或音效时写 `null`，不要写空字符串。
 - `cast` 写这一镜画面里出现的资产名，**逐字照抄【可用资产】**；没有就写 `[]`，上限 6 个。
 - `missing` 写这一段要用、但【可用资产】里查不到的名字；没有就写 `[]`。
-- `carryIn` 是第一段时写这一段的起始状态，其余段写怎么接上上一段的最后一帧。
-- `carryOut` 要能被下一段直接接住：停在动作中间、声音未落、或视线方向明确的位置。
+- `carryIn`、`carryOut` 采用已确认规划的 openingState、closingState；不继承其他生成稿，不补写上一集。
+- `sceneId`、`entityIds`、`sourceSpanIds` 逐字取自本段事实包；覆盖已规划的场景、实体及来源，按 sceneIds 顺序转场。
 
 ## 交稿前自己过一遍
 
@@ -189,4 +196,10 @@ H3 是音视频一体的模型，声音不是附属品。除了每镜的声音�
 
 ## 占位符（由程序替换，改写提示词时不要删）
 
-`{{target}}` 段长秒数 · `{{targetMs}}` 段长毫秒 · `{{shots}}` 镜数 · `{{seq}}` 段号 · `{{aspect}}` 画幅 · `{{carryIn}}` 上一段结尾 · `{{assets}}` 可用资产 · `{{script}}` 本段剧本 · 台词 / 表演 / 武戏三处规则由程序按准备页的选择从 `modes.md` 拼入（不要在这里写死）
+`{{target}}` 段长秒数 · `{{targetMs}}` 段长毫秒 · `{{shots}}` 镜数 · `{{seq}}` 段号 · `{{aspect}}` 画幅 · `{{carryIn}}` 已确认的本段起始状态 · `{{assets}}` 可用资产 · `{{script}}` 本段剧本 · 台词 / 表演 / 武戏三处规则由程序按准备页的选择从 `modes.md` 拼入（不要在这里写死）
+
+本次生成以程序附带的【已确认的本段事实和原文依据】为准。每镜必须返回 sceneId、entityIds、sourceSpanIds；缺少资产的实体仍按原文出场，不借用库中其他人物和地点。承接采用该事实包中已确认的起止状态。
+
+当确认规划提供 beats 时，每镜还必须返回 beatIds，引用本段实际承载的完整事件；所有事件至少被一镜覆盖。事件的场景和原文依据必须与镜头一致，inner/memory/background 不得误拍成新的现实动作。
+
+前文承接：输入priorContext只证明已确认继承的地点和时间。它的原文来自前集，不属于本段事件或sourceSpanIds；本集明确事实与转场优先，不得搬入前集事件、人物或旧镜头。

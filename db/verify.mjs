@@ -53,12 +53,12 @@ check('迁移可重复执行（第二次无待执行项）', () => {
   eq(applyMigrations(db).length, 0, '重复执行迁移');
 });
 
-check('13 张业务表齐备', () => {
+check('16 张业务表齐备', () => {
   const tables = all(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name <> '_migrations'`)
     .map((r) => r.name)
     .sort();
   const expected = ['asset_images', 'asset_versions', 'assets', 'chapters', 'episodes', 'import_batches',
-    'jobs', 'outputs', 'projects', 'segment_sets', 'segments', 'shot_assets', 'shots', 'source_documents'];
+    'jobs', 'outputs', 'projects', 'segment_sets', 'segments', 'shot_assets', 'shots', 'source_documents', 'split_semantic_reviews', 'split_snapshots'];
   eq(tables.join(','), expected.join(','), '表清单');
 });
 

@@ -21,6 +21,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkVersion, explain } from './check-version.mjs';
 import { writeLatestYml } from '../src/shared/latest-yml.mjs';
+import { openDatabase, applyMigrations } from '../db/migrate.mjs';
+import { seedDemo } from '../db/seed.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUSH = process.argv.includes('--push');
@@ -87,6 +89,10 @@ if (existing) {
 // 3. 跑一遍测试与体检：坏了不发版
 console.log('\n— 测试与数据库体检 —');
 run('npm', ['test']);
+
+// out/ 不纳入 Git，必须从当前提交重新构建，不能把旧产物打进新版本。
+console.log('\n— 构建当前提交 —');
+run('npm', ['run', 'build']);
 
 // 4. 打包
 // 交给 scripts/pack.mjs：它在 .tmp 里构建，只把安装包拷进 release/。
@@ -248,12 +254,20 @@ async function verifyInstaller(dir) {
       'utf8',
     );
 
+    const dbPath = path.join(stage, 'test.db');
+    const db = openDatabase(dbPath);
+    try { applyMigrations(db); seedDemo(db); } finally { db.close(); }
+    const mediaDir = path.join(stage, 'media');
+    mkdirSync(mediaDir, { recursive: true });
+
     const env = {
       ...process.env,
       STARMIX_QA: 'rail-anim',
       STARMIX_SHOT: path.join(shotDir, 'probe.png'),
       STARMIX_CONFIG_DIR: cfgDir,
-      STARMIX_DB: path.join(ROOT, 'data', 'starmix.db'),
+      STARMIX_DB: dbPath,
+      STARMIX_MEDIA_DIR: mediaDir,
+      STARMIX_QA_ARTIFACT_DIR: shotDir,
     };
     delete env.ELECTRON_RUN_AS_NODE;
 

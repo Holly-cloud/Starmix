@@ -87,20 +87,25 @@ import {
 } from './shots';
 import { prepareSplit, splitSegment } from './split';
 import { convertScreenplay, getScreenplay, saveScreenplay } from './screenplay';
-import { regenerateAssetPrompt } from './assetprompt';
-import { generateAssetImage } from './imagegen';
+import { regenerateAssetPrompt, prepareAssetPromptDraft } from './assetprompt';
+import { generateAssetImage, previewAssetImage } from './imagegen';
+import { getProjectAssetStyle, updateProjectAssetStyle, confirmAssetImageStyle } from './asset-style';
 import {
   cancelSegmentVideo,
   deleteCanvasOutput,
   generateSegmentVideo,
   getCanvasBoard,
   previewSegmentPrompt,
+  previewSegmentReferences,
   readOutputWorkflow,
   selectCanvasOutput,
 } from './videogen';
 import { activateSkill, listSkills, readSkill, resetSkillFile, saveSkillFile, skillsOverrideDir } from './skills';
 import { cancelTask, listTasks } from './tasks';
-import { getSplitJob, markSplitJobApplied, startSplitJob } from './splitjob';
+import { reviewSavedSegment, acceptSavedSegmentReview } from './split-review';
+import { getSplitJob, markSplitJobApplied, retrySplitJob, retrySplitReview, acceptSplitReview, startSplitJob } from './splitjob';
+import { cancelSplitSnapshot, prepareSplitSnapshot } from './splitplan';
+import type { StartSplitJobInput } from '../shared/contract';
 import type { AssetType } from '../shared/contract';
 import type { DialogueMode, PerformanceMode } from '../shared/modes.mjs';
 import { isDialogueMode, isPerformanceMode } from '../shared/modes.mjs';
@@ -189,6 +194,12 @@ export function registerIpcHandlers(): void {
       aspectRatio: asString(payload?.aspectRatio, 'aspectRatio'),
     });
   });
+
+  ipcMain.handle(IPC.projectAssetStyle, (_event, projectId: unknown) => getProjectAssetStyle(asString(projectId, 'projectId')));
+  ipcMain.handle(IPC.projectAssetStyleUpdate, (_event, projectId: unknown, profile: unknown, hash: unknown) =>
+    updateProjectAssetStyle(asString(projectId, 'projectId'), profile, typeof hash === 'string' ? hash : asString(hash, 'hash')));
+  ipcMain.handle(IPC.assetImageStyleConfirm, (_event, imageId: unknown, hash: unknown) =>
+    confirmAssetImageStyle(asString(imageId, 'imageId'), asString(hash, 'hash')));
 
   ipcMain.handle(IPC.projectsDelete, (_event, id: unknown): Promise<ProjectDeleteResult> => {
     return deleteProject(asString(id, 'id'));
@@ -288,6 +299,7 @@ export function registerIpcHandlers(): void {
             ? null
             : asString(payload.genPrompt, 'genPrompt'),
       isLocked: typeof payload.isLocked === 'boolean' ? payload.isLocked : undefined,
+      promptSourceFingerprint: payload.promptSourceFingerprint === undefined ? undefined : asString(payload.promptSourceFingerprint, 'promptSourceFingerprint'),
     });
   });
 
@@ -299,10 +311,13 @@ export function registerIpcHandlers(): void {
     setActiveAssetVersion(asString(assetId, 'assetId'), asString(versionId, 'versionId'));
   });
 
-  ipcMain.handle(IPC.assetImageGenerate, (_event, versionId: unknown, mode?: unknown) => {
+  ipcMain.handle(IPC.assetImageGenerate, (_event, versionId: unknown, mode: unknown, fingerprint: unknown) => {
     const characterMode = mode === 'portrait' ? 'portrait' : 'sheet';
-    return generateAssetImage(asString(versionId, 'versionId'), characterMode);
+    return generateAssetImage(asString(versionId, 'versionId'), characterMode, asString(fingerprint, 'fingerprint'));
   });
+
+  ipcMain.handle(IPC.assetImagePreview, (_event, versionId: unknown, mode: unknown) =>
+    previewAssetImage(asString(versionId, 'versionId'), mode === 'portrait' ? 'portrait' : 'sheet'));
 
   ipcMain.handle(IPC.assetImageAdd, (_event, versionId: unknown): Promise<number> => {
     return addAssetImages(asString(versionId, 'versionId'));
@@ -315,6 +330,9 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC.assetImagePrimary, (_event, imageId: unknown): void => {
     setPrimaryAssetImage(asString(imageId, 'imageId'));
   });
+
+  ipcMain.handle(IPC.assetPromptPrepare, (_event, versionId: unknown, allowDesignDetails: unknown) =>
+    prepareAssetPromptDraft(asString(versionId, 'versionId'), allowDesignDetails === true));
 
   ipcMain.handle(IPC.assetPromptRegenerate, (_event, versionId: unknown): Promise<string> => {
     return regenerateAssetPrompt(asString(versionId, 'versionId'));
@@ -398,9 +416,42 @@ export function registerIpcHandlers(): void {
     );
   });
 
+  const splitStartInput = (input: unknown): StartSplitJobInput => {
+    const payload = (input ?? {}) as Record<string, unknown>;
+    return {
+      episodeId: asString(payload.episodeId, 'episodeId'),
+      durationTarget: asNumber(payload.durationTarget, 'durationTarget'),
+      count: payload.count == null ? null : asNumber(payload.count, 'count'),
+      performanceMode: asPerformanceMode(payload.performanceMode), dialogueMode: asDialogueMode(payload.dialogueMode), combat: Boolean(payload.combat),
+      extraPrompt: payload.extraPrompt == null ? null : asString(payload.extraPrompt, 'extraPrompt'),
+      snapshotId: payload.snapshotId == null ? undefined : asString(payload.snapshotId, 'snapshotId'),
+      facts: payload.facts as StartSplitJobInput['facts'],
+    };
+  };
+  ipcMain.handle(IPC.splitSnapshotPrepare, (_event, input: unknown) => {
+    const payload = (input ?? {}) as Record<string, unknown>;
+    return prepareSplitSnapshot({ ...splitStartInput(input), requestId: asString(payload.requestId, 'requestId') });
+  });
+  ipcMain.handle(IPC.splitSnapshotCancel, (_event, requestId: unknown) => cancelSplitSnapshot(asString(requestId, 'requestId')));
+  ipcMain.handle(IPC.splitJobRetry, (_event, jobId: unknown, seq: unknown) => retrySplitJob(asString(jobId, 'jobId'), asNumber(seq, 'seq')));
+
+  ipcMain.handle(IPC.splitReviewRetry, (_event, jobId: unknown, seq: unknown) => retrySplitReview(asString(jobId, 'jobId'), asNumber(seq, 'seq')));
+  ipcMain.handle(IPC.splitReviewAccept, (_event, jobId: unknown, seq: unknown, reviewId: unknown, note: unknown) => acceptSplitReview(asString(jobId, 'jobId'), asNumber(seq, 'seq'), asString(reviewId, 'reviewId'), asString(note, 'note')));
+  ipcMain.handle(IPC.segmentReview, async (_event, segmentId: unknown) => {
+    const id = asString(segmentId, 'segmentId');
+    await reviewSavedSegment(id);
+    return getSegmentDetail(id);
+  });
+  ipcMain.handle(IPC.segmentReviewAccept, (_event, segmentId: unknown, reviewId: unknown, note: unknown) => {
+    const id = asString(segmentId, 'segmentId');
+    acceptSavedSegmentReview(id, asString(reviewId, 'reviewId'), asString(note, 'note'));
+    return getSegmentDetail(id);
+  });
+
   ipcMain.handle(IPC.splitSegment, (_event, input: unknown) => {
     const payload = (input ?? {}) as Record<string, unknown>;
     return splitSegment({
+      snapshotId: payload.snapshotId == null ? undefined : asString(payload.snapshotId, 'snapshotId'),
       episodeId: asString(payload.episodeId, 'episodeId'),
       seq: asNumber(payload.seq, 'seq'),
       text: asString(payload.text, 'text'),
@@ -420,7 +471,12 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC.splitApply, (_event, input: unknown) => {
     const payload = (input ?? {}) as Record<string, unknown>;
     if (!Array.isArray(payload.items)) throw new Error('段落列表不合法');
+    if (payload.mode !== undefined && payload.mode !== 'new' && payload.mode !== 'replace') throw new Error('写入方式不合法');
     return applySplit({
+      snapshotId: payload.snapshotId == null ? undefined : asString(payload.snapshotId, 'snapshotId'),
+      mode: payload.mode as 'new' | 'replace' | undefined,
+      setId: payload.setId == null ? null : asString(payload.setId, 'setId'),
+      label: payload.label == null ? null : asString(payload.label, 'label'),
       episodeId: asString(payload.episodeId, 'episodeId'),
       durationTarget: asNumber(payload.durationTarget, 'durationTarget'),
       items: payload.items as SplitItemInput[],
@@ -435,21 +491,7 @@ export function registerIpcHandlers(): void {
     cancelTask(asString(jobId, 'jobId'));
   });
 
-  ipcMain.handle(IPC.splitJobStart, (_event, input: unknown) => {
-    const payload = (input ?? {}) as Record<string, unknown>;
-    return startSplitJob({
-      episodeId: asString(payload.episodeId, 'episodeId'),
-      durationTarget: asNumber(payload.durationTarget, 'durationTarget'),
-      count: payload.count === null || payload.count === undefined ? null : asNumber(payload.count, 'count'),
-      performanceMode: asPerformanceMode(payload.performanceMode),
-      dialogueMode: asDialogueMode(payload.dialogueMode),
-      combat: Boolean(payload.combat),
-      extraPrompt:
-        payload.extraPrompt === null || payload.extraPrompt === undefined
-          ? null
-          : asString(payload.extraPrompt, 'extraPrompt'),
-    });
-  });
+  ipcMain.handle(IPC.splitJobStart, (_event, input: unknown) => startSplitJob(splitStartInput(input)));
 
   ipcMain.handle(IPC.splitJobGet, (_event, jobId: unknown) => {
     return getSplitJob(asString(jobId, 'jobId'));
@@ -508,18 +550,33 @@ export function registerIpcHandlers(): void {
     );
   });
 
-  ipcMain.handle(IPC.canvasGenerate, async (event, segmentId: unknown) => {
+  ipcMain.handle(IPC.canvasGenerate, async (event, segmentId: unknown, selectedImageIds: unknown) => {
     const id = asString(segmentId, 'segmentId');
+    const selected = selectedImageIds === undefined || selectedImageIds === null
+      ? undefined
+      : Array.isArray(selectedImageIds)
+        ? selectedImageIds.map((value, index) => asString(value, `selectedImageIds[${index}]`))
+        : (() => { throw new Error('selectedImageIds 必须是数组'); })();
     const sender = event.sender;
     return generateSegmentVideo(id, {
+      selectedImageIds: selected,
       onProgress: (progress) => {
         if (!sender.isDestroyed()) sender.send(IPC.canvasProgress, progress);
       },
     });
   });
 
-  ipcMain.handle(IPC.canvasPrompt, (_event, segmentId: unknown) => {
-    return previewSegmentPrompt(asString(segmentId, 'segmentId'));
+  ipcMain.handle(IPC.canvasPrompt, (_event, segmentId: unknown, selectedImageIds: unknown) => {
+    const selected = selectedImageIds === undefined || selectedImageIds === null
+      ? undefined
+      : Array.isArray(selectedImageIds)
+        ? selectedImageIds.map((value, index) => asString(value, `selectedImageIds[${index}]`))
+        : (() => { throw new Error('selectedImageIds 必须是数组'); })();
+    return previewSegmentPrompt(asString(segmentId, 'segmentId'), selected);
+  });
+
+  ipcMain.handle(IPC.canvasReferences, (_event, segmentId: unknown) => {
+    return previewSegmentReferences(asString(segmentId, 'segmentId'));
   });
 
   ipcMain.handle(IPC.canvasCancel, (_event, segmentId: unknown) => {

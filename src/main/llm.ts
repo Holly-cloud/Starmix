@@ -3,18 +3,23 @@
 // 用哪个服务由 task 决定，见 providers.ts。
 
 import type { LlmTask } from '../shared/contract';
-import { resolveLlm, sanitize } from './providers';
+import { resolveFrozenLlm, resolveLlm, sanitize } from './providers';
+import type { ResolvedLlm } from './providers';
 
 export interface ChatRequest {
   task: LlmTask;
   system: string;
   user: string;
   temperature?: number;
+  /** 特殊任务的显式上限；会覆盖服务配置。 */
   maxTokens?: number;
+  /** 服务未设置最大输出时使用；资产任务应优先尊重服务配置。 */
+  defaultMaxTokens?: number;
   timeoutMs?: number;
 }
 
 export interface ChatOptions {
+  target?: Omit<ResolvedLlm, 'apiKey'>;
   /** 外部取消：用户点了「取消」 */
   signal?: AbortSignal;
   /** 传了就走流式：每收到一段正文回调一次「已收到的字数」 */
@@ -29,6 +34,23 @@ export class LlmCancelledError extends Error {
     super(message);
     this.name = 'LlmCancelledError';
   }
+}
+
+/** 结果未完成时停止交付，不修补括号或自动重发付费请求。 */
+export class LlmOutputTruncatedError extends Error {
+  readonly confirmed: boolean;
+  constructor(meta: { providerName?: string; maxTokens?: number | null; task?: LlmTask; confirmed?: boolean } = {}) {
+    const operation = meta.task === 'asset-prompt' ? '资产视觉细节展开' : meta.task === 'asset-extract' ? '资产抽取' : '模型请求';
+    const limit = meta.maxTokens ? `本次请求上限 ${meta.maxTokens} tokens` : '本次使用服务默认输出上限';
+    const prefix = meta.providerName ? `「${meta.providerName}」的` : '';
+    super(`${prefix}${operation}${meta.confirmed ? '输出被长度上限截断' : '返回的 JSON 没写完，可能触及输出长度上限'}（${limit}）。请在「设置 → 模型服务」调整该服务的「最大输出」后重试`);
+    this.name = 'LlmOutputTruncatedError';
+    this.confirmed = meta.confirmed ?? false;
+  }
+}
+
+function isLengthStop(reason: unknown): boolean {
+  return reason === 'length' || reason === 'max_tokens' || reason === 'max_output_tokens';
 }
 
 function nameOf(error: unknown): string {
@@ -94,7 +116,7 @@ async function readStream(
     }
     try {
       const parsed = JSON.parse(payload) as { choices?: Array<{ finish_reason?: string }> };
-      if (parsed.choices?.[0]?.finish_reason === 'length') truncated = true;
+      if (isLengthStop(parsed.choices?.[0]?.finish_reason)) truncated = true;
     } catch {
       // 增量本身不是 JSON 也无所谓，上面已经尽力取过文本
     }
@@ -122,12 +144,20 @@ async function readStream(
   return { text, raw, truncated };
 }
 
-/** 发一次对话请求，返回模型给出的正文（不解析） */
-async function complete(request: ChatRequest, options: ChatOptions = {}): Promise<string> {
-  const target = resolveLlm(request.task);
+interface CompletionResult {
+  content: string;
+  providerName: string;
+  maxTokens: number | null | undefined;
+}
+
+/** 发一次对话请求，保留本次实际请求额度，供错误提示核对。 */
+async function complete(request: ChatRequest, options: ChatOptions = {}): Promise<CompletionResult> {
+  const target = options.target ? resolveFrozenLlm(options.target) : resolveLlm(request.task);
   const endpoint = `${target.baseUrl.replace(/\/+$/, '')}/chat/completions`;
   const timeoutMs = request.timeoutMs ?? target.timeoutMs ?? DEFAULT_TIMEOUT;
-  const maxTokens = request.maxTokens ?? target.maxTokens;
+  const maxTokens = request.maxTokens ?? target.maxTokens ?? request.defaultMaxTokens;
+  const resultOf = (content: string): CompletionResult => ({ content, providerName: target.providerName, maxTokens });
+  const truncatedError = (): LlmOutputTruncatedError => new LlmOutputTruncatedError({ providerName: target.providerName, maxTokens, task: request.task, confirmed: true });
   const streaming = typeof options.onProgress === 'function';
 
   // 超时用「多久没动静」衡量：流式请求只要还在吐字就一直续命，
@@ -186,6 +216,8 @@ async function complete(request: ChatRequest, options: ChatOptions = {}): Promis
       signal: controller.signal,
     });
   } catch (error) {
+    if (timer) clearTimeout(timer);
+    options.signal?.removeEventListener('abort', onCancel);
     if (isAbort(error)) throw abortError();
     const detail = error instanceof Error ? error.message : String(error);
     throw new Error(`连不上「${target.providerName}」：${endpoint}（${sanitize(detail, target.apiKey)}）`);
@@ -208,38 +240,33 @@ async function complete(request: ChatRequest, options: ChatOptions = {}): Promis
     }
 
     if (!streaming) {
-      const data = (await response.json()) as { choices?: Array<{ message?: { content?: unknown } }> };
+      const data = (await response.json()) as { choices?: Array<{ message?: { content?: unknown }; finish_reason?: string }> };
+      if (isLengthStop(data.choices?.[0]?.finish_reason)) throw truncatedError();
       const content = data.choices?.[0]?.message?.content;
       if (typeof content !== 'string' || content.trim().length === 0) {
         throw new Error('模型返回为空，请检查模型名是否正确');
       }
-      return content;
+      return resultOf(content);
     }
 
     const result = await readStream(response, {
       onActivity: arm,
       onChars: (chars) => options.onProgress?.(chars),
     });
-    if (result.truncated) {
-      throw new Error(
-        '模型输出到一半被长度上限截断了，剧本不完整。去「设置 → 模型服务」把「最大输出」调大，或把这一集拆短一点再转',
-      );
-    }
+    if (result.truncated) throw truncatedError();
     if (result.text.trim()) {
       options.onProgress?.(Array.from(result.text).length);
-      return result.text;
+      return resultOf(result.text);
     }
 
     // 少数兼容服务不理 stream 参数，直接回整段 JSON —— 用它兜底，不让用户白等一次
-    try {
-      const data = JSON.parse(result.raw) as { choices?: Array<{ message?: { content?: unknown } }> };
-      const content = data.choices?.[0]?.message?.content;
-      if (typeof content === 'string' && content.trim()) {
-        options.onProgress?.(Array.from(content).length);
-        return content;
-      }
-    } catch {
-      // 走下面的统一报错
+    let fallback: { choices?: Array<{ message?: { content?: unknown }; finish_reason?: string }> } | undefined;
+    try { fallback = JSON.parse(result.raw); } catch { /* 走下面的统一报错 */ }
+    if (isLengthStop(fallback?.choices?.[0]?.finish_reason)) throw truncatedError();
+    const content = fallback?.choices?.[0]?.message?.content;
+    if (typeof content === 'string' && content.trim()) {
+      options.onProgress?.(Array.from(content).length);
+      return resultOf(content);
     }
     throw new Error(
       `「${target.providerName}」返回的内容看不懂：${sanitize(result.raw.slice(0, 160), target.apiKey)}`,
@@ -254,12 +281,17 @@ async function complete(request: ChatRequest, options: ChatOptions = {}): Promis
 }
 
 export async function chatJson(request: ChatRequest, options: ChatOptions = {}): Promise<unknown> {
-  return parseJsonLoose(await complete(request, options));
+  const result = await complete(request, options);
+  try { return parseJsonLoose(result.content); }
+  catch (error) {
+    if (error instanceof LlmOutputTruncatedError) throw new LlmOutputTruncatedError({ ...result, task: request.task });
+    throw error;
+  }
 }
 
 /** 要整段文本的任务（小说转剧本）用这个：不解析 JSON，只剥掉代码块围栏 */
 export async function chatText(request: ChatRequest, options: ChatOptions = {}): Promise<string> {
-  const content = await complete(request, options);
+  const { content } = await complete(request, options);
   return content
     .replace(/\r\n?/g, '\n')
     .replace(/^```[a-zA-Z]*\n?/, '')
@@ -274,23 +306,32 @@ function excerpt(text: string, limit = 60): string {
   return chars.length > limit ? `${chars.slice(0, limit).join('')}…` : flat;
 }
 
-/** 模型常把 JSON 包在 ```json 里，或在前后加一句话，这里容错取出对象 */
+/** 接受围栏与前后说明，但不从未闭合的根对象中捞取局部对象。 */
 export function parseJsonLoose(text: string): unknown {
-  let body = text.trim();
-  body = body.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+  const body = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+  try { return JSON.parse(body); } catch { /* 检查带说明或未完成的对象 */ }
+  const invalid = (): Error => new Error(`模型返回的不是 JSON：${excerpt(text)}`);
   const start = body.indexOf('{');
-  const end = body.lastIndexOf('}');
-  if (start >= 0 && end > start) body = body.slice(start, end + 1);
-  try {
-    return JSON.parse(body);
-  } catch {
-    // 结尾不是右括号，多半是写到一半被长度上限切了。这种情况贴原文没意义，
-    // 反而把界面塞满引号和大括号，只说要重试。
-    if (!/[}\]]\s*$/.test(text)) {
-      throw new Error(
-        '模型返回的内容没写完，可能撞到输出长度上限；可在「设置 → 模型服务」调大「最大输出」，或重试一次',
-      );
+  if (start < 0) throw invalid();
+  const stack: string[] = [];
+  let quoted = false, escaped = false;
+  for (let index = start; index < body.length; index++) {
+    const char = body[index];
+    if (quoted) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') quoted = false;
+      continue;
     }
-    throw new Error(`模型返回的不是 JSON：${excerpt(text)}`);
+    if (char === '"') quoted = true;
+    else if (char === '{' || char === '[') stack.push(char);
+    else if (char === '}' || char === ']') {
+      const expected = char === '}' ? '{' : '[';
+      if (stack.pop() !== expected) throw invalid();
+      if (!stack.length) {
+        try { return JSON.parse(body.slice(start, index + 1)); } catch { throw invalid(); }
+      }
+    }
   }
+  throw new LlmOutputTruncatedError();
 }

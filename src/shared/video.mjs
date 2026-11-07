@@ -110,6 +110,10 @@ export function buildSegmentPrompt(input) {
 
   if (input.carryIn) lines.push(`【承接上一段】${String(input.carryIn).trim()}`);
 
+  if (Number(input.referenceCount) > 0) {
+    lines.push(`【参考图】本段已带入 ${Number(input.referenceCount)} 张资产参考图；角色、场景和道具的外观以参考图为准，并保持跨镜一致。`);
+  }
+
   // 武戏设定：能量锁定、技能表、群体结构、朝向句。它管整段的规矩，
   // 不属于任何一镜，所以排在镜头序列之前（COCO-39）
   const bible = String(input.combatBible ?? '').trim();

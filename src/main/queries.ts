@@ -1,3 +1,4 @@
+import { splitSourceStaleness, newSplitSourceCheck } from './split-snapshots';
 // 首页需要的读模型：一次查询把「状态 + 计数 + 标黄」全部取回来，
 // 避免渲染进程发多次 IPC、也避免它自己拼状态推导逻辑。
 
@@ -90,35 +91,39 @@ export function listProjects(): ProjectSummary[] {
 
 export function listEpisodes(projectId: string): EpisodeSummary[] {
   const rows = getDatabase().prepare(EPISODES_SQL).all(projectId) as EpisodeRow[];
-  return rows.map((row) => ({
-    id: row.id,
-    projectId: row.project_id,
-    seq: row.seq,
-    title: row.title,
-    durationTarget: row.duration_target,
-    aspectRatio: row.aspect_ratio,
-    resolution: row.resolution,
-    stage: row.stage,
-    has: {
-      script: row.has_script === 1,
-      assets: row.has_assets === 1,
-      segments: row.has_segments === 1,
-      video: row.has_video === 1,
-    },
-    counts: {
-      segments: row.segments,
-      shots: row.shots,
-      assets: row.assets,
-      videos: row.videos,
-    },
-    stale: {
-      assets: row.stale_assets,
-      images: row.stale_images,
-      segments: row.stale_segments,
-      shots: row.stale_shots,
-      outputs: row.stale_outputs,
-    },
-  }));
+  const sourceCheck = newSplitSourceCheck();
+  return rows.map((row) => {
+    const sourceStale = splitSourceStaleness(row.id, sourceCheck);
+    return {
+      id: row.id,
+      projectId: row.project_id,
+      seq: row.seq,
+      title: row.title,
+      durationTarget: row.duration_target,
+      aspectRatio: row.aspect_ratio,
+      resolution: row.resolution,
+      stage: row.stage,
+      has: {
+        script: row.has_script === 1,
+        assets: row.has_assets === 1,
+        segments: row.has_segments === 1,
+        video: row.has_video === 1,
+      },
+      counts: {
+        segments: row.segments,
+        shots: row.shots,
+        assets: row.assets,
+        videos: row.videos,
+      },
+      stale: {
+        assets: row.stale_assets,
+        images: row.stale_images,
+        segments: sourceStale.segments,
+        shots: row.stale_shots,
+        outputs: sourceStale.outputs,
+      },
+    };
+  });
 }
 
 export function schemaStats(): { tables: number; views: number } {

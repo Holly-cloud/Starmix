@@ -1,3 +1,4 @@
+import { SplitPriorContextView } from '../components/SplitPriorContext';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import type {
@@ -8,6 +9,7 @@ import type {
   ShotView,
 } from '../../../shared/contract';
 import { AssetBindDialog } from '../components/AssetBindDialog';
+import { SplitReview } from '../components/SplitReview';
 import { SplitDialog } from '../components/SplitDialog';
 import { isDefaultModes, modeSummary } from '../../../shared/modes.mjs';
 import { messageOf } from '../lib/errors';
@@ -117,6 +119,8 @@ export function ShotsView({
   const [detail, setDetail] = useState<SegmentDetail | null>(null);
   const [draft, setDraft] = useState<SegmentDraft | null>(null);
   const [dirty, setDirty] = useState(false);
+  const reviewEditor = useRef({ activeId, draft });
+  reviewEditor.current = { activeId, draft };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -248,6 +252,24 @@ export function ShotsView({
     } finally {
       setBusy(false);
     }
+  };
+
+  const reviewCurrent = async (reviewId?: string, note?: string): Promise<void> => {
+    if (!activeId || dirty) return;
+    const before = reviewEditor.current;
+    setBusy(true);
+    try {
+      const next = reviewId ? await window.starmix.acceptSegmentReview(activeId, reviewId, note ?? '') : await window.starmix.reviewSegment(activeId);
+      if (reviewEditor.current.activeId !== before.activeId) return;
+      if (reviewEditor.current.draft !== before.draft) {
+        setDetail(next);
+        setToast('审阅已完成；你还有新的未保存修改，保存后请重新审阅。');
+        return;
+      }
+      applyDetail(next);
+      setToast(next.provenance?.review?.summary ?? '剧情审阅完成');
+    } catch (cause) { fail(cause); }
+    finally { setBusy(false); }
   };
 
   const addSegment = async (): Promise<void> => {
@@ -531,6 +553,23 @@ export function ShotsView({
                     </button>
                   )}
                 </div>
+
+                {detail.provenance && (
+                  <details className="splitfacts__review">
+                    <summary>本段原文依据 · {detail.provenance.locations.join(' → ')}{detail.provenance.modified ? ' · 已编辑，请重新核对' : ''}</summary>
+                    <section className="splitfacts">
+                      <p>出场对象：{detail.provenance.entities.join('、') || '按原文'}</p>
+                      <blockquote>{detail.provenance.sourceText}</blockquote>
+                      <SplitPriorContextView context={detail.provenance.priorContext} usedIds={detail.provenance.priorContext?.facts.map(fact => fact.id) ?? []} />
+                      {detail.provenance.sourceIssue && <p className="notice notice--error">{detail.provenance.sourceIssue}</p>}
+                    </section>
+                  </details>
+                )}
+
+                {detail.provenance?.reviewRequired && <SplitReview key={detail.provenance.review?.id ?? detail.id}
+                  review={detail.provenance.review} sources={detail.provenance.reviewSources} priorContext={detail.provenance.priorContext} stale={dirty || detail.provenance.reviewStale}
+                  busy={busy} disabled={dirty || Boolean(detail.provenance.sourceIssue)} onRetry={() => void reviewCurrent()}
+                  onAccept={(reviewId, note) => reviewCurrent(reviewId, note)} />}
 
                 {!isDefaultModes(detail) && (
                   <div className="shots__modes">模式 {modeSummary(detail)}</div>

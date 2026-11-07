@@ -192,15 +192,20 @@ export const comfyVideoBackend: VideoBackend = {
     let referenceFiles: string[] = [];
     if (request.referenceImages.length) {
       const uploaded: string[] = [];
+      const failures: string[] = [];
       for (const filePath of request.referenceImages) {
         try {
           uploaded.push(await uploadComfyImage(base, filePath));
         } catch (cause) {
+          failures.push(cause instanceof Error ? cause.message : String(cause));
           onProgress({
             percent: 5,
             note: `参考图没传上去：${cause instanceof Error ? cause.message : String(cause)}`,
           });
         }
+      }
+      if (failures.length) {
+        throw new Error(`有 ${failures.length} 张资产参考图没有传到 ComfyUI，已停止生成：${failures[0]}`);
       }
       referenceFiles = uploaded;
     }

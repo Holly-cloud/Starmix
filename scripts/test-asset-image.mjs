@@ -30,3 +30,26 @@ for (const phrase of ['无人物、无动物', '入口与出口', '主要表演�
 assert.match(buildAssetImagePrompt('scene', '旧戏院', '空间描述', 'old theater'), /old theater/);
 
 console.log('asset image prompt, ratio, and role tests passed');
+
+// 不允许隐藏的写实默认值；画风必须来自项目，且不能吞掉中文事实。
+const { normalizeAssetStyle, composeAssetStyle, isAssetStyleConfigured, ASSET_STYLE_PRESETS, assetPromptContent } = await import('../src/shared/asset-style.mjs');
+assert.equal(isAssetStyleConfigured({}), false);
+assert.equal(isAssetStyleConfigured({ medium: 'custom', visual: '  ' }), false);
+assert.equal(isAssetStyleConfigured({ medium: 'custom', visual: '木刻版画' }), true);
+assert.throws(() => normalizeAssetStyle({ medium: 'unknown' }), /有效/);
+assert.throws(() => normalizeAssetStyle({ world: 123 }), /文字/);
+assert.throws(() => normalizeAssetStyle({ visual: 'x'.repeat(2001) }), /限制/);
+assert.equal(normalizeAssetStyle({ world: ' 汉代\r\n长安 ' }).world, '汉代\n长安');
+assert.doesNotMatch(sheet, /写实电影美术概念图|电影级自然光/);
+for (const preset of ASSET_STYLE_PRESETS.filter(item => item.id !== 'unset')) {
+  const style = { medium: preset.id, world: '架空古代书院', visual: '木刻笔触，青灰与赭石', avoid: '现代玻璃幕墙，霓虹灯' };
+  for (const type of ['character', 'prop', 'scene']) {
+    const result = buildAssetImagePrompt(type, '测试资产', '青灰衣服，木门在南侧', 'old item, cinematic portrait', 'sheet', style);
+    for (const phrase of [preset.label, style.world, style.visual, style.avoid, '青灰衣服，木门在南侧', '不得覆盖项目方向', '冲突处必须保留事实']) assert.ok(result.includes(phrase));
+    assert.doesNotMatch(result, /cinematic portrait/, '旧通用画风词不进入实际请求');
+  }
+  assert.ok(composeAssetStyle(style).includes(preset.label));
+}
+console.log('global asset style normalization, factual bounds and all-type composition passed');
+
+assert.deepEqual(assetPromptContent('black robe, cinematic portrait, anime illustration on a shirt, moody lighting'), { text: 'black robe, anime illustration on a shirt', removed: ['cinematic portrait', 'moody lighting'] });

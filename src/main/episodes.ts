@@ -1,3 +1,4 @@
+import { splitSourceStaleness } from './split-snapshots';
 // 「文」模块的读模型与写入。
 // 手工改动的判定不额外存字段：拿「原文按章拼装」的指纹和 episode.script_hash 比，
 // 不一致就是改过——这样覆盖导入前能准确告诉用户会冲掉哪几集的手工修改。
@@ -70,6 +71,7 @@ export function getEpisodeDetail(episodeId: string): EpisodeDetail | null {
 
   const count = (sql: string): number => (db.prepare(sql).get(episodeId) as { n: number }).n;
 
+  const sourceStale = splitSourceStaleness(episodeId);
   return {
     id: row.id,
     seq: row.seq,
@@ -100,8 +102,8 @@ export function getEpisodeDetail(episodeId: string): EpisodeDetail | null {
       images: count(
         'SELECT COUNT(*) AS n FROM v_stale_images WHERE asset_id IN (SELECT id FROM assets WHERE origin_episode_id = ?)',
       ),
-      segments: count('SELECT COUNT(*) AS n FROM v_stale_segments WHERE episode_id = ?'),
-      outputs: count('SELECT COUNT(*) AS n FROM v_stale_outputs WHERE episode_id = ?'),
+      segments: sourceStale.segments,
+      outputs: sourceStale.outputs,
     },
     manualEdits: hasManualEdits(row),
   };

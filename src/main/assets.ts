@@ -22,6 +22,9 @@ import type {
   ExtractionResult,
 } from '../shared/contract';
 
+import { assertAssetPromptContext } from './asset-prompt-context';
+import { getProjectAssetStyle } from './asset-style';
+
 const TYPES: AssetType[] = ['character', 'prop', 'scene'];
 
 export function mediaRoot(): string {
@@ -122,15 +125,21 @@ export function getAssetDetail(assetId: string): AssetDetail | null {
 
   const images = db
     .prepare(
-      `SELECT i.id, i.asset_version_id, i.role, i.file_path, i.is_primary, i.created_at
+      `SELECT i.id, i.asset_version_id, i.role, i.file_path, i.is_primary, i.created_at,
+              i.asset_style_hash, p.asset_style_hash AS project_style_hash,
+              EXISTS(SELECT 1 FROM v_stale_images s WHERE s.image_id = i.id) AS stale
        FROM asset_images i
        JOIN asset_versions v ON v.id = i.asset_version_id
+       JOIN assets a ON a.id = v.asset_id JOIN projects p ON p.id = a.project_id
        WHERE v.asset_id = ?
        ORDER BY i.is_primary DESC, i.created_at`,
     )
     .all(assetId) as Array<{
     id: string;
     asset_version_id: string;
+    asset_style_hash: string | null;
+    project_style_hash: string;
+    stale: number;
     role: string;
     file_path: string;
     is_primary: number;
@@ -157,6 +166,8 @@ export function getAssetDetail(assetId: string): AssetDetail | null {
     })),
     images: images.map<AssetImageView>((image) => ({
       id: image.id,
+      stale: image.stale === 1,
+      styleStatus: !image.project_style_hash ? 'unconfigured' : image.asset_style_hash === null ? 'unverified' : image.asset_style_hash === image.project_style_hash ? 'current' : 'changed',
       versionId: image.asset_version_id,
       role: image.role,
       url: toMediaUrl(image.file_path),
@@ -330,8 +341,9 @@ export function createAssetVersion(assetId: string, label: string): string {
 
 export function updateAssetVersion(
   versionId: string,
-  input: { label?: string; description?: string; genPrompt?: string | null; isLocked?: boolean },
+  input: { label?: string; description?: string; genPrompt?: string | null; isLocked?: boolean; promptSourceFingerprint?: string },
 ): void {
+  if (input.promptSourceFingerprint !== undefined) assertAssetPromptContext(versionId, input.promptSourceFingerprint);
   const db = getDatabase();
   const row = db
     .prepare('SELECT asset_id, label, description, gen_prompt, is_locked, locked_at FROM asset_versions WHERE id = ?')
@@ -566,11 +578,13 @@ export async function extractAssets(episodeId: string): Promise<ExtractionResult
       ? '（还没有任何资产）'
       : existing.map((item) => `- ${item.name}（${item.asset_type === 'character' ? '角色' : item.asset_type === 'prop' ? '道具' : '场景'}）`).join('\n');
 
-  const user = renderPrompt(skill.prompt, { existing: existingText, script: episode.script_text });
+  const style = getProjectAssetStyle(episode.project_id);
+  const user = renderPrompt(skill.prompt, { existing: existingText, script: episode.script_text, style: style.prompt });
 
   const payload = await chatJson({
     task: 'asset-extract',
-    system: skill.system.trim() || '你是短剧资产抽取器。只输出 JSON 对象，不要解释。',
+    defaultMaxTokens: 16384,
+    system: `${skill.system.trim() || '你是短剧资产抽取器。只输出 JSON 对象，不要解释。'}\n\n【应用统一美术约束】\n${style.prompt}\n此约束优先于技能中固定的画风建议。全局风格不是剧情证据，不得据此补写 description 或 sourceQuote；genPrompt 仅写资产专属可见事实，不固定添加画风。按轮廓、部件关系、材质和可见辨识点展开，不受旧版英文短语或字数模板限制；资料不足不补造事实。`,
     user,
   });
 

@@ -13,8 +13,11 @@ import { mediaRoot } from './assets';
 
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
-    width: 1280,
-    height: 840,
+    // 初始窗口大小
+    // width: 1280,
+    // height: 840,
+    width: 1600,
+    height: 900,
     minWidth: 1040,
     minHeight: 700,
     show: false,

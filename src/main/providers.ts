@@ -53,6 +53,13 @@ export function resolveLlm(task: LlmTask): ResolvedLlm {
   };
 }
 
+/** 请求参数来自当次快照；仅凭证按原服务 ID 读取，不随用途绑定变化。 */
+export function resolveFrozenLlm(snapshot: Omit<ResolvedLlm, 'apiKey'>): ResolvedLlm {
+  const apiKey = loadSecrets()[snapshot.providerId] ?? '';
+  if (!apiKey) throw new Error(`本次规划使用的「${snapshot.providerName}」凭证已移除，请重新配置或重新规划`);
+  return { ...snapshot, apiKey };
+}
+
 const TEST_TIMEOUT = 15_000;
 
 export async function testProvider(providerId: string): Promise<ProviderTestResult> {

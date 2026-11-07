@@ -9,6 +9,8 @@
 
 import { extOf, submitTask, waitForTask } from './grsai';
 import type { GrsaiTarget } from './grsai';
+import { readFile } from 'node:fs/promises';
+import { imageDataUrl } from '../shared/video-references.mjs';
 import { sanitize } from './sanitize';
 import type {
   VideoBackend,
@@ -47,11 +49,15 @@ export const apiVideoBackend: VideoBackend = {
     onProgress: (p: VideoProgress) => void,
   ): Promise<VideoResult> {
     const target = targetOf(ctx);
+    const images = await Promise.all(
+      request.referenceImages.map(async (filePath) => imageDataUrl(filePath, await readFile(filePath, { signal: ctx.signal }))),
+    );
 
     onProgress({ percent: 6, note: null });
     const taskId = await submitTask(target, {
       model: ctx.model,
       prompt: request.prompt,
+      images,
       duration: request.durationSeconds,
       resolution: request.resolution,
       aspectRatio: request.aspectRatio,

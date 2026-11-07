@@ -303,11 +303,11 @@ export function ProviderDialog({
                 />
               </label>
               <label className="formrow">
-                <span>最大输出</span>
+                <span>最大输出（tokens）</span>
                 <input
                   value={maxTokens}
                   onChange={(event) => setMaxTokens(event.target.value)}
-                  placeholder="不限制"
+                  placeholder="留空使用任务默认值"
                   inputMode="numeric"
                 />
               </label>

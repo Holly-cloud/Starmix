@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
-import type { CanvasBoard, CanvasOutputView, CanvasProgress, CanvasSegmentView, CanvasWorkflowSnapshot } from '../../../shared/contract';
+import type { CanvasBoard, CanvasOutputView, CanvasProgress, CanvasReferencePreview, CanvasSegmentView, CanvasWorkflowSnapshot } from '../../../shared/contract';
 import { PERFORMANCE_LABEL } from '../../../shared/modes.mjs';
 import { messageOf } from '../lib/errors';
 
@@ -16,6 +16,8 @@ function timeText(at: number): string {
   return `${date.getMonth() + 1}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+const REFERENCE_ROLE_LABEL: Record<string, string> = { subject: '角色', scene: '场景', prop: '道具' };
+
 function chipOf(segment: CanvasSegmentView, running: boolean): { text: string; tone: string } {
   if (running) return { text: '生成中', tone: 'run' };
   if (!segment.valid) return { text: '有问题', tone: 'warn' };
@@ -27,6 +29,23 @@ function chipOf(segment: CanvasSegmentView, running: boolean): { text: string; t
   }
   if (segment.outputs.length > 0) return { text: '未选主片', tone: 'muted' };
   return { text: '未生成', tone: 'muted' };
+}
+
+function applyReferenceSelection(preview: CanvasReferencePreview, selectedImageIds: string[]): CanvasReferencePreview {
+  const requested = new Set(selectedImageIds);
+  const groups = preview.groups.map((group) => {
+    const selectedImageId = group.images.find((image) => requested.has(image.id) && image.available)?.id ?? null;
+    return {
+      ...group,
+      selectedImageId,
+      images: group.images.map((image) => ({ ...image, selected: image.id === selectedImageId })),
+    };
+  });
+  return {
+    ...preview,
+    groups,
+    selectedImageIds: groups.flatMap((group) => (group.selectedImageId ? [group.selectedImageId] : [])),
+  };
 }
 
 export function CanvasView({
@@ -52,6 +71,11 @@ export function CanvasView({
   const [setId, setSetId] = useState<string | null>(null);
   const [activeId, setActiveId] = useState('');
   const [prompt, setPrompt] = useState<string | null>(null);
+  const [referencePreview, setReferencePreview] = useState<CanvasReferencePreview | null>(null);
+  const [referencesLoading, setReferencesLoading] = useState(false);
+  const [referenceError, setReferenceError] = useState<string | null>(null);
+  const referenceSelectionsRef = useRef<Record<string, string[]>>({});
+  const [confirmGenerate, setConfirmGenerate] = useState(false);
   const [progress, setProgress] = useState<CanvasProgress | null>(null);
   /** 打开着哪条片子的工作流快照 */
   const [snapshot, setSnapshot] = useState<CanvasWorkflowSnapshot | null>(null);
@@ -61,7 +85,8 @@ export function CanvasView({
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
-  const [confirmAll, setConfirmAll] = useState(false);
+  const [batchPreview, setBatchPreview] = useState<CanvasReferencePreview[] | null>(null);
+  const [batchLoading, setBatchLoading] = useState(false);
 
   const fail = useCallback((cause: unknown) => {
     setError(messageOf(cause));
@@ -160,12 +185,44 @@ export function CanvasView({
 
   useEffect(() => {
     if (!activeId) {
+      setReferencePreview(null);
+      setReferenceError(null);
+      return;
+    }
+    let cancelled = false;
+    setReferencesLoading(true);
+    setReferenceError(null);
+    window.starmix
+      .previewSegmentReferences(activeId)
+      .then((next) => {
+        if (!cancelled) {
+          const saved = referenceSelectionsRef.current[activeId];
+          setReferencePreview(saved ? applyReferenceSelection(next, saved) : next);
+        }
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) {
+          setReferencePreview(null);
+          setReferenceError(messageOf(cause));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setReferencesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeId, board?.runningSegmentId]);
+
+  useEffect(() => {
+    if (!activeId) {
       setPrompt(null);
       return;
     }
     let cancelled = false;
+    const selectedImageIds = referencePreview?.segmentId === activeId ? referencePreview.selectedImageIds : undefined;
     window.starmix
-      .previewSegmentPrompt(activeId)
+      .previewSegmentPrompt(activeId, selectedImageIds)
       .then((text) => {
         if (!cancelled) setPrompt(text);
       })
@@ -175,7 +232,7 @@ export function CanvasView({
     return () => {
       cancelled = true;
     };
-  }, [activeId, board?.runningSegmentId]);
+  }, [activeId, board?.runningSegmentId, referencePreview?.segmentId, referencePreview?.selectedImageIds.join('|')]);
 
   useEffect(() => {
     if (!toast) return;
@@ -201,12 +258,12 @@ export function CanvasView({
     return { segments: board.segments.length, done, stale, minutes: seconds / 60 };
   }, [board]);
 
-  const runOne = async (segmentId: string): Promise<'done' | 'cancelled' | 'failed'> => {
+  const runOne = async (segmentId: string, selectedImageIds?: string[]): Promise<'done' | 'cancelled' | 'failed'> => {
     setError(null);
     setProgress({ segmentId, phase: 'submit', percent: 0, elapsedMs: 0, note: null });
     let outcome: 'done' | 'cancelled' | 'failed' = 'failed';
     try {
-      const next = await window.starmix.generateSegmentVideo(segmentId);
+      const next = await window.starmix.generateSegmentVideo(segmentId, selectedImageIds);
       apply(next);
       setToast('视频已生成');
       onChanged();
@@ -227,26 +284,85 @@ export function CanvasView({
   };
 
   const generate = (): void => {
-    if (!active || active.blocked || running) return;
-    void runOne(active.id);
+    if (!active || active.blocked || running || !referencePreview || referencePreview.segmentId !== active.id) return;
+    setConfirmGenerate(true);
+  };
+
+  const confirmAndGenerate = (): void => {
+    if (!active || !referencePreview || referencePreview.segmentId !== active.id) return;
+    setConfirmGenerate(false);
+    void runOne(active.id, referencePreview.selectedImageIds);
+  };
+
+  const chooseReferenceImage = (assetVersionId: string, imageId: string | null): void => {
+    setReferencePreview((current) => {
+      if (!current || current.segmentId !== activeId) return current;
+      const groups = current.groups.map((group) => {
+        if (group.assetVersionId !== assetVersionId) return group;
+        return {
+          ...group,
+          selectedImageId: imageId,
+          images: group.images.map((image) => ({ ...image, selected: image.id === imageId })),
+        };
+      });
+      const selectedImageIds = groups.flatMap((group) => (group.selectedImageId ? [group.selectedImageId] : []));
+      referenceSelectionsRef.current[activeId] = selectedImageIds;
+      return {
+        ...current,
+        groups,
+        selectedImageIds,
+      };
+    });
+  };
+
+  const resetReferenceImages = (): void => {
+    setReferencePreview((current) => {
+      if (!current || current.segmentId !== activeId) return current;
+      const defaults = new Set(current.defaultImageIds);
+      const groups = current.groups.map((group) => ({
+        ...group,
+        selectedImageId: group.images.find((image) => defaults.has(image.id))?.id ?? null,
+        images: group.images.map((image) => ({ ...image, selected: defaults.has(image.id) })),
+      }));
+      referenceSelectionsRef.current[activeId] = [...current.defaultImageIds];
+      return { ...current, groups, selectedImageIds: [...current.defaultImageIds] };
+    });
   };
 
   const generateAll = async (): Promise<void> => {
-    if (!board || running) return;
-    if (!confirmAll) {
-      setConfirmAll(true);
-      window.setTimeout(() => setConfirmAll(false), 5000);
-      return;
-    }
-    setConfirmAll(false);
+    if (!board || running || batchLoading) return;
     const targets = board.segments.filter((item) => !item.blocked);
     if (targets.length === 0) return;
+
+    if (!batchPreview) {
+      setBatchLoading(true);
+      setError(null);
+      try {
+        const previews = await Promise.all(
+          targets.map(async (target) => {
+            const preview = await window.starmix.previewSegmentReferences(target.id);
+            const saved = referenceSelectionsRef.current[target.id];
+            return saved ? applyReferenceSelection(preview, saved) : preview;
+          }),
+        );
+        setBatchPreview(previews);
+      } catch (cause) {
+        setError(messageOf(cause));
+      } finally {
+        setBatchLoading(false);
+      }
+      return;
+    }
+
+    setBatchPreview(null);
     setQueue({ done: 0, total: targets.length });
     let cancelled = false;
     for (let index = 0; index < targets.length; index += 1) {
       setQueue({ done: index, total: targets.length });
       // 取消就停在这一段，不要接着烧下一段
-      if ((await runOne(targets[index].id)) === 'cancelled') {
+      const selected = referenceSelectionsRef.current[targets[index].id]
+        ?? batchPreview.find((preview) => preview.segmentId === targets[index].id)?.selectedImageIds;
+      if ((await runOne(targets[index].id, selected)) === 'cancelled') {
         cancelled = true;
         break;
       }
@@ -329,12 +445,14 @@ export function CanvasView({
             <button
               type="button"
               className="btn btn--primary"
-              disabled={busy || !board || board.segments.length === 0 || !board.service}
+              disabled={busy || batchLoading || !board || board.segments.length === 0 || !board.service}
               onClick={() => void generateAll()}
             >
-              {confirmAll
-                ? `确认生成 ${board?.segments.filter((item) => !item.blocked).length ?? 0} 段`
-                : '生成全部'}
+              {batchLoading
+                ? '正在读取参考图…'
+                : batchPreview
+                  ? `确认生成 ${batchPreview.length} 段`
+                  : '生成全部'}
             </button>
           )}
           <button type="button" className="btn btn--ghost" onClick={() => void load()} disabled={busy || running}>
@@ -461,8 +579,8 @@ export function CanvasView({
                       <button
                         type="button"
                         className="btn btn--small btn--primary"
-                        disabled={busy || running || Boolean(active.blocked)}
-                        title={active.blocked ?? undefined}
+                        disabled={busy || running || Boolean(active.blocked) || referencesLoading || !referencePreview || Boolean(referenceError)}
+                        title={active.blocked ?? referenceError ?? undefined}
                         onClick={generate}
                       >
                         {active.outputs.length > 0 ? '重新生成' : '生成这一段'}
@@ -481,6 +599,88 @@ export function CanvasView({
                     )}
                   </div>
                 )}
+
+                <section className="canvas__references" aria-label="生成前确认参考图">
+                  <div className="canvas__references-head">
+                    <div>
+                      <strong>生成前确认参考图</strong>
+                      <span className="canvas__meta">
+                        {referencesLoading
+                          ? '读取中…'
+                          : referencePreview
+                            ? '已选 ' + referencePreview.selectedImageIds.length + ' 张 · ' + referencePreview.groups.length + ' 个资产版本'
+                            : '尚未读取'}
+                      </span>
+                    </div>
+                    {referencePreview && referencePreview.defaultImageIds.join('|') !== referencePreview.selectedImageIds.join('|') && (
+                      <button type="button" className="btn btn--small btn--ghost" onClick={resetReferenceImages}>
+                        恢复默认
+                      </button>
+                    )}
+                  </div>
+                  <p className="canvas__references-note">
+                    默认使用每个资产版本的主图。可切换备选图，或选择“不带入”；下面的选择会原样用于实际生成。
+                  </p>
+                  {referenceError ? (
+                    <div className="canvas__references-empty canvas__references-empty--error">{referenceError}</div>
+                  ) : referencesLoading ? (
+                    <div className="canvas__references-empty">正在读取本段所需资产…</div>
+                  ) : !referencePreview || referencePreview.groups.length === 0 ? (
+                    <div className="canvas__references-empty">本段没有绑定可用的资产参考图，将按文字提示生成。</div>
+                  ) : (
+                    <div className="canvas__reference-groups">
+                      {referencePreview.groups.map((group) => (
+                        <div key={group.assetVersionId} className="canvas__reference-group">
+                          <div className="canvas__reference-group-head">
+                            <div>
+                              <strong>{group.assetName}</strong>
+                              <span className="canvas__meta">
+                                {REFERENCE_ROLE_LABEL[group.role] ?? group.role} · {group.versionLabel}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              className="btn btn--small btn--ghost"
+                              aria-pressed={group.selectedImageId === null}
+                              onClick={() => chooseReferenceImage(group.assetVersionId, null)}
+                            >
+                              不带入
+                            </button>
+                          </div>
+                          <div className="canvas__reference-grid">
+                            {group.images.map((image) => (
+                              <button
+                                key={image.id}
+                                type="button"
+                                className={'canvas__reference-card' + (image.selected ? ' canvas__reference-card--selected' : '') + (!image.available ? ' canvas__reference-card--missing' : '')}
+                                aria-pressed={image.selected}
+                                disabled={!image.available}
+                                title={image.available ? (image.isPrimary ? '主图，点击切换为本次参考图' : '备选图，点击使用') : '文件缺失'}
+                                onClick={() => chooseReferenceImage(group.assetVersionId, image.id)}
+                              >
+                                {image.url ? <img src={image.url} alt={group.assetName + '参考图'} /> : <span>文件缺失</span>}
+                                <span className="canvas__reference-card-meta">
+                                  {image.isPrimary ? '主图' : '备选'}{image.selected ? ' · 已选' : ''}{image.stale ? (image.staleReason === 'description_changed' ? ' · 文字已变' : ' · 风格待核对') : ''}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                          {group.selectedImageId === null && (
+                            <span className="canvas__references-warning">这个资产版本不会带入本次生成</span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {referencePreview?.groups.some(group => group.images.some(image => image.selected && image.stale)) && (
+                    <div className="canvas__references-warning">所选参考图的文字或全局风格需要复核。请在资产页查看大图，确认风格或重新生成后再使用。</div>
+                  )}
+                  {referencePreview && referencePreview.selectedImageIds.length < referencePreview.groups.length && (
+                    <div className="canvas__references-warning">
+                      有 {referencePreview.groups.length - referencePreview.selectedImageIds.length} 个资产版本未带入；请确认这是有意选择。
+                    </div>
+                  )}
+                </section>
 
                 {queue && (
                   <div className="canvas__queue">
@@ -516,7 +716,7 @@ export function CanvasView({
                         <button
                           type="button"
                           className="btn btn--primary"
-                          disabled={busy || running}
+                          disabled={busy || running || referencesLoading || !referencePreview || Boolean(referenceError)}
                           onClick={generate}
                         >
                           生成这一段
@@ -594,6 +794,118 @@ export function CanvasView({
               </>
             )}
           </section>
+        </div>
+      )}
+
+      {batchPreview && (
+        <div className="overlay" role="dialog" aria-modal="true" aria-label="确认批量生成视频">
+          <div className="dialog dialog--wide dialog--confirm-video">
+            <header className="dialog__head">
+              <div>
+                <div className="view__eyebrow">批量生成前检查</div>
+                <h2 className="dialog__title">确认 {batchPreview.length} 段的参考图</h2>
+              </div>
+              <button type="button" className="btn btn--ghost" onClick={() => setBatchPreview(null)}>
+                返回编辑
+              </button>
+            </header>
+            <div className="dialog__body">
+              <p className="canvas__references-note">每段都会按下面的数量提交。需要更换或取消图片时，点击对应段落的“编辑本段”，调整完成后重新打开批量检查。</p>
+              <div className="canvas__batch-list">
+                {batchPreview.map((preview) => {
+                  const segment = board?.segments.find((item) => item.id === preview.segmentId);
+                  const selectedImages = preview.groups.flatMap((group) => group.images.filter((image) => image.selected).map((image) => ({ image, assetName: group.assetName })));
+                  return (
+                    <div key={preview.segmentId} className="canvas__batch-row">
+                      <div className="canvas__batch-row-head">
+                        <div>
+                          <strong>第 {segment?.seq ?? '—'} 段 · {segment?.title ?? '—'}</strong>
+                          <span className="canvas__meta">已选 {preview.selectedImageIds.length} 张 / {preview.groups.length} 个资产版本</span>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn--small btn--ghost"
+                          onClick={() => {
+                            setBatchPreview(null);
+                            setActiveId(preview.segmentId);
+                          }}
+                        >
+                          编辑本段
+                        </button>
+                      </div>
+                      <div className="canvas__batch-thumbs">
+                        {selectedImages.length > 0 ? selectedImages.map(({ image, assetName }) => (
+                          <div key={image.id} className="canvas__batch-thumb" title={assetName}>
+                            {image.url ? <img src={image.url} alt={assetName + '参考图'} /> : <span>文件缺失</span>}
+                            <span>{assetName}</span>
+                          </div>
+                        )) : <span className="canvas__meta">本段不带入资产参考图</span>}
+                      </div>
+                      {preview.selectedImageIds.length < preview.groups.length && (
+                        <span className="canvas__references-warning">有 {preview.groups.length - preview.selectedImageIds.length} 个资产版本未带入</span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+            <footer className="dialog__foot">
+              <button type="button" className="btn btn--ghost" onClick={() => setBatchPreview(null)}>
+                继续调整
+              </button>
+              <button type="button" className="btn btn--primary" onClick={() => void generateAll()}>
+                确认并生成全部
+              </button>
+            </footer>
+          </div>
+        </div>
+      )}
+
+      {confirmGenerate && active && referencePreview && (
+        <div className="overlay" role="dialog" aria-modal="true" aria-label="确认生成视频">
+          <div className="dialog dialog--wide dialog--confirm-video">
+            <header className="dialog__head">
+              <div>
+                <div className="view__eyebrow">生成前最后确认</div>
+                <h2 className="dialog__title">生成第 {active.seq} 段：{active.title}</h2>
+              </div>
+              <button type="button" className="btn btn--ghost" onClick={() => setConfirmGenerate(false)}>
+                返回编辑
+              </button>
+            </header>
+            <div className="dialog__body">
+              <div className="canvas__confirm-summary">
+                <strong>将带入 {referencePreview.selectedImageIds.length} 张资产参考图</strong>
+                <span>角色、场景和道具按下面已确认的图片保持一致。</span>
+              </div>
+              <div className="canvas__confirm-images">
+                {referencePreview.groups.flatMap((group) => group.images.filter((image) => image.selected).map((image) => (
+                  <div key={image.id} className="canvas__confirm-image">
+                    {image.url ? <img src={image.url} alt={group.assetName + '参考图'} /> : <span>文件缺失</span>}
+                    <span>{group.assetName}</span>
+                  </div>
+                )))}
+                {referencePreview.selectedImageIds.length === 0 && <span className="canvas__meta">本次不带入资产参考图。</span>}
+              </div>
+              {referencePreview.selectedImageIds.length < referencePreview.groups.length && (
+                <div className="dialog__note--warn">
+                  有 {referencePreview.groups.length - referencePreview.selectedImageIds.length} 个资产版本未带入。确认后才会开始调用视频服务。
+                </div>
+              )}
+              <details className="splitpeek" open>
+                <summary>实际发送的提示词</summary>
+                <pre className="canvas__prompt">{prompt ?? '读取中…'}</pre>
+              </details>
+            </div>
+            <footer className="dialog__foot">
+              <button type="button" className="btn btn--ghost" onClick={() => setConfirmGenerate(false)}>
+                继续调整
+              </button>
+              <button type="button" className="btn btn--primary" onClick={confirmAndGenerate}>
+                确认并生成
+              </button>
+            </footer>
+          </div>
         </div>
       )}
 

@@ -8,14 +8,18 @@ import type { BrowserWindow } from 'electron';
 import { app, net } from 'electron';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { getDatabase } from './db';
+import type { SplitSegmentInput, SplitSnapshotView, StartSplitJobInput } from '../shared/contract';
+import { prepareSplitSnapshot } from './splitplan';
+import { sealSplitSnapshot, splitSnapshotView } from './split-snapshots';
 import { applyExtraction, createAsset, extractAssets, mediaRoot, toMediaUrl } from './assets';
 import { regenerateAssetPrompt } from './assetprompt';
 import { deleteProvider, getConfigView, loadConfig, saveProvider, setBinding, setVideoProvider, writeConfig } from './config';
 import { testProvider } from './providers';
 import { activateSkill, activeSkillId, listSkills, skillForTask } from './skills';
 import { parseModeSections } from '../shared/modes.mjs';
-import { applySplit, buildShotsMarkdown, deleteSegmentSet, getSegmentDetail, getShotsBoard } from './shots';
+import { applySplit, buildShotsMarkdown, deleteSegmentSet, getShotsBoard } from './shots';
 import { prepareSplit, splitSegment } from './split';
 import { getCanvasBoard, previewSegmentPrompt } from './videogen';
 import { saveUpdateSettings } from './config';
@@ -57,6 +61,16 @@ const SAMPLE = `第一章 雨夜来客
 地面积水里浮着一张照片。林深弯腰把它拾起来。
 照片上的人是他自己，穿的是同一件风衣。
 `;
+
+// 自检也走来源规划，不为旧夹具开放绕过确认与来源检查的生产入口。
+async function prepareQaSnapshot(input: StartSplitJobInput, seal = true): Promise<SplitSnapshotView> {
+  const snapshot = await prepareSplitSnapshot({ ...input, requestId: randomUUID() });
+  return seal ? getDatabase().transaction(() => splitSnapshotView(sealSplitSnapshot(snapshot.id, snapshot.facts)))() : snapshot;
+}
+async function qaSplitSegment(input: SplitSegmentInput): ReturnType<typeof splitSegment> {
+  const snapshot = await prepareQaSnapshot({ ...input, count: 1 });
+  return splitSegment({ ...input, snapshotId: snapshot.id, seq: 1 });
+}
 
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -315,7 +329,7 @@ export async function runWuxiQa(): Promise<void> {
 
   const plan = prepareSplit(episode.id, 30, null);
   const block = plan.blocks[0];
-  const draft = await splitSegment({
+  const draft = await qaSplitSegment({
     episodeId: episode.id,
     seq: 1,
     text: block.text,
@@ -348,12 +362,14 @@ export async function runWuxiQa(): Promise<void> {
   }
 
   applySplit({
+    snapshotId: draft.snapshotId,
     episodeId: episode.id,
     durationTarget: 30,
     // 自检要能反复跑：覆盖当前套，不每跑一次就留一套
     mode: 'replace',
     items: [
       {
+        snapshotId: draft.snapshotId, sourceIndex: draft.sourceIndex, reviewId: draft.review?.id,
         title: draft.title,
         durationTarget: 30,
         carryIn: draft.carryIn,
@@ -364,6 +380,7 @@ export async function runWuxiQa(): Promise<void> {
         promptVersion: draft.promptVersion,
         missing: draft.missing,
         combatBible: draft.combatBible,
+        soundscape: draft.soundscape, music: draft.music,
         shots: draft.shots,
       },
     ],
@@ -974,7 +991,7 @@ export async function runSplitQa(
     plan.screenplay?.dialogueChars ?? 0,
     '字',
   );
-  const draft = await splitSegment({
+  const draft = await qaSplitSegment({
     episodeId: episode.id,
     seq: 1,
     text: plan.blocks[0].text,
@@ -1003,7 +1020,9 @@ export async function runSplitQa(
 
   const snapshot = async (name: string): Promise<void> => {
     const image = await window.webContents.capturePage();
-    await writeFile(path.join(process.cwd(), 'data', name), image.toPNG());
+    const artifacts = process.env.STARMIX_QA_ARTIFACT_DIR ?? path.join(process.cwd(), 'data');
+    await mkdir(artifacts, { recursive: true });
+    await writeFile(path.join(artifacts, name), image.toPNG());
   };
 
   await snapshot('qa-split-plan.png');
@@ -1047,7 +1066,10 @@ export async function runSplitQa(
   }
 
   const startedAt = Date.now();
-  await clickByText(window, '开始拆分');
+  await clickByText(window, '分析剧情并预览');
+  await waitFor(window, 'Boolean(document.querySelector(".splitfacts__confirm input"))', 8000);
+  await window.webContents.executeJavaScript('document.querySelector(".splitfacts__confirm input")?.click()');
+  await clickByText(window, '确认规划并生成镜头');
   // 对话框应该立刻关掉：任务在后台跑，界面不再占着
   const closed = await waitFor(window, `!document.querySelector('.splitplan')`, 8000);
   console.log('[qa] 点开始后对话框关闭 →', closed ? '是' : '否');
@@ -1071,6 +1093,7 @@ export async function runSplitQa(
     job = jobRow();
   }
   console.log('[qa] 后台任务', JSON.stringify(job));
+  const actualCount = job ? JSON.parse((getDatabase().prepare('SELECT input_json FROM jobs WHERE id = ?').get(job.id) as { input_json: string }).input_json).blocks.length as number : 0;
 
   if (job) {
     const nav = (await window.webContents.executeJavaScript(
@@ -1175,6 +1198,21 @@ export async function runSplitQa(
   }
 
   if (apply) {
+    // 补齐全部失败或问题段；新机制不允许把它们静默跳过。
+    for (let remaining = 0; remaining < 60; remaining += 1) {
+      const retried = await window.webContents.executeJavaScript(`(() => {
+        const card = document.querySelector('.splitcard--bad, .splitcard--error');
+        const button = card && [...card.querySelectorAll('button')].find((item) => item.textContent.trim() === '重新生成');
+        if (!button || button.disabled) return false; button.click(); return true;
+      })()`);
+      if (!retried) break;
+      await waitFor(window, `![...document.querySelectorAll('.splitcard button')].some((button) => button.textContent.includes('生成中'))`, 10000);
+    }
+    if (job) {
+      const rechecked = await window.webContents.executeJavaScript(`window.starmix.retrySplitReview(${JSON.stringify(job.id)}, 1)`);
+      if (rechecked.drafts[0]?.review?.status !== 'passed' || rechecked.drafts.length !== actualCount) throw new Error('自检失败：真实IPC单独重审未保留完整草稿');
+      console.log('[qa] 真实IPC只重审剧情 → passed');
+    }
     // 选「覆盖当前这套」再点主按钮：主按钮文案里也带「覆盖」，
     // 用 clickByText 会先撞上计划页那个切换按钮
     await window.webContents.executeJavaScript(`(() => {
@@ -1186,10 +1224,11 @@ export async function runSplitQa(
     await delay(200);
     const clicked = (await window.webContents.executeJavaScript(`(() => {
       const btn = [...document.querySelectorAll('button.btn--primary')].find((el) => el.textContent.includes('覆盖'));
-      if (!btn) return false;
+      if (!btn || btn.disabled) return false;
       btn.click();
       return true;
     })()`)) as boolean;
+    if (!clicked) throw new Error('自检失败：覆盖按钮未启用，问题段尚未处理完成');
     console.log('[qa] 点「覆盖」写入 =', clicked);
     await waitFor(
       window,
@@ -1212,6 +1251,14 @@ export async function runSplitQa(
       otherSets: number;
     };
     console.log('[qa] 覆盖后', JSON.stringify(counts));
+    if (counts.segments !== actualCount || counts.shots !== actualCount * 10 || counts.videos !== 0) throw new Error('自检失败：完整分镜未实际覆盖保存');
+    const semantic = getDatabase().prepare('SELECT COUNT(*) AS n FROM segments WHERE episode_id = ? AND duration_target = 30 AND semantic_review_id IS NOT NULL').get(episode.id) as { n: number };
+    if (semantic.n !== counts.segments) throw new Error('自检失败：落库分镜缺少独立剧情审阅记录');
+
+    const savedSegment = getDatabase().prepare('SELECT id FROM segments WHERE episode_id = ? AND duration_target = 30 ORDER BY seq LIMIT 1').get(episode.id) as { id: string };
+    const recheckedSegment = await window.webContents.executeJavaScript(`window.starmix.reviewSegment(${JSON.stringify(savedSegment.id)})`);
+    if (recheckedSegment.provenance?.review?.status !== 'passed' || recheckedSegment.provenance.reviewStale) throw new Error('自检失败：真实IPC保存后重新审阅失败');
+    console.log('[qa] 真实IPC已保存分镜重审 → passed');
 
     // 写入后再回任务页：这一份结果应标「已写入」，不该还是「查看结果」等着的状态
     const nav = (await window.webContents.executeJavaScript(
@@ -1228,6 +1275,7 @@ export async function runSplitQa(
       6000,
     );
     console.log('[qa] 写入后任务卡 →', JSON.stringify({ nav, marked }));
+    if (!nav || !marked) throw new Error('自检失败：任务未标记已写入');
     await delay(600);
   }
 
@@ -1258,7 +1306,9 @@ export async function runTasksQa(window: BrowserWindow): Promise<void> {
   }
 
   const plan = prepareSplit(episode.id, 30, null);
+  const snapshot = await prepareQaSnapshot({ episodeId: episode.id, durationTarget: 30, count: null, performanceMode: 'normal', dialogueMode: 'locked', combat: false, extraPrompt: null }, false);
   const { jobId } = startSplitJob({
+    snapshotId: snapshot.id, facts: snapshot.facts,
     episodeId: episode.id,
     durationTarget: 30,
     count: null,
@@ -1337,7 +1387,7 @@ export async function runSplitModesQa(): Promise<void> {
   }
 
   const plan = prepareSplit(episode.id, 15, 1);
-  const on = await splitSegment({
+  const on = await qaSplitSegment({
     episodeId: episode.id,
     seq: 1,
     text: plan.blocks[0].text,
@@ -1350,7 +1400,7 @@ export async function runSplitModesQa(): Promise<void> {
   });
   const sent = prompts[prompts.length - 1] ?? '';
 
-  const off = await splitSegment({
+  const off = await qaSplitSegment({
     episodeId: episode.id,
     seq: 1,
     text: plan.blocks[0].text,
@@ -1379,17 +1429,19 @@ export async function runSplitModesQa(): Promise<void> {
         sentSystem.indexOf('所有镜头都用固定机位') < sentSystem.indexOf('你是短剧分镜师'),
     ],
     ['没写系统提示词时不加料', !offSystem.includes('用户追加的要求')],
-    ['手写提示词只进有它的那次版本', on.promptVersion.includes('+custom@') && !off.promptVersion.includes('+custom@')],
+    ['手写提示词只进有它的那次版本', on.promptVersion.includes('+plan@') && on.promptVersion !== off.promptVersion],
   ];
 
   if (on.problem) throw new Error(`多模式自检：这一段有问题（${on.problem}）`);
 
   applySplit({
+    snapshotId: on.snapshotId,
     episodeId: episode.id,
     durationTarget: 15,
     mode: 'replace',
     items: [
       {
+        snapshotId: on.snapshotId, sourceIndex: on.sourceIndex, reviewId: on.review?.id,
         title: on.title,
         durationTarget: on.durationTarget,
         carryIn: on.carryIn,
@@ -1399,6 +1451,7 @@ export async function runSplitModesQa(): Promise<void> {
         combat: on.combat,
         promptVersion: on.promptVersion,
         missing: on.missing,
+        combatBible: on.combatBible, soundscape: on.soundscape, music: on.music,
         shots: on.shots,
       },
     ],
@@ -1425,7 +1478,7 @@ export async function runSplitModesQa(): Promise<void> {
   ]);
   checks.push([
     '落库：版本带两份提示词',
-    Boolean(row.prompt_version?.includes('shot-split@') && row.prompt_version?.includes('shot-split-modes@')),
+    Boolean(row.prompt_version?.includes('shot-split@') && row.prompt_version?.includes('+plan@')),
   ]);
 
   // COCO-34：cast 只可能是库里的名字，且写库时就绑好；缺失的单独提示
@@ -1601,6 +1654,40 @@ function screenplayServer(options: MockOptions = {}): ReturnType<typeof createSe
     req.on('data', (chunk: Buffer) => chunks.push(chunk));
     req.on('end', () => {
       const body = Buffer.concat(chunks).toString('utf8');
+      const request = JSON.parse(body) as { messages?: Array<{ role: string; content: string }> };
+      if (request.messages?.[0]?.content.includes('独立剧情审阅员')) {
+        const checks = ['location', 'character', 'event', 'dialogue', 'continuity', 'narrative'].map(category => ({ category, result: 'pass', detail: '本地自检模拟核对通过' }));
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ summary: '本地模拟审阅通过', checks, findings: [] }) } }] }));
+        return;
+      }
+      if (request.messages?.[0]?.content.includes('剧本事实规划员')) {
+        const input = JSON.parse(request.messages.find((message) => message.role === 'user')!.content) as {
+          source: Array<{ id: string; text: string; kind: string }>;
+        };
+        const groups: Array<{ heading: typeof input.source; body: typeof input.source }> = [];
+        let group: typeof groups[number] | null = null;
+        for (const span of input.source) {
+          if (span.kind === 'heading') { group = { heading: [span], body: [] }; groups.push(group); }
+          else { if (!group) { group = { heading: [], body: [] }; groups.push(group); } group.body.push(span); }
+        }
+        const active = groups.filter(item => item.body.length);
+        const allText = input.source.map(span => span.text).join('\n');
+        const names = [{ name: '林深', type: 'character' }, { name: '陆景行', type: 'character' }, { name: '怀表', type: 'prop' }, ...['旧仓库', '教室', '仓库'].map(name => ({ name, type: 'scene' }))].filter(item => allText.includes(item.name));
+        const entities = names.map((item, index) => ({ ...item, id: 'entity_' + index, aliases: [], sourceSpanIds: input.source.filter(span => span.text.includes(item.name)).map(span => span.id) }));
+        const scenes = active.map((group, index) => {
+          const evidence = [...group.heading, ...group.body];
+          const location = ['旧仓库', '教室', '仓库'].find(name => evidence.some(span => span.text.includes(name))) ?? null;
+          return { id: 'scene_' + index, location, time: null, sourceSpanIds: evidence.filter(span => !location || span.text.includes(location)).map(span => span.id), status: location ? 'source' : 'unknown' };
+        });
+        const facts = { scenes, entities, beats: active.flatMap((group, index) => group.body.map((span, position) => ({
+          id: 'beat_' + index + '_' + position, sceneId: scenes[index].id, kind: 'action', sourceSpanIds: [span.id],
+          entityIds: entities.filter(entity => group.body.some(source => source.text.includes(entity.name))).map(entity => entity.id), event: '按此处原文呈现人物动作。', openingState: null, closingState: null,
+        }))) };
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(facts) } }] }));
+        return;
+      }
       const isAdapt = body.includes('小说改编编剧');
       const isSplit = body.includes('短剧分镜师') || body.includes('武戏导演');
       if (!isAdapt && !isSplit) {
@@ -1631,7 +1718,7 @@ function screenplayServer(options: MockOptions = {}): ReturnType<typeof createSe
       options.capture?.push(body);
       const target = Number((body.match(/段长：(\d+) 秒/) ?? [])[1] ?? 30);
       const shots = Number((body.match(/镜数：正好 (\d+) 镜/) ?? [])[1] ?? 10);
-      const content =
+      let content =
         shotCalls === options.garbageAtShotCall
           ? MOCK_GARBAGE_SHOT
           : options.wuxi
@@ -1640,6 +1727,19 @@ function screenplayServer(options: MockOptions = {}): ReturnType<typeof createSe
                 target,
                 shotCalls === options.badAtShotCall ? Math.max(1, shots - 3) : shots,
               );
+      const user = request.messages?.find((message) => message.role === 'user')?.content ?? '';
+      if (user.startsWith('【已确认的本段事实和原文依据】') && content !== MOCK_GARBAGE_SHOT) {
+        const context = JSON.parse(user.split('\n')[1]) as { beats?: Array<{ id: string }>; scenes: Array<{ id: string }>; entities: Array<{ id: string; asset: { name: string } | null }>; source: Array<{ id: string }> };
+        const payload = JSON.parse(content) as { shots: Array<Record<string, unknown>> };
+        for (const shot of payload.shots) {
+          shot.beatIds = context.beats?.map(beat => beat.id);
+          shot.sceneId = context.scenes[0].id;
+          shot.entityIds = context.entities.map((entity) => entity.id);
+          shot.sourceSpanIds = context.source.map((span) => span.id);
+          shot.cast = context.entities.flatMap((entity) => entity.asset ? [entity.asset.name] : []);
+        }
+        content = JSON.stringify(payload);
+      }
       setTimeout(() => {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ model: 'mock-model', choices: [{ message: { content } }] }));
@@ -1820,7 +1920,7 @@ function mockImageServer(): ReturnType<typeof createServer> {
   });
 }
 
-/** 点资产页的「✦ 生成」，截一张生成中，再等新图出现 */
+/** 通过真实 IPC 保存全局风格、预览并确认生成，再检查图片和任务快照。 */
 export async function runImageGenQa(window: BrowserWindow): Promise<void> {
   const server = mockImageServer();
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
@@ -1835,6 +1935,20 @@ export async function runImageGenQa(window: BrowserWindow): Promise<void> {
     apiKey: 'sk-mock',
   });
 
+  const artifactDir = process.env['STARMIX_QA_ARTIFACT_DIR'] ?? path.join(process.cwd(), 'data');
+  await mkdir(artifactDir, { recursive: true });
+  // 自检使用显式的隔离数据库、配置和素材目录。
+  if (!process.env['STARMIX_DB'] || !process.env['STARMIX_CONFIG_DIR'] || !process.env['STARMIX_MEDIA_DIR']) {
+    server.close(); throw new Error('资产生图自检必须设置独立数据库、配置和素材目录');
+  }
+  await window.webContents.executeJavaScript(`(async () => {
+    const project = (await window.starmix.listProjects())[0];
+    const style = await window.starmix.getProjectAssetStyle(project.id);
+    await window.starmix.updateProjectAssetStyle(project.id, {
+      medium: 'ink', world: '剧情时代按资产描述保持，统一水墨表达',
+      visual: '宣纸肌理、淡墨层次、克制色彩', avoid: '塑料质感、霓虹灯'
+    }, style.hash);
+  })()`);
   // 演示数据里有几条指向不存在文件的参考图，先清掉，截图里别一堆「文件缺失」
   const db = getDatabase();
   const images = db.prepare('SELECT id, file_path FROM asset_images').all() as Array<{
@@ -1848,10 +1962,8 @@ export async function runImageGenQa(window: BrowserWindow): Promise<void> {
       removed += 1;
     }
   }
-  if (removed > 0) {
-    await window.webContents.reload();
-    console.log('[qa] 清掉失效参考图', removed, '条');
-  }
+  await new Promise<void>(resolve => { window.webContents.once('did-finish-load', () => resolve()); window.webContents.reload(); });
+  if (removed > 0) console.log('[qa] 清掉失效参考图', removed, '条');
 
   const ready = await waitFor(window, `Boolean(document.querySelector('.thumb--gen'))`, 8000);
   const before = (await window.webContents.executeJavaScript(
@@ -1860,14 +1972,23 @@ export async function runImageGenQa(window: BrowserWindow): Promise<void> {
   console.log('[qa] 生成前图片数', before, '按钮就绪 =', ready);
   if (!ready) {
     server.close();
-    return;
+    throw new Error('资产生成按钮未就绪');
   }
 
+  const jobsBefore = (db.prepare("SELECT COUNT(*) n FROM jobs WHERE kind='image_gen'").get() as { n: number }).n;
   await window.webContents.executeJavaScript(`(() => {
     const el = document.querySelector('.thumb--gen');
     if (el) el.click();
     return Boolean(el);
   })()`);
+
+  const previewReady = await waitFor(window, `Boolean(document.querySelector('.dialog--asset-preview'))`);
+  if (!previewReady) throw new Error('生成前没有打开预览');
+  const previewText = await window.webContents.executeJavaScript(`document.querySelector('.dialog--asset-preview textarea').value`) as string;
+  if (!previewText.includes('宣纸肌理') || !previewText.includes('塑料质感')) throw new Error('预览没有项目全局风格');
+  const jobsAfterPreview = (db.prepare("SELECT COUNT(*) n FROM jobs WHERE kind='image_gen'").get() as { n: number }).n;
+  if (jobsAfterPreview !== jobsBefore) throw new Error('仅打开预览就创建了生图任务');
+  await window.webContents.executeJavaScript(`document.querySelector('.dialog--asset-preview .btn--primary').click()`);
 
   const running = await waitFor(
     window,
@@ -1876,7 +1997,7 @@ export async function runImageGenQa(window: BrowserWindow): Promise<void> {
   );
   await delay(400);
   const shot = await window.webContents.capturePage();
-  await writeFile(path.join(process.cwd(), 'data', 'qa-imagegen-running.png'), shot.toPNG());
+  await writeFile(path.join(artifactDir, 'qa-imagegen-running.png'), shot.toPNG());
   console.log('[qa] 生成中状态可见 =', running);
 
   const finished = await waitFor(
@@ -1885,6 +2006,12 @@ export async function runImageGenQa(window: BrowserWindow): Promise<void> {
     30_000,
   );
   console.log('[qa] 新图已出现 =', finished);
+  if (!finished) throw new Error('模拟生图未完成');
+  const job = db.prepare("SELECT id, input_json FROM jobs WHERE kind='image_gen' ORDER BY created_at DESC LIMIT 1").get() as { id: string; input_json: string };
+  const input = JSON.parse(job.input_json) as { prompt: string; styleHash: string; style: { medium: string } };
+  const generated = db.prepare('SELECT asset_style_hash FROM asset_images WHERE job_id = ?').get(job.id) as { asset_style_hash: string };
+  if (input.prompt !== previewText || input.style.medium !== 'ink' || generated.asset_style_hash !== input.styleHash) throw new Error('实际请求与预览或图片风格快照不符');
+  console.log('[qa] 真实IPC风格保存、预览零请求、确认后按预览生成、图片风格快照均通过');
   // 等提示条自己消失再截图，别糊在缩略图上
   await delay(4300);
 
@@ -1912,7 +2039,7 @@ export async function runImageGenQa(window: BrowserWindow): Promise<void> {
   console.log('[qa] 点缩略图出大图 =', opened);
   await delay(400);
   const bigShot = await window.webContents.capturePage();
-  await writeFile(path.join(process.cwd(), 'data', 'qa-lightbox.png'), bigShot.toPNG());
+  await writeFile(path.join(artifactDir, 'qa-lightbox.png'), bigShot.toPNG());
 
   await window.webContents.executeJavaScript(
     `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`,
@@ -1923,30 +2050,13 @@ export async function runImageGenQa(window: BrowserWindow): Promise<void> {
   server.close();
 }
 
-/** 假模型故意回的一段脏输出：围栏、编号、中文说明、引导语、客套话都有 */
-const MOCK_DIRTY_PROMPT = [
-  'Here is the prompt:',
-  '```text',
-  '1. cinematic portrait of a young chinese swordsman, sharp focused eyes',
-  '2. 黑色长发，眼神专注',
-  '- dark blue hanfu robe, wind-blown sleeves, mountain mist background',
-  '```',
-  'Thanks!',
-].join('\n');
-
-/**
- * 生图提示词「重新生成」自检。
- *
- * 起一个假模型服务，故意回一段脏输出，验三件事：
- * 1. 发给模型的提示词里确实带着这个造型的信息（不然就是空转）；
- * 2. 返回给界面的文本已经收拾干净——只剩一行逗号分隔的英文短语；
- * 3. 主进程函数与界面 IPC 两条路结果一致。
- */
+/** 生图细节草稿：真实模型调用边界、preload/IPC、人工应用与保存。 */
 export async function runPromptRegenQa(window: BrowserWindow): Promise<void> {
   const versionId = process.env['STARMIX_PROMPT_VERSION'] ?? '';
   if (!versionId) throw new Error('跑这个用例要设 STARMIX_PROMPT_VERSION 为一个造型 id');
 
   let received = '';
+  let truncateNext = false;
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     if (req.method === 'POST' && url.pathname === '/chat/completions') {
@@ -1957,7 +2067,16 @@ export async function runPromptRegenQa(window: BrowserWindow): Promise<void> {
       req.on('end', () => {
         received = body;
         res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ choices: [{ message: { content: MOCK_DIRTY_PROMPT } }] }));
+        const request = JSON.parse(body) as { messages: Array<{ content: string }> };
+        const context = JSON.parse(request.messages[1].content.split('【本次资产上下文 JSON】\n')[1]) as { evidence: Array<{ text: string }>; dimensions: Record<string, string> };
+        const keys = Object.keys(context.dimensions);
+        const result = { details: [
+          { dimension: keys[0], description: context.evidence[0].text, evidenceIds: ['description'] },
+          { dimension: keys[1], description: '主体结构沿用已记录的描述，前侧轮廓与背侧对应，不移用其他角色特征。', evidenceIds: ['description'] },
+          { dimension: keys[4], description: '描述中明确的配色和材质在各视图一致，未明确的部位保留待确认。', evidenceIds: ['description'] },
+        ], designs: [], unresolved: ['原文未明确的面部细节需人工确认'] };
+        res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(result) }, finish_reason: truncateNext ? 'length' : 'stop' }] }));
+        truncateNext = false;
       });
       return;
     }
@@ -2005,15 +2124,15 @@ export async function runPromptRegenQa(window: BrowserWindow): Promise<void> {
 
   const problems: string[] = [];
   if (direct !== viaUi) problems.push('主进程与界面结果不一致');
+  if ((JSON.parse(received) as { max_tokens?: number }).max_tokens !== 8192) problems.push('未采用资产细节默认输出额度');
   if (!carriedName) problems.push('发给模型的提示词里没有资产名');
   if (!carriedDesc) problems.push('发给模型的提示词里没有资产描述');
-  if (/[`\n]/.test(direct)) problems.push('结果里还有围栏或换行');
-  if (/[一-龥]/.test(direct)) problems.push('结果里还有中文');
+  if (/```/.test(direct)) problems.push('结果里还有 Markdown 围栏');
+  if (!/[一-龥]/.test(direct) || !direct.includes('【已记录的资产细节】')) problems.push('没有返回中文视觉细节');
   if (/here is|thanks/i.test(direct)) problems.push('结果里还有客套话');
-  if (!direct.includes(',')) problems.push('结果不是逗号分隔的短语');
-  if (!/cinematic portrait/i.test(direct)) problems.push('结果里丢了模型给的第一条短语');
+  if (!direct.includes('\n')) problems.push('详细中文提示词被压成单行');
 
-  // 界面链路：切到素材库 → 选中这个资产 → 点「✦ 重新生成」→ 输入框应被填上
+  // 界面链路：先复现截断失败并调整服务额度，再展开草稿、应用与保存。
   await window.webContents.executeJavaScript(
     `document.querySelector('.navitem[data-page="assets"]')?.click()`,
   );
@@ -2031,14 +2150,30 @@ export async function runPromptRegenQa(window: BrowserWindow): Promise<void> {
   const before = (await window.webContents.executeJavaScript(
     `document.querySelectorAll('.assetedit textarea')[1]?.value || ''`,
   )) as string;
+  truncateNext = true;
+  await window.webContents.executeJavaScript(`(() => {
+    const btn = [...document.querySelectorAll('.formrow--act button')].find(b => /展开视觉细节/.test(b.textContent || ''));
+    btn?.click();
+  })()`);
+  const truncatedShown = await waitFor(window, `document.body.innerText.includes('8192 tokens') && document.body.innerText.includes('长度上限截断')`, 20_000);
+  const failedState = await window.webContents.executeJavaScript(`({ prompt: document.querySelectorAll('.assetedit textarea')[1]?.value, hasDraft: Boolean(document.querySelector('.dialog--asset-prompt')) })`) as { prompt: string; hasDraft: boolean };
+  if (!truncatedShown || failedState.hasDraft || failedState.prompt !== before) throw new Error('截断时未显示实际额度，或错误覆盖了资产编辑');
+  saveProvider({ id: providerId, kind: 'llm', name: '本地模拟文本', baseUrl: `http://127.0.0.1:${port}`, model: 'mock-text', params: { maxTokens: 12288 } });
   const clicked = (await window.webContents.executeJavaScript(`(() => {
     const btn = [...document.querySelectorAll('.formrow--act button')]
-      .find((b) => /重新生成|重写中/.test(b.textContent || ''));
+      .find((b) => /展开视觉细节|展开中/.test(b.textContent || ''));
     if (!btn) return false;
     btn.click();
     return true;
   })()`)) as boolean;
-  console.log('[qa] 点到重新生成按钮 =', clicked);
+  console.log('[qa] 点到展开视觉细节按钮 =', clicked);
+  const opened = await waitFor(window, `Boolean(document.querySelector('.dialog--asset-prompt'))`, 20_000);
+  if (!opened) throw new Error('没有显示可核对的视觉细节草稿');
+  if ((JSON.parse(received) as { max_tokens?: number }).max_tokens !== 12288) throw new Error('修改模型服务输出额度未生效');
+  console.log('[qa] 截断错误显示实际额度、编辑未覆盖；服务最大输出调整后真实请求为12288 tokens');
+  const unchanged = await window.webContents.executeJavaScript(`document.querySelectorAll('.assetedit textarea')[1]?.value === ${JSON.stringify(before)}`);
+  if (!unchanged) throw new Error('未应用草稿就覆盖了编辑框');
+  await window.webContents.executeJavaScript(`document.querySelector('.dialog--asset-prompt .btn--primary').click()`);
   const filled = await waitFor(
     window,
     `document.querySelectorAll('.assetedit textarea')[1]?.value !== ${JSON.stringify(before)}`,
@@ -2048,8 +2183,13 @@ export async function runPromptRegenQa(window: BrowserWindow): Promise<void> {
     `document.querySelectorAll('.assetedit textarea')[1]?.value || ''`,
   )) as string;
   console.log('[qa] 界面里输入框的内容 =', value);
-  if (!clicked) problems.push('界面上找不到「重新生成」按钮');
-  if (!filled || value !== direct) problems.push('界面点按钮没有把提示词填进输入框');
+  if (!clicked) problems.push('界面上找不到「展开视觉细节」按钮');
+  if (!filled || value !== direct) problems.push('应用草稿后提示词与主进程结果不一致');
+  await window.webContents.executeJavaScript(`document.querySelector('.assetedit__foot .btn--primary').click()`);
+  const savedPrompt = await waitFor(window, `!document.body.innerText.includes('有未保存的改动')`);
+  const persisted = db.prepare('SELECT description,gen_prompt FROM asset_versions WHERE id=?').get(versionId) as { description: string; gen_prompt: string };
+  if (!savedPrompt || persisted.gen_prompt !== direct || persisted.description !== row.description) problems.push('保存草稿未生效或错误修改了事实描述');
+  console.log('[qa] 中文细节草稿、未应用不覆盖、人工应用、真实IPC保存与事实保留均通过');
 
   server.close();
   if (problems.length) throw new Error(`提示词重写不合格：${problems.join('；')}`);
@@ -2338,60 +2478,14 @@ function mockVideoServer(options: { stallAtPoll?: number } = {}): ReturnType<typ
   });
 }
 
-/**
- * 拆镜准备页的「写入方式」自检（2026-11-06）：
- * 默认必须是「另存一套」——不传 mode 就覆盖会毁掉用户已有的分镜；
- * 点「覆盖这套」后提示要变成「会删掉…」。不调模型，只打开对话框看一眼。
- */
+/** 准备页把写入选择留到完整审阅后；生成前先分析与确认剧情。 */
 export async function runSplitWriteQa(window: BrowserWindow): Promise<void> {
-  const ready = await waitFor(window, `Boolean(document.querySelector('.view__actions'))`, 8000);
-  if (!ready) {
-    console.log('[qa] 分镜页没就绪');
-    return;
-  }
-
+  if (!await waitFor(window, 'Boolean(document.querySelector(".view__actions"))', 8000)) return;
   await clickByText(window, '自动拆分');
-  const opened = await waitFor(window, `Boolean(document.querySelector('.splitplan'))`, 8000);
-  if (!opened) {
-    console.log('[qa] 拆分对话框没打开');
-    return;
-  }
-  await delay(600);
-
-  const read = `(() => {
-    const opts = [...document.querySelectorAll('.writemode__opt')];
-    const hint = document.querySelector('.splitplan__count--warn')?.textContent
-      ?? [...document.querySelectorAll('.splitplan__count')].map((el) => el.textContent).join(' | ');
-    const primary = [...document.querySelectorAll('button.btn--primary')].map((el) => el.textContent.trim());
-    return JSON.stringify({
-      opts: opts.map((el) => el.textContent.trim()),
-      active: opts.find((el) => el.classList.contains('writemode__opt--active'))?.textContent.trim() ?? null,
-      hint,
-      primary,
-    });
-  })()`;
-
-  const initial = (await window.webContents.executeJavaScript(read)) as string;
-  console.log('[qa] 写入方式（默认）→', initial);
-
-  const switched = (await window.webContents.executeJavaScript(`(() => {
-    const opt = [...document.querySelectorAll('.writemode__opt')].find((el) => el.textContent.includes('覆盖'));
-    if (!opt) return false;
-    opt.click();
-    return true;
-  })()`)) as boolean;
-  await delay(300);
-  const after = (await window.webContents.executeJavaScript(read)) as string;
-  console.log('[qa] 点覆盖后 →', switched, after);
-
-  const image = await window.webContents.capturePage();
-  await writeFile(path.join(process.cwd(), 'data', 'qa-split-write.png'), image.toPNG());
-
-  // 别真的写库：直接关掉
+  if (!await waitFor(window, 'Boolean(document.querySelector(".splitplan"))', 8000)) return;
+  console.log('[qa] 准备页', await window.webContents.executeJavaScript(`JSON.stringify({ analyze: [...document.querySelectorAll('button')].some((button) => button.textContent.includes('分析剧情并预览')), deferred: document.body.innerText.includes('生成后可审阅全部镜头'), immediateWrite: Boolean(document.querySelector('.writemode')) })`));
+  await writeFile(path.join(process.cwd(), 'data', 'qa-split-write.png'), (await window.webContents.capturePage()).toPNG());
   await clickByText(window, '取消');
-  await delay(400);
-  const closed = (await window.webContents.executeJavaScript(`!document.querySelector('.splitplan')`)) as boolean;
-  console.log('[qa] 关闭对话框 =', closed);
 }
 
 /**
@@ -2813,42 +2907,20 @@ export async function runSplitSetsQa(window: BrowserWindow): Promise<void> {
     return;
   }
 
-  // 用现有这一套复制出第二套：只改标题，其余原样，保证两套内容可区分
-  const items = before.segments.map((summary) => {
-    const detail = getSegmentDetail(summary.id);
-    if (!detail) throw new Error(`段落 ${summary.id} 读不出来`);
-    return {
-      title: `自检 · ${detail.title}`,
-      durationTarget: target,
-      carryIn: detail.carryIn,
-      carryOut: detail.carryOut,
-      performanceMode: detail.performanceMode,
-      dialogueMode: detail.dialogueMode,
-      combat: detail.combat,
-      promptVersion: detail.promptVersion,
-      missing: detail.missingAssets,
-      combatBible: detail.combatBible,
-      soundscape: detail.soundscape,
-      music: detail.music,
-      shots: detail.shots.map((shot) => ({
-        durationMs: shot.durationMs,
-        shotSize: shot.shotSize,
-        camera: shot.camera,
-        action: shot.action,
-        dialogue: shot.dialogue,
-        sfx: shot.sfx,
-        cast: shot.assets.map((asset) => asset.assetName),
-      })),
-    };
-  });
-
-  const created = applySplit({
-    episodeId: episode.id,
-    durationTarget: target,
-    mode: 'new',
-    label: '自检第 2 套',
-    items,
-  });
+  // 套切换夹具也通过新规划生成，避免给无来源的旧镜头伪造“已核验”身份。
+  const server = screenplayServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  const port = address && typeof address === 'object' ? address.port : 0;
+  const baseUrl = `http://127.0.0.1:${port}/v1`;
+  const config = saveProvider({ kind: 'llm', name: '本地模拟服务', baseUrl, model: 'mock-model', apiKey: 'sk-mock' });
+  const providerId = config.providers.find((provider) => provider.baseUrl === baseUrl)!.id;
+  setBinding({ task: 'shot-split', providerId, model: null, temperature: null });
+  let created: ReturnType<typeof applySplit>;
+  try {
+    const draft = await qaSplitSegment({ episodeId: episode.id, seq: 1, text: '', durationTarget: target, carryIn: null, performanceMode: 'normal', dialogueMode: 'locked', combat: false, extraPrompt: null });
+    created = applySplit({ episodeId: episode.id, durationTarget: target, mode: 'new', label: '自检第 2 套', snapshotId: draft.snapshotId, items: [{ ...draft, reviewId: draft.review?.id }] });
+  } finally { server.close(); }
   console.log('[qa] 新建套 =', created.setLabel, '· id =', created.setId, '· 段数 =', created.created);
 
   try {

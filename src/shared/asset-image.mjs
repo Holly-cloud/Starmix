@@ -1,3 +1,5 @@
+import { composeAssetStyle, assetPromptContent } from './asset-style.mjs';
+
 export const CHARACTER_IMAGE_MODES = ['sheet', 'portrait'];
 
 export function assetImageAspectRatio(type, mode = 'sheet') {
@@ -12,9 +14,10 @@ export function assetImageRole(type, mode = 'sheet') {
   return 'other';
 }
 
-export function buildAssetImagePrompt(type, name, description, genPrompt, mode = 'sheet') {
-  const body = (genPrompt ?? '').trim() || description.trim();
-  const style = '写实电影美术概念图，电影级自然光，细节清晰，画面干净；不要文字、水印、边框、拼贴。';
+export function buildAssetImagePrompt(type, name, description, genPrompt, mode = 'sheet', projectStyle = {}) {
+  const content = assetPromptContent(genPrompt).text;
+  const body = `【资产事实】${description.trim()}${content ? `。\n【单项视觉设定（已保存，剧情事实与全局风格优先）】${content}` : ''}`;
+  const style = `\n【项目全局风格（统一执行）】\n${composeAssetStyle(projectStyle)}\n画面清晰、结构可辨；不要额外标题、说明文字、水印、边框；保留描述明确要求的物件原有文字或标记。除角色设定板规定的分区视图外，不要拼贴。`;
 
   if (type === 'character' && mode === 'portrait') {
     return `角色定妆照：${name}。${body}。单人正面半身像，中性表情，简洁纯色背景，准确呈现服装和身份特征。${style}`;
