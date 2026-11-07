@@ -10,6 +10,7 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { releaseVersion, updateVersion } from './version.mjs';
 
 /**
  * 从安装包文件名读版本号。
@@ -18,7 +19,7 @@ import path from 'node:path';
  */
 export function versionFromName(name) {
   const base = name.replace(/\.exe$/i, '').replace(/-(x64|ia32|arm64)$/i, '');
-  const match = /-(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)$/.exec(base);
+  const match = /-(\d+\.\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.-]+)?)$/.exec(base);
   return match ? match[1] : null;
 }
 
@@ -32,7 +33,7 @@ export function pickInstaller(dir, want) {
   const all = readdirSync(dir).filter((name) => name.toLowerCase().endsWith('.exe'));
   if (!all.length) return null;
   if (want) {
-    const hit = all.find((name) => versionFromName(name) === want);
+    const hit = all.find((name) => versionFromName(name) === releaseVersion(want));
     if (hit) return hit;
   }
   const newest = all
@@ -54,14 +55,15 @@ export function sha512Base64(file) {
 
 /**
  * 在 dir 里写 latest.yml。返回写进去的事实，调用方拿去显示。
- * want 是「我希望是哪个版本」，读不出来时退回文件名里的版本。
+ * want 支持发行号与内部版本；清单中的 version 转为更新器接受的 SemVer。
  */
 export async function writeLatestYml(dir, want) {
   const file = pickInstaller(dir, want);
   if (!file) throw new Error('这个目录里没有安装包（.exe）');
 
   const full = path.join(dir, file);
-  const version = versionFromName(file) ?? want ?? null;
+  const displayVersion = versionFromName(file) ?? (want ? releaseVersion(want) : null);
+  const version = displayVersion ? updateVersion(displayVersion) : null;
   if (!version) throw new Error(`从文件名里读不出版本号：${file}`);
 
   const size = statSync(full).size;

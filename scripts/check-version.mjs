@@ -16,6 +16,7 @@
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { updateVersion } from '../src/shared/version.mjs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -26,10 +27,11 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
  */
 export function checkVersion(version) {
   const pkg = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-  const target = version ?? pkg.version;
+  const target = version ?? pkg.releaseVersion ?? pkg.version;
   const approvals = JSON.parse(readFileSync(path.join(ROOT, 'version-approvals.json'), 'utf8'));
   const entry = (approvals.approved ?? []).find((item) => item.version === target) ?? null;
-  return { ok: Boolean(entry), version: target, entry };
+  const matchesPackage = version != null || pkg.version === updateVersion(target);
+  return { ok: Boolean(entry) && matchesPackage, version: target, entry };
 }
 
 /** 发版与测试共用的报错文案：说清楚下一步该做什么，而不是只说「失败」。 */

@@ -136,7 +136,7 @@ export function ImportView({
               className="sheet__text"
               value={text}
               spellCheck={false}
-              placeholder={'把小说全文粘贴到这里，或点上面的按钮选文件。\n\n章节标题支持：第一章 / 第 1 回 / 序章 / 番外 / Chapter 1。\n识别不到标题时，整篇会当作一章。'}
+              placeholder={'把小说全文粘贴到这里，或点上面的按钮选文件。\n\n章节标题支持：第一章 / 第一集 / 第 1 回 / 序章 / 番外 / Chapter 1，也支持 # 第一集 等 Markdown 标题。\n识别不到标题时，整篇会当作一章。'}
               onChange={(event) => {
                 setText(event.target.value);
                 resetResult();

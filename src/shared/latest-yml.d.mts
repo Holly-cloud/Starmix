@@ -3,9 +3,9 @@
 export interface LatestYmlResult {
   /** 写进 latest.yml 的安装包文件名 */
   file: string;
-  /** 从文件名读出的版本号 */
+  /** 更新器使用的 SemVer，四段发行号会转换 */
   version: string;
-  bytes: number;
+  size: number;
   blockMapSize: number | null;
 }
 

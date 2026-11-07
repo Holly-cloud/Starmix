@@ -1,6 +1,6 @@
 {
   "name": "starmix",
-  "version": "0.1.3",
+  "version": "0.1.4-0.hotfix.1",
   "private": true,
   "description": "织星 Starmix · AI 短剧生产工作台",
   "main": "./out/main/index.js",
@@ -12,10 +12,11 @@
     "db:migrate": "node --experimental-sqlite db/migrate.mjs",
     "db:seed": "node --experimental-sqlite db/seed.mjs",
     "db:verify": "node --experimental-sqlite db/verify.mjs",
-    "test": "npm run version:check && npm run test:novel && npm run test:split && npm run test:video && npm run test:llm && npm run test:asset-image && npm run test:modes && npm run test:checks && npm run db:verify",
+    "test": "npm run version:check && npm run test:version && npm run test:novel && npm run test:split && npm run test:video && npm run test:llm && npm run test:asset-image && npm run test:modes && npm run test:checks && npm run db:verify",
     "version:check": "node scripts/check-version.mjs",
     "test:llm": "node scripts/test-llm.mjs",
     "test:novel": "node scripts/test-novel.mjs",
+    "test:import-electron": "node scripts/qa-import-electron.mjs",
     "test:split": "node scripts/test-split.mjs && node scripts/test-split-provenance.mjs && node scripts/test-story-grouping.mjs && node scripts/test-split-context.mjs && node scripts/test-split-review.mjs && node scripts/test-split-workflow.mjs",
     "test:split-electron": "node scripts/qa-split-electron.mjs",
     "test:split-ui": "node scripts/qa-split-planning.mjs",
@@ -29,7 +30,8 @@
     "release": "node scripts/release.mjs",
     "test:checks": "node scripts/test-checks.mjs",
     "test:asset-ui": "node scripts/qa-asset-style.mjs",
-    "test:asset-electron": "node scripts/qa-asset-electron.mjs"
+    "test:asset-electron": "node scripts/qa-asset-electron.mjs",
+    "test:version": "node scripts/test-version.mjs"
   },
   "dependencies": {
     "better-sqlite3": "^13.0.3",
@@ -38,16 +40,20 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@electron/asar": "^3.4.1",
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^24.10.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.1.0",
+    "builder-util": "^25.1.7",
     "electron": "^45.2.1",
     "electron-builder": "^25.1.8",
     "electron-vite": "^6.0.0",
+    "semver": "^7.7.4",
     "typescript": "^5.9.3",
     "vite": "^8.3.5"
   },
-  "author": "织星 Starmix"
+  "author": "织星 Starmix",
+  "releaseVersion": "0.1.3.1"
 }

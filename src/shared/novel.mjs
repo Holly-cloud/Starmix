@@ -7,10 +7,18 @@ const NUM = '0-9０-９零〇一二三四五六七八九十百千万两';
 
 const HEAD_PATTERNS = [
   new RegExp(`^第\\s*[${NUM}]+\\s*[章回节卷]`),
+  new RegExp(`^第\\s*[${NUM}]+\\s*集(?=$|[\\s:：.．、—–-])`),
   /^(序章|楔子|引子|序言|前言|尾声|终章|后记)(\s|　|$)/,
   /^番外/,
   /^(chapter|CHAPTER|Chapter)\s*\d+/,
 ];
+
+/** 去掉 Markdown ATX 标记后再识别章/集；普通场次和任意小标题不作为章节。 */
+function headingText(line) {
+  const text = line.trim();
+  const markdown = /^#{1,6}[ \t]+(.*)$/.exec(text);
+  return (markdown ? markdown[1].replace(/[ \t]+#+[ \t]*$/, '') : text).trim();
+}
 
 function isHeading(line) {
   // 超过 40 字的一律不当标题：正文里偶尔也会出现「第三章」开头的长句
@@ -31,8 +39,17 @@ export function parseNovel(raw) {
 
   const lines = text.split('\n');
   const heads = [];
+  let fence = null;
   for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i].trim();
+    const rawLine = lines[i].trim();
+    // Markdown 示例代码里的「# 第一集」不是真正的分集标题。
+    const marker = /^(`{3,}|~{3,})(.*)$/.exec(rawLine);
+    if (fence) {
+      if (marker && marker[1][0] === fence.char && marker[1].length >= fence.length && !marker[2].trim()) fence = null;
+      continue;
+    }
+    if (marker) { fence = { char: marker[1][0], length: marker[1].length }; continue; }
+    const line = headingText(rawLine);
     if (line && isHeading(line)) heads.push(i);
   }
 
@@ -45,14 +62,18 @@ export function parseNovel(raw) {
   for (let k = 0; k < heads.length; k += 1) {
     const start = heads[k];
     const end = k + 1 < heads.length ? heads[k + 1] : lines.length;
-    const title = lines[start].trim().replace(/[ \t]+/g, ' ');
+    const title = headingText(lines[start]).replace(/[ \t]+/g, ' ');
     const content = lines.slice(start + 1, end).join('\n').trim();
     if (!content) continue; // 只有标题没正文的，视为无效章节
     chapters.push({ title, content, contentHash: hashText(`${title}\n${content}`) });
   }
 
   // 第一个标题之前若有成段文字，单独作为「前言」，不并进第一章
-  const preface = lines.slice(0, heads[0]).join('\n').trim();
+  const leading = lines.slice(0, heads[0]);
+  const firstLine = leading.findIndex(line => line.trim());
+  // 独立书名是文档元数据，不能因书名较长而多生成一集；原文仍完整保存在导入文档里。
+  if (firstLine >= 0 && /^#{1,6}[ \t]+/.test(leading[firstLine].trim())) leading.splice(firstLine, 1);
+  const preface = leading.join('\n').trim();
   if (preface.length > 20) chapters.unshift({ title: '前言', content: preface, contentHash: hashText(preface) });
 
   chapters.forEach((chapter, index) => {
@@ -76,10 +97,10 @@ export function assembleScript(chapters) {
   return chapters.map((c) => `${c.title}\n\n${c.content}`).join('\n\n---\n\n');
 }
 
-/** 去掉「第一章」「Chapter 3」这类前缀，用来生成集标题 */
+/** 去掉「第一章」「第一集」「Chapter 3」这类前缀，用来生成集标题 */
 export function cleanChapterTitle(title) {
-  return String(title ?? '')
-    .replace(new RegExp(`^第\\s*[${NUM}]+\\s*[章回节卷]\\s*`), '')
+  return headingText(String(title ?? ''))
+    .replace(new RegExp(`^第\\s*[${NUM}]+\\s*[章回节卷集]\\s*`), '')
     .replace(/^(chapter|CHAPTER|Chapter)\s*\d+\s*[:：.、]?\s*/, '')
     .replace(/^[-–—:：.、\s]+/, '')
     .trim();

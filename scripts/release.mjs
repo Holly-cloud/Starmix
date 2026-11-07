@@ -21,6 +21,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkVersion, explain } from './check-version.mjs';
 import { writeLatestYml } from '../src/shared/latest-yml.mjs';
+import { updateVersion } from '../src/shared/version.mjs';
+import semver from 'semver';
+import { extractFile } from '@electron/asar';
 import { openDatabase, applyMigrations } from '../db/migrate.mjs';
 import { seedDemo } from '../db/seed.mjs';
 
@@ -57,8 +60,8 @@ function git(args) {
 }
 
 const pkg = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-const version = pkg.version;
-if (!/^\d+\.\d+\.\d+/.test(version)) {
+const version = pkg.releaseVersion ?? pkg.version;
+if (!semver.valid(pkg.version) || pkg.version !== updateVersion(version)) {
   console.error(`package.json 的 version 不是语义化版本：${version}`);
   process.exit(1);
 }
@@ -230,6 +233,12 @@ async function verifyInstaller(dir) {
     const missing = required.filter((name) => !existsSync(path.join(stage, name)));
     if (missing.length) {
       throw new Error(`安装包缺少运行时文件：${missing.join('、')}`);
+    }
+
+    const packagedMetadata = JSON.parse(extractFile(path.join(stage, 'resources', 'app.asar'), 'package.json').toString('utf8'));
+    if (packagedMetadata.version !== updateVersion(version) ||
+        (packagedMetadata.releaseVersion ?? packagedMetadata.version) !== version) {
+      throw new Error('包内发行号或更新版本号与当前批准的发行号不一致');
     }
 
     // 技能目录必须进包：它是运行时要读的资源，漏了工作台就是空的

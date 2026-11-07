@@ -1,0 +1,74 @@
+// 使用真实更新器与本机更新服务检查四段发行号的升级路径；只写入 .tmp。
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, utimesSync } from 'node:fs';
+import path from 'node:path';
+import { createServer } from 'node:net';
+import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
+import semver from 'semver';
+import { updateVersion, releaseVersion } from '../src/shared/version.mjs';
+import { versionFromName, pickInstaller, writeLatestYml } from '../src/shared/latest-yml.mjs';
+import { checkVersion } from './check-version.mjs';
+import { startUpdateServer, stopUpdateServer } from '../src/main/upserver.ts';
+const require = createRequire(import.meta.url);
+const { NsisUpdater } = require('electron-updater');
+const { NodeHttpExecutor } = require('builder-util/out/nodeHttpExecutor.js');
+mkdirSync('.tmp', { recursive: true });
+const scratch = mkdtempSync(path.resolve('.tmp/version-'));
+let checks = 0;
+function equal(actual, expected, name) { assert.deepEqual(actual, expected, name); checks++; }
+const versions = ['0.1.3', '0.1.3.1', '0.1.3.2', '0.1.3.10', '0.1.4'];
+const internal = versions.map(updateVersion);
+equal(internal.every(version => Boolean(semver.valid(version))), true, '更新版本都是合法 SemVer');
+equal(internal.map(releaseVersion), versions, '四段发行号可还原');
+for (let i = 1; i < internal.length; i++) equal(semver.gt(internal[i], internal[i - 1]), true, '修订版及下一正式版按序升级');
+equal(updateVersion('0.2.0-beta.1'), '0.2.0-beta.1', '保留普通预发布版本');
+equal(releaseVersion('0.1.4'), '0.1.4', '正式版显示不变');
+equal(checkVersion().ok, true, '发行号已批准且内部版本一致');
+equal(checkVersion('9.9.9').ok, false, '未批准版本仍被拒绝');
+equal(versionFromName('织星Starmix-0.1.3.1-x64.exe'), '0.1.3.1', '安装包识别四段发行号');
+equal(versionFromName('织星Starmix-0.1.3-x64.exe'), '0.1.3', '安装包兼容旧版');
+equal(versionFromName('织星Starmix-0.2.0-beta.1-arm64.exe'), '0.2.0-beta.1', '架构不串入预发布版本');
+for (const version of versions) writeFileSync(path.join(scratch, '织星Starmix-' + version + '-x64.exe'), 'fixture: ' + version);
+const installer = '织星Starmix-0.1.3.1-x64.exe';
+writeFileSync(path.join(scratch, installer + '.blockmap'), 'blockmap fixture');
+utimesSync(path.join(scratch, '织星Starmix-0.1.3-x64.exe'), new Date('2030-01-01'), new Date('2030-01-01'));
+equal(pickInstaller(scratch, updateVersion('0.1.3.1')), installer, '用内部版本查找准确的发行号安装包');
+const written = await writeLatestYml(scratch, '0.1.3.1');
+equal(written.version, updateVersion('0.1.3.1'), '清单写入合法更新版本');
+equal(written.file, installer, '清单仍链接四段发行号文件名');
+const yaml = readFileSync(path.join(scratch, 'latest.yml'), 'utf8');
+const hash = createHash('sha512').update(readFileSync(path.join(scratch, installer))).digest('base64');
+equal(yaml.includes('sha512: ' + hash), true, '清单哈希匹配实际文件');
+equal(written.blockMapSize, 16, '清单包含 blockmap 大小');
+const reserved = createServer();
+await new Promise(resolve => reserved.listen(0, '127.0.0.1', resolve));
+const port = reserved.address().port;
+await new Promise(resolve => reserved.close(resolve));
+await startUpdateServer(port, scratch);
+const base = 'http://127.0.0.1:' + port + '/';
+try {
+  async function probe(current, next, available) {
+    await writeLatestYml(scratch, next);
+    const updater = new NsisUpdater(null, { version: updateVersion(current), isPackaged: true, whenReady: async () => {}, userDataPath: path.join(scratch, 'profile-' + current) });
+    updater.logger = null;
+    updater.autoDownload = false;
+    updater.allowDowngrade = false;
+    updater.httpExecutor = new NodeHttpExecutor();
+    updater.setFeedURL({ provider: 'generic', url: base });
+    const result = await updater.checkForUpdates();
+    equal(result.isUpdateAvailable, available, current + ' → ' + next + ' 实际更新检查');
+    equal(releaseVersion(result.updateInfo.version), next, '更新结果恢复发行号');
+    equal(result.downloadPromise ?? null, null, '检查不会自动下载安装包');
+  }
+  await probe('0.1.3', '0.1.3.1', true);
+  await probe('0.1.3.1', '0.1.3.1', false);
+  await probe('0.1.3.1', '0.1.3.2', true);
+  await probe('0.1.3.2', '0.1.3.10', true);
+  await probe('0.1.3.1', '0.1.4', true);
+  await probe('0.1.3.1', '0.1.3', false);
+  const response = await fetch(base + encodeURIComponent(installer), { headers: { range: 'bytes=0-6' } });
+  equal(response.status, 206, '安装包支持 Range 请求');
+  equal(await response.text(), 'fixture', 'Range 返回正确字节');
+} finally { await stopUpdateServer(); }
+console.log('版本与更新兼容：' + checks + ' 项通过；隔离目录 ' + scratch);

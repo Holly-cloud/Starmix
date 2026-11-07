@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { existsSync } from 'node:fs';
+import { releaseVersion } from '../shared/version.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type {
@@ -162,7 +163,7 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC.appInfo, (): AppInfo => {
     const stats = schemaStats();
     return {
-      appVersion: app.getVersion(),
+      appVersion: releaseVersion(app.getVersion()),
       electron: process.versions.electron,
       chrome: process.versions.chrome,
       node: process.versions.node,

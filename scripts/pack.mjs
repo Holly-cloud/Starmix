@@ -29,6 +29,8 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync,
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeLatestYml } from '../src/shared/latest-yml.mjs';
+import { build } from 'electron-builder';
+import { updateVersion } from '../src/shared/version.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
@@ -59,17 +61,36 @@ const stage = path.join(ROOT, '.tmp', `build-${stamp()}`);
 mkdirSync(stage, { recursive: true });
 console.log(`构建目录：${path.relative(ROOT, stage)}`);
 
-const cli = path.join(ROOT, 'node_modules', 'electron-builder', 'cli.js');
-const result = spawnSync(
-  process.execPath,
-  [cli, '--win', '--publish', 'never', `-c.directories.output=${stage}`],
-  { cwd: ROOT, stdio: 'inherit' },
-);
-
-if (result.status !== 0) {
-  console.error(`\n打包失败，退出码 ${result.status ?? result.signal}`);
-  console.error(`构建目录保留在 ${path.relative(ROOT, stage)}，排查完用 npm run clean 清掉。`);
-  process.exit(result.status || 1);
+const pkg = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+const version = pkg.releaseVersion ?? pkg.version;
+if (pkg.version !== updateVersion(version)) throw new Error('发行号与内部更新版本号不一致');
+try {
+  await build({
+    projectDir: ROOT,
+    win: ['nsis'],
+    x64: true,
+    publish: 'never',
+    config: {
+      extends: path.join(ROOT, 'electron-builder.yml'),
+      directories: { output: stage },
+      buildVersion: version,
+      extraMetadata: version !== pkg.version ? { shortVersionWindows: version } : {},
+      win: { artifactName: '${productName}-' + version + '-${arch}.${ext}' },
+    },
+    // NSIS 注册表和安装包属性也显示用户批准的发行号。
+    effectiveOptionComputed: async ([defines, commands]) => {
+      if (version === pkg.version) return false;
+      defines.VERSION = version;
+      commands.VIProductVersion = version.split('.').length === 4 ? version : version + '.0';
+      commands.VIAddVersionKey = commands.VIAddVersionKey.map(value =>
+        value.replace(/(ProductVersion ")[^"]+("$)/, (_match, before, after) => before + version + after));
+      return false;
+    },
+  });
+} catch (error) {
+  console.error('打包失败：', error);
+  console.error('构建目录保留在 ' + path.relative(ROOT, stage));
+  process.exit(1);
 }
 
 const artifacts = readdirSync(stage).filter((f) => f.endsWith('.exe') || f.endsWith('.exe.blockmap'));
@@ -96,9 +117,8 @@ for (const name of artifacts) {
 }
 
 // latest.yml 放在最后写：它要算 sha512，得等安装包落地
-const pkg = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 try {
-  const latest = await writeLatestYml(releaseDir, pkg.version);
+  const latest = await writeLatestYml(releaseDir, version);
   console.log(`release/latest.yml  ${latest.version} · ${latest.file}`);
 } catch (error) {
   console.error(`\n生成 latest.yml 失败：${error.message}`);

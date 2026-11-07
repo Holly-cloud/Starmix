@@ -26,6 +26,7 @@ import { userDataRoot } from './app-paths';
 import { serverState, shutdownUpdateServer, startUpdateServer, stopUpdateServer, updateServerState } from './upserver';
 import { normalizeLanUrl } from './update-url';
 import { writeLatestYml } from '../shared/latest-yml.mjs';
+import { releaseVersion } from '../shared/version.mjs';
 
 export type UpdatePhase = 'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'ready' | 'error' | 'unsupported';
 
@@ -33,7 +34,7 @@ const state: UpdateState = {
   phase: 'idle',
   mode: 'off',
   sourceUrl: null,
-  currentVersion: app.getVersion(),
+  currentVersion: releaseVersion(app.getVersion()),
   nextVersion: null,
   releaseNotes: null,
   percent: 0,
@@ -209,7 +210,7 @@ function bindEvents(): void {
 
   autoUpdater.on('update-available', (info) => {
     state.phase = 'available';
-    state.nextVersion = info.version;
+    state.nextVersion = releaseVersion(info.version);
     state.releaseNotes =
       typeof info.releaseNotes === 'string'
         ? info.releaseNotes
@@ -241,7 +242,7 @@ function bindEvents(): void {
 
   autoUpdater.on('update-downloaded', (info) => {
     state.phase = 'ready';
-    state.nextVersion = info.version;
+    state.nextVersion = releaseVersion(info.version);
     state.percent = 100;
     state.message = '新版本已下载，重启后生效';
     emit();
@@ -296,7 +297,7 @@ export async function checkForUpdate(): Promise<UpdateState> {
   if (!packaged) {
     state.phase = 'unsupported';
     // 别在文案里重复状态标签上的「开发模式」四个字
-    state.message = `当前跑的是源码（${app.getVersion()}），打包成安装版后才检查更新`;
+    state.message = `当前跑的是源码（${releaseVersion(app.getVersion())}），打包成安装版后才检查更新`;
     emit();
     return updateState();
   }
@@ -377,7 +378,7 @@ export async function testUpdateSource(raw: string): Promise<UpdateSourceTest> {
     if (!version) {
       return { ok: false, url, version: null, latencyMs, message: '连上了，但 latest.yml 里读不出版本号' };
     }
-    return { ok: true, url, version, latencyMs, message: null };
+    return { ok: true, url, version: releaseVersion(version), latencyMs, message: null };
   } catch (error) {
     return { ok: false, url, version: null, latencyMs: null, message: describeFetchError(error) };
   }
