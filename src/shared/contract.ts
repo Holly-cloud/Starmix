@@ -1244,7 +1244,7 @@ export interface StarmixApi {
   setActiveAssetVersion(assetId: string, versionId: string): Promise<void>;
   addAssetImage(versionId: string): Promise<number>;
   /** 用图像服务给这个造型生成一张定妆图，完成后返回最新资产详情 */
-  generateAssetImage(versionId: string): Promise<AssetDetail>;
+  generateAssetImage(versionId: string, mode?: 'sheet' | 'portrait'): Promise<AssetDetail>;
   /**
    * 让模型按这个造型的描述重写一版生图提示词。
    * 只返回文本，不落库、不出图——填进输入框由人过目，改完再保存。

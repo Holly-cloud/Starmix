@@ -17,11 +17,11 @@ import { extOf, submitTask, waitForTask } from './grsai';
 import type { GrsaiTarget } from './grsai';
 import { sanitize } from './providers';
 import { loadSecrets } from './secrets';
+import { assetImageAspectRatio, assetImageRole, buildAssetImagePrompt } from '../shared/asset-image.mjs';
+import type { CharacterImageMode } from '../shared/asset-image.mjs';
 
 const POLL_INTERVAL = 2000;
 const MAX_WAIT_MS = 5 * 60_000;
-
-const STYLE = '写实电影剧照质感，自然光，细节清晰，画面干净；不要文字、水印、边框、拼贴、多余人物。';
 
 function resolveImageTarget(): GrsaiTarget {
   const config = loadConfig();
@@ -40,22 +40,8 @@ function resolveImageTarget(): GrsaiTarget {
   };
 }
 
-/** 稳一点的做法：抽取时给的 gen_prompt 优先，没有才退回中文描述 */
-function promptOf(type: AssetType, name: string, description: string, genPrompt: string | null): string {
-  const body = (genPrompt ?? '').trim() || description.trim();
-  if (type === 'character') return `角色定妆照：${name}。${body}。正面半身，中性表情，纯色背景。${STYLE}`;
-  if (type === 'scene') return `场景概念图：${name}。${body}。无人物，交代空间与光线。${STYLE}`;
-  return `道具特写：${name}。${body}。干净背景，材质清楚。${STYLE}`;
-}
-
-function ratioOf(type: AssetType): string {
-  if (type === 'character') return '3:4';
-  if (type === 'scene') return '16:9';
-  return '1:1';
-}
-
 /** 生成图的扩展名从 content-type 推，别把 jpeg 写进 .png */
-export async function generateAssetImage(versionId: string): Promise<AssetDetail> {
+export async function generateAssetImage(versionId: string, characterMode: CharacterImageMode = 'sheet'): Promise<AssetDetail> {
   const db = getDatabase();
   const row = db
     .prepare(
@@ -81,8 +67,10 @@ export async function generateAssetImage(versionId: string): Promise<AssetDetail
   if (!row) throw new Error('这个造型不存在');
 
   const target = resolveImageTarget();
-  const prompt = promptOf(row.asset_type, row.name, row.description, row.gen_prompt);
-  const aspectRatio = ratioOf(row.asset_type);
+  const mode = characterMode === 'portrait' ? 'portrait' : 'sheet';
+  const prompt = buildAssetImagePrompt(row.asset_type, row.name, row.description, row.gen_prompt, mode);
+  const aspectRatio = assetImageAspectRatio(row.asset_type, mode);
+  const imageRole = assetImageRole(row.asset_type, mode);
 
   const jobId = `job_${randomUUID()}`;
   const now = Date.now();
@@ -96,7 +84,7 @@ export async function generateAssetImage(versionId: string): Promise<AssetDetail
     row.origin_episode_id,
     versionId,
     `${versionId}:image:${now}:${randomUUID().slice(0, 8)}`,
-    JSON.stringify({ provider: target.providerName, model: target.model, prompt, aspectRatio }),
+    JSON.stringify({ provider: target.providerName, model: target.model, prompt, aspectRatio, imageRole, characterMode: mode }),
     now,
     now,
   );
@@ -145,7 +133,7 @@ export async function generateAssetImage(versionId: string): Promise<AssetDetail
     ).run(
       `img_${randomUUID()}`,
       versionId,
-      row.asset_type === 'character' ? 'front' : row.asset_type === 'scene' ? 'scene' : 'other',
+      imageRole,
       relative,
       hasPrimary ? 0 : 1,
       row.content_hash,

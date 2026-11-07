@@ -1,0 +1,10 @@
+export type CharacterImageMode = 'sheet' | 'portrait';
+export function assetImageAspectRatio(type: string, mode?: CharacterImageMode): string;
+export function assetImageRole(type: string, mode?: CharacterImageMode): string;
+export function buildAssetImagePrompt(
+  type: string,
+  name: string,
+  description: string,
+  genPrompt: string | null,
+  mode?: CharacterImageMode,
+): string;

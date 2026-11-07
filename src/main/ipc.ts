@@ -299,8 +299,9 @@ export function registerIpcHandlers(): void {
     setActiveAssetVersion(asString(assetId, 'assetId'), asString(versionId, 'versionId'));
   });
 
-  ipcMain.handle(IPC.assetImageGenerate, (_event, versionId: unknown) => {
-    return generateAssetImage(asString(versionId, 'versionId'));
+  ipcMain.handle(IPC.assetImageGenerate, (_event, versionId: unknown, mode?: unknown) => {
+    const characterMode = mode === 'portrait' ? 'portrait' : 'sheet';
+    return generateAssetImage(asString(versionId, 'versionId'), characterMode);
   });
 
   ipcMain.handle(IPC.assetImageAdd, (_event, versionId: unknown): Promise<number> => {

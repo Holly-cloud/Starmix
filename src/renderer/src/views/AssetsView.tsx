@@ -35,6 +35,7 @@ export function AssetsView({
   const [labelDraft, setLabelDraft] = useState('');
   const [descDraft, setDescDraft] = useState('');
   const [promptDraft, setPromptDraft] = useState('');
+  const [characterImageMode, setCharacterImageMode] = useState<'sheet' | 'portrait'>('sheet');
   const [newType, setNewType] = useState<AssetType>('character');
   const [newName, setNewName] = useState('');
   const [newDesc, setNewDesc] = useState('');
@@ -255,7 +256,7 @@ export function AssetsView({
     if (!version || !detail || busy !== null) return;
     setBusy('gen');
     try {
-      await window.starmix.generateAssetImage(version.id);
+      await window.starmix.generateAssetImage(version.id, characterImageMode);
       await refresh(detail.id);
       setBroken([]);
       setToast('定妆图已生成');
@@ -518,9 +519,15 @@ export function AssetsView({
                   <span>参考图</span>
                   <span className="muted">{images.length} 张 · 这个造型</span>
                 </div>
+                {detail.type === 'character' && (
+                  <div className="assetimage__mode" role="group" aria-label="角色生图模式">
+                    <button type="button" className={characterImageMode === 'sheet' ? 'assetimage__mode-active' : ''} aria-pressed={characterImageMode === 'sheet'} onClick={() => setCharacterImageMode('sheet')}>设定板 16:9</button>
+                    <button type="button" className={characterImageMode === 'portrait' ? 'assetimage__mode-active' : ''} aria-pressed={characterImageMode === 'portrait'} onClick={() => setCharacterImageMode('portrait')}>单人像 3:4</button>
+                  </div>
+                )}
                 <div className="images">
                   {images.map((image) => (
-                    <figure key={image.id} className={`thumb${image.isPrimary ? ' thumb--primary' : ''}`}>
+                    <figure key={image.id} className={`thumb${image.isPrimary ? ' thumb--primary' : ''}${['sheet', 'prop', 'scene'].includes(image.role) ? ' thumb--wide' : ''}`}>
                       {broken.includes(image.id) ? (
                         <div className="thumb__missing">
                           <span>文件缺失</span>
@@ -535,6 +542,7 @@ export function AssetsView({
                           onError={() => setBroken((prev) => (prev.includes(image.id) ? prev : [...prev, image.id]))}
                         />
                       )}
+                      <span className="thumb__role">{{ sheet: '设定板', front: '单人像', prop: '道具', scene: '场景' }[image.role] ?? '参考图'}</span>
                       <div className="thumb__tools">
                         <button type="button" onClick={() => void makePrimary(image.id)} title="设为主图">
                           主
@@ -551,7 +559,7 @@ export function AssetsView({
                     disabled={busy !== null}
                     onClick={() => void generateImage()}
                   >
-                    <span>{busy === 'gen' ? '生成中…' : '✦ 生成'}</span>
+                    <span>{busy === 'gen' ? '生成中…' : detail.type === 'character' ? `✦ ${characterImageMode === 'sheet' ? '生成设定板' : '生成单人像'}` : '✦ 生成'}</span>
                   </button>
                   <button
                     type="button"

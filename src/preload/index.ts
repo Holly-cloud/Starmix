@@ -40,7 +40,8 @@ const api: StarmixApi = {
   setActiveAssetVersion: (assetId: string, versionId: string) =>
     ipcRenderer.invoke(IPC.assetSetActiveVersion, assetId, versionId),
   addAssetImage: (versionId: string) => ipcRenderer.invoke(IPC.assetImageAdd, versionId),
-  generateAssetImage: (versionId: string) => ipcRenderer.invoke(IPC.assetImageGenerate, versionId),
+  generateAssetImage: (versionId: string, mode?: 'sheet' | 'portrait') =>
+    ipcRenderer.invoke(IPC.assetImageGenerate, versionId, mode),
   regenerateAssetPrompt: (versionId: string) => ipcRenderer.invoke(IPC.assetPromptRegenerate, versionId),
   removeAssetImage: (imageId: string) => ipcRenderer.invoke(IPC.assetImageRemove, imageId),
   setPrimaryAssetImage: (imageId: string) => ipcRenderer.invoke(IPC.assetImagePrimary, imageId),
