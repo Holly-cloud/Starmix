@@ -309,6 +309,84 @@
  #sm-rococo-root .sm-app h1 { font-size:23px; }
  #sm-rococo-root .sm-pagehead>.sm-actions { align-self:flex-start; }
 }
+/* Asset catalog and candidate review. */
+#sm-rococo-root .sm-asset-workgrid { grid-template-columns:minmax(330px,.88fr) minmax(360px,1.12fr); gap:18px; }
+#sm-rococo-root .sm-extract-summary { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:11px 13px; margin-bottom:12px; border:1px solid #fffaf2; border-radius:var(--sm-radius); background:color-mix(in srgb,#fffaf7 calc(var(--sm-glass-alpha) + 10%),transparent); -webkit-backdrop-filter:blur(var(--sm-blur)); backdrop-filter:blur(var(--sm-blur)); box-shadow:inset 0 1px 0 #fff; }
+#sm-rococo-root .sm-extract-summary strong { font-size:13px; }
+#sm-rococo-root .sm-extract-summary .sm-muted { margin-right:auto; }
+#sm-rococo-root .sm-filter-button { display:inline-flex; align-items:center; gap:5px; padding:5px 9px; border:1px solid #d4b9948f; border-radius:9px; background:#fffaf3b8; font-size:12px; }
+#sm-rococo-root .sm-filter-button[aria-pressed=true] { background:var(--sm-rose); border-color:#c59a7a; }
+#sm-rococo-root .sm-asset-catalog { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+#sm-rococo-root .sm-asset-row { position:relative; display:grid; grid-template-columns:76px minmax(0,1fr); gap:10px; align-items:center; min-width:0; padding:7px; border:1px solid #fffaf2; border-radius:var(--sm-radius); background:color-mix(in srgb,#fffaf7 var(--sm-glass-alpha),transparent); text-align:left; -webkit-backdrop-filter:blur(var(--sm-blur)); backdrop-filter:blur(var(--sm-blur)); box-shadow:inset 0 1px 0 #fff,0 4px 14px #7b59400b; transition:transform 220ms ease-out; }
+#sm-rococo-root .sm-asset-row:hover { transform:translateY(-2px); }
+#sm-rococo-root .sm-asset-row[aria-pressed=true] { border-color:#b4935b; box-shadow:inset 3px 0 0 #b58b50,0 5px 16px #7b594014; }
+#sm-rococo-root .sm-asset-thumb { min-width:0; }
+#sm-rococo-root .sm-asset-thumb .sm-art { width:76px; height:82px; aspect-ratio:auto; }
+#sm-rococo-root .sm-asset-thumb .sm-art:after { display:none; }
+#sm-rococo-root .sm-asset-row-copy { min-width:0; }
+#sm-rococo-root .sm-asset-row-copy strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; }
+#sm-rococo-root .sm-asset-row-copy small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:2px; color:var(--sm-muted); font-size:11px; }
+#sm-rococo-root .sm-asset-meta { display:flex; gap:5px; flex-wrap:wrap; margin-top:7px; }
+#sm-rococo-root .sm-mini-badge { display:inline-flex; align-items:center; min-height:21px; padding:2px 6px; border-radius:7px; background:#fffaf3cf; border:1px solid #dbc8ae87; color:#71584b; font-size:10px; line-height:1.3; }
+#sm-rococo-root .sm-mini-badge-new { background:#eaf2e5e8; border-color:#c7dac0; color:#466047; }
+#sm-rococo-root .sm-mini-badge-pending { background:#fbefd4; border-color:#e3cf9f; color:#725522; }
+#sm-rococo-root .sm-detail-tabs { display:flex; gap:5px; padding:10px 12px 0; border-bottom:1px solid var(--sm-line); background:#fffaf56e; }
+#sm-rococo-root .sm-detail-tab { padding:7px 10px 9px; border:0; border-bottom:2px solid transparent; background:transparent; color:var(--sm-muted); font-size:12px; }
+#sm-rococo-root .sm-detail-tab[aria-pressed=true] { color:var(--sm-ink); border-bottom-color:#b68b50; font-weight:600; }
+#sm-rococo-root .sm-candidate-head { display:flex; justify-content:space-between; align-items:center; gap:9px; flex-wrap:wrap; margin-bottom:10px; }
+#sm-rococo-root .sm-candidate-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+#sm-rococo-root .sm-candidate { min-width:0; padding:6px; border:1px solid #fffaf2; border-radius:11px; background:#fffaf4a8; box-shadow:0 3px 12px #72503c0b; }
+#sm-rococo-root .sm-candidate.is-selected { border-color:#b58b50; box-shadow:0 0 0 2px #ebc97a35; }
+#sm-rococo-root .sm-candidate-image { position:relative; display:block; width:100%; padding:0; border:0; border-radius:8px; background:transparent; overflow:hidden; }
+#sm-rococo-root .sm-candidate-image .sm-art { width:100%; aspect-ratio:16/11; }
+#sm-rococo-root .sm-candidate-image .sm-art:after { display:none; }
+#sm-rococo-root .sm-candidate-info { display:flex; align-items:center; gap:6px; min-width:0; padding:7px 3px 2px; }
+#sm-rococo-root .sm-candidate-info strong { font-size:12px; }
+#sm-rococo-root .sm-candidate-info .sm-mini-badge { margin-left:auto; }
+#sm-rococo-root .sm-compare-check { display:flex; align-items:center; gap:5px; padding:3px; color:var(--sm-muted); font-size:11px; }
+#sm-rococo-root .sm-compare-check input { accent-color:#9d7547; }
+#sm-rococo-root .sm-candidate-actions { display:flex; gap:7px; flex-wrap:wrap; margin-top:12px; padding-top:12px; border-top:1px solid var(--sm-line); }
+#sm-rococo-root .sm-candidate-actions .sm-button { flex:1; }
+#sm-rococo-root .sm-empty-candidates { padding:24px 16px; border:1px dashed #cdb89b; border-radius:11px; background:#fffaf48f; text-align:center; }
+#sm-rococo-root .sm-empty-candidates p { margin-bottom:12px; color:var(--sm-muted); font-size:12px; }
+#sm-rococo-root .sm-art.sm-candidate-c2 .sm-person { transform:translateX(-7%) scale(.96); }
+#sm-rococo-root .sm-art.sm-candidate-c3 .sm-person { transform:translateX(8%) scale(.9); }
+#sm-rococo-root .sm-art.sm-candidate-c4 .sm-person { transform:translateY(4%) scale(1.06); }
+#sm-rococo-root .sm-art.sm-candidate-c2 { filter:saturate(.86) contrast(1.03); }
+#sm-rococo-root .sm-art.sm-candidate-c3 { filter:saturate(.72) brightness(1.04); }
+#sm-rococo-root .sm-art.sm-candidate-c4 { filter:contrast(.94) sepia(.08); }
+#sm-rococo-root .sm-dialog-wide { width:min(760px,100%); }
+#sm-rococo-root .sm-zoom-art { width:min(430px,100%); margin:0 auto; }
+#sm-rococo-root .sm-zoom-art .sm-art { aspect-ratio:4/3; }
+#sm-rococo-root .sm-zoom-art .sm-art:after { display:none; }
+#sm-rococo-root .sm-compare-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+#sm-rococo-root .sm-compare-item { min-width:0; }
+#sm-rococo-root .sm-compare-item .sm-art { aspect-ratio:4/3; }
+#sm-rococo-root .sm-compare-item .sm-art:after { display:none; }
+#sm-rococo-root .sm-compare-item strong { display:block; margin-top:7px; }
+#sm-rococo-root .sm-reference-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+#sm-rococo-root .sm-reference-option { padding:6px; border:1px solid var(--sm-line); border-radius:10px; background:#fffaf4b8; text-align:left; }
+#sm-rococo-root .sm-reference-option[aria-pressed=true] { border-color:#b58b50; box-shadow:0 0 0 2px #ebc97a35; }
+#sm-rococo-root .sm-reference-option .sm-art { aspect-ratio:4/3; }
+#sm-rococo-root .sm-reference-option .sm-art:after { display:none; }
+#sm-rococo-root .sm-reference-option span { display:block; padding:6px 2px 1px; font-size:11px; }
+@media (max-width:1040px) {
+ #sm-rococo-root .sm-asset-workgrid,#sm-rococo-root .sm-layout-top .sm-asset-workgrid { grid-template-columns:minmax(0,1fr); }
+ #sm-rococo-root .sm-asset-catalog { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+@media (max-width:736px) {
+ #sm-rococo-root .sm-asset-catalog { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width:580px) {
+ #sm-rococo-root .sm-asset-catalog { grid-template-columns:minmax(0,1fr); }
+ #sm-rococo-root .sm-asset-row { grid-template-columns:70px minmax(0,1fr); }
+ #sm-rococo-root .sm-asset-thumb .sm-art { width:70px; height:72px; }
+ #sm-rococo-root .sm-reference-options,#sm-rococo-root .sm-compare-grid { grid-template-columns:minmax(0,1fr); }
+ #sm-rococo-root .sm-candidate-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
+ #sm-rococo-root .sm-candidate { padding:5px; }
+ #sm-rococo-root .sm-candidate-info { padding-top:5px; }
+ #sm-rococo-root .sm-candidate-actions .sm-button { flex-basis:100%; }
+}
 </style>
 <div id="sm-rococo-root">
  <div class="viz-carousel" aria-label="Starmix 毛玻璃界面预览" data-previous-label="上一方案" data-next-label="下一方案">
@@ -323,12 +401,12 @@
  const escape = value => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
  const stages = [['script','剧本','feather'],['assets','资产','images'],['shots','分镜','clapperboard'],['canvas','成片','film']];
  const assets = [
-  {id:'xia',kind:'character',name:'许知夏',tag:'主角 · 雨夜风衣',art:'',fact:'二十七岁，旧书店店主。米白色风衣、低马尾；收到一封没有署名的旧信。',prompt:'单人角色参考。二十七岁女性，低马尾，米白色棉质风衣，衣摆有雨水浸润痕迹，神情克制而警觉；朴素衬衣和旧皮质挎包。近现代写实、低饱和电影质感。中性背景，柔和侧光，清晰呈现面部与服装材质。'},
-  {id:'yan',kind:'character',name:'沈砚',tag:'主角 · 深色外套',art:'man',fact:'三十岁，深灰色外套，手持一把折伞。站在旧书店门外，未主动说明来意。',prompt:'三十岁男性，短发，深灰色羊毛外套，手持收拢的黑色折伞，肩头有雨滴，神情迟疑；近现代写实，低饱和电影质感，中性背景与柔和侧光。'},
-  {id:'bookshop',kind:'scene',name:'旧书店',tag:'室内 · 暖灯 · 夜',art:'scene',fact:'木质书架、拱形玻璃门，柜台上有暖色台灯。门外正在下雨。',prompt:'近现代街角旧书店室内，木质书架与拱形玻璃门，暖色台灯照亮柜台，玻璃上有雨水，门外冷色夜景，空间结构完整；16:9，写实电影场景参考，无人物。'},
-  {id:'street',kind:'scene',name:'雨夜街巷',tag:'室外 · 雨夜',art:'scene rain',fact:'旧书店门前的石板路，积水映出店内灯光，街道空旷。',prompt:'旧书店门前的雨夜街巷，湿润石板路映出暖色店灯，冷暖对照，低饱和，空旷街道，无人物；16:9 场景全景，保持空间关系清晰。'},
-  {id:'letter',kind:'prop',name:'旧信封',tag:'关键道具 · 未署名',art:'prop',fact:'泛黄的纸质信封，封口有折痕，没有署名。',prompt:'单个泛黄纸质信封，封口有明显折痕，无署名，纸张纤维与岁月痕迹可见。米色中性背景，均匀柔光，无手部、无人像、不出现其他道具；16:9 写实道具参考。'},
-  {id:'key',kind:'prop',name:'黄铜钥匙',tag:'关键道具 · 有磨损',art:'prop key',fact:'一把旧式黄铜钥匙，圆环匙柄，边缘有磨损。',prompt:'单把旧式黄铜钥匙，圆环匙柄，金属边缘有磨损，保留真实氧化与反光；干净中性背景，无手部、无人像；16:9 写实道具参考。'}
+  {id:'xia',kind:'character',name:'许知夏',tag:'主角 · 雨夜风衣',art:'',fresh:false,candidateCount:4,main:'c2',fact:'二十七岁，旧书店店主。米白色风衣、低马尾；收到一封没有署名的旧信。',prompt:'单人角色参考。二十七岁女性，低马尾，米白色棉质风衣，衣摆有雨水浸润痕迹，神情克制而警觉；朴素衬衣和旧皮质挎包。近现代写实、低饱和电影质感。中性背景，柔和侧光，清晰呈现面部与服装材质。'},
+  {id:'yan',kind:'character',name:'沈砚',tag:'主角 · 深色外套',art:'man',fresh:true,candidateCount:4,main:'c3',fact:'三十岁，深灰色外套，手持一把折伞。站在旧书店门外，未主动说明来意。',prompt:'三十岁男性，短发，深灰色羊毛外套，手持收拢的黑色折伞，肩头有雨滴，神情迟疑；近现代写实，低饱和电影质感，中性背景与柔和侧光。'},
+  {id:'bookshop',kind:'scene',name:'旧书店',tag:'室内 · 暖灯 · 夜',art:'scene',fresh:false,candidateCount:3,main:'c1',fact:'木质书架、拱形玻璃门，柜台上有暖色台灯。门外正在下雨。',prompt:'近现代街角旧书店室内，木质书架与拱形玻璃门，暖色台灯照亮柜台，玻璃上有雨水，门外冷色夜景，空间结构完整；16:9，写实电影场景参考，无人物。'},
+  {id:'street',kind:'scene',name:'雨夜街巷',tag:'室外 · 雨夜',art:'scene rain',fresh:true,candidateCount:4,main:'c2',fact:'旧书店门前的石板路，积水映出店内灯光，街道空旷。',prompt:'旧书店门前的雨夜街巷，湿润石板路映出暖色店灯，冷暖对照，低饱和，空旷街道，无人物；16:9 场景全景，保持空间关系清晰。'},
+  {id:'letter',kind:'prop',name:'旧信封',tag:'关键道具 · 未署名',art:'prop',fresh:true,candidateCount:2,main:'c2',fact:'泛黄的纸质信封，封口有折痕，没有署名。',prompt:'单个泛黄纸质信封，封口有明显折痕，无署名，纸张纤维与岁月痕迹可见。米色中性背景，均匀柔光，无手部、无人像、不出现其他道具；16:9 写实道具参考。'},
+  {id:'key',kind:'prop',name:'黄铜钥匙',tag:'关键道具 · 有磨损',art:'prop key',fresh:true,candidateCount:0,main:null,fact:'一把旧式黄铜钥匙，圆环匙柄，边缘有磨损。',prompt:'单把旧式黄铜钥匙，圆环匙柄，金属边缘有磨损，保留真实氧化与反光；干净中性背景，无手部、无人像；16:9 写实道具参考。'}
  ];
  const shots = [
   ['全景 · 3 秒','雨落在书店门前，暖灯映着湿润的石板。','只有雨声与店内钟声。'],
@@ -338,11 +416,11 @@
   ['双人中景 · 3 秒','两人在门口沉默，书店的光落在肩头。','许知夏：进来再说。']
  ];
  const instances = [];
- function initial(layout) { return {layout,stage:'assets',kind:'character',asset:'xia',mode:'portrait',episode:'8',shot:0,refs:['xia','yan','bookshop','letter'],refVersions:{},referenceAsset:null,refDraft:'v2',project:'雾中来信',style:'近现代写实 · 低饱和电影质感',prompt:null,drafts:{},scriptDrafts:{},shotDrafts:{},scriptTab:'screenplay',dialog:null,accent:'#ebc97a',rose:'#fadadd',radius:14,blur:24,glass:60}; }
+ function initial(layout) { return {layout,stage:'assets',kind:'all',asset:'xia',assetPanel:'candidates',onlyFresh:false,candidateSelections:{xia:'c2'},compareSelections:{},mainCandidates:Object.fromEntries(assets.filter(item=>item.main).map(item=>[item.id,item.main])),mode:'portrait',episode:'8',shot:0,refs:['xia','yan','bookshop','letter'],refVersions:{},referenceAsset:null,refDraft:'c2',project:'雾中来信',style:'近现代写实 · 低饱和电影质感',prompt:null,drafts:{},scriptDrafts:{},shotDrafts:{},scriptTab:'screenplay',dialog:null,accent:'#ebc97a',rose:'#fadadd',radius:14,blur:24,glass:60}; }
  function applySaved(state,saved) {
   if(!saved || typeof saved!=='object') return;
   if(stages.some(item=>item[0]===saved.stage)) state.stage=saved.stage;
-  if(['character','scene','prop'].includes(saved.kind)) state.kind=saved.kind;
+  if(['all','character','scene','prop'].includes(saved.kind)) state.kind=saved.kind;
   if(assets.some(item=>item.id===saved.asset)) state.asset=saved.asset;
   if(['portrait','sheet'].includes(saved.mode)) state.mode=saved.mode;
  }
@@ -356,7 +434,8 @@
   element.style.setProperty('--sm-gold',state.accent); element.style.setProperty('--sm-rose',state.rose); element.style.setProperty('--sm-radius',state.radius+'px');
   element.style.setProperty('--sm-blur',state.blur+'px'); element.style.setProperty('--sm-glass-alpha',state.glass+'%');
  }
- const art = asset => `<div class="sm-art ${asset.art}" role="img" aria-label="${escape(asset.name)}的构图示意，不是生成图片"><span class="sm-person"></span></div>`;
+ const candidatesFor = asset => Array.from({length:asset.candidateCount},(_,index)=>({id:`c${index+1}`,label:`候选 ${index+1}`,meta:`${index+1===1?'11:38':index+1===2?'11:42':index+1===3?'11:47':'11:51'} · ${asset.kind==='character'?'3:4':'16:9'}`}));
+ const art = (asset,candidate='') => `<div class="sm-art ${asset.art} ${candidate?'sm-candidate-'+candidate:''}" role="img" aria-label="${escape(asset.name)}${candidate?' '+candidate:''}的构图示意，不是生成图片"><span class="sm-person"></span></div>`;
  function action(label,command,primary=false,extra='') { return `<button type="button" class="sm-button ${primary?'sm-button-primary':''}" data-action="${command}" ${extra}>${label}</button>`; }
  function pageHead(state) {
   const stage=stages.find(item=>item[0]===state.stage);
@@ -365,15 +444,19 @@
  }
  function assetView(state) {
   const selected=assets.find(item=>item.id===state.asset) || assets[0];
-  const list=assets.filter(item=>item.kind===state.kind);
-  const types=[['character','角色'],['scene','场景'],['prop','道具']];
+  const list=assets.filter(item=>(state.kind==='all'||item.kind===state.kind)&&(!state.onlyFresh||item.fresh));
+  const types=[['all','全部'],['character','角色'],['scene','场景'],['prop','道具']];
+  const kindLabel={character:'角色',scene:'场景',prop:'道具'};
+  const candidates=candidatesFor(selected);
+  const mainCandidate=state.mainCandidates[selected.id]||null;
+  const selectedCandidate=state.candidateSelections[selected.id]||mainCandidate||candidates[0]?.id||null;
+  const compared=state.compareSelections[selected.id]||[];
+  const candidatePanel=candidates.length?`<div class="sm-candidate-head"><div><strong>全部候选图</strong><div class="sm-help">点击图片选择；最多勾选两张进行对比。</div></div><span class="sm-badge">${candidates.length} 张</span></div><div class="sm-candidate-grid">${candidates.map(candidate=>`<article class="sm-candidate ${selectedCandidate===candidate.id?'is-selected':''}"><button type="button" class="sm-candidate-image" data-candidate="${candidate.id}" aria-label="选择并查看${selected.name}${candidate.label}">${art(selected,candidate.id)}</button><div class="sm-candidate-info"><strong>${candidate.label}</strong>${mainCandidate===candidate.id?'<span class="sm-mini-badge sm-mini-badge-new">主图</span>':''}</div><label class="sm-compare-check"><input type="checkbox" data-compare-candidate="${candidate.id}" ${compared.includes(candidate.id)?'checked':''}>加入对比</label><div class="sm-help">${candidate.meta}</div></article>`).join('')}</div><div class="sm-candidate-actions">${action(icon('maximize-2')+'放大查看','view-candidate',false,selectedCandidate?'':'disabled')}${action(`对比所选 ${compared.length}/2`,'compare-candidates',false,compared.length===2?'':'disabled')}${action(mainCandidate===selectedCandidate?'已是主图':'设为主图','set-main',true,!selectedCandidate||mainCandidate===selectedCandidate?'disabled':'')}</div><p class="sm-help">设为主图只改变资产默认图；成片中已手动确认的参考图不会自动替换。</p>`:`<div class="sm-empty-candidates">${icon('image-off')}<h3>还没有候选图</h3><p>资产已经提取，完成提示词核对后即可生成第一组候选图。</p><button type="button" class="sm-button sm-button-primary" data-detail-tab="prompt">查看提示词并生成</button></div>`;
+  const settingPanel=`<label class="sm-field"><span class="sm-field-title">剧情设定</span><textarea data-field="fact" rows="4">${escape(state.drafts[selected.id]?.fact ?? selected.fact)}</textarea><span class="sm-help">事实与美术补充分别记录。</span></label><div class="sm-field"><div class="sm-field-title">图片规格</div>${selected.kind==='character'?`<div class="sm-choice"><button type="button" data-mode="portrait" aria-pressed="${state.mode==='portrait'}">单人像 3:4</button><button type="button" data-mode="sheet" aria-pressed="${state.mode==='sheet'}">设定板 16:9</button></div>`:'<span class="sm-badge">16:9 · 专用参考图</span>'}</div><div class="sm-inspector-foot">${action('保存设定','save-prompt')}</div>`;
+  const promptPanel=`<label class="sm-field"><span class="sm-field-title">生图提示词<button type="button" class="sm-link" data-action="enrich">丰富细节</button></span><textarea data-field="prompt" rows="9">${escape(state.prompt ?? state.drafts[selected.id]?.prompt ?? selected.prompt)}</textarea></label><div class="sm-inspector-foot">${action('保存提示词','save-prompt')}${action(icon('scan-eye')+'预览生成','preview-image',true)}<span class="sm-help">预览画风、提示词与规格后，再确认生成。</span></div>`;
   return `<div class="sm-stylebar">${icon('palette')}<strong>项目画风</strong><span class="sm-muted">${escape(state.style)}</span><button type="button" class="sm-link" data-action="style">编辑</button></div>
-  <div class="sm-workgrid"><div><div class="sm-tabs" aria-label="资产分类">${types.map(([key,label])=>`<button type="button" class="sm-tab" data-kind="${key}" aria-pressed="${state.kind===key}">${label}<small>${assets.filter(item=>item.kind===key).length}</small></button>`).join('')}</div><div class="sm-grid">${list.map(item=>`<button type="button" class="sm-asset" data-asset="${item.id}" aria-pressed="${selected.id===item.id}">${art(item)}<strong>${item.name}</strong><small>${item.tag}</small></button>`).join('')}</div><p class="sm-help">构图为设计示意；实际参考图保持项目自身画风。</p></div>
-  <aside class="sm-inspector" aria-label="当前资产详情"><div class="sm-inspector-head"><div><span class="sm-label">${types.find(item=>item[0]===selected.kind)[1]} · 当前版本</span><h2>${selected.name}</h2></div><span class="sm-badge">v2 · 主版本</span></div><div class="sm-inspector-body">
-  <label class="sm-field"><span class="sm-field-title">剧情设定</span><textarea data-field="fact" rows="3">${escape(state.drafts[selected.id]?.fact ?? selected.fact)}</textarea><span class="sm-help">事实与美术补充分别记录。</span></label>
-  <label class="sm-field"><span class="sm-field-title">生图提示词<button type="button" class="sm-link" data-action="enrich">丰富细节</button></span><textarea data-field="prompt" rows="5">${escape(state.prompt ?? state.drafts[selected.id]?.prompt ?? selected.prompt)}</textarea></label>
-  <div class="sm-field"><div class="sm-field-title">图片规格</div>${selected.kind==='character'?`<div class="sm-choice"><button type="button" data-mode="portrait" aria-pressed="${state.mode==='portrait'}">单人像 3:4</button><button type="button" data-mode="sheet" aria-pressed="${state.mode==='sheet'}">设定板 16:9</button></div>`:'<span class="sm-badge">16:9 · 专用参考图</span>'}</div>
-  <div class="sm-inspector-foot">${action('保存提示词','save-prompt')}${action(icon('scan-eye')+'预览生成','preview-image',true)}<span class="sm-help">预览画风、提示词与规格后，再确认生成。</span></div></div></aside></div>`;
+  <div class="sm-workgrid sm-asset-workgrid"><section><div class="sm-extract-summary"><strong>第 ${state.episode} 集资产</strong><span class="sm-muted">共 ${assets.length} 项 · 本次新增 ${assets.filter(item=>item.fresh).length} 项 · 待生图 ${assets.filter(item=>!item.candidateCount).length} 项</span><button type="button" class="sm-filter-button" data-fresh-filter aria-pressed="${state.onlyFresh}">${icon('sparkles')}只看本次新增</button></div><div class="sm-tabs" aria-label="资产分类">${types.map(([key,label])=>`<button type="button" class="sm-tab" data-kind="${key}" aria-pressed="${state.kind===key}">${label}<small>${key==='all'?assets.length:assets.filter(item=>item.kind===key).length}</small></button>`).join('')}</div><div class="sm-asset-catalog">${list.map(item=>{const itemMain=state.mainCandidates[item.id]||candidatesFor(item)[0]?.id||'';return `<button type="button" class="sm-asset-row" data-asset="${item.id}" aria-pressed="${selected.id===item.id}"><span class="sm-asset-thumb">${art(item,itemMain)}</span><span class="sm-asset-row-copy"><strong>${item.name}</strong><small>${item.tag}</small><span class="sm-asset-meta">${item.fresh?'<span class="sm-mini-badge sm-mini-badge-new">本次新增</span>':''}${item.candidateCount?`<span class="sm-mini-badge">候选 ${item.candidateCount}</span>`:'<span class="sm-mini-badge sm-mini-badge-pending">待生图</span>'}</span></span></button>`;}).join('')}</div>${list.length?'':'<div class="sm-empty-candidates"><p>当前筛选下没有资产。</p></div>'}<p class="sm-help">构图为设计示意；目录默认同时展示角色、场景与道具。</p></section>
+  <aside class="sm-inspector" aria-label="当前资产详情"><div class="sm-inspector-head"><div><span class="sm-label">${kindLabel[selected.kind]} · ${selected.candidateCount?`${selected.candidateCount} 张候选图`:'待生图'}</span><h2>${selected.name}</h2></div>${mainCandidate?`<span class="sm-badge">主图 · ${mainCandidate.toUpperCase()}</span>`:'<span class="sm-badge sm-badge-warn">无主图</span>'}</div><div class="sm-detail-tabs" aria-label="资产详情标签"><button type="button" class="sm-detail-tab" data-detail-tab="candidates" aria-pressed="${state.assetPanel==='candidates'}">候选图 ${selected.candidateCount}</button><button type="button" class="sm-detail-tab" data-detail-tab="settings" aria-pressed="${state.assetPanel==='settings'}">设定</button><button type="button" class="sm-detail-tab" data-detail-tab="prompt" aria-pressed="${state.assetPanel==='prompt'}">提示词</button></div><div class="sm-inspector-body">${state.assetPanel==='candidates'?candidatePanel:state.assetPanel==='settings'?settingPanel:promptPanel}</div></aside></div>`;
  }
  function scriptView(state) {
   const screenplay='【场景1】旧书店门前 · 雨夜 · 外\n\n△ 雨水沿着玻璃门落下，暖光映在石板路上。\n\n△ 许知夏拿着旧信封，推开门。沈砚站在雨里。\n\n许知夏：你怎么来了？\n\n△ 沈砚收拢折伞，看向她手里的信。\n\n沈砚：那封信，你看过了？\n\n△ 她的指尖停在信封的折痕上。\n\n许知夏：进来再说。';
@@ -387,16 +470,19 @@
  function canvasView(state) {
   const referenceAssets=['xia','yan','bookshop','letter'].map(id=>assets.find(item=>item.id===id));
   const missing=referenceAssets.filter(item=>!state.refs.includes(item.id));
-  return `<div class="sm-workgrid"><section><div class="sm-screen" role="img" aria-label="雨夜书店的成片构图示意，视频尚未生成"><span>成片预览 · 待生成</span><small>第 ${state.episode} 集 · 15 秒 · 16:9</small></div><div class="sm-row" style="margin-top:18px"><strong>本段参考图</strong><span class="sm-muted">已选 ${state.refs.length} / ${referenceAssets.length}</span></div><div class="sm-refs">${referenceAssets.map(item=>`<article class="sm-ref"><button type="button" class="sm-ref-image" data-ref-preview="${item.id}" aria-label="预览${item.name}参考图">${art(item)}</button><div><label><input type="checkbox" data-ref="${item.id}" ${state.refs.includes(item.id)?'checked':''}>${item.name}</label><div class="sm-help">${state.refVersions[item.id]||'v2'} · 参考图</div><button type="button" class="sm-link" data-ref-preview="${item.id}">查看 / 换图</button></div></article>`).join('')}</div>${missing.length?`<div class="sm-alert" role="alert">缺少${missing.map(item=>item.name).join('、')}的参考图，请补齐后预览生成。</div>`:'<span class="sm-badge">本段所需资产参考图已选齐</span>'}<p class="sm-help">每项参考图都可在生成前重新选择；这里使用构图示意。</p></section><aside class="sm-inspector"><div class="sm-inspector-head"><div><span class="sm-label">第 1 段 · 15 秒</span><h2>生成前检查</h2></div>${icon('scan-eye')}</div><div class="sm-inspector-body"><label class="sm-field"><span class="sm-field-title">视频提示词</span><textarea data-field="video-prompt" rows="6">雨夜，许知夏推开旧书店的玻璃门，沈砚站在门外。保持四项参考资产的一致性。按五镜推进：门前全景、许知夏中景、沈砚近景、旧信封特写、双人中景。雨声贯穿，店内暖灯与门外冷光对照。</textarea></label><div class="sm-fact"><strong>视频服务</strong><p>本地 ComfyUI</p><span class="sm-help">服务与工作流设置沿用现有功能。</span></div><div class="sm-fact"><strong>输出</strong><p>16:9 · 15 秒</p></div><div class="sm-inspector-foot">${action('预览生成','preview-video',true,missing.length?'disabled':'')}<span class="sm-help">提示词、参考图与输出参数集中确认。</span></div></div></aside></div>`;
+  return `<div class="sm-workgrid"><section><div class="sm-screen" role="img" aria-label="雨夜书店的成片构图示意，视频尚未生成"><span>成片预览 · 待生成</span><small>第 ${state.episode} 集 · 15 秒 · 16:9</small></div><div class="sm-row" style="margin-top:18px"><strong>本段参考图</strong><span class="sm-muted">已选 ${state.refs.length} / ${referenceAssets.length}</span></div><div class="sm-refs">${referenceAssets.map(item=>{const reference=state.refVersions[item.id]||state.mainCandidates[item.id];return `<article class="sm-ref"><button type="button" class="sm-ref-image" data-ref-preview="${item.id}" aria-label="预览${item.name}参考图">${art(item,reference)}</button><div><label><input type="checkbox" data-ref="${item.id}" ${state.refs.includes(item.id)?'checked':''}>${item.name}</label><div class="sm-help">${reference.toUpperCase()} · ${state.refVersions[item.id]?'已确认':'跟随主图'}</div><button type="button" class="sm-link" data-ref-preview="${item.id}">查看 / 换图</button></div></article>`;}).join('')}</div>${missing.length?`<div class="sm-alert" role="alert">缺少${missing.map(item=>item.name).join('、')}的参考图，请补齐后预览生成。</div>`:'<span class="sm-badge">本段所需资产参考图已选齐</span>'}<p class="sm-help">手动确认候选图后，该段参考图不再跟随资产主图变化。</p></section><aside class="sm-inspector"><div class="sm-inspector-head"><div><span class="sm-label">第 1 段 · 15 秒</span><h2>生成前检查</h2></div>${icon('scan-eye')}</div><div class="sm-inspector-body"><label class="sm-field"><span class="sm-field-title">视频提示词</span><textarea data-field="video-prompt" rows="6">雨夜，许知夏推开旧书店的玻璃门，沈砚站在门外。保持四项参考资产的一致性。按五镜推进：门前全景、许知夏中景、沈砚近景、旧信封特写、双人中景。雨声贯穿，店内暖灯与门外冷光对照。</textarea></label><div class="sm-fact"><strong>视频服务</strong><p>本地 ComfyUI</p><span class="sm-help">服务与工作流设置沿用现有功能。</span></div><div class="sm-fact"><strong>输出</strong><p>16:9 · 15 秒</p></div><div class="sm-inspector-foot">${action('预览生成','preview-video',true,missing.length?'disabled':'')}<span class="sm-help">提示词、参考图与输出参数集中确认。</span></div></div></aside></div>`;
  }
  function dialog(state) {
   if(!state.dialog) return '';
-  const common=(title,description,body,submit,label='保存')=>`<div class="sm-dialoglayer"><section class="sm-dialog" role="dialog" aria-modal="true" aria-label="${title}"><div class="sm-row"><h2>${title}</h2><button type="button" class="sm-button sm-button-quiet" data-action="close" aria-label="关闭对话框">${icon('x')}</button></div><p class="sm-muted">${description}</p>${body}<div class="sm-actions">${action('返回编辑','close')}${action(label,submit,true)}</div></section></div>`;
+  const common=(title,description,body,submit,label='保存',wide=false)=>`<div class="sm-dialoglayer"><section class="sm-dialog ${wide?'sm-dialog-wide':''}" role="dialog" aria-modal="true" aria-label="${title}"><div class="sm-row"><h2>${title}</h2><button type="button" class="sm-button sm-button-quiet" data-action="close" aria-label="关闭对话框">${icon('x')}</button></div><p class="sm-muted">${description}</p>${body}<div class="sm-actions">${action('返回编辑','close')}${action(label,submit,true)}</div></section></div>`;
   const selected=assets.find(item=>item.id===state.asset)||assets[0];
-  if(state.dialog==='reference') {const item=assets.find(asset=>asset.id===state.referenceAsset);return common(item.name+' · 参考图','构图示意 · 预览并选择本段使用的版本。',`<div class="sm-ref-large">${art(item)}</div><div class="sm-choice"><button type="button" data-ref-version="v2" aria-pressed="${state.refDraft==='v2'}">v2 · 当前主图</button><button type="button" data-ref-version="v1" aria-pressed="${state.refDraft==='v1'}">v1 · 历史备选</button></div>`,'confirm-ref','使用这张参考图');}
+  const selectedCandidate=state.candidateSelections[selected.id]||state.mainCandidates[selected.id]||candidatesFor(selected)[0]?.id;
+  if(state.dialog==='candidate-zoom') return common(selected.name+' · '+selectedCandidate.toUpperCase(),'放大核对构图、服装、材质与细节。',`<div class="sm-zoom-art">${art(selected,selectedCandidate)}</div><div class="sm-dialog-detail">${candidatesFor(selected).find(item=>item.id===selectedCandidate)?.meta||''} · 构图示意</div>`,'confirm-local','关闭',true);
+  if(state.dialog==='candidate-compare') {const compared=state.compareSelections[selected.id]||[];return common(selected.name+' · 候选图对比','并排核对两张候选图；对比本身不会改变主图。',`<div class="sm-compare-grid">${compared.map(id=>{const candidate=candidatesFor(selected).find(item=>item.id===id);return `<div class="sm-compare-item">${art(selected,id)}<strong>${candidate.label}${state.mainCandidates[selected.id]===id?' · 当前主图':''}</strong><span class="sm-help">${candidate.meta}</span></div>`;}).join('')}</div>`,'confirm-local','完成对比',true);}
+  if(state.dialog==='reference') {const item=assets.find(asset=>asset.id===state.referenceAsset);return common(item.name+' · 参考图','查看该资产的全部候选图，并明确选择本段使用的图片。',`<div class="sm-reference-options">${candidatesFor(item).map(candidate=>`<button type="button" class="sm-reference-option" data-ref-version="${candidate.id}" aria-pressed="${state.refDraft===candidate.id}">${art(item,candidate.id)}<span>${candidate.label}${state.mainCandidates[item.id]===candidate.id?' · 资产主图':''}</span></button>`).join('')}</div>`,'confirm-ref','使用这张参考图',true);}
   if(state.dialog==='style') return common('项目画风','仅影响该项目资产；与界面配色分别管理。',`<label class="sm-field"><span class="sm-field-title">风格方向</span><textarea data-field="style">${escape(state.style)}</textarea></label><div class="sm-alert">修改后，已有参考图需要重新核对。设计预览不会改动实际项目。</div>`,'save-style');
   if(state.dialog==='preview-image') return common('资产生成预览','设计演示 · 不调用模型或生成服务。',`<div class="sm-stylebar"><strong>${selected.name}</strong><span class="sm-muted">${selected.kind==='character'?(state.mode==='portrait'?'单人像 3:4':'设定板 16:9'):'参考图 16:9'}</span></div><div class="sm-field-title">项目画风</div><p>${escape(state.style)}</p><div class="sm-dialog-detail">${escape(state.prompt||selected.prompt)}</div>`,'confirm-preview','确认生成');
-  if(state.dialog==='preview-video') return common('视频生成预览','设计演示 · 不提交任务、不产生费用。',`<div class="sm-badge">4 项参考图已选齐</div><div class="sm-dialog-refs">${['xia','yan','bookshop','letter'].map(id=>{const item=assets.find(asset=>asset.id===id);return `<div class="sm-dialog-ref">${art(item)}<span>${item.name}<br>${state.refVersions[id]||'v2'}</span></div>`;}).join('')}</div><div class="sm-dialog-detail"><p>本地 ComfyUI / 15 秒 / 16:9</p></div><label class="sm-field" style="margin-top:15px"><span class="sm-field-title">最终提示词</span><textarea rows="5">${escape(state.videoPrompt||'雨夜书店门前，五镜推进。保持角色、场景与旧信封参考一致，雨声贯穿。')}</textarea></label>`,'confirm-preview','确认生成');
+  if(state.dialog==='preview-video') return common('视频生成预览','设计演示 · 不提交任务、不产生费用。',`<div class="sm-badge">4 项参考图已选齐</div><div class="sm-dialog-refs">${['xia','yan','bookshop','letter'].map(id=>{const item=assets.find(asset=>asset.id===id);const reference=state.refVersions[id]||state.mainCandidates[id];return `<div class="sm-dialog-ref">${art(item,reference)}<span>${item.name}<br>${reference.toUpperCase()}</span></div>`;}).join('')}</div><div class="sm-dialog-detail"><p>本地 ComfyUI / 15 秒 / 16:9</p></div><label class="sm-field" style="margin-top:15px"><span class="sm-field-title">最终提示词</span><textarea rows="5">${escape(state.videoPrompt||'雨夜书店门前，五镜推进。保持角色、场景与旧信封参考一致，雨声贯穿。')}</textarea></label>`,'confirm-preview','确认生成');
   if(state.dialog==='project') return common('当前项目','项目、分集与制作阶段各有固定位置。',`<label class="sm-field"><span class="sm-field-title">项目名称</span><input type="text" data-field="project" value="${escape(state.project)}"></label>`,'save-project','确定');
   if(state.dialog==='new-asset') return common('新增资产','资产分类沿用角色、场景与道具。','<label class="sm-field"><span class="sm-field-title">名称</span><input type="text" data-field="new-name" placeholder="输入资产名称"></label><label class="sm-field"><span class="sm-field-title">类型</span><select><option>角色</option><option>场景</option><option>道具</option></select></label>','confirm-local','确认方案');
   const entries={tasks:['任务中心','后台任务保留可返回的入口。','<div class="sm-fact"><strong>当前没有进行中的任务</strong><p>开始生成后，可在这里查看进度、失败原因并返回对应内容。</p></div>'],settings:['服务配置','模型服务、ComfyUI 工作流和更新设置继续使用原有能力。','<div class="sm-fact"><strong>本地 ComfyUI</strong><p>HTTP · http://127.0.0.1:8188/</p></div><div class="sm-fact"><strong>提示词与工作流</strong><p>配置入口集中在这里，内容页保留必要的跳转。</p></div>'],facts:['事实与承接核对','先核对发生了什么，再确认如何拍。','<div class="sm-fact"><strong>当前场景</strong><p>旧书店门前 · 雨夜</p></div><div class="sm-fact"><strong>上一集末段</strong><p>沈砚已来到书店门外；许知夏手里保留旧信。</p></div><div class="sm-alert">这里展示核对布局，不代表真实项目的审阅结论。</div>'],extract:['从剧本提取资产','生成类操作先展示范围与项目画风。',`<div class="sm-fact"><strong>范围</strong><p>第 ${state.episode} 集 · 当前剧本稿</p></div><div class="sm-fact"><strong>项目画风</strong><p>${escape(state.style)}</p></div>`],split:['重新拆镜','原文、剧情事实与承接确认后，再开始拆镜。','<div class="sm-fact"><strong>分镜规格</strong><p>15 秒 / 段 · 保留原词 · 正常表演</p></div><div class="sm-alert">现有分镜的覆盖与审阅规则继续保留。</div>'],convert:['剧本转写设置','原文与剧本稿分开查看和保存。','<div class="sm-fact"><strong>转换范围</strong><p>当前集原文 → 剧本稿</p></div><div class="sm-alert">已有剧本稿需先确认覆盖；设计预览不执行转换。</div>']};
@@ -412,7 +498,9 @@
  }
  function notify(instance,message) { const toast=instance.element.querySelector('.sm-toast'); toast.textContent=message; toast.hidden=false; clearTimeout(instance.timer); instance.timer=setTimeout(()=>{if(toast.isConnected)toast.hidden=true;},3500); }
  function capture(instance) {
-  const prompt=instance.element.querySelector('[data-field=prompt]'); if(prompt) {instance.state.prompt=prompt.value;instance.state.drafts[instance.state.asset]={prompt:prompt.value,fact:instance.element.querySelector('[data-field=fact]').value};}
+  const prompt=instance.element.querySelector('[data-field=prompt]');
+  const fact=instance.element.querySelector('[data-field=fact]');
+  if(prompt||fact) {const current=instance.state.drafts[instance.state.asset]||{};instance.state.drafts[instance.state.asset]={prompt:prompt?.value??current.prompt,fact:fact?.value??current.fact};if(prompt)instance.state.prompt=prompt.value;}
   const script=instance.element.querySelector('[data-field=script]');if(script)instance.state.scriptDrafts[instance.state.scriptTab]=script.value;
   const shot=instance.element.querySelector('[data-field=shot]');if(shot)instance.state.shotDrafts[instance.state.shot]={picture:shot.value,sound:instance.element.querySelector('[data-field=sound]').value};
   const videoPrompt=instance.element.querySelector('[data-field=video-prompt]'); if(videoPrompt) instance.state.videoPrompt=videoPrompt.value;
@@ -425,16 +513,22 @@
    const button=event.target.closest('button'); if(!button || !element.contains(button) || button.disabled) return;
    capture(instance);
    if(button.dataset.stage) {state.stage=button.dataset.stage;state.dialog=null;render(instance);persist();return;}
-   if(button.dataset.kind) {state.kind=button.dataset.kind;state.asset=assets.find(item=>item.kind===state.kind).id;state.prompt=null;render(instance);persist();return;}
-   if(button.dataset.asset) {state.asset=button.dataset.asset;state.prompt=null;render(instance);persist();return;}
+   if(button.dataset.kind) {state.kind=button.dataset.kind;const first=assets.find(item=>state.kind==='all'||item.kind===state.kind);if(first)state.asset=first.id;state.assetPanel='candidates';state.prompt=null;render(instance);persist();return;}
+   if(button.dataset.asset) {state.asset=button.dataset.asset;state.assetPanel='candidates';state.prompt=null;render(instance);persist();return;}
+   if(button.dataset.detailTab) {state.assetPanel=button.dataset.detailTab;render(instance);return;}
+   if(button.hasAttribute('data-fresh-filter')) {state.onlyFresh=!state.onlyFresh;if(state.onlyFresh&&!assets.find(item=>item.id===state.asset)?.fresh){state.asset=assets.find(item=>item.fresh).id;state.assetPanel='candidates';state.prompt=null;}render(instance);return;}
+   if(button.dataset.candidate) {state.candidateSelections[state.asset]=button.dataset.candidate;render(instance);return;}
    if(button.dataset.mode) {state.mode=button.dataset.mode;render(instance);persist();return;}
    if(button.dataset.shot!==undefined) {state.shot=Number(button.dataset.shot);render(instance);return;}
    if(button.dataset.scriptTab) {state.scriptTab=button.dataset.scriptTab;render(instance);return;}
-   if(button.dataset.refPreview) {state.referenceAsset=button.dataset.refPreview;state.refDraft=state.refVersions[state.referenceAsset]||'v2';state.dialog='reference';render(instance);element.querySelector('[data-action=close]')?.focus();return;}
+   if(button.dataset.refPreview) {state.referenceAsset=button.dataset.refPreview;state.refDraft=state.refVersions[state.referenceAsset]||state.mainCandidates[state.referenceAsset]||candidatesFor(assets.find(item=>item.id===state.referenceAsset))[0]?.id;state.dialog='reference';render(instance);element.querySelector('[data-action=close]')?.focus();return;}
    if(button.dataset.refVersion) {state.refDraft=button.dataset.refVersion;render(instance);return;}
    const action=button.dataset.action;
    if(action==='close') {state.dialog=null;render(instance);element.querySelector('[data-action="'+instance.lastAction+'"]')?.focus();return;}
    if(action==='go-assets' || action==='go-canvas') {state.stage=action==='go-assets'?'assets':'canvas';render(instance);persist();return;}
+   if(action==='view-candidate') {state.dialog='candidate-zoom';instance.lastAction=action;render(instance);element.querySelector('[data-action=close]')?.focus();return;}
+   if(action==='compare-candidates') {state.dialog='candidate-compare';instance.lastAction=action;render(instance);element.querySelector('[data-action=close]')?.focus();return;}
+   if(action==='set-main') {const selectedCandidate=state.candidateSelections[state.asset]||state.mainCandidates[state.asset];state.mainCandidates[state.asset]=selectedCandidate;render(instance);notify(instance,'主图已更新；成片中已确认的参考图保持不变。');return;}
    if(action==='save-prompt' || action==='save-script' || action==='save-shots') {notify(instance,'设计预览：编辑内容已确认，实际项目未改动。');return;}
    if(action==='enrich') {const field=element.querySelector('[data-field=prompt]');field.value+='\n细节建议（非剧情事实）：补充材质、轮廓和有辨识度的微小痕迹，确认后再采纳。';state.prompt=field.value;notify(instance,'美术补充已标明为建议，供生成前核对。');return;}
    if(action==='confirm-ref') {state.refVersions[state.referenceAsset]=state.refDraft;state.dialog=null;render(instance);return;}
@@ -446,6 +540,7 @@
   element.addEventListener('change',event=>{
    if(event.target.matches('[data-episode]')) {state.episode=event.target.value;render(instance);notify(instance,'预览分集切换；此处沿用同一组示例内容。');}
    if(event.target.matches('[data-ref]')) {capture(instance);const id=event.target.dataset.ref;state.refs=event.target.checked?[...new Set([...state.refs,id])]:state.refs.filter(item=>item!==id);render(instance);persist();}
+   if(event.target.matches('[data-compare-candidate]')) {const id=event.target.dataset.compareCandidate;const current=state.compareSelections[state.asset]||[];if(event.target.checked&&current.length>=2){event.target.checked=false;notify(instance,'每次最多对比两张候选图。');return;}state.compareSelections[state.asset]=event.target.checked?[...current,id]:current.filter(item=>item!==id);render(instance);}
   });
   element.addEventListener('keydown',event=>{if(event.key==='Escape' && state.dialog){state.dialog=null;render(instance);element.querySelector('[data-action="'+instance.lastAction+'"]')?.focus();}if(event.key==='Tab' && state.dialog){const nodes=[...element.querySelector('.sm-dialog').querySelectorAll('button,input,select,textarea')].filter(node=>!node.disabled);const first=nodes[0],last=nodes[nodes.length-1];if(event.shiftKey && document.activeElement===first){event.preventDefault();last.focus();}else if(!event.shiftKey && document.activeElement===last){event.preventDefault();first.focus();}}});
   if(globalThis.Tweak) {
