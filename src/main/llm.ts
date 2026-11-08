@@ -57,6 +57,50 @@ function nameOf(error: unknown): string {
   return error instanceof Error ? error.name : '';
 }
 
+function responseText(body: string, apiKey: string): string {
+  const text = sanitize(body, apiKey).trim();
+  if (!/(?:<!doctype\s+html|<html\b|<body\b|<title\b)/i.test(text)) return text;
+  // 网关错误常返回整页 HTML；只保留可读文本，避免把页面源码塞进错误卡片。
+  const title = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(text)?.[1] ?? '';
+  const plain = text
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&(?:nbsp|#160);/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+  const readable = title.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  return readable || plain;
+}
+
+function httpError(providerName: string, status: number, body: string, apiKey: string): Error {
+  if (status === 408 || status === 504) {
+    return new Error(
+      `「${providerName}」返回 HTTP ${status}（网关超时）：上游服务没有在网关规定时间内返回。原文和已有剧本稿未改动，请稍后重试；也可以在「设置 → 模型服务」提高超时或更换服务`,
+    );
+  }
+  if (status === 502 || status === 503) {
+    return new Error(
+      `「${providerName}」暂时不可用（HTTP ${status}）：上游服务没有正常响应。原文和已有剧本稿未改动，请稍后重试或更换服务`,
+    );
+  }
+  const hint =
+    status === 401
+      ? '（API Key 无效）'
+      : status === 404
+        ? '（接口地址或模型名不对）'
+        : status === 429
+          ? '（被限流或额度不足）'
+          : '';
+  const detail = responseText(body, apiKey);
+  return new Error(`「${providerName}」返回 ${status}${hint}${detail ? `：${detail}` : ''}`);
+}
+
 function isAbort(error: unknown): boolean {
   const name = nameOf(error);
   if (name === 'AbortError' || name === 'TimeoutError') return true;
@@ -226,17 +270,7 @@ async function complete(request: ChatRequest, options: ChatOptions = {}): Promis
   try {
     if (!response.ok) {
       const body = await response.text().catch(() => '');
-      const hint =
-        response.status === 401
-          ? '（API Key 无效）'
-          : response.status === 404
-            ? '（接口地址或模型名不对）'
-            : response.status === 429
-              ? '（被限流或额度不足）'
-              : '';
-      throw new Error(
-        `「${target.providerName}」返回 ${response.status}${hint}：${sanitize(body, target.apiKey)}`,
-      );
+      throw httpError(target.providerName, response.status, body, target.apiKey);
     }
 
     if (!streaming) {

@@ -99,6 +99,18 @@ try {
     reply = () => new Response(JSON.stringify(envelope('```\n完整剧本\n```')));
     assert.equal(await api.chatText(request, { onProgress() {} }), '完整剧本');
   });
+  await check('网关 504 的 HTML 只显示可执行的中文提示，不泄漏页面源码', async () => {
+    reply = () => new Response('<!DOCTYPE html><html><head><title>504 Gateway Time-out</title></head><body><h1>504 Gateway Time-out</h1><script>secret()</script></body></html>', { status: 504, headers: { 'content-type': 'text/html' } });
+    await assert.rejects(api.chatText({ ...request, task: 'script-adapt' }), error =>
+      /HTTP 504/.test(error.message) && /网关超时/.test(error.message) && /原文和已有剧本稿未改动/.test(error.message) && !/<html|DOCTYPE|<script/i.test(error.message),
+    );
+  });
+  await check('其他错误的 HTML 提取标题，保留状态码但不把源码塞进界面', async () => {
+    reply = () => new Response('<html><head><title>Bad Request</title></head><body>invalid payload</body></html>', { status: 400 });
+    await assert.rejects(api.chatJson(request), error =>
+      /返回 400/.test(error.message) && /Bad Request/.test(error.message) && !/<html|<body/i.test(error.message),
+    );
+  });
   await check('已取消的请求不会发出网络调用', async () => {
     const before = calls.length;
     const controller = new AbortController(); controller.abort();
