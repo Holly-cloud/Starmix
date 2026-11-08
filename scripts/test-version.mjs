@@ -17,7 +17,7 @@ mkdirSync('.tmp', { recursive: true });
 const scratch = mkdtempSync(path.resolve('.tmp/version-'));
 let checks = 0;
 function equal(actual, expected, name) { assert.deepEqual(actual, expected, name); checks++; }
-const versions = ['0.1.3', '0.1.3.1', '0.1.3.2', '0.1.3.10', '0.1.4'];
+const versions = ['0.1.3', '0.1.3.1', '0.1.3.2', '0.1.3.3', '0.1.3.10', '0.1.4'];
 const internal = versions.map(updateVersion);
 equal(internal.every(version => Boolean(semver.valid(version))), true, '更新版本都是合法 SemVer');
 equal(internal.map(releaseVersion), versions, '四段发行号可还原');
@@ -64,6 +64,9 @@ try {
   await probe('0.1.3', '0.1.3.1', true);
   await probe('0.1.3.1', '0.1.3.1', false);
   await probe('0.1.3.1', '0.1.3.2', true);
+  await probe('0.1.3.2', '0.1.3.3', true);
+  await probe('0.1.3.3', '0.1.3.3', false);
+  await probe('0.1.3.3', '0.1.3.2', false);
   await probe('0.1.3.2', '0.1.3.10', true);
   await probe('0.1.3.1', '0.1.4', true);
   await probe('0.1.3.1', '0.1.3', false);

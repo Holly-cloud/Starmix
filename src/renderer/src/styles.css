@@ -2401,6 +2401,22 @@ button {
   width: min(620px, 100%);
 }
 
+/* 服务配置可包含完整 ComfyUI 导入说明，固定操作栏，内容独立滚动。 */
+.dialog--provider {
+  max-height: 100%;
+}
+
+.dialog--provider .dialog__head,
+.dialog--provider .dialog__foot,
+.dialog--provider .dialog__body > * {
+  flex-shrink: 0;
+}
+
+.dialog--provider .dialog__body {
+  min-height: 0;
+  overflow-y: auto;
+}
+
 .dialog__actions {
   display: flex;
   gap: 8px;

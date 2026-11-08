@@ -13,6 +13,7 @@ import { ProviderDialog } from '../components/ProviderDialog';
 import { ComfyWorkflowPane } from './ComfyWorkflowPane';
 import { UpdatePane } from './UpdatePane';
 import { messageOf } from '../lib/errors';
+import { comfyConnectionMode } from '../../../shared/comfy-connection';
 
 type Tab = 'providers' | 'bindings' | 'workflows' | 'updates' | 'general';
 
@@ -283,7 +284,7 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
                                 ? `密钥 ${provider.keyHint}`
                                 : '未配密钥'
                               : isComfy
-                                ? 'SSH 隧道'
+                                ? comfyConnectionMode(provider.params.comfySshHost) === 'http' ? 'HTTP 直连' : 'SSH 隧道'
                                 : provider.hasKey
                                   ? `密钥 ${provider.keyHint}`
                                   : '未配密钥'}
@@ -440,7 +441,7 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
           )}
 
           {tab === 'workflows' && (
-            <ComfyWorkflowPane />
+            <ComfyWorkflowPane providers={config.providers} videoProviderId={config.videoProviderId} />
           )}
 
           {tab === 'updates' && (

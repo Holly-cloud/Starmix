@@ -16,13 +16,14 @@
 
 import { randomUUID } from 'node:crypto';
 import type { ApiWorkflow } from '../shared/comfyui-workflow';
-import { directBaseOf, fetchObjectInfo, uploadComfyImage } from './comfy-client';
+import { fetchObjectInfo, uploadComfyImage } from './comfy-client';
+import { resolveComfyBase } from './comfy-connection';
 import { loadSlotBindings } from './comfy-bindings';
 import { applyParamOverrides, flattenOverrides, loadParamOverrides } from './comfy-params';
 import { workflowDisplayName } from '../shared/comfy-outcome';
 import { comfyWorkflowsDir, listComfyWorkflows, loadComfyWorkflow } from './comfy-workflows';
 import { analyzeSlots, applySlots, SLOT_LABEL } from '../shared/comfy-slots';
-import { COMFY_REMOTE_PORT, ensureTunnel, parseSshTarget } from './comfy-tunnel';
+
 import { sanitize } from './sanitize';
 import type {
   VideoBackend,
@@ -42,28 +43,6 @@ function loadWorkflow(id: string): ApiWorkflow {
   // 用户在工作流面板里改过的参数，先生效；
   // 提示词、时长这些由分段内容决定的，随后会被 applySlots 覆盖掉。
   return applyParamOverrides(loadComfyWorkflow(id), loadParamOverrides(id));
-}
-
-/**
- * 算出该连哪个地址。
- *
- * 两种写法：
- *   - http(s)://host:port —— 直连。ComfyUI 跑在本机、或已经用端口转发暴露出来时用这个。
- *   - user@host[:port]   —— 走 SSH 隧道。ComfyUI 只听 127.0.0.1 时用这个。
- */
-async function resolveBase(target: string | null): Promise<string> {
-  const text = (target ?? '').trim();
-  if (!text) {
-    throw new Error('这个 ComfyUI 服务没填地址，不知道怎么连到它');
-  }
-  const direct = directBaseOf(text);
-  if (direct) return direct;
-
-  const parsed = parseSshTarget(text);
-  if (!parsed) {
-    throw new Error(`地址不合法：${text}（要写成 user@host、user@host:端口，或 http://host:端口）`);
-  }
-  return ensureTunnel(text, COMFY_REMOTE_PORT);
 }
 
 /** 产物条目 */
@@ -175,7 +154,7 @@ export const comfyVideoBackend: VideoBackend = {
     onProgress: (p: VideoProgress) => void,
   ): Promise<VideoResult> {
     onProgress({ percent: 2, note: '连 ComfyUI' });
-    const base = await resolveBase(ctx.params.comfySshHost);
+    const base = await resolveComfyBase(ctx.params.comfySshHost);
 
     const workflowId = resolveWorkflowId(ctx);
     const api = loadWorkflow(workflowId);
@@ -314,16 +293,14 @@ export const comfyVideoBackend: VideoBackend = {
     if (!sshTarget) {
       return { ok: false, latencyMs: null, message: '没填 ComfyUI 地址', detail: null };
     }
-    if (!directBaseOf(sshTarget) && !parseSshTarget(sshTarget)) {
-      return { ok: false, latencyMs: null, message: `地址不合法：${sshTarget}`, detail: null };
-    }
 
     const started = Date.now();
     try {
-      const base = await resolveBase(sshTarget);
-      const stats = await fetch(`${base}/system_stats`, { signal: AbortSignal.timeout(15_000) }).then(
-        (r) => r.json() as Promise<{ system?: { comfyui_version?: string; os?: string } }>,
-      );
+      const base = await resolveComfyBase(sshTarget);
+      const response = await fetch(`${base}/system_stats`, { signal: AbortSignal.timeout(15_000) });
+      if (!response.ok) throw new Error(`ComfyUI 返回 HTTP ${response.status}，请确认填写的是运行中的 ComfyUI 服务地址`);
+      const stats = await response.json() as { system?: { comfyui_version?: string; os?: string }; devices?: unknown[] };
+      if (!stats?.system || !Array.isArray(stats.devices)) throw new Error('该地址返回的不是 ComfyUI 系统信息，请检查服务地址');
       const version = stats.system?.comfyui_version ?? '未知';
       const latencyMs = Date.now() - started;
       const workflows = listComfyWorkflows();
@@ -336,7 +313,7 @@ export const comfyVideoBackend: VideoBackend = {
       };
     } catch (cause) {
       const detail = cause instanceof Error ? cause.message : String(cause);
-      return { ok: false, latencyMs: null, message: '连不上 ComfyUI', detail: sanitize(detail, '') };
+      return { ok: false, latencyMs: null, message: '连不上 ComfyUI：确认它已启动，且地址与浏览器访问地址一致', detail: sanitize(detail, '') };
     }
   },
 };

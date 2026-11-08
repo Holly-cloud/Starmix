@@ -65,6 +65,8 @@ win:
 
 nsis:
   oneClick: false
+  # 安装完成页只关闭向导，不显示“运行织星 Starmix”选项。
+  runAfterFinish: false
   perMachine: false
   allowToChangeInstallationDirectory: true
   # 这一项保持 false：数据删不删由卸载器弹窗问用户，不在这里一刀切。

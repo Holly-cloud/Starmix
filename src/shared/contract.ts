@@ -1079,7 +1079,8 @@ export interface ProviderParams {
   /** ComfyUI 工作流模板 id（kind='video' 且 videoBackend='comfy' 时用） */
   comfyWorkflowId: string | null;
   /**
-   * ComfyUI 所在机器的 SSH 目标，形如 `user@host` 或 `user@host:端口`。
+   * ComfyUI 连接地址：http(s)://host:port 直连，或 user@host[:端口] SSH 隧道。
+   * 字段名沿用旧版以兼容已有配置；HTTP 直连不需要 SSH 或 API Key。
    * 隧道端口固定用本地 18188，避免和 ComfyUI 默认的 8188 撞车。
    */
   comfySshHost: string | null;
@@ -1588,7 +1589,7 @@ export interface StarmixApi {
    * 导入一个 ComfyUI 工作流文件。
    * UI 格式（桌面版导出的那种）会转成 API 格式再存。
    */
-  importComfyWorkflow(input: { filePath: string; id: string }): Promise<ComfyWorkflowImportResult>;
+  importComfyWorkflow(input: { filePath: string; id: string; sshHost?: string | null; providerId?: string | null }): Promise<ComfyWorkflowImportResult>;
   /** 删除用户自己的工作流模板 */
   deleteComfyWorkflow(id: string): Promise<ComfyWorkflowView[]>;
   /** 选一个 ComfyUI 工作流文件（JSON） */

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { JSX } from 'react';
-import type { ComfyWorkflowView } from '../../../shared/contract';
+import type { ComfyWorkflowView, ProviderView } from '../../../shared/contract';
 import { ComfyWorkflowDetailView } from './ComfyWorkflowDetail';
 import { messageOf } from '../lib/errors';
 
@@ -22,7 +22,16 @@ const KIND_LABEL: Record<ComfyWorkflowView['kind'], string> = {
  * 导入时会自动认格式：桌面版导出的 UI 格式会转成 API 格式再存，
  * 直接给 API 格式的就原样存。两种都能用。
  */
-export function ComfyWorkflowPane(): JSX.Element {
+export function ComfyWorkflowPane({ providers, videoProviderId }: { providers: ProviderView[]; videoProviderId: string | null }): JSX.Element {
+  const connections = providers.filter(provider => provider.kind === 'video' && provider.params.videoBackend === 'comfy');
+  const [providerId, setProviderId] = useState(() => connections.find(provider => provider.id === videoProviderId)?.id ?? connections[0]?.id ?? '');
+  const selectedProvider = connections.find(provider => provider.id === providerId);
+
+  useEffect(() => {
+    if (selectedProvider) return;
+    setProviderId(connections.find(provider => provider.id === videoProviderId)?.id ?? connections[0]?.id ?? '');
+  }, [providers, videoProviderId, providerId]);
+
   const [workflows, setWorkflows] = useState<ComfyWorkflowView[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -65,7 +74,8 @@ export function ComfyWorkflowPane(): JSX.Element {
       const id = picked.fileName.replace(/\.json$/i, '').replace(/[^a-zA-Z0-9_-]/g, '_');
       const result = await window.starmix.importComfyWorkflow({
         filePath: picked.filePath,
-        id: id || 'workflow',
+        id: /^[a-zA-Z0-9]/.test(id) ? id.slice(0, 80) : ('import_' + id).slice(0, 80),
+        providerId: providerId || null,
       });
       await refresh();
       setActiveId(result.id);
@@ -106,12 +116,20 @@ export function ComfyWorkflowPane(): JSX.Element {
           <h3>ComfyUI 工作流</h3>
         </div>
         <div className="settings__paneactions">
-          <button type="button" className="btn btn--small" disabled={busy} onClick={() => void importFile()}>
+          <button type="button" className="btn btn--small" disabled={busy || !selectedProvider} onClick={() => void importFile()}>
             {busy ? '处理中…' : '导入工作流'}
           </button>
         </div>
       </div>
 
+      <label className="formrow">
+        <span>导入时连接的 ComfyUI</span>
+        <select aria-label="导入时连接的 ComfyUI" value={providerId} onChange={(event) => setProviderId(event.target.value)} disabled={busy}>
+          {!connections.length && <option value="">请先添加 ComfyUI 视频服务</option>}
+          {connections.map(provider => <option key={provider.id} value={provider.id}>{provider.name} · {provider.params.comfySshHost}</option>)}
+        </select>
+      </label>
+      <p className="dialog__note">选择已下载的工作流 JSON。普通工作流会通过所选 ComfyUI 的节点定义转换；导入后到「模型服务」中选择它作为该服务的工作流。{selectedProvider ? ` 当前连接：${selectedProvider.params.comfySshHost}` : ''}</p>
       {error && (
         <div className="alert">
           <strong>操作失败</strong>

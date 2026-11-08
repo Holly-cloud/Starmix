@@ -702,6 +702,7 @@ export function registerIpcHandlers(): void {
     return importComfyWorkflowFile({
       filePath: asString(payload.filePath, 'filePath'),
       id: asString(payload.id, 'id'),
+      providerId: payload.providerId == null ? null : asString(payload.providerId, 'providerId'),
       sshHost:
         payload.sshHost === null || payload.sshHost === undefined
           ? null

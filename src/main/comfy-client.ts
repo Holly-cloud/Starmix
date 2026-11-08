@@ -6,19 +6,19 @@
 
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { normalizeComfyConnection } from '../shared/comfy-connection';
 import type { ObjectInfo } from '../shared/comfyui-workflow';
 
 /**
  * 连接地址写成了 http(s):// 就直连，没写就交回给调用方走 SSH 隧道。
  *
- * 为什么留这条：ComfyUI 默认只听 127.0.0.1:8188，所以多数情况要开隧道；
- * 但如果用户已经用端口转发把 8188 暴露出来了，或者 ComfyUI 就跑在本机，
- * 再套一层隧道反而是多余的折腾。
+ * ComfyUI 就跑在本机或已有可访问的 HTTP 地址时直接连接；
+ * 只有填写 SSH 目标时才需要隧道。
  */
 export function directBaseOf(target: string): string | null {
   const text = (target ?? '').trim();
   if (!/^https?:\/\//i.test(text)) return null;
-  return text.replace(/\/+$/, '');
+  return normalizeComfyConnection(text);
 }
 
 /** 拉一次节点定义；拿不到就返回 null（不阻断生成） */

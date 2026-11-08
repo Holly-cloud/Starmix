@@ -32,7 +32,7 @@ import type { SlotBindings } from '../shared/comfy-slots';
 import { describeOutcome, workflowDisplayName } from '../shared/comfy-outcome';
 import { fieldLabel, nodeLabel, nodePurpose } from '../shared/comfy-glossary';
 import { subgraphKeyOf } from '../shared/comfyui-workflow';
-import { COMFY_REMOTE_PORT, ensureTunnel, parseSshTarget } from './comfy-tunnel';
+import { resolveComfyBase } from './comfy-connection';
 
 /** 清单：统一成契约里的视图类型 */
 export function comfyWorkflowViews(): ComfyWorkflowView[] {
@@ -62,26 +62,21 @@ export function comfyWorkflowViews(): ComfyWorkflowView[] {
 /**
  * 找一个能用的 ComfyUI 连接地址。
  *
- * 优先用调用方给的（设置页里那个服务）；没给就从配置里找一个 ComfyUI 视频服务。
+ * 优先用调用方填写的地址，再按明确选择的服务、当前视频服务和首个 ComfyUI 服务查找。
  * 返回值可能是 http(s):// 直连地址，也可能是 user@host 形式的 SSH 目标。
  */
-function resolveConnection(sshHost: string | null): { target: string; direct: boolean } {
-  const wanted = (sshHost ?? '').trim();
-  if (wanted) return { target: wanted, direct: /^https?:\/\//i.test(wanted) };
-
+function resolveConnection(target: string | null, providerId: string | null): string {
+  if (target?.trim()) return target.trim();
   const config = loadConfig();
   const candidates = config.providers.filter(
-    (provider): provider is Provider & { params: Provider['params'] } =>
-      provider.kind === 'video' && provider.params.videoBackend === 'comfy',
+    (provider): provider is Provider => provider.kind === 'video' && provider.params.videoBackend === 'comfy',
   );
-  for (const provider of candidates) {
-    const target = (provider.params.comfySshHost ?? '').trim();
-    if (target) return { target, direct: /^https?:\/\//i.test(target) };
-  }
-
-  throw new Error(
-    '还不知道怎么连 ComfyUI。先在「设置 → 模型服务」里加一个本地 ComfyUI 的视频服务，填上 SSH 地址。',
-  );
+  const provider = providerId
+    ? candidates.find(item => item.id === providerId)
+    : candidates.find(item => item.id === config.videoProviderId) ?? candidates[0];
+  if (providerId && !provider) throw new Error('选择的 ComfyUI 服务不存在，请重新选择');
+  if (provider?.params.comfySshHost) return provider.params.comfySshHost;
+  throw new Error('请先在「设置 → 模型服务」添加 ComfyUI 视频服务，连接方式选 HTTP 直连，地址填 http://127.0.0.1:8188；远程机器也可使用 SSH 隧道');
 }
 
 /**
@@ -89,25 +84,17 @@ function resolveConnection(sshHost: string | null): { target: string; direct: bo
  *
  * @param filePath 源文件路径
  * @param id 存成什么名字
- * @param sshHost 用哪个 ComfyUI 拿节点定义；不给就从配置里找
+ * @param input.sshHost 用哪个 ComfyUI 拿节点定义（HTTP 或 SSH，保留旧字段名）
+ * @param input.providerId 明确选择的服务；地址和服务都没给时优先使用当前视频服务
  */
 export async function importComfyWorkflowFile(input: {
   filePath: string;
   id: string;
   sshHost?: string | null;
+  providerId?: string | null;
 }): Promise<ComfyWorkflowImportResult> {
-  const { target, direct } = resolveConnection(input.sshHost ?? null);
-
-  let base: string;
-  if (direct) {
-    base = target.replace(/\/+$/, '');
-  } else {
-    const parsed = parseSshTarget(target);
-    if (!parsed) {
-      throw new Error(`SSH 地址不合法：${target}（要写成 user@host 或 user@host:端口）`);
-    }
-    base = await ensureTunnel(target, COMFY_REMOTE_PORT);
-  }
+  const target = resolveConnection(input.sshHost ?? null, input.providerId ?? null);
+  const base = await resolveComfyBase(target);
 
   const objectInfo = await fetchObjectInfo(base);
   const result = importComfyWorkflow(input.filePath, input.id, objectInfo);

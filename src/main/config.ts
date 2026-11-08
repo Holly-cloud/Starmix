@@ -27,6 +27,7 @@ import { skillsOverrideDir } from './skills';
 import { hintKey, loadSecrets, saveSecrets, secretsPath } from './secrets';
 import { normalizeLanUrl } from './update-url';
 import { publishableFiles } from './upserver';
+import { normalizeComfyConnection } from '../shared/comfy-connection';
 
 export interface Provider {
   id: string;
@@ -256,7 +257,7 @@ function cleanParams(input: Partial<ProviderParams> | undefined, base?: Provider
     videoMaxSeconds: cleanNumber(source.videoMaxSeconds, '单次最长秒数', 1, 120),
     videoBackend: cleanVideoBackend(source.videoBackend),
     comfyWorkflowId: cleanOptionalText(source.comfyWorkflowId, '工作流名称', 80),
-    comfySshHost: cleanOptionalText(source.comfySshHost, 'SSH 地址', 120),
+    comfySshHost: cleanOptionalText(source.comfySshHost, 'ComfyUI 地址', 500),
   };
 }
 
@@ -571,10 +572,7 @@ export function saveProvider(input: ProviderInput): ConfigView {
   const params = cleanParams(input.params, existing?.params);
   const comfy = isComfyService(kind, params);
 
-  // 本地 ComfyUI 真正要填的是「连到哪台机器」，空着就没法出片，保存时先挡住
-  if (comfy && !params.comfySshHost) {
-    throw new Error('填上跑 ComfyUI 的那台机器的地址，例如 holly@172.20.128.1');
-  }
+  if (comfy) params.comfySshHost = normalizeComfyConnection(params.comfySshHost);
 
   const provider: Provider = {
     id: existing?.id ?? newProviderId(),
