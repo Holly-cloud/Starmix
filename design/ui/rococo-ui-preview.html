@@ -1,0 +1,338 @@
+<style>
+#sm-rococo-root { color-scheme: light; width:100%; }
+#sm-rococo-root * { box-sizing:border-box; }
+#sm-rococo-root [hidden] { display:none !important; }
+#sm-rococo-root .sm-app { --sm-paper:#fdf6f0; --sm-panel:#fffdfa; --sm-ink:#6b4c40; --sm-muted:#80695d; --sm-gold:#ebc97a; --sm-line:#e8d8c9; --sm-rose:#f5e1e4; --sm-radius:14px; color:var(--sm-ink); background:var(--sm-paper); border:1px solid var(--sm-line); border-radius:18px; min-height:780px; overflow:hidden; font:14px/1.6 'Segoe UI','Microsoft YaHei',sans-serif; text-align:left; position:relative; }
+#sm-rococo-root button,#sm-rococo-root input,#sm-rococo-root select,#sm-rococo-root textarea { font:inherit; color:inherit; }
+#sm-rococo-root button:disabled { cursor:not-allowed; opacity:.5; }
+#sm-rococo-root button:focus-visible,#sm-rococo-root input:focus-visible,#sm-rococo-root select:focus-visible,#sm-rococo-root textarea:focus-visible { outline:2px solid #936b48; outline-offset:3px; }
+#sm-rococo-root .sm-app h1,#sm-rococo-root .sm-app h2,#sm-rococo-root .sm-app h3,#sm-rococo-root .sm-app p { margin:0; }
+#sm-rococo-root .sm-brand { display:flex; align-items:center; gap:9px; font:23px/1.1 Georgia,'STZhongsong','SimSun',serif; letter-spacing:.025em; }
+#sm-rococo-root .sm-brand i,#sm-rococo-root .sm-brand svg { width:23px; height:23px; color:#ad8347; }
+#sm-rococo-root .sm-brand small { display:block; font:11px/1.8 Georgia,serif; letter-spacing:.19em; }
+#sm-rococo-root .sm-layout { display:grid; grid-template-columns:165px minmax(0,1fr); min-height:780px; }
+#sm-rococo-root .sm-sidebar { padding:27px 16px 18px; background:#f8eee7; border-right:1px solid var(--sm-line); display:flex; flex-direction:column; gap:27px; }
+#sm-rococo-root .sm-project { display:flex; align-items:center; gap:6px; width:100%; padding:13px 9px; background:var(--sm-panel); border:1px solid var(--sm-line); border-radius:var(--sm-radius); text-align:left; }
+#sm-rococo-root .sm-project strong { display:block; font-size:13px; font-weight:600; }
+#sm-rococo-root .sm-project small { font-size:11px; color:var(--sm-muted); }
+#sm-rococo-root .sm-project i { margin-left:auto; }
+#sm-rococo-root .sm-label { font-size:11px; color:var(--sm-muted); letter-spacing:.08em; }
+#sm-rococo-root .sm-nav { display:flex; flex-direction:column; gap:6px; }
+#sm-rococo-root .sm-nav button { display:flex; align-items:center; gap:9px; background:transparent; border:1px solid transparent; border-radius:10px; padding:10px 11px; text-align:left; min-height:43px; }
+#sm-rococo-root .sm-nav button[aria-current=page] { background:var(--sm-rose); border-color:#e6c5cd; color:#754759; }
+#sm-rococo-root .sm-nav button:hover { background:#f4e4da; }
+#sm-rococo-root .sm-nav button span:last-child { margin-left:auto; font-family:Georgia,serif; font-size:11px; color:var(--sm-muted); }
+#sm-rococo-root i[data-lucide],#sm-rococo-root .sm-app svg { width:16px; height:16px; flex:none; vertical-align:middle; }
+#sm-rococo-root .sm-sidebar-bottom { margin-top:auto; border-top:1px solid var(--sm-line); padding-top:15px; }
+#sm-rococo-root .sm-sidebar-note { font:italic 12px/1.6 Georgia,serif; color:#987a60; margin:20px 9px 0; }
+#sm-rococo-root .sm-main { min-width:0; }
+#sm-rococo-root .sm-topbar { min-height:66px; padding:13px 22px; padding-right:92px; border-bottom:1px solid var(--sm-line); display:flex; gap:14px; align-items:center; flex-wrap:wrap; background:#fffbf7; }
+#sm-rococo-root .sm-topbar .sm-muted { margin-right:auto; }
+#sm-rococo-root .sm-topbar select { max-width:100%; background:#fffaf5; border:1px solid var(--sm-line); border-radius:9px; padding:6px 9px; }
+#sm-rococo-root .sm-muted { color:var(--sm-muted); font-size:12px; }
+#sm-rococo-root .sm-demo { font:11px/1.4 'Segoe UI','Microsoft YaHei',sans-serif; color:#856b59; }
+#sm-rococo-root .sm-content { padding:26px 24px 22px; }
+#sm-rococo-root .sm-pagehead { display:flex; gap:12px; align-items:center; justify-content:space-between; margin-bottom:21px; position:relative; }
+#sm-rococo-root .sm-eyebrow { font:11px/1.5 Georgia,serif; letter-spacing:.13em; color:#94703c; margin-bottom:5px; }
+#sm-rococo-root .sm-app h1 { font:26px/1.4 'STZhongsong','SimSun',Georgia,serif; letter-spacing:.08em; }
+#sm-rococo-root .sm-pagehead p { color:var(--sm-muted); font-size:12px; margin-top:4px; }
+#sm-rococo-root .sm-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+#sm-rococo-root .sm-button { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:35px; padding:7px 13px; border:1px solid var(--sm-line); border-radius:10px; background:var(--sm-panel); color:var(--sm-ink); font-weight:500; white-space:normal; transition:background 180ms,transform 180ms; }
+#sm-rococo-root .sm-button:hover { background:#f8eee3; transform:translateY(-1px); }
+#sm-rococo-root .sm-button:active { transform:translateY(1px); }
+#sm-rococo-root .sm-button-primary { background:var(--sm-gold); color:#5a402b; border-color:#d8b56c; }
+#sm-rococo-root .sm-button-primary:hover { background:#e4bc65; }
+#sm-rococo-root .sm-button-quiet { border-color:transparent; background:transparent; }
+#sm-rococo-root .sm-full { width:100%; }
+#sm-rococo-root .sm-stylebar { display:flex; align-items:center; gap:9px; background:#fbefed; border:1px solid #ecd9d3; border-radius:var(--sm-radius); padding:11px 13px; margin-bottom:17px; }
+#sm-rococo-root .sm-stylebar strong { font-size:12px; font-weight:600; }
+#sm-rococo-root .sm-stylebar .sm-muted { flex:1; }
+#sm-rococo-root .sm-link { border:0; background:transparent; padding:3px; text-decoration:underline; text-underline-offset:3px; color:#825c48; font-size:12px; }
+#sm-rococo-root .sm-workgrid { display:grid; grid-template-columns:minmax(0,1.12fr) minmax(245px,.88fr); gap:20px; align-items:start; }
+#sm-rococo-root .sm-tabs { display:flex; gap:8px; align-items:center; margin-bottom:14px; flex-wrap:wrap; }
+#sm-rococo-root .sm-tab { background:transparent; border:0; padding:5px 8px 8px; border-bottom:2px solid transparent; color:var(--sm-muted); }
+#sm-rococo-root .sm-tab[aria-pressed=true] { border-color:#b78d50; color:var(--sm-ink); font-weight:600; }
+#sm-rococo-root .sm-tab small { font-size:11px; margin-left:4px; }
+#sm-rococo-root .sm-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:13px; }
+#sm-rococo-root .sm-asset { position:relative; display:block; padding:6px 6px 11px; border:1px solid var(--sm-line); border-radius:var(--sm-radius); background:var(--sm-panel); text-align:left; min-width:0; }
+#sm-rococo-root .sm-asset[aria-pressed=true] { border-color:#ad8347; box-shadow:0 0 0 2px #ebc97a40; }
+#sm-rococo-root .sm-asset strong { display:block; font-size:14px; margin:9px 5px 1px; font-weight:500; }
+#sm-rococo-root .sm-asset small { display:block; font-size:11px; color:var(--sm-muted); margin:0 5px; }
+#sm-rococo-root .sm-art { aspect-ratio:3/4; background:linear-gradient(140deg,#eeddd1,#d6c5b9); overflow:hidden; border-radius:calc(var(--sm-radius) - 5px); position:relative; isolation:isolate; }
+#sm-rococo-root .sm-art:before { content:''; position:absolute; inset:8%; border:1px solid #fffaf590; border-radius:70px 70px 5px 5px; }
+#sm-rococo-root .sm-art:after { content:'构图示意'; position:absolute; right:7px; bottom:5px; font-size:11px; color:#604a3c; background:#fff6e8cc; padding:1px 5px; border-radius:4px; }
+#sm-rococo-root .sm-art .sm-person { position:absolute; height:66%; width:52%; bottom:0; left:24%; background:linear-gradient(100deg,#b9afa2,#ede1ce 58%,#c4b8a6); border-radius:44% 44% 0 0; filter:drop-shadow(5px 3px 8px #60453020); }
+#sm-rococo-root .sm-art .sm-person:before { content:''; position:absolute; width:46%; height:34%; border-radius:45% 45% 43% 43%; left:27%; top:-23%; background:linear-gradient(100deg,#bda28c,#ead0b5); box-shadow:0 -9px 0 4px #544339; }
+#sm-rococo-root .sm-art .sm-person:after { content:''; position:absolute; inset:12% 24% 0; border-left:2px solid #9f8f7d; border-right:1px solid #f9edde; transform:skew(-4deg); }
+#sm-rococo-root .sm-art.man { background:linear-gradient(135deg,#d2d9d4,#b9c5c6); }
+#sm-rococo-root .sm-art.man .sm-person { background:linear-gradient(100deg,#38444c,#68727a 55%,#3f4d57); }
+#sm-rococo-root .sm-art.scene { aspect-ratio:3/4; background:linear-gradient(95deg,#c2c7bc 20%,#e7d3b3 21%,#eee3cc 45%,#8f9a94 46%,#c7bbae); }
+#sm-rococo-root .sm-art.scene .sm-person { width:57%; height:75%; left:21%; background:linear-gradient(90deg,#514f44 8%,transparent 9%,transparent 91%,#514f44 92%),repeating-linear-gradient(0deg,#665746 0 6px,#b49d7a 6px 25px); border:7px solid #a68b67; border-radius:80px 80px 0 0; }
+#sm-rococo-root .sm-art.scene .sm-person:before,#sm-rococo-root .sm-art.scene .sm-person:after { display:none; }
+#sm-rococo-root .sm-art.rain { background:repeating-linear-gradient(110deg,transparent 0 14px,#ffffff25 15px 16px),linear-gradient(130deg,#bac6c6,#526875); }
+#sm-rococo-root .sm-art.rain .sm-person { background:#5b6768; border-color:#829393; }
+#sm-rococo-root .sm-art.prop { background:radial-gradient(ellipse at 50% 70%,#b19b7640,transparent 55%),linear-gradient(140deg,#f0e6d5,#d4c2a3); }
+#sm-rococo-root .sm-art.prop .sm-person { width:66%; height:31%; left:17%; bottom:28%; background:#f3e2c2; border:1px solid #ba9d72; border-radius:3px; transform:rotate(-10deg); }
+#sm-rococo-root .sm-art.prop .sm-person:before { width:66%; height:63%; left:16%; top:-22%; border-radius:0; transform:rotate(45deg); box-shadow:none; background:#eee0c5; border-right:1px solid #cdb68d; border-bottom:1px solid #cdb68d; }
+#sm-rococo-root .sm-art.prop .sm-person:after { display:none; }
+#sm-rococo-root .sm-art.key .sm-person { width:19%; height:53%; left:43%; bottom:21%; background:linear-gradient(90deg,#b18a46,#ebc97a,#b18a46); border:0; border-radius:15px; transform:rotate(32deg); }
+#sm-rococo-root .sm-art.key .sm-person:before { width:205%; height:40%; top:-18%; left:-53%; border:8px solid #b18a46; background:transparent; border-radius:50%; transform:none; }
+#sm-rococo-root .sm-art.key .sm-person:after { display:block; width:125%; height:11%; top:77%; left:0; background:#b18a46; border:0; transform:none; }
+#sm-rococo-root .sm-inspector { background:var(--sm-panel); border:1px solid var(--sm-line); border-radius:var(--sm-radius); overflow:hidden; }
+#sm-rococo-root .sm-inspector-head { padding:16px 17px 13px; border-bottom:1px solid var(--sm-line); display:flex; align-items:center; justify-content:space-between; gap:8px; background:linear-gradient(120deg,#fffaf5,#f9ecea); }
+#sm-rococo-root .sm-app h2 { font:19px/1.5 'STZhongsong','SimSun',serif; }
+#sm-rococo-root .sm-inspector-body { padding:15px 17px 17px; }
+#sm-rococo-root .sm-field { display:block; margin-bottom:14px; }
+#sm-rococo-root .sm-field-title { display:flex; justify-content:space-between; gap:7px; font-size:12px; font-weight:600; margin-bottom:6px; }
+#sm-rococo-root textarea,#sm-rococo-root input[type=text],#sm-rococo-root .sm-field select { width:100%; border:1px solid var(--sm-line); border-radius:9px; background:#fffcf8; padding:9px 10px; resize:vertical; min-width:0; }
+#sm-rococo-root textarea { line-height:1.75; min-height:76px; }
+#sm-rococo-root .sm-help { font-size:11px; color:var(--sm-muted); margin-top:5px; }
+#sm-rococo-root .sm-row { display:flex; align-items:center; gap:8px; justify-content:space-between; flex-wrap:wrap; }
+#sm-rococo-root .sm-badge { display:inline-flex; align-items:center; gap:5px; font-size:11px; padding:3px 7px; background:#e9efe4; color:#486047; border-radius:6px; }
+#sm-rococo-root .sm-badge-warn { background:#fbefd4; color:#755823; }
+#sm-rococo-root .sm-choice { display:flex; gap:6px; flex-wrap:wrap; }
+#sm-rococo-root .sm-choice button { flex:1; padding:7px 8px; background:#fffaf5; border:1px solid var(--sm-line); border-radius:8px; font-size:12px; }
+#sm-rococo-root .sm-choice button[aria-pressed=true] { border-color:#b48c52; background:#fbefd4; color:#6a4b2d; }
+#sm-rococo-root .sm-inspector-foot { margin-top:15px; padding-top:13px; border-top:1px solid var(--sm-line); display:flex; flex-direction:column; gap:8px; }
+#sm-rococo-root .sm-ornament { display:flex; align-items:center; justify-content:center; gap:10px; color:#bd9c68; margin:23px 0 3px; opacity:.8; }
+#sm-rococo-root .sm-ornament:before,#sm-rococo-root .sm-ornament:after { content:''; width:65px; height:7px; border-top:1px solid #d5b578; border-bottom:1px solid #d5b57866; border-radius:50%; }
+#sm-rococo-root .sm-footnote { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-top:20px; font-size:11px; color:var(--sm-muted); }
+#sm-rococo-root .sm-layout-top { display:block; }
+#sm-rococo-root .sm-layout-top .sm-sidebar { padding:18px 23px 13px; display:grid; grid-template-columns:auto minmax(190px,1fr) auto; align-items:center; gap:20px; border-right:0; border-bottom:1px solid var(--sm-line); background:#f7e9e7; }
+#sm-rococo-root .sm-layout-top .sm-sidebar>.sm-navgroup { grid-column:1/-1; grid-row:2; }
+#sm-rococo-root .sm-layout-top .sm-project { width:auto; min-width:190px; justify-self:start; padding:7px 12px; }
+#sm-rococo-root .sm-layout-top .sm-nav { flex-direction:row; gap:8px; }
+#sm-rococo-root .sm-layout-top .sm-nav button { flex:1; justify-content:center; border-radius:0; border-bottom:2px solid transparent; }
+#sm-rococo-root .sm-layout-top .sm-nav button[aria-current=page] { background:#fffaf5; border-color:transparent; border-bottom-color:#b48c52; }
+#sm-rococo-root .sm-layout-top .sm-nav button span:last-child { display:none; }
+#sm-rococo-root .sm-layout-top .sm-navgroup>.sm-label,#sm-rococo-root .sm-layout-top .sm-sidebar-note { display:none; }
+#sm-rococo-root .sm-layout-top .sm-sidebar-bottom { padding:0; border:0; margin:0; }
+#sm-rococo-root .sm-layout-top .sm-sidebar-bottom button { flex:none; padding:8px; min-height:35px; }
+#sm-rococo-root .sm-layout-top .sm-topbar { padding:10px 24px; min-height:50px; }
+#sm-rococo-root .sm-layout-top .sm-content { padding:22px 28px; }
+#sm-rococo-root .sm-layout-top .sm-workgrid { grid-template-columns:minmax(0,1.3fr) minmax(270px,.7fr); }
+#sm-rococo-root .sm-layout-top .sm-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+#sm-rococo-root .sm-layout-top .sm-art { aspect-ratio:4/3; }
+#sm-rococo-root .sm-script { width:100%; min-height:410px; font-size:14px; line-height:2; padding:20px; border:1px solid var(--sm-line); background:#fffdf9; border-radius:var(--sm-radius); }
+#sm-rococo-root .sm-fact { border-bottom:1px solid var(--sm-line); padding:10px 0; }
+#sm-rococo-root .sm-fact:last-child { border-bottom:0; }
+#sm-rococo-root .sm-fact strong { display:block; font-size:12px; margin-bottom:4px; }
+#sm-rococo-root .sm-shotlist { display:flex; flex-direction:column; gap:9px; }
+#sm-rococo-root .sm-shot { border:1px solid var(--sm-line); border-radius:12px; padding:13px; background:var(--sm-panel); display:grid; grid-template-columns:32px 1fr; gap:10px; text-align:left; width:100%; }
+#sm-rococo-root .sm-shot[aria-pressed=true] { background:#fbefd4; border-color:#c5a268; }
+#sm-rococo-root .sm-shot-num { font:22px/1.4 Georgia,serif; color:#9d7a4a; }
+#sm-rococo-root .sm-shot strong { display:block; font-size:12px; font-weight:600; }
+#sm-rococo-root .sm-shot p { font-size:12px; margin-top:3px; }
+#sm-rococo-root .sm-screen { min-height:245px; aspect-ratio:16/10; border-radius:var(--sm-radius); overflow:hidden; position:relative; background:repeating-linear-gradient(110deg,transparent 0 22px,#ffffff12 23px 24px),linear-gradient(115deg,#324b55,#8a9d9b); display:flex; align-items:center; justify-content:center; color:#fff5e3; }
+#sm-rococo-root .sm-screen:before { content:''; position:absolute; height:78%; width:34%; border:9px solid #b4a185; border-bottom:0; border-radius:120px 120px 0 0; bottom:0; left:15%; background:linear-gradient(90deg,#655342a0,#d7be8d90); }
+#sm-rococo-root .sm-screen span { position:relative; background:#273c42dc; border-radius:9px; padding:9px 15px; font-size:13px; }
+#sm-rococo-root .sm-screen small { position:absolute; left:13px; bottom:10px; font-size:11px; letter-spacing:.1em; }
+#sm-rococo-root .sm-refs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:12px 0; }
+#sm-rococo-root .sm-ref { display:flex; align-items:center; gap:6px; padding:10px 8px; border-radius:9px; border:1px solid var(--sm-line); background:var(--sm-panel); font-size:12px; }
+#sm-rococo-root .sm-ref input { accent-color:#9d7547; }
+#sm-rococo-root .sm-alert { background:#fbefd4; color:#755823; border:1px solid #e7d3a5; border-radius:9px; padding:9px 11px; font-size:12px; }
+#sm-rococo-root .sm-dialoglayer { position:absolute; inset:0; z-index:5; background:#604c3b45; padding:70px 25px 20px; display:flex; align-items:flex-start; justify-content:center; }
+#sm-rococo-root .sm-dialog { width:min(540px,100%); max-width:100%; border:1px solid #ceb58f; border-radius:17px; box-shadow:0 14px 50px #654c3b30; background:#fffaf5; padding:23px; }
+#sm-rococo-root .sm-dialog>p { margin:8px 0 17px; }
+#sm-rococo-root .sm-dialog .sm-actions { margin-top:18px; justify-content:flex-end; }
+#sm-rococo-root .sm-dialog h2 { font-size:24px; }
+#sm-rococo-root .sm-dialog-detail { margin-top:13px; padding:12px; background:#f7eae5; border-radius:10px; font-size:12px; }
+#sm-rococo-root .sm-toast { position:absolute; z-index:7; bottom:16px; left:50%; transform:translateX(-50%); padding:10px 17px; border:1px solid #d9b77c; background:#fff4d9; color:#684b2d; border-radius:10px; box-shadow:0 5px 20px #6b4c401a; max-width:90%; font-size:12px; }
+#sm-rococo-root .sm-rule { width:34px; height:1px; background:#bd9c68; margin:12px 0; }
+@media (max-width:860px) {
+ #sm-rococo-root .sm-layout { grid-template-columns:135px minmax(0,1fr); }
+ #sm-rococo-root .sm-sidebar { padding-left:10px; padding-right:10px; }
+ #sm-rococo-root .sm-content { padding:20px 17px; }
+ #sm-rococo-root .sm-workgrid,#sm-rococo-root .sm-layout-top .sm-workgrid { grid-template-columns:minmax(0,1fr); }
+ #sm-rococo-root .sm-art { aspect-ratio:4/3; }
+ #sm-rococo-root .sm-inspector-body { display:block; }
+ #sm-rococo-root .sm-pagehead { align-items:flex-start; }
+ #sm-rococo-root .sm-pagehead .sm-actions { justify-content:flex-end; }
+}
+@media (max-width:580px) {
+ #sm-rococo-root .sm-layout { display:block; }
+ #sm-rococo-root .sm-sidebar { display:block; padding:15px; border-right:0; border-bottom:1px solid var(--sm-line); }
+ #sm-rococo-root .sm-brand { font-size:20px; margin-bottom:13px; }
+ #sm-rococo-root .sm-sidebar>.sm-project { margin-bottom:12px; }
+ #sm-rococo-root .sm-nav { flex-direction:row; flex-wrap:wrap; gap:4px; }
+ #sm-rococo-root .sm-nav button { flex:1; padding:8px 6px; justify-content:center; font-size:12px; }
+ #sm-rococo-root .sm-nav button span:last-child,#sm-rococo-root .sm-navgroup>.sm-label,#sm-rococo-root .sm-sidebar-note { display:none; }
+ #sm-rococo-root .sm-sidebar-bottom { margin:8px 0 0; padding-top:8px; }
+ #sm-rococo-root .sm-sidebar-bottom .sm-nav { justify-content:flex-end; }
+ #sm-rococo-root .sm-sidebar-bottom button { flex:none; }
+ #sm-rococo-root .sm-topbar { padding:12px 15px; gap:7px; }
+ #sm-rococo-root .sm-content,#sm-rococo-root .sm-layout-top .sm-content { padding:19px 14px; }
+ #sm-rococo-root .sm-pagehead { flex-direction:column; }
+ #sm-rococo-root .sm-pagehead .sm-actions { justify-content:flex-start; }
+ #sm-rococo-root .sm-stylebar { align-items:flex-start; flex-wrap:wrap; }
+ #sm-rococo-root .sm-stylebar .sm-muted { flex-basis:65%; }
+ #sm-rococo-root .sm-layout-top .sm-sidebar { display:block; padding:15px; }
+ #sm-rococo-root .sm-layout-top .sm-project { margin:12px 0; width:100%; }
+ #sm-rococo-root .sm-layout-top .sm-nav { flex-wrap:wrap; }
+ #sm-rococo-root .sm-layout-top .sm-sidebar-bottom { margin-top:8px; }
+ #sm-rococo-root .sm-layout-top .sm-topbar { padding:12px 15px; }
+ #sm-rococo-root .sm-refs { grid-template-columns:minmax(0,1fr); }
+ #sm-rococo-root .sm-dialoglayer { padding:30px 12px; }
+ #sm-rococo-root .sm-dialog { padding:17px; }
+ #sm-rococo-root .sm-app { min-height:900px; }
+}
+@media (prefers-reduced-motion:reduce) { #sm-rococo-root * { transition:none !important; animation:none !important; } }
+@media (pointer:coarse) { #sm-rococo-root button,#sm-rococo-root select { min-height:44px; } #sm-rococo-root input,#sm-rococo-root textarea { font-size:16px; } }
+
+#sm-rococo-root .sm-refs { grid-template-columns:repeat(2,minmax(0,1fr)); }
+#sm-rococo-root .sm-ref { align-items:center; gap:9px; }
+#sm-rococo-root .sm-ref-image { width:67px; flex:none; border:0; padding:0; background:transparent; border-radius:7px; }
+#sm-rococo-root .sm-ref-image .sm-art { width:100%; height:73px; aspect-ratio:auto; }
+#sm-rococo-root .sm-ref-image .sm-art:after { display:none; }
+#sm-rococo-root .sm-ref label { display:flex; gap:3px; align-items:center; }
+#sm-rococo-root .sm-ref .sm-link { font-size:11px; }
+#sm-rococo-root .sm-ref-large { width:65%; max-width:230px; margin:0 auto 18px; }
+#sm-rococo-root .sm-ref-large .sm-art { aspect-ratio:4/3; }
+#sm-rococo-root .sm-dialog-refs { display:flex; gap:7px; flex-wrap:wrap; margin-top:12px; }
+#sm-rococo-root .sm-dialog-ref { display:flex; gap:6px; align-items:center; padding:6px; background:#f8eee5; border-radius:8px; font-size:11px; }
+#sm-rococo-root .sm-dialog-ref .sm-art { width:34px; height:40px; aspect-ratio:auto; }
+#sm-rococo-root .sm-dialog-ref .sm-art:after { display:none; }
+@media (max-width:580px) { #sm-rococo-root .sm-refs { grid-template-columns:minmax(0,1fr); } }
+</style>
+<div id="sm-rococo-root">
+ <div class="viz-carousel" aria-label="Starmix 洛可可界面布局方案" data-previous-label="上一方案" data-next-label="下一方案">
+  <section data-variant="侧栏工坊" aria-label="侧栏工坊布局"><div class="sm-app" id="sm-atelier-rail" aria-label="侧栏工坊的视觉设置"></div></section>
+  <section data-variant="顶部叙事" aria-label="顶部叙事布局" hidden><div class="sm-app" id="sm-atelier-top" aria-label="顶部叙事的视觉设置"></div></section>
+ </div>
+</div>
+<script>
+(() => {
+ const root = document.getElementById('sm-rococo-root');
+ const icon = name => `<i data-lucide="${name}" aria-hidden="true"></i>`;
+ const escape = value => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+ const stages = [['script','文 · 剧本','feather','01'],['assets','图 · 资产','images','02'],['shots','镜 · 分镜','clapperboard','03'],['canvas','画 · 成片','film','04']];
+ const assets = [
+  {id:'xia',kind:'character',name:'许知夏',tag:'主角 · 雨夜风衣',art:'',fact:'二十七岁，旧书店店主。米白色风衣、低马尾；收到一封没有署名的旧信。',prompt:'单人角色参考。二十七岁女性，低马尾，米白色棉质风衣，衣摆有雨水浸润痕迹，神情克制而警觉；朴素衬衣和旧皮质挎包。近现代写实、低饱和电影质感。中性背景，柔和侧光，清晰呈现面部与服装材质。'},
+  {id:'yan',kind:'character',name:'沈砚',tag:'主角 · 深色外套',art:'man',fact:'三十岁，深灰色外套，手持一把折伞。站在旧书店门外，未主动说明来意。',prompt:'三十岁男性，短发，深灰色羊毛外套，手持收拢的黑色折伞，肩头有雨滴，神情迟疑；近现代写实，低饱和电影质感，中性背景与柔和侧光。'},
+  {id:'bookshop',kind:'scene',name:'旧书店',tag:'室内 · 暖灯 · 夜',art:'scene',fact:'木质书架、拱形玻璃门，柜台上有暖色台灯。门外正在下雨。',prompt:'近现代街角旧书店室内，木质书架与拱形玻璃门，暖色台灯照亮柜台，玻璃上有雨水，门外冷色夜景，空间结构完整；16:9，写实电影场景参考，无人物。'},
+  {id:'street',kind:'scene',name:'雨夜街巷',tag:'室外 · 雨夜',art:'scene rain',fact:'旧书店门前的石板路，积水映出店内灯光，街道空旷。',prompt:'旧书店门前的雨夜街巷，湿润石板路映出暖色店灯，冷暖对照，低饱和，空旷街道，无人物；16:9 场景全景，保持空间关系清晰。'},
+  {id:'letter',kind:'prop',name:'旧信封',tag:'关键道具 · 未署名',art:'prop',fact:'泛黄的纸质信封，封口有折痕，没有署名。',prompt:'单个泛黄纸质信封，封口有明显折痕，无署名，纸张纤维与岁月痕迹可见。米色中性背景，均匀柔光，无手部、无人像、不出现其他道具；16:9 写实道具参考。'},
+  {id:'key',kind:'prop',name:'黄铜钥匙',tag:'关键道具 · 有磨损',art:'prop key',fact:'一把旧式黄铜钥匙，圆环匙柄，边缘有磨损。',prompt:'单把旧式黄铜钥匙，圆环匙柄，金属边缘有磨损，保留真实氧化与反光；干净中性背景，无手部、无人像；16:9 写实道具参考。'}
+ ];
+ const shots = [
+  ['全景 · 3 秒','雨落在书店门前，暖灯映着湿润的石板。','只有雨声与店内钟声。'],
+  ['中景 · 3 秒','许知夏推开玻璃门，看见门外的沈砚。','许知夏：你怎么来了？'],
+  ['近景 · 3 秒','沈砚收拢折伞，看向她手里的旧信封。','沈砚：那封信，你看过了？'],
+  ['特写 · 3 秒','许知夏的手停在信封折痕上。','纸张摩擦声，雨声延续。'],
+  ['双人中景 · 3 秒','两人在门口沉默，书店的光落在肩头。','许知夏：进来再说。']
+ ];
+ const instances = [];
+ function initial(layout) { return {layout,stage:'assets',kind:'character',asset:'xia',mode:'portrait',episode:'8',shot:0,refs:['xia','yan','bookshop','letter'],refVersions:{},referenceAsset:null,refDraft:'v2',project:'雾中来信',style:'近现代写实 · 低饱和电影质感',prompt:null,drafts:{},scriptDrafts:{},shotDrafts:{},scriptTab:'screenplay',dialog:null,accent:'#ebc97a',rose:'#f5e1e4',radius:14,ornament:true}; }
+ function applySaved(state,saved) {
+  if(!saved || typeof saved!=='object') return;
+  if(stages.some(item=>item[0]===saved.stage)) state.stage=saved.stage;
+  if(['character','scene','prop'].includes(saved.kind)) state.kind=saved.kind;
+  if(assets.some(item=>item.id===saved.asset)) state.asset=saved.asset;
+  if(['portrait','sheet'].includes(saved.mode)) state.mode=saved.mode;
+ }
+ function persist() {
+  if(!window.openai?.setWidgetState) return;
+  const views=instances.map(({state})=>({layout:state.layout,stage:state.stage,kind:state.kind,asset:state.asset,mode:state.mode}));
+  window.openai.setWidgetState({modelContent:{starmixUiPreview:views},privateContent:{views}}).catch(()=>{});
+ }
+ const art = asset => `<div class="sm-art ${asset.art}" role="img" aria-label="${escape(asset.name)}的构图示意，不是生成图片"><span class="sm-person"></span></div>`;
+ function action(label,command,primary=false,extra='') { return `<button type="button" class="sm-button ${primary?'sm-button-primary':''}" data-action="${command}" ${extra}>${label}</button>`; }
+ function pageHead(state) {
+  const stage=stages.find(item=>item[0]===state.stage);
+  const descriptions={script:'在文字里，找到每一个画面的起点。',assets:'角色、场景与道具，各有自己的故事。',shots:'让每一镜，都接得住上一刻。',canvas:'在生成之前，让画面与故事再次对齐。'};
+  const actions={script:action('保存剧本','save-script',true),assets:action('新增资产','new-asset')+action('从剧本提取','extract',true),shots:action('重新拆镜','split')+action('保存分镜','save-shots',true),canvas:action('查看任务','tasks')};
+  return `<div class="sm-pagehead"><div><div class="sm-eyebrow">STORY ATELIER / ${stage[3]}</div><h1>${stage[1]}</h1><p>${descriptions[state.stage]}</p></div><div class="sm-actions">${actions[state.stage]}</div></div>`;
+ }
+ function assetView(state) {
+  const selected=assets.find(item=>item.id===state.asset) || assets[0];
+  const list=assets.filter(item=>item.kind===state.kind);
+  const types=[['character','角色'],['scene','场景'],['prop','道具']];
+  return `<div class="sm-stylebar">${icon('palette')}<strong>项目画风</strong><span class="sm-muted">${escape(state.style)}</span><button type="button" class="sm-link" data-action="style">编辑</button></div>
+  <div class="sm-workgrid"><div><div class="sm-tabs" aria-label="资产分类">${types.map(([key,label])=>`<button type="button" class="sm-tab" data-kind="${key}" aria-pressed="${state.kind===key}">${label}<small>${assets.filter(item=>item.kind===key).length}</small></button>`).join('')}</div><div class="sm-grid">${list.map(item=>`<button type="button" class="sm-asset" data-asset="${item.id}" aria-pressed="${selected.id===item.id}">${art(item)}<strong>${item.name}</strong><small>${item.tag}</small></button>`).join('')}</div><div class="sm-ornament" ${state.ornament?'':'hidden'}>${icon('flower-2')}</div><p class="sm-help">构图为设计示意；实际参考图保持项目自身画风。</p></div>
+  <aside class="sm-inspector" aria-label="当前资产详情"><div class="sm-inspector-head"><div><span class="sm-label">${types.find(item=>item[0]===selected.kind)[1]} · 当前版本</span><h2>${selected.name}</h2></div><span class="sm-badge">v2 · 主版本</span></div><div class="sm-inspector-body">
+  <label class="sm-field"><span class="sm-field-title">剧情设定</span><textarea data-field="fact" rows="3">${escape(state.drafts[selected.id]?.fact ?? selected.fact)}</textarea><span class="sm-help">事实与美术补充分别记录。</span></label>
+  <label class="sm-field"><span class="sm-field-title">生图提示词<button type="button" class="sm-link" data-action="enrich">丰富细节</button></span><textarea data-field="prompt" rows="5">${escape(state.prompt ?? state.drafts[selected.id]?.prompt ?? selected.prompt)}</textarea></label>
+  <div class="sm-field"><div class="sm-field-title">图片规格</div>${selected.kind==='character'?`<div class="sm-choice"><button type="button" data-mode="portrait" aria-pressed="${state.mode==='portrait'}">单人像 3:4</button><button type="button" data-mode="sheet" aria-pressed="${state.mode==='sheet'}">设定板 16:9</button></div>`:'<span class="sm-badge">16:9 · 专用参考图</span>'}</div>
+  <div class="sm-inspector-foot">${action('保存提示词','save-prompt')}${action(icon('scan-eye')+'预览生成','preview-image',true)}<span class="sm-help">预览画风、提示词与规格后，再确认生成。</span></div></div></aside></div>`;
+ }
+ function scriptView(state) {
+  const screenplay='【场景1】旧书店门前 · 雨夜 · 外\n\n△ 雨水沿着玻璃门落下，暖光映在石板路上。\n\n△ 许知夏拿着旧信封，推开门。沈砚站在雨里。\n\n许知夏：你怎么来了？\n\n△ 沈砚收拢折伞，看向她手里的信。\n\n沈砚：那封信，你看过了？\n\n△ 她的指尖停在信封的折痕上。\n\n许知夏：进来再说。';
+  const novel='雨下得比傍晚更密。许知夏合上账本时，玻璃门外的身影仍没有离开。\n\n她拿起那封没有署名的旧信，推开门。\n\n“你怎么来了？”\n\n沈砚收拢折伞，目光落在她的手上。\n\n“那封信，你看过了？”\n\n许知夏的指尖停在纸张的折痕处。店里的钟响了一声。她侧过身，让出门口。\n\n“进来再说。”';
+  return `<div class="sm-workgrid"><section><div class="sm-tabs"><button type="button" class="sm-tab" data-script-tab="novel" aria-pressed="${state.scriptTab==='novel'}">小说原文</button><button type="button" class="sm-tab" data-script-tab="screenplay" aria-pressed="${state.scriptTab==='screenplay'}">剧本稿</button></div><textarea class="sm-script" aria-label="第8集剧本编辑" data-field="script">${escape(state.scriptDrafts[state.scriptTab] ?? (state.scriptTab==='novel'?novel:screenplay))}</textarea><div class="sm-row" style="margin-top:10px"><span class="sm-help">本地编辑 · 未提交模型服务</span>${action('转写设置','convert')}</div></section><aside class="sm-inspector"><div class="sm-inspector-head"><h2>这一集的故事</h2>${icon('book-open')}</div><div class="sm-inspector-body"><div class="sm-fact"><strong>场景</strong><p>旧书店门前 · 雨夜</p></div><div class="sm-fact"><strong>出场角色</strong><p>许知夏、沈砚</p></div><div class="sm-fact"><strong>关键道具</strong><p>旧信封、折伞</p></div><div class="sm-fact"><strong>下一步</strong><p>确认剧本后，提取本集资产。</p></div><div class="sm-inspector-foot">${action('前往资产','go-assets',true)}</div></div></aside></div>`;
+ }
+ function shotsView(state) {
+  const shot=shots[state.shot];
+  return `<div class="sm-stylebar">${icon('timer')}<strong>15 秒分镜 · 第 1 段</strong><span class="sm-muted">5 镜 × 3 秒 · 雨夜重逢</span><span class="sm-badge">来源可追溯</span></div><div class="sm-workgrid"><div class="sm-shotlist">${shots.map((item,index)=>`<button type="button" class="sm-shot" data-shot="${index}" aria-pressed="${state.shot===index}"><span class="sm-shot-num">${String(index+1).padStart(2,'0')}</span><div><strong>${item[0]}</strong><p>${item[1]}</p><div class="sm-help">${item[2]}</div></div></button>`).join('')}</div><aside class="sm-inspector"><div class="sm-inspector-head"><div><span class="sm-label">第 ${state.shot+1} 镜</span><h2>镜头与来源</h2></div>${icon('notebook-pen')}</div><div class="sm-inspector-body"><label class="sm-field"><span class="sm-field-title">画面</span><textarea rows="4" data-field="shot">${escape(state.shotDrafts[state.shot]?.picture ?? shot[1])}</textarea></label><label class="sm-field"><span class="sm-field-title">台词 / 声音</span><textarea data-field="sound" rows="3">${escape(state.shotDrafts[state.shot]?.sound ?? shot[2])}</textarea></label><div class="sm-fact"><strong>承上</strong><p>许知夏留在旧书店，沈砚已来到门外。</p><span class="sm-help">第 7 集末段 · 来源待逐项核对</span></div><div class="sm-fact"><strong>本镜所需资产</strong><p>许知夏、沈砚、旧书店、旧信封</p></div><div class="sm-inspector-foot">${action('核对事实与承接','facts')}${action('前往成片','go-canvas',true)}</div></div></aside></div>`;
+ }
+ function canvasView(state) {
+  const referenceAssets=['xia','yan','bookshop','letter'].map(id=>assets.find(item=>item.id===id));
+  const missing=referenceAssets.filter(item=>!state.refs.includes(item.id));
+  return `<div class="sm-workgrid"><section><div class="sm-screen" role="img" aria-label="雨夜书店的成片构图示意，视频尚未生成"><span>成片预览 · 待生成</span><small>EP. 08 / 15 SECONDS / 16:9</small></div><div class="sm-row" style="margin-top:18px"><strong>本段参考图</strong><span class="sm-muted">已选 ${state.refs.length} / ${referenceAssets.length}</span></div><div class="sm-refs">${referenceAssets.map(item=>`<article class="sm-ref"><button type="button" class="sm-ref-image" data-ref-preview="${item.id}" aria-label="预览${item.name}参考图">${art(item)}</button><div><label><input type="checkbox" data-ref="${item.id}" ${state.refs.includes(item.id)?'checked':''}>${item.name}</label><div class="sm-help">${state.refVersions[item.id]||'v2'} · 参考图</div><button type="button" class="sm-link" data-ref-preview="${item.id}">查看 / 换图</button></div></article>`).join('')}</div>${missing.length?`<div class="sm-alert" role="alert">缺少${missing.map(item=>item.name).join('、')}的参考图，请补齐后预览生成。</div>`:'<span class="sm-badge">本段所需资产参考图已选齐</span>'}<p class="sm-help">每项参考图都可在生成前重新选择；这里使用构图示意。</p></section><aside class="sm-inspector"><div class="sm-inspector-head"><div><span class="sm-label">第 1 段 · 15 秒</span><h2>生成前检查</h2></div>${icon('scan-eye')}</div><div class="sm-inspector-body"><label class="sm-field"><span class="sm-field-title">视频提示词</span><textarea data-field="video-prompt" rows="6">雨夜，许知夏推开旧书店的玻璃门，沈砚站在门外。保持四项参考资产的一致性。按五镜推进：门前全景、许知夏中景、沈砚近景、旧信封特写、双人中景。雨声贯穿，店内暖灯与门外冷光对照。</textarea></label><div class="sm-fact"><strong>视频服务</strong><p>本地 ComfyUI</p><span class="sm-help">服务与工作流设置沿用现有功能。</span></div><div class="sm-fact"><strong>输出</strong><p>16:9 · 15 秒</p></div><div class="sm-inspector-foot">${action('预览生成','preview-video',true,missing.length?'disabled':'')}<span class="sm-help">提示词、参考图与输出参数集中确认。</span></div></div></aside></div>`;
+ }
+ function dialog(state) {
+  if(!state.dialog) return '';
+  const common=(title,description,body,submit,label='保存')=>`<div class="sm-dialoglayer"><section class="sm-dialog" role="dialog" aria-modal="true" aria-label="${title}"><div class="sm-row"><h2>${title}</h2><button type="button" class="sm-button sm-button-quiet" data-action="close" aria-label="关闭对话框">${icon('x')}</button></div><p class="sm-muted">${description}</p>${body}<div class="sm-actions">${action('返回编辑','close')}${action(label,submit,true)}</div></section></div>`;
+  const selected=assets.find(item=>item.id===state.asset)||assets[0];
+  if(state.dialog==='reference') {const item=assets.find(asset=>asset.id===state.referenceAsset);return common(item.name+' · 参考图','构图示意 · 预览并选择本段使用的版本。',`<div class="sm-ref-large">${art(item)}</div><div class="sm-choice"><button type="button" data-ref-version="v2" aria-pressed="${state.refDraft==='v2'}">v2 · 当前主图</button><button type="button" data-ref-version="v1" aria-pressed="${state.refDraft==='v1'}">v1 · 历史备选</button></div>`,'confirm-ref','使用这张参考图');}
+  if(state.dialog==='style') return common('项目画风','仅影响该项目资产；与界面配色分别管理。',`<label class="sm-field"><span class="sm-field-title">风格方向</span><textarea data-field="style">${escape(state.style)}</textarea></label><div class="sm-alert">修改后，已有参考图需要重新核对。设计预览不会改动实际项目。</div>`,'save-style');
+  if(state.dialog==='preview-image') return common('资产生成预览','设计演示 · 不调用模型或生成服务。',`<div class="sm-stylebar"><strong>${selected.name}</strong><span class="sm-muted">${selected.kind==='character'?(state.mode==='portrait'?'单人像 3:4':'设定板 16:9'):'参考图 16:9'}</span></div><div class="sm-field-title">项目画风</div><p>${escape(state.style)}</p><div class="sm-dialog-detail">${escape(state.prompt||selected.prompt)}</div>`,'confirm-preview','确认生成');
+  if(state.dialog==='preview-video') return common('视频生成预览','设计演示 · 不提交任务、不产生费用。',`<div class="sm-badge">4 项参考图已选齐</div><div class="sm-dialog-refs">${['xia','yan','bookshop','letter'].map(id=>{const item=assets.find(asset=>asset.id===id);return `<div class="sm-dialog-ref">${art(item)}<span>${item.name}<br>${state.refVersions[id]||'v2'}</span></div>`;}).join('')}</div><div class="sm-dialog-detail"><p>本地 ComfyUI / 15 秒 / 16:9</p></div><label class="sm-field" style="margin-top:15px"><span class="sm-field-title">最终提示词</span><textarea rows="5">${escape(state.videoPrompt||'雨夜书店门前，五镜推进。保持角色、场景与旧信封参考一致，雨声贯穿。')}</textarea></label>`,'confirm-preview','确认生成');
+  if(state.dialog==='project') return common('当前项目','项目、分集与制作阶段各有固定位置。',`<label class="sm-field"><span class="sm-field-title">项目名称</span><input type="text" data-field="project" value="${escape(state.project)}"></label>`,'save-project','确定');
+  if(state.dialog==='new-asset') return common('新增资产','资产分类沿用角色、场景与道具。','<label class="sm-field"><span class="sm-field-title">名称</span><input type="text" data-field="new-name" placeholder="输入资产名称"></label><label class="sm-field"><span class="sm-field-title">类型</span><select><option>角色</option><option>场景</option><option>道具</option></select></label>','confirm-local','确认方案');
+  const entries={tasks:['任务中心','后台任务保留可返回的入口。','<div class="sm-fact"><strong>当前没有进行中的任务</strong><p>开始生成后，可在这里查看进度、失败原因并返回对应内容。</p></div>'],settings:['服务配置','模型服务、ComfyUI 工作流和更新设置继续使用原有能力。','<div class="sm-fact"><strong>本地 ComfyUI</strong><p>HTTP · http://127.0.0.1:8188/</p></div><div class="sm-fact"><strong>提示词与工作流</strong><p>配置入口集中在这里，内容页保留必要的跳转。</p></div>'],facts:['事实与承接核对','先核对发生了什么，再确认如何拍。','<div class="sm-fact"><strong>当前场景</strong><p>旧书店门前 · 雨夜</p></div><div class="sm-fact"><strong>上一集末段</strong><p>沈砚已来到书店门外；许知夏手里保留旧信。</p></div><div class="sm-alert">这里展示核对布局，不代表真实项目的审阅结论。</div>'],extract:['从剧本提取资产','生成类操作先展示范围与项目画风。',`<div class="sm-fact"><strong>范围</strong><p>第 ${state.episode} 集 · 当前剧本稿</p></div><div class="sm-fact"><strong>项目画风</strong><p>${escape(state.style)}</p></div>`],split:['重新拆镜','原文、剧情事实与承接确认后，再开始拆镜。','<div class="sm-fact"><strong>分镜规格</strong><p>15 秒 / 段 · 保留原词 · 正常表演</p></div><div class="sm-alert">现有分镜的覆盖与审阅规则继续保留。</div>'],convert:['剧本转写设置','原文与剧本稿分开查看和保存。','<div class="sm-fact"><strong>转换范围</strong><p>当前集原文 → 剧本稿</p></div><div class="sm-alert">已有剧本稿需先确认覆盖；设计预览不执行转换。</div>']};
+  const entry=entries[state.dialog]||entries.tasks;
+  return common(entry[0],entry[1],entry[2],'confirm-local','完成预览');
+ }
+ function render(instance) {
+  const {element,state}=instance;
+  const nav=stages.map(([key,label,name,index])=>`<button type="button" data-stage="${key}" ${state.stage===key?'aria-current="page"':''}>${icon(name)}<span>${label}</span><span>${index}</span></button>`).join('');
+  element.style.setProperty('--sm-gold',state.accent); element.style.setProperty('--sm-rose',state.rose); element.style.setProperty('--sm-radius',state.radius+'px');
+  element.innerHTML=`<div ${state.dialog?'inert':''} class="sm-layout ${state.layout==='top'?'sm-layout-top':''}"><aside class="sm-sidebar"><div class="sm-brand">${icon('sparkles')}<div>织星<small>STARMIX ATELIER</small></div></div><button type="button" class="sm-project" data-action="project"><div><strong>${escape(state.project)}</strong><small>故事项目 · 交互预览</small></div>${icon('chevrons-up-down')}</button><div class="sm-navgroup"><div class="sm-label" style="margin:0 10px 10px">故事制作</div><nav class="sm-nav" aria-label="制作阶段">${nav}</nav></div><div class="sm-sidebar-bottom"><nav class="sm-nav" aria-label="辅助功能"><button type="button" data-action="tasks">${icon('list-checks')}任务</button><button type="button" data-action="settings">${icon('sliders-horizontal')}设置</button></nav><div class="sm-sidebar-note">Every story,<br>a little starlight.</div></div></aside><div class="sm-main"><header class="sm-topbar"><span class="sm-muted">${escape(state.project)} / 制作中</span><label>当前集 <select data-episode aria-label="当前集"><option value="7" ${state.episode==='7'?'selected':''}>第 7 集 · 来信</option><option value="8" ${state.episode==='8'?'selected':''}>第 8 集 · 雨夜重逢</option><option value="9" ${state.episode==='9'?'selected':''}>第 9 集 · 未说出口</option></select></label></header><main class="sm-content">${pageHead(state)}${state.stage==='assets'?assetView(state):state.stage==='script'?scriptView(state):state.stage==='shots'?shotsView(state):canvasView(state)}<footer class="sm-footnote"><span>示例项目 · 所有操作仅用于界面预览</span><span>故事，自有光芒。</span></footer></main></div></div>${dialog(state)}<div class="sm-toast" role="status" aria-live="polite" hidden></div>`;
+  if(globalThis.lucide?.createIcons) lucide.createIcons({root:element,attrs:{width:16,height:16}});
+ }
+ function notify(instance,message) { const toast=instance.element.querySelector('.sm-toast'); toast.textContent=message; toast.hidden=false; clearTimeout(instance.timer); instance.timer=setTimeout(()=>{if(toast.isConnected)toast.hidden=true;},3500); }
+ function capture(instance) {
+  const prompt=instance.element.querySelector('[data-field=prompt]'); if(prompt) {instance.state.prompt=prompt.value;instance.state.drafts[instance.state.asset]={prompt:prompt.value,fact:instance.element.querySelector('[data-field=fact]').value};}
+  const script=instance.element.querySelector('[data-field=script]');if(script)instance.state.scriptDrafts[instance.state.scriptTab]=script.value;
+  const shot=instance.element.querySelector('[data-field=shot]');if(shot)instance.state.shotDrafts[instance.state.shot]={picture:shot.value,sound:instance.element.querySelector('[data-field=sound]').value};
+  const videoPrompt=instance.element.querySelector('[data-field=video-prompt]'); if(videoPrompt) instance.state.videoPrompt=videoPrompt.value;
+ }
+ for(const layout of ['rail','top']) {
+  const element=root.querySelector(layout==='rail'?'#sm-atelier-rail':'#sm-atelier-top');
+  const state=initial(layout); applySaved(state,window.openai?.widgetState?.privateContent?.views?.find(item=>item.layout===layout));
+  const instance={element,state,timer:null}; instances.push(instance); render(instance);
+  element.addEventListener('click',event=>{
+   const button=event.target.closest('button'); if(!button || !element.contains(button) || button.disabled) return;
+   capture(instance);
+   if(button.dataset.stage) {state.stage=button.dataset.stage;state.dialog=null;render(instance);persist();return;}
+   if(button.dataset.kind) {state.kind=button.dataset.kind;state.asset=assets.find(item=>item.kind===state.kind).id;state.prompt=null;render(instance);persist();return;}
+   if(button.dataset.asset) {state.asset=button.dataset.asset;state.prompt=null;render(instance);persist();return;}
+   if(button.dataset.mode) {state.mode=button.dataset.mode;render(instance);persist();return;}
+   if(button.dataset.shot!==undefined) {state.shot=Number(button.dataset.shot);render(instance);return;}
+   if(button.dataset.scriptTab) {state.scriptTab=button.dataset.scriptTab;render(instance);return;}
+   if(button.dataset.refPreview) {state.referenceAsset=button.dataset.refPreview;state.refDraft=state.refVersions[state.referenceAsset]||'v2';state.dialog='reference';render(instance);element.querySelector('[data-action=close]')?.focus();return;}
+   if(button.dataset.refVersion) {state.refDraft=button.dataset.refVersion;render(instance);return;}
+   const action=button.dataset.action;
+   if(action==='close') {state.dialog=null;render(instance);element.querySelector('[data-action="'+instance.lastAction+'"]')?.focus();return;}
+   if(action==='go-assets' || action==='go-canvas') {state.stage=action==='go-assets'?'assets':'canvas';render(instance);persist();return;}
+   if(action==='save-prompt' || action==='save-script' || action==='save-shots') {notify(instance,'设计预览：编辑内容已确认，实际项目未改动。');return;}
+   if(action==='enrich') {const field=element.querySelector('[data-field=prompt]');field.value+='\n细节建议（非剧情事实）：补充材质、轮廓和有辨识度的微小痕迹，确认后再采纳。';state.prompt=field.value;notify(instance,'美术补充已标明为建议，供生成前核对。');return;}
+   if(action==='confirm-ref') {state.refVersions[state.referenceAsset]=state.refDraft;state.dialog=null;render(instance);return;}
+   if(action==='save-style') {state.style=element.querySelector('[data-field=style]').value.trim()||state.style;state.dialog=null;render(instance);notify(instance,'设计预览：项目画风已更新，实际项目未改动。');return;}
+   if(action==='save-project') {state.project=element.querySelector('[data-field=project]').value.trim()||state.project;state.dialog=null;render(instance);return;}
+   if(action==='confirm-preview' || action==='confirm-local') {state.dialog=null;render(instance);notify(instance,'设计预览已确认；未提交生成任务，也未修改实际项目。');return;}
+   if(action) {instance.lastAction=action;state.dialog=action;render(instance);const close=element.querySelector('[data-action=close]');if(close)close.focus();}
+  });
+  element.addEventListener('change',event=>{
+   if(event.target.matches('[data-episode]')) {state.episode=event.target.value;render(instance);notify(instance,'预览分集切换；此处沿用同一组示例内容。');}
+   if(event.target.matches('[data-ref]')) {capture(instance);const id=event.target.dataset.ref;state.refs=event.target.checked?[...new Set([...state.refs,id])]:state.refs.filter(item=>item!==id);render(instance);persist();}
+  });
+  element.addEventListener('keydown',event=>{if(event.key==='Escape' && state.dialog){state.dialog=null;render(instance);element.querySelector('[data-action="'+instance.lastAction+'"]')?.focus();}if(event.key==='Tab' && state.dialog){const nodes=[...element.querySelector('.sm-dialog').querySelectorAll('button,input,select,textarea')].filter(node=>!node.disabled);const first=nodes[0],last=nodes[nodes.length-1];if(event.shiftKey && document.activeElement===first){event.preventDefault();last.focus();}else if(!event.shiftKey && document.activeElement===last){event.preventDefault();first.focus();}}});
+  if(globalThis.Tweak) {
+   const tweak=new Tweak({container:element,onChange:()=>{element.style.setProperty('--sm-gold',state.accent);element.style.setProperty('--sm-rose',state.rose);element.style.setProperty('--sm-radius',state.radius+'px');element.querySelectorAll('.sm-ornament').forEach(node=>node.hidden=!state.ornament);}});
+   tweak.addColorPicker(state,'accent',{label:'香槟金',reference:'--sm-gold'}); tweak.addColorPicker(state,'rose',{label:'玫瑰粉',reference:'--sm-rose'}); tweak.addSlider(state,'radius',{label:'圆角',min:4,max:22,unit:'px'}); tweak.addToggle(state,'ornament',{label:'花饰细节'});
+  }
+ }
+ window.addEventListener('openai:set_globals',event=>{const saved=event.detail?.globals?.widgetState?.privateContent?.views;if(!Array.isArray(saved))return;instances.forEach(instance=>{applySaved(instance.state,saved.find(item=>item.layout===instance.state.layout));render(instance);});});
+})();
+</script>
