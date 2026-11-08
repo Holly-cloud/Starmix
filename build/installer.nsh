@@ -7,8 +7,8 @@
 ; 任务栏图标、防火墙规则、旧路径别名等，用户明确不要，别再偷偷加回来。
 
 ; 本文件会被安装器与卸载器两份脚本各 include 一次；
-; 里面全是卸载器的东西，不隔离会在安装器那份里留下未使用的变量，
-; makensis 报 6001 警告，而 electron-builder 把警告当错误（构建直接失败）。
+; 卸载页与安装阶段的兼容处理分别隔离，避免在另一份脚本里留下未使用变量。
+; electron-builder 会将 makensis 的此类警告视作构建失败。
 !ifdef BUILD_UNINSTALLER
 
 ; 本文件在主模板之前被 include，页面里要用 MUI 的标题宏，所以这里先把 MUI2 引进来。
@@ -84,34 +84,70 @@ Function un.StarmixPageLeave
 FunctionEnd
 
 !macro customUnInstall
-  ; 下载过的新版安装包：既不在安装目录也不在数据目录，
-  ; 留着就是一百多 MB 的死文件。用户批准了这一项。
-  RMDir /r "$LOCALAPPDATA\starmix-updater"
+  ; 覆盖安装由 electron-builder 的原子替换处理文件；这里不删缓存、不安排额外清理。
+  ; 旧版的延迟 rd /s 会在新文件落地后误删新版本，快捷方式随即失效。
+  ${If} $starmixUpdating != "1"
+    ; 仅用户主动卸载时清理下载缓存；更新中的安装包可能正从这里运行。
+    RMDir /r "$LOCALAPPDATA\starmix-updater"
 
-  ${If} $starmixPurge == "1"
-    ; 项目库、素材、密钥、设置、Chromium 缓存都在 userData 里
-    RMDir /r "$APPDATA\starmix"
+    ${If} $starmixPurge == "1"
+      RMDir /r "$APPDATA\starmix"
+    ${EndIf}
+
+    ; 先离开安装目录，再同步删除。文件被占用时不留下会误删后续安装的后台脚本。
+    SetOutPath $TEMP
+    RMDir /r "$INSTDIR"
+    RMDir "$INSTDIR"
   ${EndIf}
-
-  ; 安装目录自删。模板里的 RMDir /r $INSTDIR 会失败，因为 un.onInit 把工作目录
-  ; 设成了 $INSTDIR，进程还站在里面。先挪出去，再删一次。
-  SetOutPath $TEMP
-  RMDir /r "$INSTDIR"
-  RMDir "$INSTDIR"
-
-  ; 极少见：卸载器自己还占着安装目录。交给退出后才跑的批处理，隐藏窗口，
-  ; 删完连脚本一起删。
-  ClearErrors
-  IfFileExists "$INSTDIR\*.*" 0 starmixNoLeftover
-    StrCpy $R9 "$TEMP\starmix-uninstall-cleanup.cmd"
-    FileOpen $R8 "$R9" w
-    FileWrite $R8 "@echo off$\r$\n"
-    FileWrite $R8 "ping 127.0.0.1 -n 3 >nul$\r$\n"
-    FileWrite $R8 'rd /s /q "$INSTDIR"$\r$\n'
-    FileWrite $R8 'del /f /q "%~f0"$\r$\n'
-    FileClose $R8
-    ExecShell "open" "$R9" "" SW_HIDE
-  starmixNoLeftover:
 !macroend
 
 !endif ; BUILD_UNINSTALLER
+
+
+!ifndef BUILD_UNINSTALLER
+!include "LogicLib.nsh"
+
+; 兼容旧版卸载器：旧批处理在卸载器退出后才清目录。
+; 必须等它自行退出，再让标准安装流程解压新文件；不执行临时目录里的脚本。
+Function starmixWaitLegacyCleanup
+  Push $R1
+  StrCpy $R1 "0"
+  IfFileExists "$TEMP\starmix-uninstall-cleanup.cmd" 0 starmixLegacyCleanupDone
+  DetailPrint "正在等待旧版本完成目录清理…"
+  starmixLegacyCleanupWait:
+    IfFileExists "$TEMP\starmix-uninstall-cleanup.cmd" 0 starmixLegacyCleanupDone
+    IntCmp $R1 150 starmixLegacyCleanupTimeout starmixLegacyCleanupSleep starmixLegacyCleanupTimeout
+  starmixLegacyCleanupSleep:
+    Sleep 100
+    IntOp $R1 $R1 + 1
+    Goto starmixLegacyCleanupWait
+  starmixLegacyCleanupTimeout:
+    MessageBox MB_OK|MB_ICONEXCLAMATION "旧版本的目录清理尚未结束，安装已停止。请稍后重试。" /SD IDOK
+    SetErrorLevel 2
+    Quit
+  starmixLegacyCleanupDone:
+    Pop $R1
+FunctionEnd
+
+; 这两个钩子位于旧卸载器返回之后、写入新程序之前。
+; 保留标准模板的卸载失败检查，不能因等待清理而吞掉失败结果。
+!macro starmixCheckOldUninstall
+  IfErrors 0 +3
+    DetailPrint "无法启动旧版本卸载器，保留标准安装处理。"
+    Return
+  ${If} $R0 != 0
+    MessageBox MB_OK|MB_ICONEXCLAMATION "旧版本卸载失败（错误码 $R0），安装已停止。" /SD IDOK
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
+  Call starmixWaitLegacyCleanup
+!macroend
+
+!macro customUnInstallCheck
+  !insertmacro starmixCheckOldUninstall
+!macroend
+
+!macro customUnInstallCheckCurrentUser
+  !insertmacro starmixCheckOldUninstall
+!macroend
+!endif ; !BUILD_UNINSTALLER

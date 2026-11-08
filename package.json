@@ -33,6 +33,7 @@
     "test:checks": "node scripts/test-checks.mjs",
     "test:asset-ui": "node scripts/qa-asset-style.mjs",
     "test:asset-electron": "node scripts/qa-asset-electron.mjs",
+    "test:installer": "node scripts/test-installer.mjs",
     "test:version": "node scripts/test-version.mjs"
   },
   "dependencies": {

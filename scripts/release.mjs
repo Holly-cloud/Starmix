@@ -113,6 +113,11 @@ if (existsSync(releaseDir)) {
 }
 run('node', ['scripts/pack.mjs']);
 
+// 打包会备齐 NSIS 编译器；在同样的宏上验证覆盖安装与卸载时序。
+// 仅解包并启动应用无法发现旧卸载器在新文件落地之后继续删目录的问题。
+console.log('\n— 安装器升级与卸载回归 —');
+run('npm', ['run', 'test:installer']);
+
 // 5. latest.yml。
 // pack.mjs 已经顺手写过了（同一份实现），这里再确认一次：发版脚本要自己保证
 // 产物完整，不能依赖上游脚本的版本。没有它 electron-updater 找不到新版本。
