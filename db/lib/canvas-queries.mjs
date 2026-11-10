@@ -1,0 +1,21 @@
+// 画布「生成前确认参考图」用的查询。
+//
+// 放在 db/lib 里不是为了复用，而是为了让 db:verify 能真跑一次：
+// SQL 里的列名 tsc 看不见，写错（比如把 ai.visual_brief 写成 i.visual_brief）
+// 只会在界面上炸成 SqliteError，测试全绿也拦不住。
+
+/** 一段需要的参考图：按图去重，带出这张图的形象描述与标黄原因 */
+export const REFERENCE_ROWS_SQL = `SELECT ai.id, ai.asset_version_id, a.name AS asset_name, av.label AS version_label,
+              av.description AS version_description, ai.visual_brief,
+              ai.file_path, ai.is_primary, ai.created_at,
+              (SELECT reason FROM v_stale_images x WHERE x.image_id = ai.id) AS stale_reason,
+              MIN(CASE sa.role WHEN 'subject' THEN 0 WHEN 'scene' THEN 1 ELSE 2 END) AS role_rank,
+              MIN(s.seq) AS first_shot
+         FROM shot_assets sa
+         JOIN shots s ON s.id = sa.shot_id
+         JOIN asset_images ai ON ai.asset_version_id = sa.asset_version_id
+         JOIN asset_versions av ON av.id = ai.asset_version_id
+         JOIN assets a ON a.id = av.asset_id
+        WHERE s.segment_id = ?
+        GROUP BY ai.id, ai.asset_version_id, a.name, av.label, av.description, ai.visual_brief,
+                 ai.file_path, ai.is_primary, ai.created_at`;

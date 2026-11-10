@@ -6499,3 +6499,68 @@ button {
     padding-top: 0;
   }
 }
+
+/* --- 参考图的形象描述：资产页编辑、画布生成 --- */
+.assetnote { margin-bottom: 2px; }
+
+.thumb__tools button.is-on { background: var(--accent); color: #fff; }
+
+.thumb__brief {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.assetbrief {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.assetbrief__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.assetbrief__act { display: flex; gap: 6px; }
+
+.assetbrief textarea {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--ink);
+  resize: vertical;
+  outline: none;
+}
+
+.assetbrief textarea:focus { border-color: var(--line-strong); }
+
+.canvas__reference-group-head > .canvas__reference-group-act {
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.canvas__reference-brief {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--ink-2);
+}

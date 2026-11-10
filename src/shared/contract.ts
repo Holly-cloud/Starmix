@@ -48,6 +48,9 @@ export const IPC = {
   assetImageRemove: 'assets:image-remove',
   assetImagePrimary: 'assets:image-primary',
   assetPromptRegenerate: 'assets:prompt-regenerate',
+  assetSettingNote: 'assets:setting-note',
+  assetBriefGenerate: 'assets:brief-generate',
+  assetBriefSave: 'assets:brief-save',
   assetPromptPrepare: 'assets:prompt-prepare',
   assetExtract: 'assets:extract',
   assetExtractionPreview: 'assets:extraction-preview',
@@ -384,6 +387,8 @@ export interface AssetVersionView {
 export interface AssetImageView {
   /** 包含描述变化和全局风格复核状态。 */
   stale: boolean;
+  /** 模型看过这张图后写的一句外形概括；空串表示还没生成 */
+  brief: string;
   styleStatus: 'unconfigured' | 'unverified' | 'changed' | 'current';
   id: string;
   versionId: string;
@@ -397,6 +402,8 @@ export interface AssetImageView {
 
 export interface AssetDetail extends AssetListItem {
   sourceQuote: string | null;
+  /** 用户补充设定：人告诉模型这个资产到底是什么（资产级，不随造型变） */
+  settingNote: string;
   promptVersion: string | null;
   activeVersionId: string | null;
   updatedAt: number;
@@ -1119,7 +1126,7 @@ export type ProviderKind = 'llm' | 'image' | 'video';
 export type VideoBackend = 'api' | 'comfy';
 
 /** 会用到大模型的三个用途。任务名是稳定标识，不进界面。 */
-export type LlmTask = 'asset-extract' | 'shot-split' | 'script-check' | 'script-adapt' | 'asset-prompt';
+export type LlmTask = 'asset-extract' | 'shot-split' | 'script-check' | 'script-adapt' | 'asset-prompt' | 'asset-brief';
 
 export type LlmStreamStatus = 'running' | 'succeeded' | 'failed' | 'cancelled';
 
@@ -1463,6 +1470,8 @@ export interface CanvasWorkflowSnapshot {
 
 export interface CanvasReferenceImageView {
   stale: boolean;
+  /** 这张图的形象描述（可能为空）；视频提示词只带这一句 */
+  brief: string;
   staleReason: string | null;
   id: string;
   assetVersionId: string;
@@ -1598,6 +1607,12 @@ export interface StarmixApi {
    * 只返回文本，不落库、不出图——填进输入框由人过目，改完再保存。
    */
   regenerateAssetPrompt(versionId: string): Promise<string>;
+  /** 保存资产的「用户补充设定」 */
+  saveAssetSettingNote(assetId: string, text: string): Promise<void>;
+  /** 让模型看这张参考图，写一句形象描述并长期绑定在图上 */
+  generateAssetBrief(imageId: string): Promise<string>;
+  /** 手动改写或清空某张图的形象描述 */
+  saveAssetBrief(imageId: string, text: string): Promise<void>;
   prepareAssetPromptDraft(versionId: string, allowDesignDetails: boolean): Promise<AssetPromptDraft>;
   removeAssetImage(imageId: string): Promise<void>;
   setPrimaryAssetImage(imageId: string): Promise<void>;

@@ -262,8 +262,8 @@ const H3_INPUT = {
 const H3_REFERENCE_INPUT = {
   ...H3_INPUT,
   references: [
-    { index: 1, name: '林深', role: 'subject', description: 'dark wool coat with waxed seams and a high collar', summary: '深色长风衣，短发', subjectLabel: '<Subject 1>', pictureLabel: '<Picture 1>' },
-    { index: 2, name: '铁门', role: 'scene', description: 'rusted gate', summary: '锈蚀铁门', subjectLabel: '<Subject 2>', pictureLabel: '<Picture 2>' },
+    { index: 1, name: '林深', role: 'subject', description: 'dark wool coat with waxed seams and a high collar', brief: '深色长风衣，立领，短发', subjectLabel: '<Subject 1>', pictureLabel: '<Picture 1>' },
+    { index: 2, name: '铁门', role: 'scene', description: 'rusted gate', brief: '锈蚀铁门，铁栏上挂着雨水', subjectLabel: '<Subject 2>', pictureLabel: '<Picture 2>' },
   ],
   shots: [
     { ...H3_INPUT.shots[0], references: [
@@ -284,9 +284,10 @@ check('H3 full-reference：建立 Subject / Picture 对应关系', () => {
   assert(text.includes('detailed_description:'), '应有详细描述字段');
   assert(text.includes('<Subject 1> is the character named 林深'), 'Subject 1 应映射到角色');
   assert(text.includes('defined by <Picture 1>'), 'Subject 1 应映射到 Picture 1');
-  // 外观细节只留在生图提示词：视频侧靠参考图本身，不再抄一遍长文本
-  assert(!text.includes('Visual details to preserve'), '视频提示词不应再塞资产长描述');
-  assert(!text.includes('waxed seams'), '版本长视觉描述只进生图提示词');
+  // 这一句来自『看图写的形象描述』：说的是这张图里长什么样，不是剧本描述
+  assert(text.includes('Visual details to preserve: 深色长风衣，立领，短发.'), '形象描述应随参考图进入主体定义');
+  assert(text.includes('Visual details to preserve: 锈蚀铁门，铁栏上挂着雨水.'), '场景图也要带自己的描述');
+  assert(!text.includes('waxed seams'), '剧本长描述只进生图提示词');
   assert(text.includes('Preserve the identity, material cues, color palette, and spatial role of this reference.'), '只保留按图保持一致的指令');
   assert(text.includes('[Shot 1]'), '应保留第一镜');
   assert(text.includes('Use <Subject 1> (林深, from <Picture 1>) and <Subject 2> (铁门, from <Picture 2>)'), '第一镜应引用两张对应参考图');
@@ -294,6 +295,15 @@ check('H3 full-reference：建立 Subject / Picture 对应关系', () => {
   assert(!text.includes('integrated_multimodal_description:'), 'full-reference 不应退回旧主体字段');
   assert(text.includes('overall_soundscape:'), '应保留整段音景');
   assert(text.includes('non_diegetic_music:'), '应保留画外配乐');
+});
+
+check('H3：还没生成形象描述时不带那一句', () => {
+  const text = buildH3Prompt({
+    ...H3_REFERENCE_INPUT,
+    references: H3_REFERENCE_INPUT.references.map(({ brief, ...rest }) => rest),
+  });
+  assert(!text.includes('Visual details to preserve'), '没有描述时不能留个空壳句子');
+  assert(text.includes('defined by <Picture 1>'), '指图关系仍然要在');
 });
 
 check('H3：参考图指令在第一行', () => {

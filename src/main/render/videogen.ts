@@ -38,6 +38,7 @@ import { durationSetsOf, pickDuration, pickSet, segmentSetsOf } from '../shot/sh
 import { videoBackendOf } from '../backend/videobackend-registry';
 import type { VideoBackendContext, VideoRequest } from '../backend/videobackends';
 import { chooseReferenceRows } from '../../shared/video-references.mjs';
+import { REFERENCE_ROWS_SQL } from '../../../db/lib/canvas-queries.mjs';
 
 const CANCEL_MESSAGE = '已取消生成，没有写入任何文件';
 
@@ -382,6 +383,8 @@ interface ReferenceRow {
   assetName: string;
   versionLabel: string;
   description: string | null;
+  /** 这张图的形象描述（模型看过图后写的）；空串表示还没生成 */
+  brief: string;
   role: ShotAssetRole;
   filePath: string;
   file: string;
@@ -399,6 +402,7 @@ interface ReferenceDbRow {
   asset_name: string;
   version_label: string;
   version_description: string | null;
+  visual_brief: string;
   file_path: string;
   role_rank: number;
   first_shot: number;
@@ -425,19 +429,7 @@ function confirmedReferenceSelectionOf(segmentId: string): string[] | null {
 function referenceRowsOf(segmentId: string): ReferenceRow[] {
   const rows = getDatabase()
     .prepare(
-      `SELECT ai.id, ai.asset_version_id, a.name AS asset_name, av.label AS version_label,
-              av.description AS version_description, ai.file_path, ai.is_primary, ai.created_at,
-              (SELECT reason FROM v_stale_images x WHERE x.image_id = ai.id) AS stale_reason,
-              MIN(CASE sa.role WHEN 'subject' THEN 0 WHEN 'scene' THEN 1 ELSE 2 END) AS role_rank,
-              MIN(s.seq) AS first_shot
-         FROM shot_assets sa
-         JOIN shots s ON s.id = sa.shot_id
-         JOIN asset_images ai ON ai.asset_version_id = sa.asset_version_id
-         JOIN asset_versions av ON av.id = ai.asset_version_id
-         JOIN assets a ON a.id = av.asset_id
-        WHERE s.segment_id = ?
-        GROUP BY ai.id, ai.asset_version_id, a.name, av.label, av.description,
-                 ai.file_path, ai.is_primary, ai.created_at`,
+      REFERENCE_ROWS_SQL,
     )
     .all(segmentId) as ReferenceDbRow[];
 
@@ -452,6 +444,7 @@ function referenceRowsOf(segmentId: string): ReferenceRow[] {
       assetName: row.asset_name,
       versionLabel: row.version_label,
        description: row.version_description,
+      brief: row.visual_brief ?? '',
       role: REFERENCE_ROLES[roleRank],
       filePath: row.file_path,
       file,
@@ -497,6 +490,7 @@ function referencePreviewOf(segmentId: string): CanvasReferencePreview {
     group.images.push({
       id: row.id,
       stale: Boolean(row.staleReason),
+      brief: row.brief,
       staleReason: row.staleReason,
       assetVersionId: row.assetVersionId,
       assetName: row.assetName,
@@ -616,6 +610,7 @@ function segmentPromptOf(segment: SegmentRow, referenceRows: ReferenceRow[] = []
         name: row.assetName,
         role: row.role,
         description: row.description,
+        brief: row.brief,
         subjectLabel: `<Subject ${index + 1}>`,
       },
     ]),
@@ -629,7 +624,7 @@ function segmentPromptOf(segment: SegmentRow, referenceRows: ReferenceRow[] = []
         ORDER BY sh.seq, sa.role, sa.asset_version_id`,
     )
     .all(segment.id) as Array<{ seq: number; asset_version_id: string }>;
-  const shotReferences = new Map<number, Array<{ index: number; name: string; role: ShotAssetRole; description: string | null; subjectLabel: string }>>();
+  const shotReferences = new Map<number, Array<{ index: number; name: string; role: ShotAssetRole; description: string | null; brief: string; subjectLabel: string }>>();
   for (const row of shotReferenceRows) {
     const reference = referenceByVersion.get(row.asset_version_id);
     if (!reference) continue;
@@ -684,6 +679,7 @@ function segmentPromptOf(segment: SegmentRow, referenceRows: ReferenceRow[] = []
       name: row.assetName,
       role: row.role,
       description: row.description,
+      brief: row.brief,
       subjectLabel: `<Subject ${index + 1}>`,
     })),
     assets: assets.map((asset) => ({

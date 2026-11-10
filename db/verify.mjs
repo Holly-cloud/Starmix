@@ -6,6 +6,7 @@
 import { openDatabase, applyMigrations } from './migrate.mjs';
 import { seedDemo } from './seed.mjs';
 import { hashText, assetVersionHash, segmentHash } from './lib/hash.mjs';
+import { REFERENCE_ROWS_SQL } from './lib/canvas-queries.mjs';
 
 const db = openDatabase(':memory:');
 applyMigrations(db);
@@ -181,6 +182,17 @@ check('缺资产清单：默认空数组，读得出、写得出', () => {
   run(`UPDATE segments SET missing_assets = '[]' WHERE id = '${segment.id}'`);
 });
 
+check('画布参考图查询能跑通，并带出形象描述', () => {
+  const segment = one('SELECT segment_id FROM shots LIMIT 1');
+  assert(segment, '演示数据里应有镜头');
+  const rows = all(REFERENCE_ROWS_SQL, segment.segment_id);
+  assert(rows.length > 0, '演示数据里应查得到参考图');
+  assert('visual_brief' in rows[0], '查询结果必须带 visual_brief');
+  run('UPDATE asset_images SET visual_brief = ? WHERE id = ?', '深色短打，袖口卷到小臂', rows[0].id);
+  const again = all(REFERENCE_ROWS_SQL, segment.segment_id);
+  eq(again[0].visual_brief, '深色短打，袖口卷到小臂', '形象描述要能读出来');
+  run('UPDATE asset_images SET visual_brief = ? WHERE id = ?', '', rows[0].id);
+});
 check('群像角色：资产可标记，群像图角色可写入', () => {
   const column = all('PRAGMA table_info(assets)').find((item) => item.name === 'is_group');
   assert(column, 'assets 应有 is_group 列');

@@ -11,6 +11,8 @@ export interface ChatRequest {
   task: LlmTask;
   system: string;
   user: string;
+  /** 随问题一起发的图片，data URL；只有看图的任务才会用到 */
+  images?: readonly string[];
   temperature?: number;
   /** 特殊任务的显式上限；会覆盖服务配置。 */
   maxTokens?: number;
@@ -37,6 +39,7 @@ const TASK_LABEL: Record<LlmTask, string> = {
   'script-check': '剧本校验',
   'script-adapt': '剧本转换',
   'asset-prompt': '视觉细节展开',
+  'asset-brief': '参考图形象描述',
 };
 
 const DEFAULT_TIMEOUT = 180_000;
@@ -60,6 +63,19 @@ export class LlmOutputTruncatedError extends Error {
     this.name = 'LlmOutputTruncatedError';
     this.confirmed = meta.confirmed ?? false;
   }
+}
+
+/**
+ * 带图时把 user 内容换成 OpenAI 兼容的多段结构（text + image_url）。
+ * 不带图仍发纯字符串：有的兼容服务对数组形式挑剔，没必要让纯文本任务陪跑。
+ */
+function userContent(text: string, images?: readonly string[]): unknown {
+  const list = (images ?? []).filter((url) => typeof url === 'string' && url.startsWith('data:'));
+  if (!list.length) return text;
+  return [
+    { type: 'text', text },
+    ...list.map((url) => ({ type: 'image_url', image_url: { url } })),
+  ];
 }
 
 function isLengthStop(reason: unknown): boolean {
@@ -284,7 +300,7 @@ async function complete(request: ChatRequest, options: ChatOptions = {}): Promis
         ...(streaming ? { stream: true } : {}),
         messages: [
           { role: 'system', content: request.system },
-          { role: 'user', content: request.user },
+          { role: 'user', content: userContent(request.user, request.images) },
         ],
       }),
       signal: controller.signal,

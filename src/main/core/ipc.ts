@@ -47,10 +47,13 @@ import {
   previewAssetExtraction,
   removeAssetImage,
   renameAsset,
+  saveAssetSettingNote,
+  saveImageBrief,
   setActiveAssetVersion,
   setPrimaryAssetImage,
   updateAssetVersion,
 } from '../asset/assets';
+import { generateImageBrief } from '../asset/asset-brief';
 import { userDataRoot } from './app-paths';
 import { deleteProvider, getConfigView, saveProvider, saveUpdateSettings, setBinding, setVideoProvider } from '../config/config';
 import {
@@ -349,6 +352,19 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC.assetPromptRegenerate, (_event, versionId: unknown): Promise<string> => {
     return regenerateAssetPrompt(asString(versionId, 'versionId'));
+  });
+
+  ipcMain.handle(IPC.assetSettingNote, (_event, assetId: unknown, text: unknown): void => {
+    saveAssetSettingNote(asString(assetId, 'assetId'), asString(text, 'text'));
+  });
+
+  ipcMain.handle(IPC.assetBriefGenerate, async (_event, imageId: unknown): Promise<string> => {
+    const result = await generateImageBrief(asString(imageId, 'imageId'));
+    return result.brief;
+  });
+
+  ipcMain.handle(IPC.assetBriefSave, (_event, imageId: unknown, text: unknown): void => {
+    saveImageBrief(asString(imageId, 'imageId'), asString(text, 'text'));
   });
 
   ipcMain.handle(IPC.assetExtract, (_event, episodeId: unknown, targets: unknown): Promise<ExtractionResult> => {

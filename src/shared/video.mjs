@@ -81,8 +81,9 @@ function assetLines(assets) {
   for (const item of assets ?? []) {
     if (!item || !item.name) continue;
     const key = item.role in groups ? item.role : 'prop';
-    // 描述本身常以分号结尾，不削掉的话 join 出来会是「；；」
-    const desc = String(item.description ?? '')
+    // 优先用「看图写的形象描述」：它只说长什么样，不会被截成半句剧情。
+    // 没生成过就退回剧本描述（旧数据），保持可用。
+    const desc = String(item.brief ?? '').trim() || String(item.description ?? '')
       .trim()
       .replace(/[。；;，,、\s]+$/u, '');
     groups[key].push(desc ? `${item.name}：${desc.slice(0, 60)}` : String(item.name));
@@ -294,9 +295,11 @@ function h3ReferenceSections(references, shots) {
     const picture = referencePictureLabel(ref, true);
     const role = h3ReferenceRoleLabel(ref.role);
     const name = String(ref.name).trim();
-    // 外观细节以参考图为准：资产生图提示词里已经写足了视觉细节，
-    // 这里再抄一遍只会跟画面打架，还白占篇幅（用户 2026-11-10 指出）。
-    return `${subject} is the ${role} named ${name}, with its appearance and visual identity defined by ${picture}. Preserve the identity, material cues, color palette, and spatial role of this reference.`;
+    // 这一句是「这张图里长什么样」，由模型看过图之后写下（asset-brief）。
+    // 剧本里的长描述不进来：它含动作与情节，会和画面打架，而且本来就属于生图提示词。
+    const brief = String(ref.brief ?? '').trim().replace(/[.。．]+$/u, '');
+    const details = brief ? ` Visual details to preserve: ${brief}.` : '';
+    return `${subject} is the ${role} named ${name}, with its appearance and visual identity defined by ${picture}.${details} Preserve the identity, material cues, color palette, and spatial role of this reference.`;
   });
 
   const summary = `[reference generation] The target video is a continuous scene using ${refs.map((ref) => referenceSubjectLabel(ref)).join(', ')}. Keep each referenced subject aligned with its corresponding picture across all shots.`;

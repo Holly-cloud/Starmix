@@ -113,6 +113,7 @@ export const TASK_META: TaskMeta[] = [
   { task: 'shot-split', label: '分镜拆分', implemented: true },
   { task: 'script-check', label: '切集校验', implemented: false },
   { task: 'asset-prompt', label: '生图提示词', implemented: true },
+  { task: 'asset-brief', label: '参考图形象描述', implemented: true },
 ];
 
 const KINDS: ProviderKind[] = ['llm', 'image', 'video'];
@@ -137,6 +138,7 @@ function emptyConfig(): AppConfig {
       'shot-split': emptyBinding(),
       'script-check': emptyBinding(),
       'asset-prompt': emptyBinding(),
+      'asset-brief': emptyBinding(),
     },
     videoProviderId: null,
     general: { concurrency: 1 },

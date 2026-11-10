@@ -157,8 +157,8 @@ export function getAssetDetail(assetId: string): AssetDetail | null {
   if (!row) return null;
 
   const meta = db
-    .prepare('SELECT source_quote, prompt_version, updated_at FROM assets WHERE id = ?')
-    .get(assetId) as { source_quote: string | null; prompt_version: string | null; updated_at: number };
+    .prepare('SELECT source_quote, prompt_version, updated_at, setting_note FROM assets WHERE id = ?')
+    .get(assetId) as { source_quote: string | null; prompt_version: string | null; updated_at: number; setting_note: string };
 
   const versions = db
     .prepare(
@@ -182,7 +182,7 @@ export function getAssetDetail(assetId: string): AssetDetail | null {
 
   const images = db
     .prepare(
-      `SELECT i.id, i.asset_version_id, v.label AS version_label, i.role, i.file_path, i.is_primary, i.created_at,
+      `SELECT i.id, i.asset_version_id, v.label AS version_label, i.role, i.file_path, i.is_primary, i.created_at, i.visual_brief,
               i.asset_style_hash, p.asset_style_hash AS project_style_hash,
               EXISTS(SELECT 1 FROM v_stale_images s WHERE s.image_id = i.id) AS stale
        FROM asset_images i
@@ -202,12 +202,14 @@ export function getAssetDetail(assetId: string): AssetDetail | null {
     file_path: string;
     is_primary: number;
     created_at: number;
+    visual_brief: string;
   }>;
 
   return {
     ...mapListRow(row),
     sourceQuote: meta.source_quote,
     promptVersion: meta.prompt_version,
+    settingNote: meta.setting_note ?? '',
     activeVersionId: row.active_version_id,
     updatedAt: meta.updated_at,
     versions: versions.map<AssetVersionView>((version) => ({
@@ -225,6 +227,7 @@ export function getAssetDetail(assetId: string): AssetDetail | null {
     images: images.map<AssetImageView>((image) => ({
       id: image.id,
       stale: image.stale === 1,
+      brief: image.visual_brief ?? '',
       styleStatus: !image.project_style_hash ? 'unconfigured' : image.asset_style_hash === null ? 'unverified' : image.asset_style_hash === image.project_style_hash ? 'current' : 'changed',
       versionId: image.asset_version_id,
       versionLabel: image.version_label,
@@ -338,6 +341,78 @@ export function renameAsset(assetId: string, name: string): void {
   }
 }
 
+/**
+ * 资产的「用户补充设定」：人告诉模型这个资产到底是什么。
+ * 只用于让模型认东西（生成形象描述时一并给它），不参与内容指纹，不会把图标黄。
+ */
+export function saveAssetSettingNote(assetId: string, text: string): void {
+  const note = String(text ?? '').trim();
+  if (note.length > 2000) throw new Error('用户补充设定最多 2000 字');
+  const result = getDatabase()
+    .prepare('UPDATE assets SET setting_note = ?, updated_at = ? WHERE id = ?')
+    .run(note, Date.now(), assetId);
+  if (result.changes === 0) throw new Error('这个资产不存在');
+}
+
+/** 手写或清空某张图的形象描述；清空后视频提示词就不再带这一句 */
+export function saveImageBrief(imageId: string, text: string): void {
+  const brief = String(text ?? '').trim();
+  if (brief.length > 400) throw new Error('形象描述最多 400 字');
+  const result = getDatabase()
+    .prepare('UPDATE asset_images SET visual_brief = ?, visual_brief_at = ? WHERE id = ?')
+    .run(brief, brief ? Date.now() : null, imageId);
+  if (result.changes === 0) throw new Error('这张参考图不存在');
+}
+
+export interface BriefSubject {
+  imageId: string;
+  assetId: string;
+  assetName: string;
+  assetType: AssetType;
+  /** 资产主描述（抽取时的原始依据） */
+  assetDescription: string;
+  /** 当前造型的描述 */
+  versionDescription: string;
+  settingNote: string;
+  /** 图片文件的绝对路径 */
+  file: string;
+}
+
+/** 生成形象描述要的上下文；不存在时直接报错，别让模型对着一张空图瞎猜 */
+export function briefSubjectOf(imageId: string): BriefSubject {
+  const row = getDatabase()
+    .prepare(
+      `SELECT i.id, i.file_path, a.id AS asset_id, a.name, a.asset_type, a.description, a.setting_note,
+              av.description AS version_description
+         FROM asset_images i
+         JOIN asset_versions av ON av.id = i.asset_version_id
+         JOIN assets a ON a.id = av.asset_id
+        WHERE i.id = ?`,
+    )
+    .get(imageId) as
+    | {
+        id: string;
+        file_path: string;
+        asset_id: string;
+        name: string;
+        asset_type: AssetType;
+        description: string;
+        setting_note: string;
+        version_description: string;
+      }
+    | undefined;
+  if (!row) throw new Error('这张参考图不存在');
+  return {
+    imageId: row.id,
+    assetId: row.asset_id,
+    assetName: row.name,
+    assetType: row.asset_type,
+    assetDescription: row.description ?? '',
+    versionDescription: row.version_description ?? '',
+    settingNote: row.setting_note ?? '',
+    file: path.resolve(mediaRoot(), row.file_path),
+  };
+}
 export function deleteAsset(assetId: string): void {
   const db = getDatabase();
   const images = db

@@ -44,7 +44,7 @@ export function AssetsView({
   const [detail, setDetail] = useState<AssetDetail | null>(null);
   const [versionId, setVersionId] = useState('');
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<null | 'extract' | 'extract-missing' | 'save' | 'image' | 'gen' | 'prompt' | 'style' | 'preview'>(null);
+  const [busy, setBusy] = useState<null | 'extract' | 'extract-missing' | 'save' | 'image' | 'gen' | 'prompt' | 'style' | 'preview' | 'brief'>(null);
   const [extractionPreview, setExtractionPreview] = useState<AssetExtractionPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -52,6 +52,10 @@ export function AssetsView({
   const [nameDraft, setNameDraft] = useState('');
   const [labelDraft, setLabelDraft] = useState('');
   const [descDraft, setDescDraft] = useState('');
+  const [settingNoteDraft, setSettingNoteDraft] = useState('');
+  /** 正在编辑形象描述的那张图 */
+  const [briefTarget, setBriefTarget] = useState<string | null>(null);
+  const [briefDraft, setBriefDraft] = useState('');
   const [promptDraft, setPromptDraft] = useState('');
   const [characterImageMode, setCharacterImageMode] = useState<CharacterImageMode>('sheet');
   const [newType, setNewType] = useState<AssetType>('character');
@@ -161,6 +165,25 @@ export function AssetsView({
     setPromptSourceFingerprint(null);
   }, [version?.id, version?.label, version?.description, version?.genPrompt]);
 
+  useEffect(() => {
+    setSettingNoteDraft(detail?.settingNote ?? '');
+  }, [detail?.id, detail?.settingNote]);
+
+  // 换资产时把描述目标挪到主图；同一资产内刷新（生成完成）保留用户选的那张
+  useEffect(() => {
+    const primary = detail?.images.find((image) => image.isPrimary) ?? detail?.images[0];
+    setBriefTarget(primary?.id ?? null);
+  }, [detail?.id]);
+
+  const briefImage = useMemo(
+    () => (detail?.images ?? []).find((image) => image.id === briefTarget) ?? null,
+    [detail, briefTarget],
+  );
+
+  useEffect(() => {
+    setBriefDraft(briefImage?.brief ?? '');
+  }, [briefImage?.id, briefImage?.brief]);
+
   const dirty =
     Boolean(version) &&
     (labelDraft !== version?.label ||
@@ -256,6 +279,52 @@ export function AssetsView({
     } catch (cause) {
       fail(cause);
       setNameDraft(detail.name);
+    }
+  };
+
+  /** 资产级说明：只在生成形象描述时交给模型，不参与内容指纹，不把图标黄 */
+  const saveSettingNote = async (): Promise<void> => {
+    if (!detail || settingNoteDraft.trim() === detail.settingNote) return;
+    try {
+      await window.starmix.saveAssetSettingNote(detail.id, settingNoteDraft);
+      setDetail((prev) => (prev ? { ...prev, settingNote: settingNoteDraft.trim() } : prev));
+      setToast('用户补充设定已保存');
+    } catch (cause) {
+      fail(cause);
+      setSettingNoteDraft(detail.settingNote);
+    }
+  };
+
+  /** 让模型看一眼这张图，写一句外形描述并绑定在图上 */
+  const generateBrief = async (imageId: string): Promise<void> => {
+    if (busy !== null) return;
+    setBusy('brief');
+    setError(null);
+    setBriefTarget(imageId);
+    try {
+      const text = await window.starmix.generateAssetBrief(imageId);
+      setDetail((prev) =>
+        prev ? { ...prev, images: prev.images.map((image) => (image.id === imageId ? { ...image, brief: text } : image)) } : prev,
+      );
+      setToast('已按这张图写好形象描述');
+    } catch (cause) {
+      fail(cause);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const saveBrief = async (): Promise<void> => {
+    if (!briefImage || briefDraft.trim() === briefImage.brief) return;
+    try {
+      await window.starmix.saveAssetBrief(briefImage.id, briefDraft);
+      setDetail((prev) =>
+        prev ? { ...prev, images: prev.images.map((image) => (image.id === briefImage.id ? { ...image, brief: briefDraft.trim() } : image)) } : prev,
+      );
+      setToast('形象描述已保存');
+    } catch (cause) {
+      fail(cause);
+      setBriefDraft(briefImage.brief);
     }
   };
 
@@ -705,6 +774,18 @@ export function AssetsView({
                 </button>
               </div>
 
+              <label className="formrow assetnote">
+                <span>用户补充设定</span>
+                <textarea
+                  rows={2}
+                  aria-label="用户补充设定"
+                  value={settingNoteDraft}
+                  onChange={(event) => setSettingNoteDraft(event.target.value)}
+                  onBlur={() => void saveSettingNote()}
+                  placeholder="它究竟是什么，例如「身上缠的是铁链，不是蛇」"
+                />
+              </label>
+
               {version && (
                 <div className="assetedit">
                   <div className="fieldrow">
@@ -804,9 +885,18 @@ export function AssetsView({
                       )}
                       <span className="thumb__role">{{ sheet: '设定板', front: '单人像', group: '群像', prop: '道具', scene: '场景' }[image.role] ?? '参考图'}</span>
                       {showAllCandidates && <span className="thumb__version">{image.versionLabel}</span>}
+                      {image.brief && <span className="thumb__brief">述</span>}
                       {(image.styleStatus === 'unverified' || image.styleStatus === 'changed') && <span className="thumb__style">{image.styleStatus === 'unverified' ? '风格待核对' : '全局风格已变'}</span>}
                       <div className="thumb__tools">
                         {(image.styleStatus === 'unverified' || image.styleStatus === 'changed') && <button type="button" disabled={busy !== null || styleDirty} onClick={() => void confirmImageStyle(image.id)} title="查看大图核对后，确认符合当前全局风格">确认风格</button>}
+                        <button
+                          type="button"
+                          className={image.brief ? 'is-on' : ''}
+                          onClick={() => setBriefTarget(image.id)}
+                          title={image.brief ? '这张图已有形象描述，可查看或重写' : '给这张图写形象描述'}
+                        >
+                          述
+                        </button>
                         <button type="button" onClick={() => void makePrimary(image.id)} title="设为主图">
                           主
                         </button>
@@ -834,6 +924,42 @@ export function AssetsView({
                     <span>+ 上传</span>
                   </button>
                 </div>
+                {briefImage && (
+                  <div className="assetbrief">
+                    <div className="assetbrief__head">
+                      <span>
+                        形象描述 · {briefImage.isPrimary ? '主图' : '备选图'}
+                      </span>
+                      <div className="assetbrief__act">
+                        <button
+                          type="button"
+                          className="btn btn--small"
+                          disabled={busy !== null}
+                          onClick={() => void generateBrief(briefImage.id)}
+                        >
+                          {busy === 'brief' ? '看图生成中…' : briefImage.brief ? '✦ 重新看图生成' : '✦ 看图生成'}
+                        </button>
+                        {briefTarget !== (detail?.images.find((image) => image.isPrimary) ?? detail?.images[0])?.id && (
+                          <button
+                            type="button"
+                            className="btn btn--small btn--ghost"
+                            onClick={() => setBriefTarget((detail?.images.find((image) => image.isPrimary) ?? detail?.images[0])?.id ?? null)}
+                          >
+                            回到主图
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <textarea
+                      rows={2}
+                      aria-label="形象描述"
+                      value={briefDraft}
+                      onChange={(event) => setBriefDraft(event.target.value)}
+                      onBlur={() => void saveBrief()}
+                      placeholder="一句话说清这张图里长什么样；生成视频时随参考图一起交给模型"
+                    />
+                  </div>
+                )}
                 {version && version.staleImages > 0 && (
                   <p className="warnline">{version.staleImages} 张图的文字或风格需要复核，复用前请查看大图确认。</p>
                 )}

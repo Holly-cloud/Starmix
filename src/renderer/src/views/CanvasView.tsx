@@ -75,6 +75,10 @@ export function CanvasView({
   const [prompt, setPrompt] = useState<string | null>(null);
   const [referencePreview, setReferencePreview] = useState<CanvasReferencePreview | null>(null);
   const [referencesLoading, setReferencesLoading] = useState(false);
+  /** 正在为哪张参考图写形象描述 */
+  const [briefBusy, setBriefBusy] = useState<string | null>(null);
+  /** 描述变了就重排提示词预览（选中图没变也要刷） */
+  const [briefTick, setBriefTick] = useState(0);
   const [referenceError, setReferenceError] = useState<string | null>(null);
   const referenceSelectionsRef = useRef<Record<string, string[]>>({});
   const [confirmGenerate, setConfirmGenerate] = useState(false);
@@ -235,7 +239,7 @@ export function CanvasView({
     return () => {
       cancelled = true;
     };
-  }, [activeId, board?.runningSegmentId, referencePreview?.segmentId, referencePreview?.selectedImageIds.join('|')]);
+  }, [activeId, board?.runningSegmentId, referencePreview?.segmentId, referencePreview?.selectedImageIds.join('|'), briefTick]);
 
   useEffect(() => {
     if (!toast) return;
@@ -300,6 +304,33 @@ export function CanvasView({
       await runOne(active.id, saved.selectedImageIds);
     } catch (cause) {
       fail(cause);
+    }
+  };
+
+  /** 让模型看一眼这张参考图，写一句外形描述；写好的描述随图一起进视频提示词 */
+  const writeReferenceBrief = async (imageId: string): Promise<void> => {
+    if (briefBusy) return;
+    setBriefBusy(imageId);
+    setError(null);
+    try {
+      const text = await window.starmix.generateAssetBrief(imageId);
+      setReferencePreview((current) =>
+        current
+          ? {
+              ...current,
+              groups: current.groups.map((group) => ({
+                ...group,
+                images: group.images.map((image) => (image.id === imageId ? { ...image, brief: text } : image)),
+              })),
+            }
+          : current,
+      );
+      setBriefTick((value) => value + 1);
+      setToast(`已写好形象描述：${text}`);
+    } catch (cause) {
+      fail(cause);
+    } finally {
+      setBriefBusy(null);
     }
   };
 
@@ -637,7 +668,9 @@ export function CanvasView({
                     <div className="canvas__references-empty">本段没有绑定可用的资产参考图，将按文字提示生成。</div>
                   ) : (
                     <div className="canvas__reference-groups">
-                      {referencePreview.groups.map((group) => (
+                      {referencePreview.groups.map((group) => {
+                        const target = group.images.find((image) => image.id === group.selectedImageId) ?? null;
+                        return (
                         <div key={group.assetVersionId} className="canvas__reference-group">
                           <div className="canvas__reference-group-head">
                             <div>
@@ -646,14 +679,27 @@ export function CanvasView({
                                 {REFERENCE_ROLE_LABEL[group.role] ?? group.role} · {group.versionLabel}
                               </span>
                             </div>
-                            <button
-                              type="button"
-                              className="btn btn--small btn--ghost"
-                              aria-pressed={group.selectedImageId === null}
-                              onClick={() => chooseReferenceImage(group.assetVersionId, null)}
-                            >
-                              不带入
-                            </button>
+                            <div className="canvas__reference-group-act">
+                              {target && (
+                                <button
+                                  type="button"
+                                  className="btn btn--small btn--ghost"
+                                  disabled={briefBusy !== null}
+                                  title={target.brief ? '这张图已有形象描述，重新看图生成' : '让模型看一眼这张图，写一句外形描述'}
+                                  onClick={() => void writeReferenceBrief(target.id)}
+                                >
+                                  {briefBusy === target.id ? '看图生成中…' : target.brief ? '✦ 重写描述' : '✦ 写描述'}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="btn btn--small btn--ghost"
+                                aria-pressed={group.selectedImageId === null}
+                                onClick={() => chooseReferenceImage(group.assetVersionId, null)}
+                              >
+                                不带入
+                              </button>
+                            </div>
                           </div>
                           <div className="canvas__reference-grid">
                             {group.images.map((image) => (
@@ -673,11 +719,13 @@ export function CanvasView({
                               </button>
                             ))}
                           </div>
+                          {target?.brief && <p className="canvas__reference-brief">{target.brief}</p>}
                           {group.selectedImageId === null && (
                             <span className="canvas__references-warning">这个资产版本不会带入本次生成</span>
                           )}
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                   {referencePreview?.groups.some(group => group.images.some(image => image.selected && image.stale)) && (

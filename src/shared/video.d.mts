@@ -19,6 +19,8 @@ export interface SegmentPromptAsset {
   name: string;
   role?: string | null;
   description?: string | null;
+  /** 看图生成的一句外形描述，优先于 description */
+  brief?: string | null;
 }
 
 export interface SegmentPromptInput {

@@ -4193,3 +4193,90 @@ export async function runComfyQa(): Promise<void> {
   }
   console.log('[qa] ComfyUI 全链路自检通过');
 }
+
+/**
+ * 资产页「用户补充设定 + 参考图形象描述」自检。
+ *
+ * 两件事：确认两个输入口真的在界面上；在隔离库里跑一次读写往返。
+ * 不调用模型——生成描述要花用户的钱，那一步留给手动。
+ */
+export async function runAssetBriefQa(window: BrowserWindow): Promise<void> {
+  if (!(await waitFor(window, `Boolean(document.querySelector('.assetitem'))`, 10_000))) {
+    throw new Error('资产列表没有加载出来');
+  }
+
+  const picked = (await window.webContents.executeJavaScript(`(() => {
+    const items = [...document.querySelectorAll('.assetitem')];
+    const withImage = items.find((el) => /张候选图/.test(el.textContent || ''));
+    if (!withImage) return null;
+    withImage.click();
+    return withImage.textContent.trim();
+  })()`)) as string | null;
+  if (!picked) throw new Error('没有带候选图的资产，形象描述无从验证');
+
+  if (!(await waitFor(window, `Boolean(document.querySelector('.assetnote textarea'))`, 8000))) {
+    throw new Error('资产详情里没有「用户补充设定」输入框');
+  }
+  if (!(await waitFor(window, `Boolean(document.querySelector('.assetbrief textarea'))`, 8000))) {
+    throw new Error('候选图下面没有形象描述编辑块');
+  }
+
+  if (process.env['STARMIX_DB'] && process.env['STARMIX_CONFIG_DIR']) {
+    const round = (await window.webContents.executeJavaScript(`(async () => {
+      const project = (await window.starmix.listProjects())[0];
+      const assets = await window.starmix.listAssets(project.id);
+      const target = assets.find((item) => item.imageCount > 0);
+      const detail = await window.starmix.getAssetDetail(target.id);
+      const image = detail.images[0];
+      await window.starmix.saveAssetSettingNote(detail.id, '自检：缠在身上的确实是一条铁链');
+      await window.starmix.saveAssetBrief(image.id, '自检：深色短打，袖口卷到小臂');
+      const after = await window.starmix.getAssetDetail(detail.id);
+      return { note: after.settingNote, brief: after.images.find((item) => item.id === image.id)?.brief ?? '' };
+    })()`)) as { note: string; brief: string };
+    if (!round.note.includes('铁链')) throw new Error('用户补充设定没有写回');
+    if (!round.brief.includes('深色短打')) throw new Error('形象描述没有写回');
+    console.log('[qa] 设定与形象描述的读写往返正常');
+  }
+
+  // 描述块在候选图下面，滚到它再拍
+  await window.webContents.executeJavaScript(`document.querySelector('.assetbrief')?.scrollIntoView({ block: 'center' })`);
+  await delay(250);
+  const shot = await window.webContents.capturePage();
+  await writeFile(path.join(qaArtifactDir(), 'qa-asset-brief.png'), shot.toPNG()).catch(() => undefined);
+  console.log('[qa] 资产页设定与形象描述自检通过');
+}
+
+/**
+ * 画布「生成前确认参考图」里的形象描述入口自检：只读真实库，不调用模型。
+ * 逐段点开，找到第一个带参考图的段落后断言按钮与文案都在。
+ */
+export async function runCanvasBriefQa(window: BrowserWindow): Promise<void> {
+  if (!(await waitFor(window, `Boolean(document.querySelector('.segitem'))`, 12_000))) {
+    throw new Error('画布段落列表没有加载出来');
+  }
+
+  const picked = (await window.webContents.executeJavaScript(`(async () => {
+    const items = [...document.querySelectorAll('.segitem')];
+    for (const item of items) {
+      item.click();
+      for (let wait = 0; wait < 8; wait += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        if (document.querySelector('.canvas__reference-card')) return item.textContent.trim();
+      }
+    }
+    return null;
+  })()`)) as string | null;
+  if (!picked) throw new Error('没有任何段落带参考图，形象描述入口无从验证');
+
+  const act = (await window.webContents.executeJavaScript(`(() => {
+    const button = document.querySelector('.canvas__reference-group-act button');
+    return button ? button.textContent.trim() : null;
+  })()`)) as string | null;
+  if (!act || !act.includes('描述')) throw new Error('参考图标题右侧没有写描述的按钮');
+
+  await window.webContents.executeJavaScript(`document.querySelector('.canvas__references')?.scrollIntoView({ block: 'center' })`);
+  await delay(250);
+  const shot = await window.webContents.capturePage();
+  await writeFile(path.join(qaArtifactDir(), 'qa-canvas-brief.png'), shot.toPNG()).catch(() => undefined);
+  console.log(`[qa] 画布参考图描述入口自检通过（${picked} · 按钮「${act}」）`);
+}
