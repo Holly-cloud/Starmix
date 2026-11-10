@@ -151,7 +151,7 @@ try {
   ok('独立数据库完成全部迁移，规划不会收到旧资产库', () => {
     assert.ok(migrated.some(m => m.startsWith('0012')));
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].stream,true);assert.equal(calls[0].max_tokens,16384);
+    assert.equal(calls[0].stream,true);assert.equal(calls[0].max_tokens,204800);
     assert.equal(analysisProgress[0].stage,'requesting');assert.equal(analysisProgress.at(-1).stage,'checking');assert.ok(analysisProgress.at(-1).receivedChars>0);
     assert.equal(api.loadSplitSnapshot(snap.id).analysis.status,'completed');
     assert.deepEqual(JSON.parse(calls[0].messages[1].content).source, buildStorySources(original).map(({ id, kind, text }) => ({ id, kind, text })), '模型收到完整原文坐标，包含标题、段落和标点');
