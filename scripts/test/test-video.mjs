@@ -262,8 +262,8 @@ const H3_INPUT = {
 const H3_REFERENCE_INPUT = {
   ...H3_INPUT,
   references: [
-    { index: 1, name: '林深', role: 'subject', description: 'dark coat', subjectLabel: '<Subject 1>', pictureLabel: '<Picture 1>' },
-    { index: 2, name: '铁门', role: 'scene', description: 'rusted gate', subjectLabel: '<Subject 2>', pictureLabel: '<Picture 2>' },
+    { index: 1, name: '林深', role: 'subject', description: 'dark wool coat with waxed seams and a high collar', summary: '深色长风衣，短发', subjectLabel: '<Subject 1>', pictureLabel: '<Picture 1>' },
+    { index: 2, name: '铁门', role: 'scene', description: 'rusted gate', summary: '锈蚀铁门', subjectLabel: '<Subject 2>', pictureLabel: '<Picture 2>' },
   ],
   shots: [
     { ...H3_INPUT.shots[0], references: [
@@ -284,7 +284,10 @@ check('H3 full-reference：建立 Subject / Picture 对应关系', () => {
   assert(text.includes('detailed_description:'), '应有详细描述字段');
   assert(text.includes('<Subject 1> is the character named 林深'), 'Subject 1 应映射到角色');
   assert(text.includes('defined by <Picture 1>'), 'Subject 1 应映射到 Picture 1');
-  assert(text.includes('Visual details to preserve: dark coat.'), '应保留资产的视觉描述');
+  // 外观细节只留在生图提示词：视频侧靠参考图本身，不再抄一遍长文本
+  assert(!text.includes('Visual details to preserve'), '视频提示词不应再塞资产长描述');
+  assert(!text.includes('waxed seams'), '版本长视觉描述只进生图提示词');
+  assert(text.includes('Preserve the identity, material cues, color palette, and spatial role of this reference.'), '只保留按图保持一致的指令');
   assert(text.includes('[Shot 1]'), '应保留第一镜');
   assert(text.includes('Use <Subject 1> (林深, from <Picture 1>) and <Subject 2> (铁门, from <Picture 2>)'), '第一镜应引用两张对应参考图');
   assert(text.includes('Use <Subject 1> (林深, from <Picture 1>) as the visual reference for this shot.'), '第二镜应引用角色参考图');

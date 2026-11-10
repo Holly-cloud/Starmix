@@ -294,9 +294,9 @@ function h3ReferenceSections(references, shots) {
     const picture = referencePictureLabel(ref, true);
     const role = h3ReferenceRoleLabel(ref.role);
     const name = String(ref.name).trim();
-    const description = String(ref.description ?? '').trim();
-    const details = description ? ` Visual details to preserve: ${description}.` : '';
-    return `${subject} is the ${role} named ${name}, with its appearance and visual identity defined by ${picture}.${details} Preserve the identity, material cues, color palette, and spatial role of this reference.`;
+    // 外观细节以参考图为准：资产生图提示词里已经写足了视觉细节，
+    // 这里再抄一遍只会跟画面打架，还白占篇幅（用户 2026-11-10 指出）。
+    return `${subject} is the ${role} named ${name}, with its appearance and visual identity defined by ${picture}. Preserve the identity, material cues, color palette, and spatial role of this reference.`;
   });
 
   const summary = `[reference generation] The target video is a continuous scene using ${refs.map((ref) => referenceSubjectLabel(ref)).join(', ')}. Keep each referenced subject aligned with its corresponding picture across all shots.`;
