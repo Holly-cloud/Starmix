@@ -431,6 +431,7 @@ export function CanvasView({
 
   const takes = active ? [...active.outputs].sort((a, b) => a.createdAt - b.createdAt) : [];
   const takeIndex = (id: string): number => takes.findIndex((item) => item.id === id) + 1;
+  const selectedIndex = active?.selected ? takes.findIndex((item) => item.id === active.selected!.id) : -1;
 
   return (
     <div className="view view--fill">
@@ -628,9 +629,6 @@ export function CanvasView({
                       </button>
                     )}
                   </div>
-                  <p className="canvas__references-note">
-                    默认使用每个资产版本的主图。可切换备选图，或选择“不带入”；点击生成并确认后会固定本次选择。
-                  </p>
                   {referenceError ? (
                     <div className="canvas__references-empty canvas__references-empty--error">{referenceError}</div>
                   ) : referencesLoading ? (
@@ -698,7 +696,9 @@ export function CanvasView({
                   </div>
                 )}
 
-                <div className="canvas__stage">
+                {/* 播放器：16:9 定尺 + 吸附在右栏顶部，滚到片子和提示词时也不消失 */}
+                <div className="canvas__player">
+                  <div className="canvas__stage">
                   {active.selected && !active.selected.missing ? (
                     // 本地片子只有几 MB，一次读完最稳；metadata 会贴着缓冲边缘边下边播，
                     // 机器一忙就容易在关键帧边界停住（2026-11-06 用户报「卡在第 3 秒」）。
@@ -732,6 +732,59 @@ export function CanvasView({
                           生成这一段
                         </button>
                       )}
+                    </div>
+                  )}
+                </div>
+
+                  {takes.length > 0 && (
+                    <div className="canvas__playerbar">
+                      <button
+                        type="button"
+                        className="btn btn--small btn--ghost"
+                        disabled={busy || running || selectedIndex <= 0}
+                        title="上一版"
+                        onClick={() => void selectOutput(takes[selectedIndex - 1])}
+                      >
+                        ‹
+                      </button>
+                      <span className="canvas__playerbar-version">
+                        {selectedIndex >= 0 ? `第 ${selectedIndex + 1} 版 / 共 ${takes.length} 版` : `共 ${takes.length} 版`}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn--small btn--ghost"
+                        disabled={busy || running || selectedIndex < 0 || selectedIndex >= takes.length - 1}
+                        title="下一版"
+                        onClick={() => void selectOutput(takes[selectedIndex + 1])}
+                      >
+                        ›
+                      </button>
+                      {active.selected && (
+                        <span className="canvas__meta">
+                          {timeText(active.selected.createdAt)} · {bytesText(active.selected.sizeBytes)}
+                          {active.selected.references.length > 0 ? ` · 参考图 ${active.selected.references.length} 张` : ''}
+                        </span>
+                      )}
+                      {active.selected?.stale && <span className="state state--warn">{active.stale ? '分镜已旧' : '已过期'}</span>}
+                      {active.selected?.missing && <span className="state state--warn">文件缺失</span>}
+                      <span className="canvas__playerbar-actions">
+                        {active.selected && !active.selected.isSelected && (
+                          <button
+                            type="button"
+                            className="btn btn--small btn--ghost"
+                            disabled={busy || running || active.selected.missing}
+                            onClick={() => void selectOutput(active.selected!)}
+                          >
+                            设为主片
+                          </button>
+                        )}
+                        {active.selected?.isSelected && <span className="state state--ok">主片</span>}
+                        {active.selected?.workflow?.hasSnapshot && (
+                          <button type="button" className="btn btn--small btn--ghost" onClick={() => void openWorkflow(active.selected!)}>
+                            工作流
+                          </button>
+                        )}
+                      </span>
                     </div>
                   )}
                 </div>
