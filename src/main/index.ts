@@ -4,12 +4,12 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { closeDatabase, openDatabase } from './db';
-import { stopTunnel } from './comfy-tunnel';
-import { registerIpcHandlers } from './ipc';
-import { initUpdater, setUpdaterWindow, shutdownUpdater } from './updater';
-import { runComfyQa, runComfyRealQa, runComfyDetailQa, runH3SkillQa, runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runStudioQa, runWuxiQa, runProjectQa, runRailAnimQa, runSettingsAddQa, runSettingsTabQa, runShotsBindQa, runShotsExportQa, runSplitSetsQa, runSplitWriteQa, runVideoPlayQa, runVideoDiagQa, runVideoFramesQa, runVideoStallQa, dropQaProviders, runCanvasEmptyQa, runCanvasQa, runHomeCanvasQa, runImageGenQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from './qa';
-import { mediaRoot } from './assets';
+import { closeDatabase, openDatabase } from './core/db';
+import { stopTunnel } from './backend/comfy-tunnel';
+import { registerIpcHandlers } from './core/ipc';
+import { initUpdater, setUpdaterWindow, shutdownUpdater } from './updater/updater';
+import { runComfyQa, runComfyRealQa, runComfyDetailQa, runH3SkillQa, runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runStudioQa, runWuxiQa, runProjectQa, runRailAnimQa, runSettingsAddQa, runSettingsTabQa, runShotsBindQa, runShotsExportQa, runSplitSetsQa, runSplitWriteQa, runVideoPlayQa, runVideoDiagQa, runVideoFramesQa, runVideoStallQa, dropQaProviders, runCanvasEmptyQa, runCanvasQa, runHomeCanvasQa, runImageGenQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from './qa/qa';
+import { mediaRoot } from './asset/assets';
 
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({

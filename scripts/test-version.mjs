@@ -9,7 +9,7 @@ import semver from 'semver';
 import { updateVersion, releaseVersion } from '../src/shared/version.mjs';
 import { versionFromName, pickInstaller, writeLatestYml } from '../src/shared/latest-yml.mjs';
 import { checkVersion } from './check-version.mjs';
-import { startUpdateServer, stopUpdateServer } from '../src/main/upserver.ts';
+import { startUpdateServer, stopUpdateServer } from '../src/main/updater/upserver.ts';
 const require = createRequire(import.meta.url);
 const { NsisUpdater } = require('electron-updater');
 const { NodeHttpExecutor } = require('builder-util/out/nodeHttpExecutor.js');

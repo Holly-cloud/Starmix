@@ -61,7 +61,7 @@ try {
       resolveId(id) { if (id === 'electron') return '\0electron-stub'; if (id === '\0asset-style-test') return id; },
       load(id) {
         if (id === '\0electron-stub') return `export const app={isPackaged:false,getAppPath:()=>${JSON.stringify(root)},getPath:()=>${JSON.stringify(scratch)}}; export const dialog={};export class BrowserWindow {}`;
-        if (id === '\0asset-style-test') return ['db', 'config', 'assets', 'asset-style', 'assetprompt', 'imagegen', 'projects', 'videogen'].map(name => 'export * from ' + JSON.stringify(path.join(root, 'src/main', name + '.ts')) + ';').join('\n');
+        if (id === '\0asset-style-test') return ['core/db', 'config/config', 'asset/assets', 'asset/asset-style', 'asset/assetprompt', 'render/imagegen', 'project/projects', 'render/videogen'].map(name => 'export * from ' + JSON.stringify(path.join(root, 'src/main', name + '.ts')) + ';').join('\n');
       },
     }], logLevel: 'silent',
   });

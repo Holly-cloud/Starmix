@@ -118,7 +118,7 @@ try {
       resolveId(id) { if (id === 'electron') return '\0fake-electron'; if (id === '\0split-test-entry') return id; },
       load(id) {
         if (id === '\0fake-electron') return `export const app={isPackaged:false,getAppPath:()=>${JSON.stringify(root)},getPath:()=>${JSON.stringify(scratch)}};export const dialog={};export class BrowserWindow {}`;
-        if (id === '\0split-test-entry') return ['db', 'config', 'skills', 'splitplan', 'split-snapshots', 'splitjob', 'split-review', 'shots', 'videogen', 'queries', 'episodes', 'split-context', 'providers', 'tasks'].map(name => 'export * from ' + JSON.stringify(path.join(root, 'src/main', name + '.ts')) + ';').join('\n');
+        if (id === '\0split-test-entry') return ['core/db', 'config/config', 'render/skills', 'split/splitplan', 'split/split-snapshots', 'split/splitjob', 'split/split-review', 'shot/shots', 'render/videogen', 'project/queries', 'project/episodes', 'split/split-context', 'render/providers', 'render/tasks'].map(name => 'export * from ' + JSON.stringify(path.join(root, 'src/main', name + '.ts')) + ';').join('\n');
       },
     }], logLevel: 'silent',
   });

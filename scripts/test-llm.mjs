@@ -35,7 +35,7 @@ try {
         if (id === './providers' && importer?.replaceAll('\\', '/').endsWith('/llm.ts')) return '\0providers';
       },
       load(id) {
-        if (id === '\0llm-test') return 'export * from ' + JSON.stringify(path.join(root, 'src/main/llm.ts')) + ';export * from ' + JSON.stringify(path.join(root, 'src/main/llm-streams.ts')) + ';export {configureProvider} from "\\0providers";';
+        if (id === '\0llm-test') return 'export * from ' + JSON.stringify(path.join(root, 'src/main/render/llm.ts')) + ';export * from ' + JSON.stringify(path.join(root, 'src/main/render/llm-streams.ts')) + ';export {configureProvider} from "\\0providers";';
         if (id === '\0providers') return `let maxTokens=null;export function configureProvider(value){maxTokens=value};export function resolveLlm(){return {providerName:'模拟文字服务',providerId:'fake',baseUrl:'http://127.0.0.1:19997/v1',apiKey:'not-a-real-key',model:'fake',temperature:0.2,maxTokens,timeoutMs:3000}};export function resolveFrozenLlm(target){return {...target,apiKey:'not-a-real-key'}};export function sanitize(value){return value}`;
       },
     }], logLevel: 'silent',

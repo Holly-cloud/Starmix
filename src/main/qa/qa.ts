@@ -1,0 +1,4202 @@
+// 开发期界面自检：由环境变量 STARMIX_QA 触发，生产不会执行。
+// 作用是把「粘贴文本 → 解析 → 预览变更」这条真实链路跑一遍并截图，
+// 以免只验证了静态布局、却漏掉 IPC 与落库前后的状态。
+//
+// 用法：STARMIX_QA=import STARMIX_SHOT=out.png npx electron .
+
+import type { BrowserWindow } from 'electron';
+import { app, net } from 'electron';
+import { createServer } from 'node:http';
+import { createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { getDatabase } from '../core/db';
+import type { SplitSegmentInput, SplitSnapshotView, StartSplitJobInput } from '../../shared/contract';
+import { prepareSplitSnapshot } from '../split/splitplan';
+import { sealSplitSnapshot, splitSnapshotView } from '../split/split-snapshots';
+import { applyExtraction, createAsset, extractAssets, mediaRoot, toMediaUrl } from '../asset/assets';
+import { regenerateAssetPrompt } from '../asset/assetprompt';
+import { deleteProvider, getConfigView, loadConfig, saveProvider, setBinding, setVideoProvider, writeConfig } from '../config/config';
+import { testProvider } from '../render/providers';
+import { activateSkill, activeSkillId, listSkills, skillForTask } from '../render/skills';
+import { parseModeSections } from '../../shared/modes.mjs';
+import { applySplit, buildShotsMarkdown, deleteSegmentSet, getShotsBoard } from '../shot/shots';
+import { prepareSplit, splitSegment } from '../split/split';
+import { getCanvasBoard, previewSegmentPrompt } from '../render/videogen';
+import { saveUpdateSettings } from '../config/config';
+import {
+  clearUpdaterCache,
+  reloadUpdater,
+  testUpdateSource,
+  updateState,
+  updaterCache,
+} from '../updater/updater';
+import { userDataRoot } from '../core/app-paths';
+import { startSplitJob } from '../split/splitjob';
+import { convertScreenplay } from '../project/screenplay';
+import { applyImport, parseDraft } from '../project/importer';
+import { listProjects } from '../project/queries';
+import { startFakeComfy, fakeObjectInfo } from '../backend/fake-comfy';
+import { comfyVideoBackend } from '../backend/videobackends-comfy';
+import { clearSlotBindings, loadSlotBindings, saveSlotBindings } from '../backend/comfy-bindings';
+import { importComfyWorkflow, listComfyWorkflows, loadComfyWorkflow } from '../backend/comfy-workflows';
+import { analyzeSlots, applySlots } from '../../shared/comfy-slots';
+import { uiToApi } from '../../shared/comfyui-workflow';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer as createNetServer } from 'node:net';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
+const SAMPLE = `第一章 雨夜来客
+
+雨下了一整夜。林深把风衣领子立起来，站在旧仓库的铁门前。
+他抬手看表，指针停在二十三点四十七分。
+
+第二章 货架之间
+
+仓库里堆着废弃的木箱，传送带锈成了暗褐色。
+林深推门进去，手电的光扫过一排排货架。
+
+第三章 照片
+
+地面积水里浮着一张照片。林深弯腰把它拾起来。
+照片上的人是他自己，穿的是同一件风衣。
+`;
+
+// 自检也走来源规划，不为旧夹具开放绕过确认与来源检查的生产入口。
+async function prepareQaSnapshot(input: StartSplitJobInput, seal = true): Promise<SplitSnapshotView> {
+  const snapshot = await prepareSplitSnapshot({ ...input, requestId: randomUUID() });
+  return seal ? getDatabase().transaction(() => splitSnapshotView(sealSplitSnapshot(snapshot.id, snapshot.facts)))() : snapshot;
+}
+async function qaSplitSegment(input: SplitSegmentInput): ReturnType<typeof splitSegment> {
+  const snapshot = await prepareQaSnapshot({ ...input, count: 1 });
+  return splitSegment({ ...input, snapshotId: snapshot.id, seq: 1 });
+}
+
+const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** 轮询直到脚本返回真值：did-finish-load 早于 React 挂载，不能用固定延时 */
+async function waitFor(window: BrowserWindow, script: string, timeoutMs = 5000): Promise<boolean> {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    const ok = (await window.webContents.executeJavaScript(script)) as boolean;
+    if (ok) return true;
+    await delay(120);
+  }
+  return false;
+}
+
+async function clickByText(window: BrowserWindow, label: string): Promise<boolean> {
+  const script = `(() => {
+    const target = [...document.querySelectorAll('button')].find((el) => el.textContent && el.textContent.includes(${JSON.stringify(
+      label,
+    )}) && !el.disabled);
+    if (!target) return false;
+    target.click();
+    return true;
+  })()`;
+  return (await window.webContents.executeJavaScript(script)) as boolean;
+}
+
+export async function runImportQa(window: BrowserWindow, apply = false): Promise<void> {
+  const filled = await waitFor(
+    window,
+    `(() => {
+      const area = document.querySelector('.sheet__text');
+      if (!area) return false;
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+      setter.call(area, ${JSON.stringify(SAMPLE)});
+      area.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()`,
+  );
+  if (!filled) return;
+
+  await delay(300);
+  await clickByText(window, '解析文本');
+
+  await waitFor(window, `Boolean(document.querySelector('.chapters__list'))`);
+  await delay(250);
+  await clickByText(window, '预览变更');
+
+  await waitFor(window, `Boolean(document.querySelector('.plan__list'))`);
+  await delay(300);
+
+  if (apply) {
+    await clickByText(window, '确认导入');
+    await waitFor(window, `Boolean(document.querySelector('.toast'))`, 6000);
+    await delay(600);
+  }
+}
+
+/** 剧本编辑自检：改一句话 → 保存 → 等待「已保存」→ 截图（验证下游标黄） */
+export async function runScriptQa(window: BrowserWindow): Promise<void> {
+  const filled = await waitFor(
+    window,
+    `(() => {
+      const area = document.querySelector('.editor__area');
+      if (!area || area.value.length === 0) return false;
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+      setter.call(area, area.value + ' 补写一句：门外有人敲了三下。');
+      area.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()`,
+  );
+  if (!filled) return;
+
+  await delay(250);
+  await clickByText(window, '保存');
+  await waitFor(window, `Boolean([...document.querySelectorAll('.savehint')].find((el) => el.textContent.includes('已保存')))`, 5000);
+  await delay(500);
+}
+
+const EXTRACT_SAMPLE = {
+  assets: [
+    {
+      type: 'character',
+      name: '神秘女子',
+      description: '二十出头的女性，黑色短发，穿深灰色连帽外套，帽檐压得很低，右手始终插在口袋里。',
+      sourceQuote: '门口站着一个穿灰色外套的女人，帽子压得很低。',
+      genPrompt: 'cinematic portrait, young woman, short black hair, grey hooded coat, hood down low, rainy night',
+    },
+    {
+      type: 'scene',
+      name: '铁门',
+      description: '仓库外层的双扇铁门，漆面大片剥落露出暗红锈迹，门缝里透出微弱的光，地面有积水。',
+      sourceQuote: '门上的漆已经剥落，露出底下暗红的锈。',
+      genPrompt: 'rusted double iron gate, peeling paint, dim light through the gap, wet ground, cinematic',
+    },
+    {
+      type: 'character',
+      name: '林深',
+      description: '重复项，应当被跳过',
+      sourceQuote: '',
+      genPrompt: '',
+    },
+  ],
+};
+
+/** 抽取落库自检：直接调 applyExtraction（跳过网络），再回首页重新进入资产页验证刷新 */
+export async function runExtractQa(window: BrowserWindow): Promise<void> {
+  const ready = await waitFor(window, `Boolean(document.querySelector('.assetlist'))`);
+  if (!ready) return;
+
+  const episode = getDatabase().prepare('SELECT id FROM episodes ORDER BY seq LIMIT 1').get() as
+    | { id: string }
+    | undefined;
+  if (!episode) return;
+
+  const result = applyExtraction(episode.id, EXTRACT_SAMPLE, 'asset-extract@qa');
+  console.log('[qa] extraction', JSON.stringify(result));
+
+  await clickByText(window, '← 首页');
+  await waitFor(window, `Boolean(document.querySelector('.steps'))`);
+  await delay(300);
+  await clickByText(window, '角色 · 道具 · 场景');
+  await waitFor(window, `Boolean(document.querySelector('.assetlist'))`);
+  await delay(500);
+}
+
+/** 配置中心自检：起一个本地假服务，先验 401 文案，再验 200，最后让界面点一次「测试连接」 */
+export async function runConfigQa(window: BrowserWindow): Promise<void> {
+  const server = createServer((req, res) => {
+    const auth = req.headers.authorization ?? '';
+    const chunks: Buffer[] = [];
+    req.on('data', (chunk: Buffer) => chunks.push(chunk));
+    req.on('end', () => {
+      if (auth !== 'Bearer sk-good') {
+        res.writeHead(401, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: 'invalid api key' } }));
+        return;
+      }
+      const body = Buffer.concat(chunks).toString('utf8');
+      // 抽取请求带 system「资产抽取器」，其余按连通性测试处理
+      const content = body.includes('资产抽取器')
+        ? JSON.stringify({
+            assets: [
+              {
+                type: 'character',
+                name: '自检角色',
+                description: '用于验证配置中心路由的角色，黑色短发，深灰色外套。',
+                sourceQuote: '自检',
+                genPrompt: 'test character, black hair, grey coat',
+              },
+            ],
+          })
+        : 'pong';
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ model: 'mock-model', choices: [{ message: { role: 'assistant', content } }] }));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const address = server.address();
+  const port = address && typeof address === 'object' ? address.port : 0;
+  const baseUrl = `http://127.0.0.1:${port}/v1`;
+
+  const created = saveProvider({
+    kind: 'llm',
+    name: '本地模拟服务',
+    baseUrl,
+    model: 'mock-model',
+    apiKey: 'sk-bad',
+  });
+  const id = created.providers.find((item) => item.name === '本地模拟服务')?.id;
+  if (!id) throw new Error('自检未能创建服务');
+
+  console.log('[qa] 错误密钥 →', JSON.stringify(await testProvider(id)));
+
+  saveProvider({ id, kind: 'llm', name: '本地模拟服务', baseUrl, model: 'mock-model', apiKey: 'sk-good' });
+  console.log('[qa] 正确密钥 →', JSON.stringify(await testProvider(id)));
+
+  // 走真实链路：extractAssets → chatJson(task) → resolveLlm → 绑定到模拟服务
+  const episode = getDatabase().prepare('SELECT id FROM episodes ORDER BY seq LIMIT 1').get() as
+    | { id: string }
+    | undefined;
+  if (episode) {
+    console.log('[qa] 抽取结果 →', JSON.stringify(await extractAssets(episode.id)));
+  }
+
+  await window.webContents.reload();
+  await waitFor(window, `Boolean(document.querySelector('.settings__tabs'))`, 8000);
+  await delay(400);
+  await clickByText(window, '测试连接');
+  await waitFor(window, `Boolean(document.querySelector('.testresult'))`, 8000);
+  await delay(500);
+
+  server.close();
+}
+
+/** 提示词自检：进入提示词页 → 追加一行 → 保存 → 等提示 → 截图 */
+/** 工作台自检：切到「纪实版」那套拆镜技能，核对生效指针换了人 */
+export async function runStudioQa(window: BrowserWindow): Promise<void> {
+  const ready = await waitFor(window, `Boolean(document.querySelector('.studio__item'))`, 8000);
+  if (!ready) return;
+
+  const picked = await clickByText(window, '武戏版');
+  console.log('[qa] 选中武戏版', picked);
+  await delay(600);
+
+  const activated = await clickByText(window, '设为使用');
+  console.log('[qa] 设为使用', activated);
+  await delay(800);
+
+  // 真正的验收点：生成入口取到的必须是刚切过去的那套，且带完整武戏规则
+  const live = skillForTask('shot-split');
+  const rules = (live.checks as Array<{ type: string }> | null) ?? [];
+  const textRules = ['noPhrases', 'charRange', 'noPronoun', 'cameraSide', 'sfxShape'];
+  console.log('[qa] 生成入口', live.manifest.id, live.version, live.system.trim().slice(0, 12));
+  console.log('[qa] 武戏验收', JSON.stringify({
+    active: live.manifest.id === 'shot-split-wuxi',
+    combat: (live.manifest.provides ?? []).includes('combat'),
+    checks: rules.length,
+    textChecks: rules.filter((rule) => textRules.includes(rule.type)).length,
+    promptChars: live.prompt.length,
+    bible: live.prompt.includes('combatBible'),
+    sections: Object.keys(parseModeSections(live.sections ?? '')).length,
+  }));
+
+  console.log('[qa] skills', JSON.stringify(listSkills().map((item) => ({
+    id: item.id,
+    task: item.task,
+    version: item.version,
+    active: item.active,
+    issues: item.issues.length,
+  }))));
+}
+
+/**
+ * 武戏端到端自检：技能 → 假模型 → 归一化 → 检查器 → 入库 → 提示词。
+ * 不点界面，直接走主进程那条链路；任何一环没接上都会在这里露馅。
+ */
+export async function runWuxiQa(): Promise<void> {
+  activateSkill('shot-split', 'shot-split-wuxi');
+
+  const server = screenplayServer({ wuxi: true });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const address = server.address();
+  const port = address && typeof address === 'object' ? address.port : 0;
+  const baseUrl = `http://127.0.0.1:${port}/v1`;
+  const created = saveProvider({ kind: 'llm', name: '本地模拟服务', baseUrl, model: 'mock-model', apiKey: 'sk-mock' });
+  const providerId = created.providers.find((item) => item.baseUrl === baseUrl)?.id ?? null;
+  setBinding({ task: 'shot-split', providerId, model: null, temperature: null });
+
+  const episode = getDatabase().prepare('SELECT id FROM episodes ORDER BY seq LIMIT 1').get() as
+    | { id: string }
+    | undefined;
+  if (!episode) {
+    server.close();
+    return;
+  }
+
+  const plan = prepareSplit(episode.id, 30, null);
+  const block = plan.blocks[0];
+  const draft = await qaSplitSegment({
+    episodeId: episode.id,
+    seq: 1,
+    text: block.text,
+    durationTarget: 30,
+    carryIn: null,
+    performanceMode: 'normal',
+    dialogueMode: 'locked',
+    combat: true,
+    extraPrompt: null,
+  });
+
+  const rules = draft.issues.map((item) => item.rule);
+  const byRule: Record<string, number> = {};
+  for (const rule of rules) byRule[rule] = (byRule[rule] ?? 0) + 1;
+  console.log('[qa] 武戏草稿', JSON.stringify({
+    shots: draft.shots.length,
+    problem: draft.problem,
+    bible: Boolean(draft.combatBible),
+    issues: draft.issues.length,
+    byRule,
+    pronoun: rules.includes('noPronoun'),
+    phrases: rules.includes('noPhrases'),
+    cameraSide: rules.includes('cameraSide'),
+    must: draft.issues.filter((item) => item.level === 'must').length,
+  }));
+
+  if (draft.problem) {
+    server.close();
+    return;
+  }
+
+  applySplit({
+    snapshotId: draft.snapshotId,
+    episodeId: episode.id,
+    durationTarget: 30,
+    // 自检要能反复跑：覆盖当前套，不每跑一次就留一套
+    mode: 'replace',
+    items: [
+      {
+        snapshotId: draft.snapshotId, sourceIndex: draft.sourceIndex, reviewId: draft.review?.id,
+        title: draft.title,
+        durationTarget: 30,
+        carryIn: draft.carryIn,
+        carryOut: draft.carryOut,
+        performanceMode: draft.performanceMode,
+        dialogueMode: draft.dialogueMode,
+        combat: draft.combat,
+        promptVersion: draft.promptVersion,
+        missing: draft.missing,
+        combatBible: draft.combatBible,
+        soundscape: draft.soundscape, music: draft.music,
+        shots: draft.shots,
+      },
+    ],
+  });
+
+  const saved = getDatabase()
+    .prepare('SELECT id, combat_bible AS bible FROM segments WHERE episode_id = ? AND duration_target = 30 ORDER BY seq LIMIT 1')
+    .get(episode.id) as { id: string; bible: string | null } | undefined;
+
+  const prompt = saved ? previewSegmentPrompt(saved.id) : '';
+  console.log('[qa] 武戏落库', JSON.stringify({
+    segment: Boolean(saved),
+    bibleSaved: Boolean(saved?.bible),
+    promptHasBible: prompt.includes('【武戏设定】'),
+    promptChars: prompt.length,
+  }));
+
+  server.close();
+}
+
+/** 侧栏开合的动效自检：首页展开 → 点导航 → 逐帧量宽度，确认是过渡不是瞬切 */
+/** 逐帧追踪到的一帧 */
+interface RailTraceFrame {
+  t: number;
+  x: number;
+  y: number;
+  rail: number;
+  op: number;
+  cut: boolean;
+  brand: string;
+  block: string;
+  nav: string;
+  label: string;
+  proj: string;
+}
+
+/**
+ * 侧栏开合自检。
+ *
+ * 两次检查：
+ * 1. 文字有没有被挤——「看得见」且「被裁掉半截」的帧必须为 0；
+ * 2. 图标有没有错位——错位就是某一帧突然跳了一下，所以逐帧算相邻位移。
+ *
+ * 追踪跑在渲染进程的 rAF 里：主进程按 40ms 采样会漏掉真正跳变的那一帧，
+ * 而跳变恰恰只发生在一帧之内。
+ */
+export async function runRailAnimQa(window: BrowserWindow): Promise<void> {
+  const shotDir = process.env['STARMIX_SHOT']
+    ? path.dirname(path.resolve(process.env['STARMIX_SHOT']))
+    : path.join(process.cwd(), '.tmp', 'qa', 'rail');
+  mkdirSync(shotDir, { recursive: true });
+
+  const shoot = async (name: string): Promise<void> => {
+    const image = await window.webContents.capturePage();
+    await writeFile(path.join(shotDir, name), image.toPNG());
+  };
+
+  /** 点一下某个导航项，并在渲染进程里逐帧记录几何 */
+  const trace = async (clickSel: string, ms: number): Promise<RailTraceFrame[]> => {
+    // 选择器要拼进注入脚本：转义单引号再用单引号包住，别用 JSON.stringify
+    // （它产出的 \" 会在模板字符串里被吃掉，脚本语法直接坏掉）
+    const sel = clickSel.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    /*
+     * 采样器跑在页面里，结果挂在 window.__railTrace 上，主进程稍后再取。
+     * 不能让 executeJavaScript 返回 Promise：这个 Electron 版本克隆不了它，
+     * 会报「An object could not be cloned」。
+     */
+    await window.webContents.executeJavaScript(`(() => {
+      window.__railTrace = [];
+      const out = window.__railTrace;
+      const t0 = performance.now();
+      const box = (s) => {
+        const el = document.querySelector(s);
+        if (!el) return '-';
+        const r = el.getBoundingClientRect();
+        return Math.round(r.top * 10) / 10 + ':' + Math.round(r.height * 10) / 10;
+      };
+      const tick = () => {
+        try {
+          const icon = document.querySelector('.navitem__icon');
+          if (!icon) { out.push({ error: 'no .navitem__icon' }); return; }
+          const r = icon.getBoundingClientRect();
+          const sels = ['.navitem__text', '.rail__project', '.brand__text'];
+          let cut = false;
+          for (const s of sels) {
+            const el = document.querySelector(s);
+            if (!el) continue;
+            const o = Number(getComputedStyle(el).opacity);
+            if (o > 0.05 && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)) {
+              cut = true;
+              break;
+            }
+          }
+          out.push({
+            t: Math.round(performance.now() - t0),
+            x: Math.round(r.left * 10) / 10,
+            y: Math.round(r.top * 10) / 10,
+            rail: Math.round(document.querySelector('.rail').getBoundingClientRect().width),
+            op: Math.round(Number(getComputedStyle(document.querySelector('.navitem__text')).opacity) * 100) / 100,
+            cut: cut,
+            brand: box('.brand'),
+            block: box('.rail__block'),
+            nav: box('.rail__nav'),
+            label: box('.rail__nav .rail__label'),
+            proj: box('.rail__projectbtn'),
+          });
+        } catch (err) {
+          out.push({ error: String((err && err.stack) || err) });
+        }
+        if (performance.now() - t0 < ${ms}) requestAnimationFrame(tick);
+      };
+      const target = document.querySelector('${sel}');
+      if (!target) { out.push({ error: 'no target' }); return; }
+      target.click();
+      requestAnimationFrame(tick);
+    })()`);
+    await delay(ms + 150);
+    const raw = (await window.webContents.executeJavaScript(
+      `JSON.stringify(window.__railTrace || [])`,
+    )) as string;
+    return JSON.parse(raw) as RailTraceFrame[];
+  };
+
+  const analyse = (frames: RailTraceFrame[], label: string): { dx: number; dy: number; cut: number } => {
+    let dx = 0;
+    let dy = 0;
+    let cut = 0;
+    let worst = 0;
+    let worstAt = 0;
+    for (let i = 0; i < frames.length; i += 1) {
+      if (frames[i].cut) cut += 1;
+      if (i === 0) continue;
+      dx = Math.max(dx, Math.abs(frames[i].x - frames[i - 1].x));
+      const d = Math.abs(frames[i].y - frames[i - 1].y);
+      if (d > dy) dy = d;
+      if (d > worst) { worst = d; worstAt = i; }
+    }
+    console.log(`[qa] ${label} 帧数 ${frames.length}，宽度`, frames.map((f) => f.rail).join(' '));
+    console.log(`[qa] ${label} 图标 x`, frames.map((f) => f.x).join(' '));
+    console.log(`[qa] ${label} 图标 y`, frames.map((f) => f.y).join(' '));
+    console.log(`[qa] ${label} 文字透明度`, frames.map((f) => f.op).join(' '));
+    console.log(`[qa] ${label} 导航小标题 top:height`, frames.map((f) => f.label).join(' '));
+    console.log(`[qa] ${label} 项目块 top:height`, frames.map((f) => f.proj).join(' '));
+    console.log(`[qa] ${label} 品牌行 top:height`, frames.map((f) => f.brand).join(' '));
+    console.log(
+      `[qa] ${label} 单帧最大位移 dx=${dx.toFixed(1)} dy=${dy.toFixed(1)}；半截字帧数 ${cut}`,
+    );
+    if (worstAt > 0) {
+      console.log(`[qa] ${label} 竖直跳变最大在第 ${worstAt} 帧（t=${frames[worstAt].t}ms）`);
+      console.log('   前一帧', JSON.stringify(frames[worstAt - 1]));
+      console.log('   该帧  ', JSON.stringify(frames[worstAt]));
+    }
+    return { dx: Math.round(dx * 10) / 10, dy: Math.round(dy * 10) / 10, cut };
+  };
+
+  await waitFor(window, `Boolean(document.querySelector('.rail'))`, 8000);
+  await delay(400);
+  await shoot('rail-1-home.png');
+
+  // 侧栏结构：生产（文图镜画）→ 导航（首页 工作台）→ 底部（任务 设置）
+  const layout = (await window.webContents.executeJavaScript(`(() => {
+    const items = [...document.querySelectorAll('.rail .navitem')].map((el) => ({
+      page: el.getAttribute('data-page'),
+      text: (el.textContent || '').trim(),
+      disabled: el.disabled,
+    }));
+    const labels = [...document.querySelectorAll('.rail__label')].map((el) => (el.textContent || '').trim());
+    return JSON.stringify({ items, labels });
+  })()`)) as string;
+  const nav = JSON.parse(layout) as {
+    items: Array<{ page: string | null; text: string; disabled: boolean }>;
+    labels: string[];
+  };
+  const order = nav.items.map((item) => item.page);
+  console.log('[qa] 侧栏结构', JSON.stringify(order), '分组', JSON.stringify(nav.labels));
+  const expected = ['script', 'assets', 'shots', 'canvas', 'home', 'studio', 'tasks', 'settings'];
+  if (JSON.stringify(order) !== JSON.stringify(expected)) {
+    throw new Error(`侧栏入口顺序不对：${JSON.stringify(order)}，应为 ${JSON.stringify(expected)}`);
+  }
+  if (nav.labels.join(',') !== '项目,生产,导航') {
+    throw new Error(`侧栏分组不对：${JSON.stringify(nav.labels)}`);
+  }
+  // 有选中集时四枚模块入口必须可点
+  const moduleDisabled = nav.items
+    .slice(0, 4)
+    .filter((item) => item.disabled)
+    .map((item) => item.page);
+  if (moduleDisabled.length > 0) {
+    throw new Error(`有集时这些入口不该是禁用态：${moduleDisabled.join(',')}`);
+  }
+
+  // 换页不该动侧栏（用户 2026-11-06 明确要求：只有点按钮才收起）
+  const railWidth = async (): Promise<number> =>
+    Number(
+      await window.webContents.executeJavaScript(
+        `Math.round(document.querySelector('.rail').getBoundingClientRect().width)`,
+      ),
+    );
+  const widthBefore = await railWidth();
+  await window.webContents.executeJavaScript(
+    `document.querySelector('.navitem[data-page="tasks"]')?.click()`,
+  );
+  await delay(500);
+  const widthAfter = await railWidth();
+  await window.webContents.executeJavaScript(
+    `document.querySelector('.navitem[data-page="home"]')?.click()`,
+  );
+  await delay(500);
+  if (widthBefore !== widthAfter) {
+    throw new Error(`换页把侧栏收起来了：${widthBefore}px → ${widthAfter}px，应当保持不变`);
+  }
+  console.log(`[qa] 换页不收起：宽度保持 ${widthAfter}px`);
+
+  // 侧栏开合只由这个按钮控制（换页不再自动收起），所以直接点它
+  const collapse = await trace('.rail__toggle', 600);
+  if (!Array.isArray(collapse)) {
+    console.log('[qa] 收起追踪失败', JSON.stringify(collapse));
+    throw new Error('侧栏追踪脚本执行失败');
+  }
+  const collapseStat = analyse(collapse, '收起');
+  await shoot('rail-3-closed.png');
+
+  const expand = await trace('.rail__toggle', 600);
+  if (!Array.isArray(expand)) {
+    console.log('[qa] 展开追踪失败', JSON.stringify(expand));
+    throw new Error('侧栏追踪脚本执行失败');
+  }
+  const expandStat = analyse(expand, '展开');
+  await shoot('rail-4-home.png');
+
+  // 中间帧单独再走一遍：追踪期间没法截图
+  await window.webContents.executeJavaScript(`document.querySelector('.rail__toggle')?.click()`);
+  await delay(90);
+  await shoot('rail-2-mid.png');
+  await delay(400);
+  await window.webContents.executeJavaScript(`document.querySelector('.rail__toggle')?.click()`);
+  await delay(90);
+  await shoot('rail-5-expand-mid.png');
+  await delay(400);
+
+  const totalCut = collapseStat.cut + expandStat.cut;
+  const maxDx = Math.max(collapseStat.dx, expandStat.dx);
+  const maxDy = Math.max(collapseStat.dy, expandStat.dy);
+  // 骨架恒定后，竖直方向几乎不该动（实测总位移 0.5px）；
+  // 水平方向是图标滑向窄栏正中，单帧 2–3px。
+  // 竖直超过 3px 就说明又有元素在改变高度，图标会被推着走。
+  if (totalCut > 0 || maxDx > 5 || maxDy > 3) {
+    throw new Error(
+      `侧栏开合出现挤压或错位：半截字 ${totalCut} 帧，单帧位移 dx=${maxDx} dy=${maxDy}`,
+    );
+  }
+  console.log('[qa] 通过：无半截字，无跳帧');
+}
+
+/** 只切到指定标签页，用于截图核对布局 */
+export async function runSettingsTabQa(window: BrowserWindow, label: string): Promise<void> {
+  await waitFor(window, `Boolean(document.querySelector('.settings__tabs'))`, 8000);
+  await clickByText(window, label);
+  await delay(600);
+  // 可选：切完标签再按选择器点几下，用来截弹层、错误态这类二级界面
+  // （图标按钮没有文字，clickByText 找不到它）。多个选择器用逗号分隔，按顺序点。
+  const clickPath = process.env['STARMIX_SETTINGS_CLICK'];
+  if (clickPath) {
+    for (const selector of clickPath.split(',').map((item) => item.trim()).filter(Boolean)) {
+      await window.webContents.executeJavaScript(
+        `document.querySelector(${JSON.stringify(selector)})?.click()`,
+      );
+      await delay(600);
+    }
+  }
+}
+
+/**
+ * 添加服务自检：走一遍「视频 → 本地 ComfyUI」的保存。
+ *
+ * 这条路径踩过坑：ComfyUI 走 SSH，没有「接口地址」这回事，
+ * 但保存时被接口地址的校验挡住了（「必须以 http:// 或 https:// 开头」）。
+ * 所以这里连界面带保存一起验：不该出现的字段别出现，该能存下来的要存下来，
+ * 重读配置也还在。
+ */
+export async function runSettingsAddQa(window: BrowserWindow): Promise<void> {
+  const problems: string[] = [];
+  const check = (ok: boolean, message: string): void => {
+    if (ok) console.log(`[qa] ✓ ${message}`);
+    else {
+      problems.push(message);
+      console.log(`[qa] ✗ ${message}`);
+    }
+  };
+
+  const shotDir = process.env['STARMIX_SHOT']
+    ? path.dirname(path.resolve(process.env['STARMIX_SHOT']))
+    : path.join(process.cwd(), '.tmp', 'qa');
+  const shoot = async (name: string): Promise<void> => {
+    mkdirSync(shotDir, { recursive: true });
+    const image = await window.webContents.capturePage();
+    await writeFileSync(path.join(shotDir, name), image.toPNG());
+  };
+
+  const fillByLabel = async (label: string, value: string): Promise<boolean> =>    (await window.webContents.executeJavaScript(
+      `(() => {
+        const hit = [...document.querySelectorAll('.dialog label.formrow')].find(
+          (el) => (el.querySelector('span')?.textContent ?? '').trim() === '${label}'
+        );
+        const input = hit?.querySelector('input');
+        if (!input) return false;
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        input.focus();
+        setter.call(input, '${value}');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.blur();
+        return true;
+      })()`,
+    )) as boolean;
+
+  const NAME = '自检 ComfyUI';
+  const SSH = 'holly@127.0.0.1';
+  let createdId: string | null = null;
+
+  try {
+    await waitFor(window, `Boolean(document.querySelector('.settings__tabs'))`, 8000);
+    await clickByText(window, '添加服务');
+    await waitFor(window, `Boolean(document.querySelector('.dialog--wide'))`, 6000);
+    await delay(400);
+
+    // ── 选视频 + 本地 ComfyUI ──
+    // 按文字点 .kindpick__item：页面别处也有「视频」字样，用全局找会点错
+    const pick = async (label: string): Promise<boolean> =>
+      (await window.webContents.executeJavaScript(
+        `(() => {
+          const btn = [...document.querySelectorAll('.dialog .kindpick__item')].find(
+            (el) => (el.textContent ?? '').trim() === '${label}'
+          );
+          if (!btn) return false;
+          btn.click();
+          return true;
+        })()`,
+      )) as boolean;
+
+    check(await pick('视频'), '切到「视频」类型');
+    await delay(300);
+    check(await pick('本地 ComfyUI'), '切到「本地 ComfyUI」');
+    await delay(300);
+
+    const fields = JSON.parse(
+      (await window.webContents.executeJavaScript(
+        `JSON.stringify({
+          labels: [...document.querySelectorAll('.dialog label.formrow > span')].map((el) => el.textContent),
+          hasSsh: [...document.querySelectorAll('.dialog label.formrow > span')].some((el) => el.textContent === 'SSH 地址'),
+          hasBaseUrl: [...document.querySelectorAll('.dialog label.formrow > span')].some((el) => el.textContent === '接口地址'),
+          hasKey: [...document.querySelectorAll('.dialog label.formrow > span')].some((el) => el.textContent === 'API Key'),
+        })`,
+      )) as string,
+    ) as { labels: string[]; hasSsh: boolean; hasBaseUrl: boolean; hasKey: boolean };
+
+    check(fields.hasSsh, `有「SSH 地址」一栏（${fields.labels.join('、')}）`);
+    check(!fields.hasBaseUrl, '没有「接口地址」一栏');
+    check(!fields.hasKey, '没有「API Key」一栏');
+
+    // ── 填名字与地址，保存 ──
+    check(await fillByLabel('名称', NAME), '填了服务名称');
+    check(await fillByLabel('SSH 地址', SSH), '填了 SSH 地址');
+    await delay(200);
+    await shoot('settings-add-comfy.png');
+    await window.webContents.executeJavaScript(
+      `(() => { document.querySelector('.dialog__foot .btn--primary')?.click(); return true; })()`,
+    );
+
+    const closed = await waitFor(window, `!document.querySelector('.dialog--wide')`, 8000);
+    check(closed, '保存后对话框关上了');
+
+    const listed = JSON.parse(
+      (await window.webContents.executeJavaScript(
+        `JSON.stringify({
+          names: [...document.querySelectorAll('.provider__name')].map((el) => el.textContent),
+          addresses: [...document.querySelectorAll('.provider__meta code')].map((el) => el.textContent),
+          alert: document.querySelector('.alert')?.textContent ?? '',
+        })`,
+      )) as string,
+    ) as { names: string[]; addresses: string[]; alert: string };
+
+    check(!listed.alert, `没有报错（${listed.alert || '无'}）`);
+    check(listed.names.includes(NAME), `列表里出现了这条服务（${listed.names.join('、')}）`);
+    check(listed.addresses.includes(SSH), `卡片上显示的是 SSH 地址（${listed.addresses.join('、')}）`);
+
+    // ── 读回来的配置也对 ──
+    const saved = getConfigView().providers.find((item) => item.name === NAME);
+    createdId = saved?.id ?? null;
+    check(Boolean(saved), '配置里能读到这条服务');
+    check(saved?.kind === 'video', `类型是视频（${saved?.kind}）`);
+    check(saved?.params.videoBackend === 'comfy', `生成方式是本地 ComfyUI（${saved?.params.videoBackend}）`);
+    check(saved?.baseUrl === '', `接口地址是空的（实际「${saved?.baseUrl}」）`);
+    check(saved?.params.comfySshHost === SSH, `SSH 地址存对了（${saved?.params.comfySshHost}）`);
+  } finally {
+    // 这条是自检造出来的，别留在用户配置里
+    if (createdId) {
+      try {
+        deleteProvider(createdId);
+      } catch {
+        // 删不掉也别让自检结果变红：删除失败会由下一次读配置暴露
+      }
+    }
+  }
+
+  // 删完之后「当前视频服务」不能还指着这条已经不存在的服务
+  check(
+    !createdId || getConfigView().videoProviderId !== createdId,
+    '删掉服务后当前视频服务不再指向它',
+  );
+
+  if (problems.length) {
+    throw new Error(`添加服务自检 ${problems.length} 项没过：${problems.join('；')}`);
+  }
+  console.log('[qa] 添加服务自检通过');
+}
+
+/** 分镜自检：改第一镜对白 → 保存 → 等提示（验证校验条与落库） */
+export async function runShotsQa(window: BrowserWindow): Promise<void> {
+  const ready = await waitFor(window, `Boolean(document.querySelector('.shotcard'))`, 8000);
+  if (!ready) return;
+
+  const changed = await waitFor(
+    window,
+    `(() => {
+      const el = document.querySelector('.shotcard [data-field="dialogue"]');
+      if (!el) return false;
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(el, '自检修改的对白');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()`,
+  );
+  if (!changed) return;
+
+  await delay(250);
+  await clickByText(window, '保存本段');
+  await waitFor(
+    window,
+    `Boolean([...document.querySelectorAll('.toast')].find((el) => el.textContent.includes('已保存')))`,
+    8000,
+  );
+  await delay(600);
+}
+
+/** 资产绑定自检：打开第一镜的绑定弹窗，勾一个未选资产，保存 */
+export async function runShotsBindQa(window: BrowserWindow): Promise<void> {
+  const ready = await waitFor(window, `Boolean(document.querySelector('.shotcard'))`, 8000);
+  if (!ready) return;
+
+  await window.webContents.executeJavaScript(`(() => {
+    const card = document.querySelector('.shotcard');
+    if (!card) return false;
+    const btn = [...card.querySelectorAll('button')].find((el) => el.textContent.includes('绑定资产'));
+    if (!btn || btn.disabled) return false;
+    btn.click();
+    return true;
+  })()`);
+
+  const opened = await waitFor(window, `Boolean(document.querySelector('.bindlist'))`, 6000);
+  if (!opened) return;
+
+  await window.webContents.executeJavaScript(`(() => {
+    const row = document.querySelector('.bindrow:not(.bindrow--on) input[type="checkbox"]')
+      || document.querySelector('.bindrow input[type="checkbox"]');
+    if (!row) return false;
+    row.click();
+    return true;
+  })()`);
+
+  await delay(200);
+  await window.webContents.executeJavaScript(`(() => {
+    const btn = document.querySelector('.dialog .btn--primary');
+    if (!btn) return false;
+    btn.click();
+    return true;
+  })()`);
+
+  await waitFor(
+    window,
+    `Boolean([...document.querySelectorAll('.toast')].find((el) => el.textContent.includes('资产已绑定')))`,
+    8000,
+  );
+  await delay(600);
+}
+
+/** 导出格式自检：直接生成 Markdown 到 data/qa-shots-export.md，不弹保存框 */
+export async function runShotsExportQa(): Promise<void> {
+  const episode = getDatabase().prepare('SELECT id FROM episodes ORDER BY seq LIMIT 1').get() as
+    | { id: string }
+    | undefined;
+  if (!episode) return;
+  const { text, segmentCount } = buildShotsMarkdown(episode.id, 30);
+  const out = path.join(process.cwd(), 'data', 'qa-shots-export.md');
+  await writeFile(out, text, 'utf8');
+  console.log('[qa] export', segmentCount, '段', Array.from(text).length, '字 →', out);
+}
+
+/** 自动拆分用的假分镜：按请求里的段长与镜数配平时长，保证总和正好等于段长 */
+function mockShotPayload(target: number, shots: number): string {
+  const unit = Math.floor((target * 1000) / shots / 500) * 500;
+  const durations = Array.from({ length: shots }, () => unit);
+  let sum = durations.reduce((total, ms) => total + ms, 0);
+  let cursor = 0;
+  let guard = 0;
+  while (sum < target * 1000 && guard < 500) {
+    if (durations[cursor] + 500 <= 4000) {
+      durations[cursor] += 500;
+      sum += 500;
+    }
+    cursor = (cursor + 1) % shots;
+    guard += 1;
+  }
+
+  const sizes = ['中景', '近景', '全景', '特写', '远景'];
+  const cameras = ['缓推', '固定', '跟拍', '过肩 · 缓推', '横移'];
+
+  return JSON.stringify({
+    title: '铁门前的等待',
+    carryIn: '雨水打在铁门上，门缝里透出一线光。',
+    carryOut: '林深抬手推门，门轴发出一声长响。',
+    // 一个对得上的名字、一个对不上的：验证白名单过滤与缺失提示
+    missing: ['狱警甲'],
+    shots: durations.map((durationMs, index) => ({
+      durationMs,
+      shotSize: sizes[index % sizes.length],
+      camera: cameras[index % cameras.length],
+      action: `自检第 ${index + 1} 镜：林深立在铁门前，雨水顺着风衣下摆往下淌。`,
+      dialogue: index === 1 ? '有人吗？' : null,
+      sfx: index === 0 ? '雨声' : null,
+      cast: index % 2 === 0 ? ['林深', '旧仓库'] : ['林深'],
+    })),
+  });
+}
+
+/**
+ * 武戏假稿：三处毛病都是故意的——代词、线式写法、机位没方位。
+ * 检查器要是没接进链路，这三处不会被发现。
+ */
+function wuxiPayload(target: number, shots: number): string {
+  const base = JSON.parse(mockShotPayload(target, shots)) as {
+    combatBible?: string;
+    shots: Array<{ action: string; camera: string }>;
+  };
+  base.combatBible = [
+    '能量锁定：林深的赤红电弧，分叉的电弧和翻卷的红雾，贴着刀锋跳，不是火焰，不是光柱。',
+    '技能：回身斩——刀锋贴地扫出一道赤红弧光，一闪即散。',
+    '全局：仓库里的一对二近身战，镜头始终在林深侧后。',
+  ].join('\n');
+  base.shots[0].action = '林深侧身让开半步，他右肘顶上去，撞得铁门震响，锈屑簌簌落下，对面那人弯下腰。';
+  base.shots[1].action = '林深一刀斩出，一道刃线扫出去，把对面的人逼退，铁门被撞得震响，锈屑簌簌落下。';
+  base.shots[2].camera = '缓推';
+  return JSON.stringify(base);
+}
+
+/**
+ * 自动拆分自检：起一个假服务 → 绑到 shot-split → 打开对话框真跑一遍。
+ * 第 3 次调用故意少给镜头，用来验证「问题段不进库」。
+ */
+export async function runSplitQa(
+  window: BrowserWindow,
+  apply = false,
+  convertFirst = false,
+  withModes = false,
+  badJson = false,
+  customPrompt: string | null = null,
+): Promise<void> {
+  // 第 3 次分镜调用故意少给镜头，用来验证「问题段不进库」
+  const prompts: string[] = [];
+  const server = screenplayServer({
+    badAtShotCall: badJson ? undefined : 3,
+    garbageAtShotCall: badJson ? 2 : undefined,
+    capture: prompts,
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const address = server.address();
+  const port = address && typeof address === 'object' ? address.port : 0;
+  const baseUrl = `http://127.0.0.1:${port}/v1`;
+
+  const created = saveProvider({ kind: 'llm', name: '本地模拟服务', baseUrl, model: 'mock-model', apiKey: 'sk-mock' });
+  // 按地址找而不是按名字找：同一个配置目录里跑过多次自检时，名字会重名，
+  // find(name) 会拿到上一次那个已经关掉的端口。
+  const providerId = created.providers.find((item) => item.baseUrl === baseUrl)?.id ?? null;
+  setBinding({ task: 'shot-split', providerId, model: null, temperature: null });
+  setBinding({ task: 'script-adapt', providerId, model: null, temperature: null });
+
+  const episode = getDatabase().prepare('SELECT id FROM episodes ORDER BY seq LIMIT 1').get() as
+    | { id: string }
+    | undefined;
+  if (!episode) {
+    server.close();
+    return;
+  }
+
+  if (convertFirst) {
+    const screenplay = await convertScreenplay(episode.id, true);
+    console.log('[qa] 先转剧本', screenplay.stats.scenes, '场 ·', screenplay.stats.dialogueChars, '字台词');
+  }
+
+  const plan = prepareSplit(episode.id, 30, null);
+  console.log(
+    '[qa] 拆分计划',
+    plan.source,
+    plan.blocks.length,
+    '段 · 推荐',
+    plan.recommendedSegments,
+    '· 台词',
+    plan.screenplay?.dialogueChars ?? 0,
+    '字',
+  );
+  const draft = await qaSplitSegment({
+    episodeId: episode.id,
+    seq: 1,
+    text: plan.blocks[0].text,
+    durationTarget: 30,
+    carryIn: null,
+    performanceMode: 'normal',
+    dialogueMode: 'locked',
+    combat: false,
+    extraPrompt: null,
+  });
+  console.log('[qa] 首段', draft.title, draft.shots.length, '镜', draft.totalMs, 'ms', 'problem =', draft.problem);
+
+  const ready = await waitFor(window, `Boolean(document.querySelector('.view__actions'))`, 8000);
+  if (!ready) {
+    server.close();
+    return;
+  }
+
+  await clickByText(window, '自动拆分');
+  const opened = await waitFor(window, `Boolean(document.querySelector('.splitplan'))`, 8000);
+  if (!opened) {
+    server.close();
+    return;
+  }
+  await delay(500);
+
+  const snapshot = async (name: string): Promise<void> => {
+    const image = await window.webContents.capturePage();
+    const artifacts = process.env.STARMIX_QA_ARTIFACT_DIR ?? path.join(process.cwd(), 'data');
+    await mkdir(artifacts, { recursive: true });
+    await writeFile(path.join(artifacts, name), image.toPNG());
+  };
+
+  await snapshot('qa-split-plan.png');
+
+  if (withModes) {
+    // 走界面点三个模式按钮：验证选择真的传到了请求里，而不只是能显示。
+    // 「开」必须精确匹配：模糊匹配会先撞上「开始拆分」。
+    await clickByText(window, 'Q版头面');
+    await clickByText(window, '可删并');
+    const found = (await window.webContents.executeJavaScript(
+      `(() => {
+        const btn = [...document.querySelectorAll('.segdur__item')].find((el) => el.textContent.trim() === '开');
+        if (!btn) return false;
+        btn.click();
+        return true;
+      })()`,
+    )) as boolean;
+    await delay(300);
+    const active = (await window.webContents.executeJavaScript(
+      `[...document.querySelectorAll('.splitplan .segdur__item--active')].map((el) => el.textContent.trim()).join(' / ')`,
+    )) as string;
+    console.log('[qa] 准备页选中 →', JSON.stringify(active), found ? '' : '（没找到武戏开关）');
+    await snapshot('qa-split-modes-plan.png');
+  }
+
+  if (customPrompt) {
+    // React 的受控输入：必须走原生 setter 再派发 input，直接改 value 不会触发 onChange
+    const typed = (await window.webContents.executeJavaScript(
+      `(() => {
+        const el = document.querySelector('.splitplan__custom');
+        if (!el) return false;
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+        setter.call(el, ${JSON.stringify(customPrompt)});
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      })()`,
+    )) as boolean;
+    await delay(250);
+    console.log('[qa] 系统提示词输入 →', typed ? 'ok' : '没找到输入框');
+    await snapshot('qa-split-custom.png');
+  }
+
+  const startedAt = Date.now();
+  await clickByText(window, '分析剧情并预览');
+  await waitFor(window, 'Boolean(document.querySelector(".splitfacts__confirm input"))', 8000);
+  await window.webContents.executeJavaScript('document.querySelector(".splitfacts__confirm input")?.click()');
+  await clickByText(window, '确认规划并生成镜头');
+  // 对话框应该立刻关掉：任务在后台跑，界面不再占着
+  const closed = await waitFor(window, `!document.querySelector('.splitplan')`, 8000);
+  console.log('[qa] 点开始后对话框关闭 →', closed ? '是' : '否');
+  await delay(400);
+
+  const jobRow = (): { id: string; status: string; progress: number; error_message: string | null } | undefined =>
+    getDatabase()
+      .prepare(
+        `SELECT id, status, progress, error_message FROM jobs
+          WHERE kind = 'shot_split' AND episode_id = ? AND created_at >= ?
+          ORDER BY created_at DESC LIMIT 1`,
+      )
+      .get(episode.id, startedAt - 1000) as
+      | { id: string; status: string; progress: number; error_message: string | null }
+      | undefined;
+
+  let job = jobRow();
+  const jobStarted = Date.now();
+  while (job && (job.status === 'running' || job.status === 'queued') && Date.now() - jobStarted < 90_000) {
+    await delay(400);
+    job = jobRow();
+  }
+  console.log('[qa] 后台任务', JSON.stringify(job));
+  const actualCount = job ? JSON.parse((getDatabase().prepare('SELECT input_json FROM jobs WHERE id = ?').get(job.id) as { input_json: string }).input_json).blocks.length as number : 0;
+
+  if (job) {
+    const nav = (await window.webContents.executeJavaScript(
+      `(() => {
+        const btn = [...document.querySelectorAll('.navitem')].find((el) => el.textContent.trim() === '任务');
+        if (!btn) return false;
+        btn.click();
+        return true;
+      })()`,
+    )) as boolean;
+    await waitFor(window, `Boolean(document.querySelector('.taskcard'))`, 8000);
+    await delay(400);
+    console.log('[qa] 打开任务页 →', nav ? 'ok' : '没找到导航');
+    await snapshot('qa-tasks.png');
+
+    const openedReview = (await window.webContents.executeJavaScript(
+      `(() => {
+        for (const card of document.querySelectorAll('.taskcard')) {
+          const btn = [...card.querySelectorAll('button')].find((el) => el.textContent.trim() === '查看结果');
+          if (btn) { btn.click(); return true; }
+        }
+        return false;
+      })()`,
+    )) as boolean;
+    console.log('[qa] 查看结果 →', openedReview ? 'ok' : '没找到按钮');
+  }
+
+  const reviewed = await waitFor(window, `Boolean(document.querySelector('.splitcard'))`, 15_000);
+  if (!reviewed) {
+    server.close();
+    return;
+  }
+  await window.webContents.executeJavaScript(`(() => {
+    const title = document.querySelector('.splitcard__title');
+    if (title) title.click();
+    return true;
+  })()`);
+  await delay(500);
+  await snapshot('qa-split-review.png');
+
+  const errorLine = (await window.webContents.executeJavaScript(
+    `(() => {
+      const el = document.querySelector('.splitcard__note--error');
+      if (!el) return null;
+      const box = el.getBoundingClientRect();
+      const card = el.closest('.splitcard').getBoundingClientRect();
+      return {
+        text: el.innerText,
+        lines: Math.round(box.height / parseFloat(getComputedStyle(el).lineHeight)),
+        inside: box.right <= card.right + 0.5 && box.bottom <= card.bottom + 0.5,
+      };
+    })()`,
+  )) as { text: string; lines: number; inside: boolean } | null;
+  if (errorLine) {
+    console.log('[qa] 失败行', JSON.stringify(errorLine));
+  }
+
+  const table = (await window.webContents.executeJavaScript(
+    `(() => { const el = document.querySelector('.shottable'); return el ? el.innerText.slice(0, 120) : 'no table'; })()`,
+  )) as string;
+  console.log('[qa] 分镜表首段文字 →', JSON.stringify(table));
+
+  if (customPrompt) {
+    const last = JSON.parse(prompts[prompts.length - 1] ?? '{}') as {
+      messages?: Array<{ content?: string }>;
+    };
+    const system = last.messages?.[0]?.content ?? '';
+    const user = last.messages?.[1]?.content ?? '';
+    console.log(
+      '[qa] 手写提示词 →',
+      JSON.stringify({
+        first: system.startsWith('【用户追加的要求'),
+        hasText: system.includes(customPrompt),
+        beforeIdentity: system.indexOf(customPrompt) < system.indexOf('你是短剧分镜师'),
+        notInUser: !user.includes(customPrompt),
+      }),
+    );
+  }
+
+  // 把展开的表格收起来，滚到有问题的段，单独留一张：问题说明现在占一行，不该被截断
+  await window.webContents.executeJavaScript(`(() => {
+    const title = document.querySelector('.splitcard__title');
+    if (title && title.getAttribute('aria-expanded') === 'true') title.click();
+    const bad = document.querySelector('.splitcard--bad');
+    if (bad) bad.scrollIntoView({ block: 'center' });
+    return true;
+  })()`);
+  await delay(300);
+  await snapshot('qa-split-problem.png');
+
+  if (withModes) {
+    // 最后一次请求才是界面发的；第一次是打开对话框之前直接调的那次，用的是默认模式
+    const sent = prompts[prompts.length - 1] ?? '';
+    console.log(
+      '[qa] 提示词模式 →',
+      JSON.stringify({
+        chibi: sent.includes('Q 版头面'),
+        adapt: sent.includes('台词可按镜删并'),
+        combat: sent.includes('按交锋写'),
+      }),
+    );
+  }
+
+  if (apply) {
+    // 补齐全部失败或问题段；新机制不允许把它们静默跳过。
+    for (let remaining = 0; remaining < 60; remaining += 1) {
+      const retried = await window.webContents.executeJavaScript(`(() => {
+        const card = document.querySelector('.splitcard--bad, .splitcard--error');
+        const button = card && [...card.querySelectorAll('button')].find((item) => item.textContent.trim() === '重新生成');
+        if (!button || button.disabled) return false; button.click(); return true;
+      })()`);
+      if (!retried) break;
+      await waitFor(window, `![...document.querySelectorAll('.splitcard button')].some((button) => button.textContent.includes('生成中'))`, 10000);
+    }
+    if (job) {
+      const rechecked = await window.webContents.executeJavaScript(`window.starmix.retrySplitReview(${JSON.stringify(job.id)}, 1)`);
+      if (rechecked.drafts[0]?.review?.status !== 'passed' || rechecked.drafts.length !== actualCount) throw new Error('自检失败：真实IPC单独重审未保留完整草稿');
+      console.log('[qa] 真实IPC只重审剧情 → passed');
+    }
+    // 选「覆盖当前这套」再点主按钮：主按钮文案里也带「覆盖」，
+    // 用 clickByText 会先撞上计划页那个切换按钮
+    await window.webContents.executeJavaScript(`(() => {
+      const opt = [...document.querySelectorAll('.writemode__opt')].find((el) => el.textContent.includes('覆盖'));
+      if (!opt) return false;
+      opt.click();
+      return true;
+    })()`);
+    await delay(200);
+    const clicked = (await window.webContents.executeJavaScript(`(() => {
+      const btn = [...document.querySelectorAll('button.btn--primary')].find((el) => el.textContent.includes('覆盖'));
+      if (!btn || btn.disabled) return false;
+      btn.click();
+      return true;
+    })()`)) as boolean;
+    if (!clicked) throw new Error('自检失败：覆盖按钮未启用，问题段尚未处理完成');
+    console.log('[qa] 点「覆盖」写入 =', clicked);
+    await waitFor(
+      window,
+      `Boolean([...document.querySelectorAll('.toast')].find((el) => el.textContent.includes('已')))`,
+      15_000,
+    );
+    const counts = getDatabase()
+      .prepare(
+        `SELECT (SELECT COUNT(*) FROM segments WHERE episode_id = ? AND duration_target = 30) AS segments,
+                (SELECT COUNT(*) FROM shots WHERE segment_id IN
+                   (SELECT id FROM segments WHERE episode_id = ? AND duration_target = 30)) AS shots,
+                (SELECT COUNT(*) FROM outputs o JOIN segments s ON s.id = o.segment_id
+                  WHERE s.episode_id = ? AND s.duration_target = 30 AND o.kind = 'video') AS videos,
+                (SELECT COUNT(*) FROM segments WHERE episode_id = ? AND duration_target <> 30) AS otherSets`,
+      )
+      .get(episode.id, episode.id, episode.id, episode.id) as {
+      segments: number;
+      shots: number;
+      videos: number;
+      otherSets: number;
+    };
+    console.log('[qa] 覆盖后', JSON.stringify(counts));
+    if (counts.segments !== actualCount || counts.shots !== actualCount * 10 || counts.videos !== 0) throw new Error('自检失败：完整分镜未实际覆盖保存');
+    const semantic = getDatabase().prepare('SELECT COUNT(*) AS n FROM segments WHERE episode_id = ? AND duration_target = 30 AND semantic_review_id IS NOT NULL').get(episode.id) as { n: number };
+    if (semantic.n !== counts.segments) throw new Error('自检失败：落库分镜缺少独立剧情审阅记录');
+
+    const savedSegment = getDatabase().prepare('SELECT id FROM segments WHERE episode_id = ? AND duration_target = 30 ORDER BY seq LIMIT 1').get(episode.id) as { id: string };
+    const recheckedSegment = await window.webContents.executeJavaScript(`window.starmix.reviewSegment(${JSON.stringify(savedSegment.id)})`);
+    if (recheckedSegment.provenance?.review?.status !== 'passed' || recheckedSegment.provenance.reviewStale) throw new Error('自检失败：真实IPC保存后重新审阅失败');
+    console.log('[qa] 真实IPC已保存分镜重审 → passed');
+
+    // 写入后再回任务页：这一份结果应标「已写入」，不该还是「查看结果」等着的状态
+    const nav = (await window.webContents.executeJavaScript(
+      `(() => {
+        const btn = [...document.querySelectorAll('.navitem')].find((el) => el.textContent.trim() === '任务');
+        if (!btn) return false;
+        btn.click();
+        return true;
+      })()`,
+    )) as boolean;
+    const marked = await waitFor(
+      window,
+      `[...document.querySelectorAll('.taskcard')].some((el) => el.innerText.includes('已写入'))`,
+      6000,
+    );
+    console.log('[qa] 写入后任务卡 →', JSON.stringify({ nav, marked }));
+    if (!nav || !marked) throw new Error('自检失败：任务未标记已写入');
+    await delay(600);
+  }
+
+  server.close();
+}
+
+/**
+ * 任务页自检：慢速假服务 → 后台拆镜 → 任务页显示「进行中」→ 点取消 → 变「已取消」。
+ * 看一眼进度条与按钮是不是真的随任务状态走，而不是只有静态列表。
+ */
+export async function runTasksQa(window: BrowserWindow): Promise<void> {
+  const server = screenplayServer({ shotDelayMs: 1500 });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const address = server.address();
+  const port = address && typeof address === 'object' ? address.port : 0;
+  const baseUrl = `http://127.0.0.1:${port}/v1`;
+
+  const created = saveProvider({ kind: 'llm', name: '本地模拟服务', baseUrl, model: 'mock-model', apiKey: 'sk-mock' });
+  const providerId = created.providers.find((item) => item.baseUrl === baseUrl)?.id ?? null;
+  setBinding({ task: 'shot-split', providerId, model: null, temperature: null });
+
+  const episode = getDatabase().prepare('SELECT id FROM episodes ORDER BY seq LIMIT 1').get() as
+    | { id: string }
+    | undefined;
+  if (!episode) {
+    server.close();
+    return;
+  }
+
+  const plan = prepareSplit(episode.id, 30, null);
+  const snapshot = await prepareQaSnapshot({ episodeId: episode.id, durationTarget: 30, count: null, performanceMode: 'normal', dialogueMode: 'locked', combat: false, extraPrompt: null }, false);
+  const { jobId } = startSplitJob({
+    snapshotId: snapshot.id, facts: snapshot.facts,
+    episodeId: episode.id,
+    durationTarget: 30,
+    count: null,
+    performanceMode: 'normal',
+    dialogueMode: 'locked',
+    combat: false,
+    extraPrompt: null,
+  });
+  console.log('[qa] 起任务', jobId, plan.blocks.length, '段');
+
+  const shown = await waitFor(window, `Boolean(document.querySelector('.taskcard'))`, 8000);
+  // 等第一段生成完，进度条不是一条空槽
+  await delay(2300);
+  const running = getDatabase()
+    .prepare('SELECT status, progress FROM jobs WHERE id = ?')
+    .get(jobId) as { status: string; progress: number };
+  console.log('[qa] 列表可见 →', shown ? '是' : '否', '· 任务', JSON.stringify(running));
+  const image = await window.webContents.capturePage();
+  await writeFile(path.join(process.cwd(), 'data', 'qa-tasks-running.png'), image.toPNG());
+
+  const clicked = (await window.webContents.executeJavaScript(
+    `(() => {
+      const card = document.querySelector('.taskcard');
+      if (!card) return false;
+      const btn = [...card.querySelectorAll('button')].find((el) => el.textContent.trim() === '取消');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`,
+  )) as boolean;
+  console.log('[qa] 取消按钮 →', clicked ? 'ok' : '没找到');
+
+  const until = Date.now();
+  let after: { status: string } | undefined;
+  while (Date.now() - until < 15_000) {
+    after = getDatabase().prepare('SELECT status FROM jobs WHERE id = ?').get(jobId) as { status: string };
+    if (after.status !== 'running' && after.status !== 'queued') break;
+    await delay(300);
+  }
+  await delay(500);
+  console.log('[qa] 取消后', JSON.stringify(after));
+  const done = await window.webContents.capturePage();
+  await writeFile(path.join(process.cwd(), 'data', 'qa-tasks-cancelled.png'), done.toPNG());
+  server.close();
+}
+
+/**
+ * 多模式自检（COCO-30 / 31 / 32）：Q版头面 + 可删并 + 武戏开，真调一次模型。
+ * 检查四件事：规则拼进了提示词、模式原样带回、落库正确、画页提示词带同款风格尾；
+ * 再用「正常 + 原词锁定 + 武戏关」跑一次，确认关掉的规则不会残留。
+ */
+export async function runSplitModesQa(): Promise<void> {
+  const prompts: string[] = [];
+  const server = screenplayServer({ capture: prompts });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const address = server.address();
+  const port = address && typeof address === 'object' ? address.port : 0;
+
+  const created = saveProvider({
+    kind: 'llm',
+    name: '本地模拟服务',
+    baseUrl: `http://127.0.0.1:${port}/v1`,
+    model: 'mock-model',
+    apiKey: 'sk-mock',
+  });
+  const providerId =
+    created.providers.find((item) => item.baseUrl === `http://127.0.0.1:${port}/v1`)?.id ?? null;
+  setBinding({ task: 'shot-split', providerId, model: null, temperature: null });
+
+  const episode = getDatabase().prepare('SELECT id FROM episodes ORDER BY seq LIMIT 1').get() as
+    | { id: string }
+    | undefined;
+  if (!episode) {
+    server.close();
+    return;
+  }
+
+  const plan = prepareSplit(episode.id, 15, 1);
+  const on = await qaSplitSegment({
+    episodeId: episode.id,
+    seq: 1,
+    text: plan.blocks[0].text,
+    durationTarget: 15,
+    carryIn: null,
+    performanceMode: 'chibi',
+    dialogueMode: 'adapt',
+    combat: true,
+    extraPrompt: '所有镜头都用固定机位，不要推拉',
+  });
+  const sent = prompts[prompts.length - 1] ?? '';
+
+  const off = await qaSplitSegment({
+    episodeId: episode.id,
+    seq: 1,
+    text: plan.blocks[0].text,
+    durationTarget: 15,
+    carryIn: null,
+    performanceMode: 'normal',
+    dialogueMode: 'locked',
+    combat: false,
+    extraPrompt: null,
+  });
+  const offSent = prompts[prompts.length - 1] ?? '';
+
+  const sentSystem = JSON.parse(sent).messages?.[0]?.content ?? '';
+  const offSystem = JSON.parse(offSent).messages?.[0]?.content ?? '';
+
+  const checks: Array<[string, boolean]> = [
+    ['表演规则拼进提示词', sent.includes('Q 版头面') && sent.includes('起势')],
+    ['台词规则换成可删并', sent.includes('台词可按镜删并') && !sent.includes('台词原词锁定')],
+    ['武戏规则拼进提示词', sent.includes('按交锋写') && sent.includes('完整触发链')],
+    ['关掉后不残留', !offSent.includes('按交锋写') && !offSent.includes('Q 版头面') && offSent.includes('台词原词锁定')],
+    ['模式原样带回', on.performanceMode === 'chibi' && on.dialogueMode === 'adapt' && on.combat === true],
+    ['正常版不带武戏', off.performanceMode === 'normal' && off.dialogueMode === 'locked' && off.combat === false],
+    [
+      '系统提示词排在身份之前',
+      sentSystem.startsWith('【用户追加的要求') &&
+        sentSystem.indexOf('所有镜头都用固定机位') < sentSystem.indexOf('你是短剧分镜师'),
+    ],
+    ['没写系统提示词时不加料', !offSystem.includes('用户追加的要求')],
+    ['手写提示词只进有它的那次版本', on.promptVersion.includes('+plan@') && on.promptVersion !== off.promptVersion],
+  ];
+
+  if (on.problem) throw new Error(`多模式自检：这一段有问题（${on.problem}）`);
+
+  applySplit({
+    snapshotId: on.snapshotId,
+    episodeId: episode.id,
+    durationTarget: 15,
+    mode: 'replace',
+    items: [
+      {
+        snapshotId: on.snapshotId, sourceIndex: on.sourceIndex, reviewId: on.review?.id,
+        title: on.title,
+        durationTarget: on.durationTarget,
+        carryIn: on.carryIn,
+        carryOut: on.carryOut,
+        performanceMode: on.performanceMode,
+        dialogueMode: on.dialogueMode,
+        combat: on.combat,
+        promptVersion: on.promptVersion,
+        missing: on.missing,
+        combatBible: on.combatBible, soundscape: on.soundscape, music: on.music,
+        shots: on.shots,
+      },
+    ],
+  });
+
+  const row = getDatabase()
+    .prepare(
+      `SELECT id, performance_mode, dialogue_mode, combat, prompt_version, missing_assets
+         FROM segments WHERE episode_id = ? AND duration_target = 15
+        ORDER BY seq DESC LIMIT 1`,
+    )
+    .get(episode.id) as {
+    id: string;
+    performance_mode: string;
+    dialogue_mode: string;
+    combat: number;
+    prompt_version: string | null;
+    missing_assets: string | null;
+  };
+
+  checks.push([
+    '落库：三个模式',
+    row.performance_mode === 'chibi' && row.dialogue_mode === 'adapt' && row.combat === 1,
+  ]);
+  checks.push([
+    '落库：版本带两份提示词',
+    Boolean(row.prompt_version?.includes('shot-split@') && row.prompt_version?.includes('+plan@')),
+  ]);
+
+  // COCO-34：cast 只可能是库里的名字，且写库时就绑好；缺失的单独提示
+  const bound = getDatabase()
+    .prepare(
+      `SELECT COUNT(*) AS n FROM shot_assets sa
+         JOIN shots sh ON sh.id = sa.shot_id
+        WHERE sh.segment_id = ?`,
+    )
+    .get(row.id) as { n: number };
+  checks.push(['落库：镜头资产已自动绑定', bound.n > 0]);
+  checks.push([
+    '落库：缺失资产单独记',
+    on.missing.includes('狱警甲') &&
+      (row.missing_assets ?? '').includes('狱警甲'),
+  ]);
+
+  const tail = previewSegmentPrompt(row.id);
+  checks.push(['画页提示词带风格尾', tail.includes('【表演风格】Q 版头面')]);
+  // COCO-35：资产区按角色 / 场景 / 道具分三行，不标镜号
+  checks.push([
+    '画页提示词资产分三类',
+    tail.includes('【角色】') && tail.includes('【场景】') && !tail.includes('【出场角色与场景】'),
+  ]);
+
+  for (const [name, ok] of checks) console.log(`[qa] ${ok ? 'ok  ' : 'FAIL'} ${name}`);
+  server.close();
+  if (checks.some(([, ok]) => !ok)) throw new Error('多模式自检未通过');
+}
+
+/** 没配模型时的准备页：验证「去配置」入口与禁用的开始按钮 */
+export async function runSplitEmptyQa(window: BrowserWindow): Promise<void> {
+  const ready = await waitFor(window, `Boolean(document.querySelector('.view__actions'))`, 8000);
+  if (!ready) return;
+  await clickByText(window, '自动拆分');
+  await waitFor(window, `Boolean(document.querySelector('.splitplan'))`, 8000);
+  await delay(500);
+}
+
+/** 假剧本稿：八场，含 ※改写 / 多人同句 / 长句，用来验证解析与估算 */
+const MOCK_SCREENPLAY = `【场景1】云端 · 剑上 · 日 · 外｜对应原文第 2–4 段
+
+△ 一柄飞剑破云而行，云层被撕成两道白浪向后退去。
+△ 陆景行立在剑首，衣摆被风扯得笔直，眼睛睁得很大。
+
+陆景行：这就是御剑？
+陆景行：我竟然真站在一把剑上。※改写
+沈寒舟：站不稳就坐下，掉下去我可不捞。※改写
+
+【场景2】上塘村 · 老猎户家 · 夜 · 内｜对应原文第 5–9 段
+
+△ 少年躺在土炕上睁眼，盯着漏风的房梁。
+△ 他慢慢坐起来，手撑在补丁被褥上。
+
+陆景行OS：上一世我把仇人送进地狱。※改写
+陆景行OS：再睁眼却躺在这张土炕上。※改写
+陆景行：大牛，我得去剑宗。
+
+【场景3】上塘村 · 村口 · 日 · 外｜对应原文第 12–15 段
+
+△ 大牛扛着锄头站在土路上，看见陆景行背着包袱走来。
+△ 陆景行停下脚步，把包袱往肩上提了提。
+
+陆大牛：你真要走？
+陆大牛：你不会说话，是老头背你回来的。
+陆景行：我若不去剑宗，就只能困在村里。※改写
+陆景行：连自己是谁都说不清。
+
+【场景4】上塘村 · 村口 · 日 · 外｜对应原文第 16–18 段
+
+△ 大牛把锄头往地上一杵，别过头去。
+陆大牛：那你走，走了就别回来。
+陆大牛：村里不会再给你留饭。
+陆景行：我会回来的。
+
+【场景5】山道 · 黄昏 · 外｜对应原文第 19–21 段
+
+△ 山路两侧的茅草被风吹得倒向一边。
+△ 陆景行一个人往前走，身后没有人跟着。
+
+沈寒舟：我看错你了，原以为你会留下。※改写
+陆景行：说什么？说我不该走？
+陆景行：还是说我该待一辈子？
+
+【场景6】剑宗山门 · 夜 · 外｜对应原文第 22–24 段
+
+△ 石阶尽头立着一座阙楼，灯笼在风里晃。
+△ 陆景行抬头看那块匾，手指在袖口里攥紧。
+
+陆景行：这就是剑宗。
+沈寒舟：从今天起，你连名字都要重新学。
+
+【场景7】剑宗 · 阙楼下 · 夜 · 外｜对应原文第 25–28 段
+
+△ 守门弟子举着灯笼照过来，光扫过陆景行被雨打湿的脸。
+守门弟子：来历、师承、担保人，有吗？
+陆景行：担保人？
+沈寒舟：我替他担保，出了事记在我头上。※改写
+
+【场景8】剑宗 · 石阶 · 夜 · 外｜对应原文第 29–31 段
+
+△ 两个人一前一后往上走，灯笼的光在前头晃。
+沈寒舟：剑宗不收来历不明的人。
+沈寒舟：名字、师承、来意，都得有人担保。
+陆景行：那我就从名字开始学。
+`;
+
+/** 半截 JSON：引号里又套了引号，结尾停在字符串中间——真实模型断流时常见的样子 */
+const MOCK_GARBAGE_SHOT =
+  '{"title":"灌木丛后的喊声","carryIn":"驻马县城骤然响起，周围仿佛都安静下来" 身旁大牛的目光却往上一晃，' +
+  '"carryOut":"大牛手指直指天上，声音变得沙哑，陆行舟等人顺着他的手势抬头"" """ "shots":"';
+
+interface MockOptions {
+  /** 回一份带毛病的武戏稿：验证检查器在真链路上跑，而不是只在测试里跑 */
+  wuxi?: boolean;
+  badAtShotCall?: number;
+  /** 第 N 次分镜调用回一段写坏的 JSON：验证失败行不会把卡片撑破 */
+  garbageAtShotCall?: number;
+  /** 每次分镜调用慢一点回：任务页要截到「运行中」的样子 */
+  shotDelayMs?: number;
+  /** 剧本转换故意无视 stream、回整段 JSON：验证兼容服务的兜底 */
+  plainAdapt?: boolean;
+  /** 只回响应头、再也不吐字：验证「同一条连接长时间没动静」的报错 */
+  stallAdapt?: boolean;
+  /** 流式分片大小与间隔：调慢一点，「生成中」状态才留得住 */
+  adaptChunkChars?: number;
+  adaptChunkDelayMs?: number;
+  /** 把分镜请求的完整 user 提示词收进来，用于检查模式规则有没有拼进去 */
+  capture?: string[];
+}
+
+/** 把整段文本按字数切片，避免把 emoji / 生僻字切成半个 */
+function sliceText(text: string, size: number): string[] {
+  const chars = Array.from(text);
+  const pieces: string[] = [];
+  for (let i = 0; i < chars.length; i += size) pieces.push(chars.slice(i, i + size).join(''));
+  return pieces;
+}
+
+/** 按 OpenAI 的流式格式逐片吐字 */
+function writeSse(
+  res: import('node:http').ServerResponse,
+  content: string,
+  size: number,
+  delayMs: number,
+): void {
+  res.writeHead(200, {
+    'content-type': 'text/event-stream',
+    'cache-control': 'no-cache',
+    connection: 'keep-alive',
+  });
+  res.on('error', () => undefined);
+  const pieces = sliceText(content, size);
+  let index = 0;
+  const tick = (): void => {
+    if (res.destroyed || res.writableEnded) return;
+    if (index >= pieces.length) {
+      res.write('data: [DONE]\n\n');
+      res.end();
+      return;
+    }
+    res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: pieces[index] } }] })}\n\n`);
+    index += 1;
+    setTimeout(tick, delayMs);
+  };
+  setTimeout(tick, 120);
+}
+
+function screenplayServer(options: MockOptions = {}): ReturnType<typeof createServer> {
+  let shotCalls = 0;
+  return createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (chunk: Buffer) => chunks.push(chunk));
+    req.on('end', () => {
+      const body = Buffer.concat(chunks).toString('utf8');
+      const request = JSON.parse(body) as { messages?: Array<{ role: string; content: string }> };
+      if (request.messages?.[0]?.content.includes('独立剧情审阅员')) {
+        const checks = ['location', 'character', 'event', 'dialogue', 'continuity', 'narrative'].map(category => ({ category, result: 'pass', detail: '本地自检模拟核对通过' }));
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ summary: '本地模拟审阅通过', checks, findings: [] }) } }] }));
+        return;
+      }
+      if (request.messages?.[0]?.content.includes('剧本事实规划员')) {
+        const input = JSON.parse(request.messages.find((message) => message.role === 'user')!.content) as {
+          source: Array<{ id: string; text: string; kind: string }>;
+        };
+        const groups: Array<{ heading: typeof input.source; body: typeof input.source }> = [];
+        let group: typeof groups[number] | null = null;
+        for (const span of input.source) {
+          if (span.kind === 'heading') { group = { heading: [span], body: [] }; groups.push(group); }
+          else { if (!group) { group = { heading: [], body: [] }; groups.push(group); } group.body.push(span); }
+        }
+        const active = groups.filter(item => item.body.length);
+        const allText = input.source.map(span => span.text).join('\n');
+        const names = [{ name: '林深', type: 'character' }, { name: '陆景行', type: 'character' }, { name: '怀表', type: 'prop' }, ...['旧仓库', '教室', '仓库'].map(name => ({ name, type: 'scene' }))].filter(item => allText.includes(item.name));
+        const entities = names.map((item, index) => ({ ...item, id: 'entity_' + index, aliases: [], sourceSpanIds: input.source.filter(span => span.text.includes(item.name)).map(span => span.id) }));
+        const scenes = active.map((group, index) => {
+          const evidence = [...group.heading, ...group.body];
+          const location = ['旧仓库', '教室', '仓库'].find(name => evidence.some(span => span.text.includes(name))) ?? null;
+          return { id: 'scene_' + index, location, time: null, sourceSpanIds: evidence.filter(span => !location || span.text.includes(location)).map(span => span.id), status: location ? 'source' : 'unknown' };
+        });
+        const facts = { scenes, entities, beats: active.flatMap((group, index) => group.body.map((span, position) => ({
+          id: 'beat_' + index + '_' + position, sceneId: scenes[index].id, kind: 'action', sourceSpanIds: [span.id],
+          entityIds: entities.filter(entity => group.body.some(source => source.text.includes(entity.name))).map(entity => entity.id), event: '按此处原文呈现人物动作。', openingState: null, closingState: null,
+        }))) };
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(facts) } }] }));
+        return;
+      }
+      const isAdapt = body.includes('小说改编编剧');
+      const isSplit = body.includes('短剧分镜师') || body.includes('武戏导演');
+      if (!isAdapt && !isSplit) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ model: 'mock-model', choices: [{ message: { content: 'pong' } }] }));
+        return;
+      }
+
+      if (isAdapt) {
+        if (options.stallAdapt) {
+          res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+          res.write(': ping\n\n');
+          return;
+        }
+        const wantsStream = body.includes('"stream":true');
+        if (wantsStream && !options.plainAdapt) {
+          writeSse(res, MOCK_SCREENPLAY, options.adaptChunkChars ?? 24, options.adaptChunkDelayMs ?? 45);
+          return;
+        }
+        setTimeout(() => {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ model: 'mock-model', choices: [{ message: { content: MOCK_SCREENPLAY } }] }));
+        }, 120);
+        return;
+      }
+
+      shotCalls += 1;
+      options.capture?.push(body);
+      const target = Number((body.match(/段长：(\d+) 秒/) ?? [])[1] ?? 30);
+      const shots = Number((body.match(/镜数：正好 (\d+) 镜/) ?? [])[1] ?? 10);
+      let content =
+        shotCalls === options.garbageAtShotCall
+          ? MOCK_GARBAGE_SHOT
+          : options.wuxi
+            ? wuxiPayload(target, shots)
+            : mockShotPayload(
+                target,
+                shotCalls === options.badAtShotCall ? Math.max(1, shots - 3) : shots,
+              );
+      const user = request.messages?.find((message) => message.role === 'user')?.content ?? '';
+      if (user.startsWith('【已确认的本段事实和原文依据】') && content !== MOCK_GARBAGE_SHOT) {
+        const context = JSON.parse(user.split('\n')[1]) as { beats?: Array<{ id: string }>; scenes: Array<{ id: string }>; entities: Array<{ id: string; asset: { name: string } | null }>; source: Array<{ id: string }> };
+        const payload = JSON.parse(content) as { shots: Array<Record<string, unknown>> };
+        for (const shot of payload.shots) {
+          shot.beatIds = context.beats?.map(beat => beat.id);
+          shot.sceneId = context.scenes[0].id;
+          shot.entityIds = context.entities.map((entity) => entity.id);
+          shot.sourceSpanIds = context.source.map((span) => span.id);
+          shot.cast = context.entities.flatMap((entity) => entity.asset ? [entity.asset.name] : []);
+        }
+        content = JSON.stringify(payload);
+      }
+      setTimeout(() => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ model: 'mock-model', choices: [{ message: { content } }] }));
+      }, options.shotDelayMs ?? 120);
+    });
+  });
+}
+
+/** 小说转剧本自检：假服务返回一份剧本 → 真跑转换 → 切到剧本稿标签截图 */
+export async function runScreenplayQa(
+  window: BrowserWindow,
+  mode: 'apply' | 'progress' | 'fallback' | 'timeout' = 'apply',
+): Promise<void> {
+  // 「生成中」要留得住，所以片小、间隔长；其余模式用默认速度
+  const server = screenplayServer({
+    plainAdapt: mode === 'fallback',
+    stallAdapt: mode === 'timeout',
+    ...(mode === 'progress' ? { adaptChunkChars: 12, adaptChunkDelayMs: 110 } : {}),
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const address = server.address();
+  const port = address && typeof address === 'object' ? address.port : 0;
+
+  const created = saveProvider({
+    kind: 'llm',
+    name: '本地模拟服务',
+    baseUrl: `http://127.0.0.1:${port}/v1`,
+    model: 'mock-model',
+    apiKey: 'sk-mock',
+    // 超时自检把「多久没新内容」压到 3 秒，不然要干等三分钟
+    ...(mode === 'timeout' ? { params: { timeoutMs: 3000 } } : {}),
+  });
+  const providerId = created.providers.find((item) => item.name === '本地模拟服务')?.id ?? null;
+  setBinding({ task: 'script-adapt', providerId, model: null, temperature: null });
+  setBinding({ task: 'shot-split', providerId, model: null, temperature: null });
+
+  const episode = getDatabase().prepare('SELECT id FROM episodes ORDER BY seq LIMIT 1').get() as
+    | { id: string }
+    | undefined;
+  if (!episode) {
+    server.close();
+    return;
+  }
+
+  if (mode === 'progress' || mode === 'timeout') {
+    // 真机上这一集可能已经有剧本稿：先清空并重载，才看得到「还没有稿」时的入口
+    getDatabase()
+      .prepare(
+        `UPDATE episodes SET screenplay_text = '', screenplay_hash = NULL,
+                screenplay_source_hash = NULL, screenplay_prompt_version = NULL,
+                screenplay_updated_at = NULL WHERE id = ?`,
+      )
+      .run(episode.id);
+    await window.webContents.reload();
+    await waitFor(window, `Boolean(document.querySelector('.segdur'))`, 8000);
+    await delay(300);
+    await clickByText(window, '剧本稿');
+    await waitFor(
+      window,
+      `Boolean([...document.querySelectorAll('button')].find((el) => (el.textContent || '').includes('转成剧本')))`,
+      5000,
+    );
+  }
+
+  if (mode === 'timeout') {
+    await clickByText(window, '转成剧本');
+    const shown = await waitFor(
+      window,
+      `Boolean([...document.querySelectorAll('.alert')].find((el) => el.textContent.includes('没有返回新内容')))`,
+      15_000,
+    );
+    const text = (await window.webContents.executeJavaScript(
+      `(() => { const el = document.querySelector('.alert'); return el ? el.innerText : 'kein'; })()`,
+    )) as string;
+    console.log('[qa] 超时提示 →', JSON.stringify(text), '可见 =', shown);
+    console.log('[qa] 是否残留 IPC 前缀 =', text.includes('Error invoking remote method'));
+    await delay(400);
+    server.close();
+    return;
+  }
+
+  if (mode === 'progress') {
+    // 走真实界面：点「转成剧本」→ 等进度条出现 → 截图 → 取消
+    await clickByText(window, '转成剧本');
+
+    const live = await waitFor(
+      window,
+      `(() => {
+        const el = document.querySelector('.alert--progress');
+        return Boolean(el && /已生成/.test(el.textContent || ''));
+      })()`,
+      20_000,
+    );
+    await delay(500);
+    const progressText = (await window.webContents.executeJavaScript(
+      `(() => { const el = document.querySelector('.alert--progress'); return el ? el.innerText : 'kein'; })()`,
+    )) as string;
+    console.log('[qa] 生成中提示 →', JSON.stringify(progressText), '可见 =', live);
+
+    const shot = await window.webContents.capturePage();
+    await writeFile(path.join(process.cwd(), 'data', 'qa-screenplay-progress.png'), shot.toPNG());
+
+    await clickByText(window, '取消');
+    const cancelled = await waitFor(
+      window,
+      `Boolean([...document.querySelectorAll('.alert--warn')].find((el) => el.textContent.includes('已取消')))`,
+      8000,
+    );
+    console.log('[qa] 取消后提示可见 =', cancelled);
+    await delay(400);
+    server.close();
+    return;
+  }
+
+  const result = await convertScreenplay(episode.id, true);
+  console.log(
+    '[qa] 剧本稿',
+    JSON.stringify(result.stats),
+    result.promptVersion,
+    `${result.elapsedMs}ms`,
+    mode === 'fallback' ? '（服务无视 stream，走兜底）' : '（流式）',
+  );
+
+  const plan = prepareSplit(episode.id, 30, null);
+  console.log('[qa] 拆分来源', plan.source, '推荐', plan.recommendedSegments, '实际', plan.segmentCount);
+
+  await window.webContents.reload();
+  await waitFor(window, `Boolean(document.querySelector('.segdur'))`, 8000);
+  await clickByText(window, '剧本稿');
+  await waitFor(window, `Boolean(document.querySelector('.editor__area--script'))`, 6000);
+  await delay(600);
+
+  server.close();
+}
+
+// ------------------------------------------------------------
+// 定妆图生成自检：假 Grsai 服务（提交 → 轮询两次 → 成功 → 给图）
+// ------------------------------------------------------------
+
+let imageServerPort = 0;
+
+function mockImageServer(): ReturnType<typeof createServer> {
+  let polls = 0;
+  return createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    if (req.method === 'POST' && url.pathname === '/v1/api/generate') {
+      req.resume();
+      req.on('end', () => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ id: 'mock-img-1', status: 'running' }));
+      });
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/v1/api/result') {
+      polls += 1;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify(
+          polls >= 2
+            ? {
+                id: 'mock-img-1',
+                status: 'succeeded',
+                results: [{ url: `http://127.0.0.1:${imageServerPort}/mock.png` }],
+              }
+            : { id: 'mock-img-1', status: 'running' },
+        ),
+      );
+      return;
+    }
+    if (url.pathname === '/mock.png') {
+      const file = readFileSync(path.join(process.cwd(), 'scripts', 'fixtures', 'mock-portrait.png'));
+      res.writeHead(200, { 'content-type': 'image/png', 'content-length': file.length });
+      res.end(file);
+      return;
+    }
+    res.writeHead(404, { 'content-type': 'text/plain' });
+    res.end('not found');
+  });
+}
+
+/** 通过真实 IPC 保存全局风格、预览并确认生成，再检查图片和任务快照。 */
+export async function runImageGenQa(window: BrowserWindow): Promise<void> {
+  const server = mockImageServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const address = server.address();
+  imageServerPort = address && typeof address === 'object' ? address.port : 0;
+
+  saveProvider({
+    kind: 'image',
+    name: '本地模拟图像',
+    baseUrl: `http://127.0.0.1:${imageServerPort}`,
+    model: 'nano-banana-fast',
+    apiKey: 'sk-mock',
+  });
+
+  const artifactDir = process.env['STARMIX_QA_ARTIFACT_DIR'] ?? path.join(process.cwd(), 'data');
+  await mkdir(artifactDir, { recursive: true });
+  // 自检使用显式的隔离数据库、配置和素材目录。
+  if (!process.env['STARMIX_DB'] || !process.env['STARMIX_CONFIG_DIR'] || !process.env['STARMIX_MEDIA_DIR']) {
+    server.close(); throw new Error('资产生图自检必须设置独立数据库、配置和素材目录');
+  }
+  await window.webContents.executeJavaScript(`(async () => {
+    const project = (await window.starmix.listProjects())[0];
+    const style = await window.starmix.getProjectAssetStyle(project.id);
+    await window.starmix.updateProjectAssetStyle(project.id, {
+      medium: 'ink', world: '剧情时代按资产描述保持，统一水墨表达',
+      visual: '宣纸肌理、淡墨层次、克制色彩', avoid: '塑料质感、霓虹灯'
+    }, style.hash);
+  })()`);
+  // 演示数据里有几条指向不存在文件的参考图，先清掉，截图里别一堆「文件缺失」
+  const db = getDatabase();
+  const images = db.prepare('SELECT id, file_path FROM asset_images').all() as Array<{
+    id: string;
+    file_path: string;
+  }>;
+  let removed = 0;
+  for (const image of images) {
+    if (!existsSync(path.join(mediaRoot(), image.file_path))) {
+      db.prepare('DELETE FROM asset_images WHERE id = ?').run(image.id);
+      removed += 1;
+    }
+  }
+  await new Promise<void>(resolve => { window.webContents.once('did-finish-load', () => resolve()); window.webContents.reload(); });
+  if (removed > 0) console.log('[qa] 清掉失效参考图', removed, '条');
+
+  const ready = await waitFor(window, `Boolean(document.querySelector('.thumb--gen'))`, 8000);
+  const before = (await window.webContents.executeJavaScript(
+    `document.querySelectorAll('.images img').length`,
+  )) as number;
+  console.log('[qa] 生成前图片数', before, '按钮就绪 =', ready);
+  if (!ready) {
+    server.close();
+    throw new Error('资产生成按钮未就绪');
+  }
+
+  const jobsBefore = (db.prepare("SELECT COUNT(*) n FROM jobs WHERE kind='image_gen'").get() as { n: number }).n;
+  await window.webContents.executeJavaScript(`(() => {
+    const el = document.querySelector('.thumb--gen');
+    if (el) el.click();
+    return Boolean(el);
+  })()`);
+
+  const previewReady = await waitFor(window, `Boolean(document.querySelector('.dialog--asset-preview'))`);
+  if (!previewReady) throw new Error('生成前没有打开预览');
+  const previewText = await window.webContents.executeJavaScript(`document.querySelector('.dialog--asset-preview textarea').value`) as string;
+  if (!previewText.includes('宣纸肌理') || !previewText.includes('塑料质感')) throw new Error('预览没有项目全局风格');
+  const jobsAfterPreview = (db.prepare("SELECT COUNT(*) n FROM jobs WHERE kind='image_gen'").get() as { n: number }).n;
+  if (jobsAfterPreview !== jobsBefore) throw new Error('仅打开预览就创建了生图任务');
+  await window.webContents.executeJavaScript(`document.querySelector('.dialog--asset-preview .btn--primary').click()`);
+
+  const running = await waitFor(
+    window,
+    `Boolean([...document.querySelectorAll('.thumb--gen')].find((el) => (el.textContent || '').includes('生成中')))`,
+    5000,
+  );
+  await delay(400);
+  const shot = await window.webContents.capturePage();
+  await writeFile(path.join(artifactDir, 'qa-imagegen-running.png'), shot.toPNG());
+  console.log('[qa] 生成中状态可见 =', running);
+
+  const finished = await waitFor(
+    window,
+    `document.querySelectorAll('.images img').length > ${before}`,
+    30_000,
+  );
+  console.log('[qa] 新图已出现 =', finished);
+  if (!finished) throw new Error('模拟生图未完成');
+  const job = db.prepare("SELECT id, input_json FROM jobs WHERE kind='image_gen' ORDER BY created_at DESC LIMIT 1").get() as { id: string; input_json: string };
+  const input = JSON.parse(job.input_json) as { prompt: string; styleHash: string; style: { medium: string } };
+  const generated = db.prepare('SELECT asset_style_hash FROM asset_images WHERE job_id = ?').get(job.id) as { asset_style_hash: string };
+  if (input.prompt !== previewText || input.style.medium !== 'ink' || generated.asset_style_hash !== input.styleHash) throw new Error('实际请求与预览或图片风格快照不符');
+  console.log('[qa] 真实IPC风格保存、预览零请求、确认后按预览生成、图片风格快照均通过');
+  // 等提示条自己消失再截图，别糊在缩略图上
+  await delay(4300);
+
+  // 素材库是功能页：侧栏应该已经自动收起
+  const railClosed = (await window.webContents.executeJavaScript(
+    `Boolean(document.querySelector('.rail--closed'))`,
+  )) as boolean;
+  console.log('[qa] 进功能页侧栏自动收起 =', railClosed);
+
+  // 整页不应该出现滚动条：侧栏固定、只有内容区自己滚
+  const noBodyScroll = (await window.webContents.executeJavaScript(
+    `document.documentElement.scrollHeight <= window.innerHeight + 1`,
+  )) as boolean;
+  console.log('[qa] 整页无滚动（侧栏不跟着滚） =', noBodyScroll);
+
+  // 点缩略图看大图：打开、Esc 关闭各验一次。
+  // click 之后 React 要一帧才渲染，所以用 waitFor 轮询，不同步查 DOM
+  const clicked = (await window.webContents.executeJavaScript(`(() => {
+    const img = document.querySelector('.thumb__img');
+    if (!img) return false;
+    img.click();
+    return true;
+  })()`)) as boolean;
+  const opened = clicked && (await waitFor(window, `Boolean(document.querySelector('.lightbox__img'))`, 4000));
+  console.log('[qa] 点缩略图出大图 =', opened);
+  await delay(400);
+  const bigShot = await window.webContents.capturePage();
+  await writeFile(path.join(artifactDir, 'qa-lightbox.png'), bigShot.toPNG());
+
+  await window.webContents.executeJavaScript(
+    `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`,
+  );
+  const escaped = await waitFor(window, `!document.querySelector('.lightbox')`, 4000);
+  console.log('[qa] Esc 关闭大图 =', escaped);
+
+  server.close();
+}
+
+/** 生图细节草稿：真实模型调用边界、preload/IPC、人工应用与保存。 */
+export async function runPromptRegenQa(window: BrowserWindow): Promise<void> {
+  const versionId = process.env['STARMIX_PROMPT_VERSION'] ?? '';
+  if (!versionId) throw new Error('跑这个用例要设 STARMIX_PROMPT_VERSION 为一个造型 id');
+
+  let received = '';
+  let truncateNext = false;
+  const server = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    if (req.method === 'POST' && url.pathname === '/chat/completions') {
+      let body = '';
+      req.on('data', (chunk) => {
+        body += String(chunk);
+      });
+      req.on('end', () => {
+        received = body;
+        res.writeHead(200, { 'content-type': 'application/json' });
+        const request = JSON.parse(body) as { messages: Array<{ content: string }> };
+        const context = JSON.parse(request.messages[1].content.split('【本次资产上下文 JSON】\n')[1]) as { evidence: Array<{ text: string }>; dimensions: Record<string, string> };
+        const keys = Object.keys(context.dimensions);
+        const result = { details: [
+          { dimension: keys[0], description: context.evidence[0].text, evidenceIds: ['description'] },
+          { dimension: keys[1], description: '主体结构沿用已记录的描述，前侧轮廓与背侧对应，不移用其他角色特征。', evidenceIds: ['description'] },
+          { dimension: keys[4], description: '描述中明确的配色和材质在各视图一致，未明确的部位保留待确认。', evidenceIds: ['description'] },
+        ], designs: [], unresolved: ['原文未明确的面部细节需人工确认'] };
+        res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(result) }, finish_reason: truncateNext ? 'length' : 'stop' }] }));
+        truncateNext = false;
+      });
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const address = server.address();
+  const port = address && typeof address === 'object' ? address.port : 0;
+
+  const saved = saveProvider({
+    kind: 'llm',
+    name: '本地模拟文本',
+    baseUrl: `http://127.0.0.1:${port}`,
+    model: 'mock-text',
+    apiKey: 'sk-mock',
+  });
+  // 按本次端口找服务：临时配置目录里可能还留着上一次跑出来的旧 provider，
+  // 取第一个会打到已经关掉的端口上
+  const providerId =
+    saved.providers.find((item) => item.baseUrl.includes(`:${port}`))?.id ??
+    saved.providers[saved.providers.length - 1]?.id ??
+    '';
+  setBinding({ task: 'asset-prompt', providerId, model: null, temperature: null });
+
+  const db = getDatabase();
+  const row = db
+    .prepare(
+      `SELECT a.name, v.description FROM asset_versions v JOIN assets a ON a.id = v.asset_id WHERE v.id = ?`,
+    )
+    .get(versionId) as { name: string; description: string } | undefined;
+  if (!row) throw new Error('这个造型不存在');
+
+  const direct = await regenerateAssetPrompt(versionId);
+  console.log('[qa] 重写结果', direct);
+
+  const carriedName = received.includes(row.name);
+  const carriedDesc = received.includes(row.description.slice(0, 12));
+  console.log('[qa] 发给模型带上了资产名 =', carriedName, '带上了描述 =', carriedDesc);
+
+  const viaUi = (await window.webContents.executeJavaScript(
+    `window.starmix.regenerateAssetPrompt(${JSON.stringify(versionId)})`,
+  )) as string;
+  console.log('[qa] 界面拿到', viaUi);
+
+  const problems: string[] = [];
+  if (direct !== viaUi) problems.push('主进程与界面结果不一致');
+  if ((JSON.parse(received) as { max_tokens?: number }).max_tokens !== 8192) problems.push('未采用资产细节默认输出额度');
+  if (!carriedName) problems.push('发给模型的提示词里没有资产名');
+  if (!carriedDesc) problems.push('发给模型的提示词里没有资产描述');
+  if (/```/.test(direct)) problems.push('结果里还有 Markdown 围栏');
+  if (!/[一-龥]/.test(direct) || !direct.includes('【已记录的资产细节】')) problems.push('没有返回中文视觉细节');
+  if (/here is|thanks/i.test(direct)) problems.push('结果里还有客套话');
+  if (!direct.includes('\n')) problems.push('详细中文提示词被压成单行');
+
+  // 界面链路：先复现截断失败并调整服务额度，再展开草稿、应用与保存。
+  await window.webContents.executeJavaScript(
+    `document.querySelector('.navitem[data-page="assets"]')?.click()`,
+  );
+  await waitFor(window, `Boolean(document.querySelector('.assetitem'))`, 8000);
+  const picked = (await window.webContents.executeJavaScript(`(() => {
+    const items = [...document.querySelectorAll('.assetitem')];
+    const target = items.find((el) => (el.querySelector('.assetitem__name')?.textContent || '').trim() === ${JSON.stringify(row.name)});
+    if (!target) return false;
+    target.click();
+    return true;
+  })()`)) as boolean;
+  console.log('[qa] 在列表里选中资产 =', picked);
+  await waitFor(window, `Boolean(document.querySelector('.assetedit textarea'))`, 8000);
+
+  const before = (await window.webContents.executeJavaScript(
+    `document.querySelectorAll('.assetedit textarea')[1]?.value || ''`,
+  )) as string;
+  truncateNext = true;
+  await window.webContents.executeJavaScript(`(() => {
+    const btn = [...document.querySelectorAll('.formrow--act button')].find(b => /展开视觉细节/.test(b.textContent || ''));
+    btn?.click();
+  })()`);
+  const truncatedShown = await waitFor(window, `document.body.innerText.includes('8192 tokens') && document.body.innerText.includes('长度上限截断')`, 20_000);
+  const failedState = await window.webContents.executeJavaScript(`({ prompt: document.querySelectorAll('.assetedit textarea')[1]?.value, hasDraft: Boolean(document.querySelector('.dialog--asset-prompt')) })`) as { prompt: string; hasDraft: boolean };
+  if (!truncatedShown || failedState.hasDraft || failedState.prompt !== before) throw new Error('截断时未显示实际额度，或错误覆盖了资产编辑');
+  saveProvider({ id: providerId, kind: 'llm', name: '本地模拟文本', baseUrl: `http://127.0.0.1:${port}`, model: 'mock-text', params: { maxTokens: 12288 } });
+  const clicked = (await window.webContents.executeJavaScript(`(() => {
+    const btn = [...document.querySelectorAll('.formrow--act button')]
+      .find((b) => /展开视觉细节|展开中/.test(b.textContent || ''));
+    if (!btn) return false;
+    btn.click();
+    return true;
+  })()`)) as boolean;
+  console.log('[qa] 点到展开视觉细节按钮 =', clicked);
+  const opened = await waitFor(window, `Boolean(document.querySelector('.dialog--asset-prompt'))`, 20_000);
+  if (!opened) throw new Error('没有显示可核对的视觉细节草稿');
+  if ((JSON.parse(received) as { max_tokens?: number }).max_tokens !== 12288) throw new Error('修改模型服务输出额度未生效');
+  console.log('[qa] 截断错误显示实际额度、编辑未覆盖；服务最大输出调整后真实请求为12288 tokens');
+  const unchanged = await window.webContents.executeJavaScript(`document.querySelectorAll('.assetedit textarea')[1]?.value === ${JSON.stringify(before)}`);
+  if (!unchanged) throw new Error('未应用草稿就覆盖了编辑框');
+  await window.webContents.executeJavaScript(`document.querySelector('.dialog--asset-prompt .btn--primary').click()`);
+  const filled = await waitFor(
+    window,
+    `document.querySelectorAll('.assetedit textarea')[1]?.value !== ${JSON.stringify(before)}`,
+    20_000,
+  );
+  const value = (await window.webContents.executeJavaScript(
+    `document.querySelectorAll('.assetedit textarea')[1]?.value || ''`,
+  )) as string;
+  console.log('[qa] 界面里输入框的内容 =', value);
+  if (!clicked) problems.push('界面上找不到「展开视觉细节」按钮');
+  if (!filled || value !== direct) problems.push('应用草稿后提示词与主进程结果不一致');
+  await window.webContents.executeJavaScript(`document.querySelector('.assetedit__foot .btn--primary').click()`);
+  const savedPrompt = await waitFor(window, `!document.body.innerText.includes('有未保存的改动')`);
+  const persisted = db.prepare('SELECT description,gen_prompt FROM asset_versions WHERE id=?').get(versionId) as { description: string; gen_prompt: string };
+  if (!savedPrompt || persisted.gen_prompt !== direct || persisted.description !== row.description) problems.push('保存草稿未生效或错误修改了事实描述');
+  console.log('[qa] 中文细节草稿、未应用不覆盖、人工应用、真实IPC保存与事实保留均通过');
+
+  server.close();
+  if (problems.length) throw new Error(`提示词重写不合格：${problems.join('；')}`);
+  console.log('[qa] 提示词重写通过');
+}
+
+/**
+ * 更新链路自检：真的走局域网线路——本机起服务、自己从自己这里检查更新。
+ *
+ * 三步都要过：
+ * 1. 服务直连：latest.yml 能取到、Range 请求回 206（electron-updater 的差分下载靠它）；
+ * 2. 界面链路：选线路 → 保存 → 检查，应当读到 9.9.9；
+ * 3. 坏包拦截：安装包内容与声明的 sha512 故意不符，下载必须失败而不是装上去。
+ * 必须在**打包后**的应用上跑（dev 模式 autoUpdater 不可用）。
+ */
+export async function runUpdateQa(window: BrowserWindow): Promise<void> {
+  const dir = path.join(userDataRoot(), 'qa-release');
+  const shotDir = path.join(process.cwd(), '.tmp', 'qa', 'update');
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  mkdirSync(shotDir, { recursive: true });
+
+  // 好包：校验和正确，检查与下载都应当成功
+  const good = Buffer.alloc(2 * 1024 * 1024, 0x42);
+  writeFakeRelease(dir, '9.9.9', good, createHash('sha512').update(good).digest('base64'));
+
+  const port = await freePort();
+  saveUpdateSettings({
+    mode: 'lan',
+    autoDownload: false,
+    lanRole: 'server',
+    lanPort: port,
+    lanDir: dir,
+    lanOn: true,
+    lanUrl: '',
+    githubOwner: '',
+    githubRepo: '',
+  });
+  const applied = await reloadUpdater();
+  const lanUrl = applied.lan.urls[0] ?? `http://127.0.0.1:${port}/`;
+  console.log(
+    `[qa] 服务器启动 = ${applied.lan.running}，端口 ${applied.lan.port}，局域网地址 ${
+      applied.lan.urls.join(' ') || '（无网卡）'
+    }，自身源 = ${applied.sourceUrl}`,
+  );
+
+  // 1. 直连服务：回环地址证明服务活着，局域网 IP 证明「别的设备真能拿到」
+  const viaLoop = await fetch(`http://127.0.0.1:${port}/latest.yml`);
+  const loopText = await viaLoop.text();
+  const viaLan = await fetch(`${lanUrl}latest.yml`);
+  const lanText = await viaLan.text();
+  const ranged = await fetch(`${lanUrl}fake-setup.exe`, { headers: { range: 'bytes=0-99' } });
+  const rangedBytes = (await ranged.arrayBuffer()).byteLength;
+  const denied = await fetch(`${lanUrl}../config.json`);
+  console.log(
+    '[qa] 可达性',
+    JSON.stringify({
+      loopback: viaLoop.status === 200 && loopText.includes('9.9.9'),
+      lan: viaLan.status === 200 && lanText.includes('9.9.9'),
+      ranged: ranged.status === 206 && rangedBytes === 100,
+      traversalBlocked: denied.status === 404,
+    }),
+  );
+
+  const snapshot = async (name: string): Promise<void> => {
+    const image = await window.webContents.capturePage();
+    await writeFile(path.join(shotDir, name), image.toPNG());
+  };
+
+  // 2. 界面：服务器面板
+  await waitFor(window, `Boolean(document.querySelector('.settings__tabs'))`, 8000);
+  await window.webContents.executeJavaScript(`(() => {
+    const tab = [...document.querySelectorAll('.settings__tabs button')].find((el) => (el.textContent || '').trim() === '更新');
+    if (!tab) return false;
+    tab.click();
+    return true;
+  })()`);
+  const panel = await waitFor(window, `Boolean(document.querySelector('.updatepanel'))`, 8000);
+  await delay(300);
+  await clickByText(window, '保存线路');
+  const runningShown = await waitFor(window, `Boolean(document.querySelector('.lanstate--on'))`, 6000);
+  const shownUrls = (await window.webContents.executeJavaScript(
+    `[...document.querySelectorAll('.lanurl')].map((el) => el.textContent).join(' ')`,
+  )) as string;
+  console.log(`[qa] 服务器面板 = ${panel}，运行中 = ${runningShown}，界面地址 = ${shownUrls || '（无）'}`);
+  await delay(250);
+  await snapshot('update-1-server.png');
+
+  // 3. 切到客户端：地址故意只填「IP:端口」，验证自动补协议
+  await clickByText(window, '从服务器更新');
+  await delay(250);
+  const typed = lanUrl.replace(/^http:\/\//, '').replace(/\/$/, '');
+  const filled = (await window.webContents.executeJavaScript(`(() => {
+    const input = document.querySelector('.settings__pane .formrow input');
+    if (!input) return false;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(input, ${JSON.stringify(typed)});
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  })()`)) as boolean;
+  await delay(200);
+  await clickByText(window, '测试连接');
+  const testOk = await waitFor(window, `Boolean(document.querySelector('.testrow__result--ok'))`, 8000);
+  const testText = (await window.webContents.executeJavaScript(
+    `(document.querySelector('.testrow__result') || {}).textContent || ''`,
+  )) as string;
+  console.log(`[qa] 客户端测试 = ${filled && testOk}，结果「${testText}」`);
+  await delay(200);
+  await snapshot('update-2-client.png');
+
+  // 不点保存，直接「检查更新」：面板上的改动应当先落盘，再按它去查。
+  // 这是最容易出错的一步——不先保存就会拿旧配置去查，界面说运行中却报没启动。
+  await clickByText(window, '检查更新');
+  await delay(1200);
+  const asClient = updateState();
+  console.log(
+    '[qa] 切客户端',
+    JSON.stringify({
+      running: asClient.lan.running,
+      role: asClient.lan.role,
+      url: asClient.lan.url,
+      source: asClient.sourceUrl,
+    }),
+  );
+
+  // 4. 连不上的地址要说清楚原因，而不是一句「检查失败」
+  const closedPort = await freePort();
+  const badTest = await testUpdateSource(`127.0.0.1:${closedPort}/`);
+  console.log(`[qa] 错误地址提示 = ${!badTest.ok}，${badTest.message ?? ''}`);
+
+  // 5. 切回服务器：服务要重新起来，自身源指向回环
+  saveUpdateSettings({
+    mode: 'lan',
+    autoDownload: false,
+    lanRole: 'server',
+    lanPort: port,
+    lanDir: dir,
+    lanOn: true,
+    lanUrl: '',
+    githubOwner: '',
+    githubRepo: '',
+  });
+  const restored = await reloadUpdater();
+  console.log(`[qa] 切回服务器 = ${restored.lan.running}，自身源 = ${restored.sourceUrl}`);
+
+  // 面板还停在客户端形态，切个标签再回来，让它重读配置
+  await clickByText(window, '通用');
+  await delay(250);
+  await clickByText(window, '更新');
+  await delay(400);
+  await clickByText(window, '检查更新');
+  await delay(1600);
+  const phase = updateState().phase;
+  console.log(`[qa] 检查更新 = ${phase}`);
+
+  if (!app.isPackaged) {
+    // 开发模式没有 autoUpdater，只能验到界面与线路；下载与坏包在打包版自检里跑
+    await snapshot('update-3-dev.png');
+    return;
+  }
+
+  // 6. 打包版：先放一个校验和对不上的包，确认「装不上去」不会被当成成功
+  const badPayload = Buffer.alloc(1024, 0x41);
+  writeFakeRelease(dir, '9.9.7', badPayload, 'A'.repeat(86) + '==');
+  await clickByText(window, '检查更新');
+  const badSeen = await waitFor(
+    window,
+    `Boolean([...document.querySelectorAll('.updatepanel__phase')].find((el) => (el.textContent || '').includes('9.9.7')))`,
+    15_000,
+  );
+  await clickByText(window, '下载这一版');
+  const failed = await waitFor(
+    window,
+    `Boolean([...document.querySelectorAll('.updatepanel__phase')].find((el) => (el.textContent || '').includes('失败')))`,
+    20_000,
+  );
+  console.log('[qa] 坏包被拦住 =', badSeen && failed);
+  await snapshot('update-3-error.png');
+
+  // 7. 好包：检查到新版 → 下载 → 缓存里有包 → 清空
+  writeFakeRelease(dir, '9.9.9', good, createHash('sha512').update(good).digest('base64'));
+  await clickByText(window, '检查更新');
+  const available = await waitFor(
+    window,
+    `Boolean([...document.querySelectorAll('.updatepanel__phase')].find((el) => (el.textContent || '').includes('9.9.9')))`,
+    15_000,
+  );
+  console.log('[qa] 检查到新版 =', available);
+  await snapshot('update-4-available.png');
+  if (!available) return;
+
+  await clickByText(window, '下载这一版');
+  const readyOk = await waitFor(
+    window,
+    `Boolean([...document.querySelectorAll('.updatepanel__phase')].find((el) => (el.textContent || '').includes('可以安装')))`,
+    30_000,
+  );
+  const cached = updaterCache();
+  console.log(`[qa] 下载完成 = ${readyOk}，缓存 = ${(cached.bytes / 1024 / 1024).toFixed(1)} MB`);
+  await snapshot('update-5-ready.png');
+
+  const cleared = clearUpdaterCache();
+  console.log(`[qa] 清空缓存后 = ${cleared.bytes} 字节`);
+}
+
+/** 写一份假的发布：latest.yml + 安装包。sha512 由调用方给定，用来区分「好包」与「坏包」 */
+function writeFakeRelease(dir: string, version: string, payload: Buffer, sha512: string): void {
+  writeFileSync(path.join(dir, 'fake-setup.exe'), payload);
+  writeFileSync(
+    path.join(dir, 'latest.yml'),
+    [
+      `version: ${version}`,
+      'files:',
+      '  - url: fake-setup.exe',
+      `    sha512: ${sha512}`,
+      `    size: ${payload.length}`,
+      'path: fake-setup.exe',
+      `sha512: ${sha512}`,
+      `releaseDate: ${new Date().toISOString()}`,
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+}
+
+/** 拿一个空闲端口：先 listen(0) 拿到系统分配的，再关掉交给更新服务 */
+function freePort(): Promise<number> {
+  return new Promise((resolve) => {
+    const probe = createNetServer();
+    probe.listen(0, '127.0.0.1', () => {
+      const address = probe.address() as { port: number };
+      probe.close(() => resolve(address.port));
+    });
+  });
+}
+
+// ------------------------------------------------------------
+// 「画」自检：假 Grsai 视频服务（提交 → 轮询三次 → 成功 → 给一段 MP4）
+// ------------------------------------------------------------
+
+let videoServerPort = 0;
+
+function mockVideoServer(options: { stallAtPoll?: number } = {}): ReturnType<typeof createServer> {
+  let polls = 0;
+  return createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    if (req.method === 'POST' && url.pathname === '/v1/api/generate') {
+      req.resume();
+      req.on('end', () => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ id: 'mock-vid-1', status: 'running' }));
+      });
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/v1/api/result') {
+      polls += 1;
+      if (options.stallAtPoll && polls >= options.stallAtPoll) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ id: 'mock-vid-1', status: 'running', progress: 60 }));
+        return;
+      }
+      const done = polls >= 3;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify(
+          done
+            ? {
+                id: 'mock-vid-1',
+                status: 'succeeded',
+                progress: 100,
+                results: [{ url: `http://127.0.0.1:${videoServerPort}/mock.mp4` }],
+              }
+            : { id: 'mock-vid-1', status: 'running', progress: polls === 1 ? 25 : 60 },
+        ),
+      );
+      return;
+    }
+    if (url.pathname === '/mock.mp4') {
+      const file = readFileSync(path.join(process.cwd(), 'scripts', 'fixtures', 'mock-clip.mp4'));
+      res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': file.length });
+      res.end(file);
+      return;
+    }
+    res.writeHead(404, { 'content-type': 'text/plain' });
+    res.end('not found');
+  });
+}
+
+/** 准备页把写入选择留到完整审阅后；生成前先分析与确认剧情。 */
+export async function runSplitWriteQa(window: BrowserWindow): Promise<void> {
+  if (!await waitFor(window, 'Boolean(document.querySelector(".view__actions"))', 8000)) return;
+  await clickByText(window, '自动拆分');
+  if (!await waitFor(window, 'Boolean(document.querySelector(".splitplan"))', 8000)) return;
+  console.log('[qa] 准备页', await window.webContents.executeJavaScript(`JSON.stringify({ analyze: [...document.querySelectorAll('button')].some((button) => button.textContent.includes('分析剧情并预览')), deferred: document.body.innerText.includes('生成后可审阅全部镜头'), immediateWrite: Boolean(document.querySelector('.writemode')) })`));
+  await writeFile(path.join(process.cwd(), 'data', 'qa-split-write.png'), (await window.webContents.capturePage()).toPNG());
+  await clickByText(window, '取消');
+}
+
+/**
+ * 「飞剑云海间的一问一答」这条片子的定点诊断（2026-11-06）。
+ * 之前几次自检选的是「第一个带版字的段」，根本不是用户报的那条，所以改完 Range
+ * 用户那边依旧卡在第 3 秒。这里按标题精确选中，再用真实鼠标点原生播放按钮，
+ * 逐秒记录 currentTime / buffered / readyState / 呈现帧数，看究竟停在哪一步。
+ */
+export async function runVideoStallQa(window: BrowserWindow): Promise<void> {
+  const NEEDLE = '飞剑云海间的一问一答';
+  const ready = await waitFor(window, `Boolean(document.querySelector('.segitem'))`, 10_000);
+  if (!ready) {
+    console.log('[qa] 画页没就绪');
+    return;
+  }
+  await delay(500);
+  await window.webContents.executeJavaScript(`(() => {
+    const tab = [...document.querySelectorAll('.segdur__item')].find((el) => el.textContent.includes('15 秒'));
+    if (tab) tab.click();
+    return true;
+  })()`);
+  await delay(1300);
+
+  const picked = (await window.webContents.executeJavaScript(`(() => {
+    const item = [...document.querySelectorAll('.segitem')].find((el) =>
+      (el.querySelector('.segitem__title')?.textContent ?? '').includes('${NEEDLE}'));
+    if (!item) return 'none';
+    item.click();
+    return item.querySelector('.segitem__title')?.textContent ?? 'clicked';
+  })()`)) as string;
+  console.log('[qa] 选中段 =', JSON.stringify(picked));
+  if (picked === 'none') return;
+  await delay(1600);
+
+  const rectText = (await window.webContents.executeJavaScript(`(() => {
+    const v = document.querySelector('.canvas__video');
+    if (!v) return 'none';
+    window.__frames = [];
+    window.__events = [];
+    const tick = (_now, meta) => {
+      window.__frames.push([Number(v.currentTime.toFixed(2)), Number(meta.presentedFrames)]);
+      if (window.__frames.length < 900) v.requestVideoFrameCallback(tick);
+    };
+    if ('requestVideoFrameCallback' in v) v.requestVideoFrameCallback(tick);
+    for (const name of ['loadstart', 'loadedmetadata', 'canplay', 'play', 'playing', 'pause',
+                        'waiting', 'stalled', 'suspend', 'seeking', 'seeked', 'error', 'ended']) {
+      v.addEventListener(name, () => window.__events.push(
+        [name, Number(v.currentTime.toFixed(2)), v.readyState, v.networkState]));
+    }
+    const r = v.getBoundingClientRect();
+    return JSON.stringify({ x: r.x, y: r.y, w: r.width, h: r.height,
+                            src: (v.currentSrc || v.src).slice(-46), duration: v.duration });
+  })()`)) as string;
+  console.log('[qa] 播放器 =', rectText);
+  if (rectText === 'none') return;
+  const rect = JSON.parse(rectText) as { x: number; y: number; w: number; h: number };
+
+  // 用户是「点原生播放键、带声音」看的。自检第一版直接点，控件没 hover 出来所以没点上，
+  // 回退成静音脚本 play()，结果一路播到 10 秒都没事——不代表用户那条路径没问题。
+  const x = Math.round(rect.x + 26);
+  const y = Math.round(rect.y + rect.h - 26);
+  window.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(rect.x + rect.w / 2), y: Math.round(rect.y + rect.h / 2) });
+  await delay(350);
+  window.webContents.sendInputEvent({ type: 'mouseMove', x, y });
+  await delay(250);
+  window.webContents.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+  window.webContents.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
+  await delay(400);
+  const afterClick = (await window.webContents.executeJavaScript(`(() => {
+    const v = document.querySelector('.canvas__video');
+    return JSON.stringify({ paused: v ? v.paused : null, muted: v ? v.muted : null, t: v ? Number(v.currentTime.toFixed(2)) : null });
+  })()`)) as string;
+  console.log('[qa] 真实点击播放键 →', afterClick);
+
+  // 无论点没点上，都保证是「有声 + 从 0 开始」这一轮
+  await window.webContents.executeJavaScript(`(() => {
+    const v = document.querySelector('.canvas__video');
+    if (!v) return false;
+    v.muted = false;
+    v.currentTime = 0;
+    void v.play();
+    return true;
+  })()`);
+  await delay(200);
+  const soundOn = (await window.webContents.executeJavaScript(`(() => {
+    const v = document.querySelector('.canvas__video');
+    return JSON.stringify({ muted: v ? v.muted : null, paused: v ? v.paused : null, volume: v ? v.volume : null });
+  })()`)) as string;
+  console.log('[qa] 有声播放起点 →', soundOn);
+
+  type Snap = { t: number; paused: boolean; rs: number; ranges: number[][]; frames: number; err: number | null };
+  let last: Snap | null = null;
+  for (let i = 0; i < 10; i += 1) {
+    await delay(1000);
+    const snap = (await window.webContents.executeJavaScript(`(() => {
+      const v = document.querySelector('.canvas__video');
+      if (!v) return 'gone';
+      const ranges = [];
+      for (let k = 0; k < v.buffered.length; k += 1) {
+        ranges.push([Number(v.buffered.start(k).toFixed(2)), Number(v.buffered.end(k).toFixed(2))]);
+      }
+      const f = window.__frames ?? [];
+      return JSON.stringify({
+        t: Number(v.currentTime.toFixed(2)),
+        paused: v.paused, rs: v.readyState, ns: v.networkState,
+        ranges, frames: f.length,
+        lastFrame: f.length ? f[f.length - 1] : null,
+        err: v.error ? v.error.code : null,
+        events: (window.__events ?? []).slice(-4),
+      });
+    })()`)) as string;
+    console.log('[qa] 秒', i + 1, snap);
+    try { last = JSON.parse(snap) as Snap; } catch { /* 忽略 */ }
+  }
+
+  const bufferedEnd = last?.ranges?.length ? Math.max(...last.ranges.map((r) => r[1])) : 0;
+  const ok = Boolean(
+    last && !last.paused && last.t >= 9 && last.frames >= 150 && bufferedEnd >= 15 && !last.err,
+  );
+  console.log(
+    '[qa] 这条片子有声播放自检',
+    ok ? '通过' : '未通过',
+    JSON.stringify({ t: last?.t, paused: last?.paused, frames: last?.frames, bufferedEnd, err: last?.err }),
+  );
+
+  const shot = await window.webContents.capturePage();
+  await writeFile(path.join(process.cwd(), '.tmp', 'qa', 'video-stall.png'), shot.toPNG()).catch(() => undefined);
+}
+
+/**
+ * 抓帧自检：在第 1 / 2.5 / 3.5 / 5 / 8 / 12 / 14 秒各截一张视频区域，
+ * 用来判断「播到第 3 秒就停」是解码停了，还是画面本身从 3 秒起就不动了。
+ */
+export async function runVideoFramesQa(window: BrowserWindow): Promise<void> {
+  const ready = await waitFor(window, `Boolean(document.querySelector('.segitem'))`, 10_000);
+  if (!ready) return;
+  await delay(500);
+
+  await window.webContents.executeJavaScript(`(() => {
+    const tab = [...document.querySelectorAll('.segdur__item')].find((el) => el.textContent.includes('15 秒'));
+    if (tab) tab.click();
+    return true;
+  })()`);
+  await delay(1200);
+  await window.webContents.executeJavaScript(`(() => {
+    const items = [...document.querySelectorAll('.segitem')];
+    const target = items.find((el) => (el.querySelector('.segitem__meta')?.textContent ?? '').includes('版'));
+    if (target) target.click();
+    return true;
+  })()`);
+  await delay(1500);
+
+  const rectText = (await window.webContents.executeJavaScript(`(() => {
+    const v = document.querySelector('.canvas__video');
+    if (!v) return 'none';
+    const r = v.getBoundingClientRect();
+    return JSON.stringify({ x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), duration: v.duration });
+  })()`)) as string;
+  console.log('[qa] 视频区域 =', rectText);
+  if (rectText === 'none') return;
+  const rect = JSON.parse(rectText) as { x: number; y: number; w: number; h: number; duration: number };
+
+  const dir = path.join(process.cwd(), 'data', 'frames');
+  await mkdir(dir, { recursive: true }).catch(() => undefined);
+
+  for (const at of [1, 2.5, 3.5, 5, 8, 12, 14]) {
+    await window.webContents.executeJavaScript(`(async () => {
+      const v = document.querySelector('.canvas__video');
+      if (!v) return false;
+      await new Promise((resolve) => {
+        const done = () => resolve(true);
+        v.addEventListener('seeked', done, { once: true });
+        v.currentTime = ${at};
+        setTimeout(done, 2500);
+      });
+      return true;
+    })()`);
+    await delay(400);
+    const image = await window.webContents.capturePage({
+      x: rect.x,
+      y: rect.y,
+      width: rect.w,
+      height: rect.h,
+    });
+    await writeFile(path.join(dir, `f-${String(at).replace('.', '_')}.png`), image.toPNG());
+    const state = (await window.webContents.executeJavaScript(`(() => {
+      const v = document.querySelector('.canvas__video');
+      return JSON.stringify({ t: v ? Number(v.currentTime.toFixed(2)) : null, rs: v ? v.readyState : null });
+    })()`)) as string;
+    console.log('[qa] 抓帧', at, '→', state);
+  }
+}
+
+/**
+ * 播放诊断：用真实鼠标点原生播放按钮（不是脚本调 play），
+ * 记录每一帧的呈现时间与 video 事件，看清到底哪一步停了。
+ */
+export async function runVideoDiagQa(window: BrowserWindow): Promise<void> {
+  try {
+    const gpu = app.getGPUFeatureStatus() as unknown as Record<string, string>;
+    console.log('[qa] GPU 视频解码 =', gpu['video_decode'], '· 合成 =', gpu['gpu_compositing']);
+  } catch (error) {
+    console.log('[qa] GPU 状态读不到', error instanceof Error ? error.message : String(error));
+  }
+
+  const ready = await waitFor(window, `Boolean(document.querySelector('.segitem'))`, 10_000);
+  if (!ready) return;
+  await delay(500);
+
+  await window.webContents.executeJavaScript(`(() => {
+    const tab = [...document.querySelectorAll('.segdur__item')].find((el) => el.textContent.includes('15 秒'));
+    if (tab) tab.click();
+    return true;
+  })()`);
+  await delay(1200);
+  await window.webContents.executeJavaScript(`(() => {
+    const items = [...document.querySelectorAll('.segitem')];
+    const target = items.find((el) => (el.querySelector('.segitem__meta')?.textContent ?? '').includes('版'));
+    if (target) target.click();
+    return true;
+  })()`);
+  await delay(1500);
+
+  const rectText = (await window.webContents.executeJavaScript(`(() => {
+    const v = document.querySelector('.canvas__video');
+    if (!v) return 'none';
+    v.muted = false;
+    window.__frames = [];
+    window.__events = [];
+    const tick = (_now, meta) => {
+      window.__frames.push([Number(v.currentTime.toFixed(2)), Number(meta.presentedFrames)]);
+      if (window.__frames.length < 600) v.requestVideoFrameCallback(tick);
+    };
+    v.requestVideoFrameCallback(tick);
+    for (const name of ['play', 'playing', 'pause', 'waiting', 'stalled', 'seeking', 'seeked', 'error', 'ended']) {
+      v.addEventListener(name, () => {
+        window.__events.push([name, Number(v.currentTime.toFixed(2)), v.readyState, v.networkState]);
+      });
+    }
+    const r = v.getBoundingClientRect();
+    return JSON.stringify({ x: r.x, y: r.y, w: r.width, h: r.height });
+  })()`)) as string;
+  console.log('[qa] 播放器位置 =', rectText);
+  if (rectText === 'none') return;
+
+  const rect = JSON.parse(rectText) as { x: number; y: number; w: number; h: number };
+  // 原生控件的播放按钮在左下角
+  const x = Math.round(rect.x + 26);
+  const y = Math.round(rect.y + rect.h - 26);
+  console.log('[qa] 点击播放按钮于', x, y);
+  window.webContents.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+  window.webContents.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
+
+  for (let i = 0; i < 6; i += 1) {
+    await delay(2000);
+    const snap = (await window.webContents.executeJavaScript(`(() => {
+      const v = document.querySelector('.canvas__video');
+      const f = window.__frames ?? [];
+      const last = f[f.length - 1] ?? null;
+      const b = v && v.buffered.length ? [Number(v.buffered.start(0).toFixed(2)), Number(v.buffered.end(0).toFixed(2))] : null;
+      return JSON.stringify({
+        t: v ? Number(v.currentTime.toFixed(2)) : null,
+        paused: v ? v.paused : null,
+        readyState: v ? v.readyState : null,
+        networkState: v ? v.networkState : null,
+        frames: f.length,
+        lastFrame: last,
+        buffered: b,
+        events: (window.__events ?? []).slice(-6),
+      });
+    })()`)) as string;
+    console.log('[qa] 诊断', i, snap);
+  }
+}
+
+/**
+ * 成片播放自检：本地媒体协议必须支持 Range，否则 `preload="metadata"` 的播放器
+ * 拉到缓冲区边界就不动了——用户看到的是「每播到第 3 秒就停」。
+ */
+export async function runVideoPlayQa(window: BrowserWindow): Promise<void> {
+  const ready = await waitFor(window, `Boolean(document.querySelector('.segitem'))`, 10_000);
+  if (!ready) {
+    console.log('[qa] 画页没就绪');
+    return;
+  }
+  await delay(400);
+
+  // 先切到 15 秒档，再找带片子的那一段（用户的片子都在 15 秒档）
+  await window.webContents.executeJavaScript(`(() => {
+    const tab = [...document.querySelectorAll('.segdur__item')].find((el) => el.textContent.includes('15 秒'));
+    if (tab) tab.click();
+    return Boolean(tab);
+  })()`);
+  await delay(1200);
+
+  const picked = (await window.webContents.executeJavaScript(`(() => {
+    const items = [...document.querySelectorAll('.segitem')];
+    const target =
+      items.find((el) => (el.querySelector('.segitem__meta')?.textContent ?? '').includes('版')) ??
+      items.find((el) => el.querySelector('.segitem__seq')?.textContent === '05') ??
+      null;
+    if (!target) return 'none';
+    target.click();
+    const seq = target.querySelector('.segitem__seq')?.textContent ?? '';
+    const title = target.querySelector('.segitem__title')?.textContent ?? '';
+    return seq + ' ' + title;
+  })()`)) as string;
+  console.log('[qa] 选中有片子的段 →', JSON.stringify(picked));
+  await delay(1500);
+
+  const probe = (await window.webContents.executeJavaScript(`(async () => {
+    const v = document.querySelector('.canvas__video');
+    if (!v) return 'no-video';
+    const src = v.currentSrc || v.src;
+    let head = null;
+    try {
+      const res = await fetch(src, { headers: { Range: 'bytes=0-1023' } });
+      head = {
+        status: res.status,
+        accept: res.headers.get('accept-ranges'),
+        range: res.headers.get('content-range'),
+        type: res.headers.get('content-type'),
+        len: res.headers.get('content-length'),
+      };
+    } catch (error) {
+      head = { fetchError: String(error) };
+    }
+    return JSON.stringify({ src: src.slice(0, 70), duration: v.duration, readyState: v.readyState, head });
+  })()`)) as string;
+  console.log('[qa] 媒体探测 →', probe);
+
+  // 主进程侧直接要一段：应该是 206 + Content-Range，这是「能边下边播」的前提
+  const file = getDatabase()
+    .prepare(
+      `SELECT o.local_path FROM outputs o JOIN segments s ON s.id = o.segment_id
+        WHERE o.kind = 'video' AND s.duration_target = 15 ORDER BY o.created_at DESC LIMIT 1`,
+    )
+    .get() as { local_path: string } | undefined;
+  if (file?.local_path) {
+    const res = await net.fetch(toMediaUrl(file.local_path), { headers: { Range: 'bytes=0-1023' } });
+    const body = await res.arrayBuffer();
+    console.log(
+      '[qa] Range 探测 →',
+      JSON.stringify({
+        status: res.status,
+        contentType: res.headers.get('content-type'),
+        acceptRanges: res.headers.get('accept-ranges'),
+        contentRange: res.headers.get('content-range'),
+        bytes: body.byteLength,
+      }),
+    );
+  }
+
+  await window.webContents.executeJavaScript(
+    `(() => { const v = document.querySelector('.canvas__video'); if (!v) return false; v.muted = true; void v.play(); return true; })()`,
+  );
+
+  for (let i = 0; i < 12; i += 1) {
+    // 前 4 秒静音播，之后取消静音：音频解码出问题时，有声播放才会暴露
+    if (i === 3) {
+      await window.webContents.executeJavaScript(
+        `(() => { const v = document.querySelector('.canvas__video'); if (v) v.muted = false; return true; })()`,
+      );
+    }
+    await delay(1500);
+    const state = (await window.webContents.executeJavaScript(`(() => {
+      const v = document.querySelector('.canvas__video');
+      if (!v) return 'gone';
+      const b = v.buffered.length ? [Number(v.buffered.start(0).toFixed(2)), Number(v.buffered.end(0).toFixed(2))] : null;
+      return JSON.stringify({
+        t: Number(v.currentTime.toFixed(2)),
+        paused: v.paused,
+        readyState: v.readyState,
+        buffered: b,
+        error: v.error ? v.error.code : null,
+      });
+    })()`)) as string;
+    console.log('[qa] 播放', i, state);
+  }
+
+  // 拖到 10 秒：不能拖就等于不能看，这正是「卡在某个点」的另一种表现
+  await window.webContents.executeJavaScript(
+    `(() => { const v = document.querySelector('.canvas__video'); if (!v) return false; v.currentTime = 10; void v.play(); return true; })()`,
+  );
+  await delay(1200);
+  const seeked = (await window.webContents.executeJavaScript(`(() => {
+    const v = document.querySelector('.canvas__video');
+    if (!v) return 'gone';
+    return JSON.stringify({ t: Number(v.currentTime.toFixed(2)), readyState: v.readyState, paused: v.paused });
+  })()`)) as string;
+  console.log('[qa] 拖到 10 秒 →', seeked);
+
+  const shot = await window.webContents.capturePage();
+  await writeFile(path.join(process.cwd(), 'data', 'qa-video-play.png'), shot.toPNG()).catch(() => undefined);
+}
+
+/**
+ * 多套分镜自检（2026-11-06）：
+ * 同一档存两套 → 分镜页出现切换条，切过去段落真的换了 → 画页看板跟着套走
+ * → 删掉自检那套回到一套。造出来的数据在 finally 里清干净，不留在用户的库里。
+ */
+export async function runSplitSetsQa(window: BrowserWindow): Promise<void> {
+  const db = getDatabase();
+  const episode = db.prepare('SELECT id FROM episodes ORDER BY seq LIMIT 1').get() as
+    | { id: string }
+    | undefined;
+  if (!episode) {
+    console.log('[qa] 库里没有剧集，跳过多套自检');
+    return;
+  }
+
+  // 用默认档做：分镜页一打开就是这一档，界面断言才看得见切换条
+  const before = getShotsBoard(episode.id, null);
+  const target = before.durationTarget;
+  const natural = before.segmentSets;
+  console.log('[qa] 起始套数 =', natural.length, natural.map((item) => `${item.label}/${item.segmentCount} 段`).join(' · '));
+  if (before.segments.length === 0) {
+    console.log(`[qa] ${target} 秒档没有段落，跳过多套自检`);
+    return;
+  }
+
+  // 套切换夹具也通过新规划生成，避免给无来源的旧镜头伪造“已核验”身份。
+  const server = screenplayServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  const port = address && typeof address === 'object' ? address.port : 0;
+  const baseUrl = `http://127.0.0.1:${port}/v1`;
+  const config = saveProvider({ kind: 'llm', name: '本地模拟服务', baseUrl, model: 'mock-model', apiKey: 'sk-mock' });
+  const providerId = config.providers.find((provider) => provider.baseUrl === baseUrl)!.id;
+  setBinding({ task: 'shot-split', providerId, model: null, temperature: null });
+  let created: ReturnType<typeof applySplit>;
+  try {
+    const draft = await qaSplitSegment({ episodeId: episode.id, seq: 1, text: '', durationTarget: target, carryIn: null, performanceMode: 'normal', dialogueMode: 'locked', combat: false, extraPrompt: null });
+    created = applySplit({ episodeId: episode.id, durationTarget: target, mode: 'new', label: '自检第 2 套', snapshotId: draft.snapshotId, items: [{ ...draft, reviewId: draft.review?.id }] });
+  } finally { server.close(); }
+  console.log('[qa] 新建套 =', created.setLabel, '· id =', created.setId, '· 段数 =', created.created);
+
+  try {
+    const after = getShotsBoard(episode.id, target);
+    console.log(
+      '[qa] 数据层：套数',
+      after.segmentSets.length,
+      '· 当前套',
+      after.segmentSets.find((item) => item.id === after.activeSetId)?.label,
+      '· 段数',
+      after.segments.length,
+      '· 首页标题',
+      JSON.stringify(after.segments[0]?.title),
+    );
+
+    await window.webContents.reload();
+    await waitFor(window, `Boolean(document.querySelector('.setchip'))`, 10_000);
+    await delay(500);
+
+    const chips = (await window.webContents.executeJavaScript(`(() => {
+      const list = [...document.querySelectorAll('.setchip')];
+      return JSON.stringify({
+        count: list.length,
+        names: list.map((el) => el.textContent.trim()),
+        active: list.find((el) => el.classList.contains('setchip--active'))?.textContent.trim() ?? null,
+        firstTitle: document.querySelector('.segitem__title')?.textContent ?? null,
+        segments: document.querySelectorAll('.segitem').length,
+      });
+    })()`)) as string;
+    console.log('[qa] 分镜页切换条 →', chips);
+
+    // 切回第 1 套：段落标题应当不再是「自检 · …」
+    const first = (await window.webContents.executeJavaScript(`(() => {
+      const list = [...document.querySelectorAll('.setchip')];
+      const target = list.find((el) => !el.textContent.includes('自检'));
+      if (!target) return 'none';
+      target.click();
+      return target.textContent.trim();
+    })()`)) as string;
+    await delay(1200);
+    const switched = (await window.webContents.executeJavaScript(`(() => ({
+      active: document.querySelector('.setchip--active')?.textContent.trim() ?? null,
+      firstTitle: document.querySelector('.segitem__title')?.textContent ?? null,
+      segments: document.querySelectorAll('.segitem').length,
+    }))()`)) as string;
+    console.log('[qa] 切到', JSON.stringify(first), '后 →', JSON.stringify(switched));
+
+    const shot = await window.webContents.capturePage();
+    await writeFile(path.join(process.cwd(), '.tmp', 'qa', 'split-sets.png'), shot.toPNG()).catch(() => undefined);
+
+    // 画页也要有同一条切换条：换成 canvas 视图截一张
+    await window.webContents.executeJavaScript(`(() => { window.location.search = '?view=canvas'; return true; })()`);
+    await waitFor(window, `Boolean(document.querySelector('.setbar'))`, 10_000);
+    await delay(900);
+    const canvasShot = await window.webContents.capturePage();
+    await writeFile(path.join(process.cwd(), '.tmp', 'qa', 'canvas-sets.png'), canvasShot.toPNG()).catch(
+      () => undefined,
+    );
+    const canvasBar = (await window.webContents.executeJavaScript(`(() => {
+      const list = [...document.querySelectorAll('.setchip')];
+      return JSON.stringify({
+        count: list.length,
+        names: list.map((el) => el.textContent.trim()),
+        active: list.find((el) => el.classList.contains('setchip--active'))?.textContent.trim() ?? null,
+        segments: document.querySelectorAll('.segitem').length,
+      });
+    })()`)) as string;
+    console.log('[qa] 画页切换条 →', canvasBar);
+
+    // 画页数据层：按套取看板，段数与分镜页一致
+    const canvas = getCanvasBoard(episode.id, target, created.setId);
+    console.log(
+      '[qa] 画页看板：套数',
+      canvas.segmentSets.length,
+      '· 当前套',
+      canvas.activeSetId === created.setId ? '自检第 2 套' : canvas.activeSetId,
+      '· 段数',
+      canvas.segments.length,
+      '· 首段',
+      JSON.stringify(canvas.segments[0]?.title),
+    );
+
+    // 片子跟着分镜走：老套有片，新复制出来的套一条都没有
+    const oldVideos = natural[0]
+      ? getCanvasBoard(episode.id, target, natural[0].id).segments.reduce((sum, s) => sum + s.outputs.length, 0)
+      : 0;
+    const newVideos = getCanvasBoard(episode.id, target, created.setId).segments.reduce(
+      (sum, s) => sum + s.outputs.length,
+      0,
+    );
+    console.log('[qa] 片子归属：老套', oldVideos, '条 · 新套', newVideos, '条');
+
+    const ok =
+      after.segmentSets.length === natural.length + 1 &&
+      canvas.segments.length === created.created &&
+      canvas.segments[0]?.title.startsWith('自检') &&
+      newVideos === 0;
+    console.log('[qa] 多套分镜自检', ok ? '通过' : '未通过');
+  } finally {
+    deleteSegmentSet(created.setId);
+    const restored = getShotsBoard(episode.id, target);
+    console.log(
+      '[qa] 清理后：套数',
+      restored.segmentSets.length,
+      '· 当前套',
+      restored.segmentSets.find((item) => item.id === restored.activeSetId)?.label ?? '无',
+      '· 段数',
+      restored.segments.length,
+    );
+  }
+}
+
+/**
+ * 自检建的服务，跑完一律删掉。
+ *
+ * 这些服务的地址是随机端口，进程一退就再也连不上；留在配置里，
+ * 用户下次点生成只会看到一句「连不上 …」（2026-11-06 真实踩过：
+ * 用户配置里积了 5 条「本地模拟视频」，当前视频服务指着其中一条）。
+ * 名字是自检专用的，不会误伤用户自己建的服务。
+ */
+const QA_PROVIDER_NAMES = ['本地模拟服务', '本地模拟视频', '本地模拟图片'];
+
+export function dropQaProviders(): void {
+  try {
+    const config = getConfigView();
+    const doomed = config.providers.filter((item) => QA_PROVIDER_NAMES.includes(item.name)).map((item) => item.id);
+    if (doomed.length === 0) return;
+
+    // 先把绑定解开：删了服务还留着指向它的绑定，等于给这个用途塞了条死路
+    // 注意 getConfigView().bindings 是数组（带 task 字段），不是以任务名为键的对象
+    for (const binding of config.bindings) {
+      if (binding.providerId && doomed.includes(binding.providerId)) {
+        setBinding({ task: binding.task, providerId: null, model: null, temperature: null });
+      }
+    }
+    for (const id of doomed) deleteProvider(id);
+    console.log('[qa] 清掉自检服务', doomed.length, '条');
+  } catch (error) {
+    console.log('[qa] 清自检服务失败', error instanceof Error ? error.message : String(error));
+  }
+}
+
+/**
+ * 画页自检：
+ * - mode 'generate'：点生成 → 进度条截图 → 等片子出现 → 核对 jobs / outputs
+ * - mode 'cancel'：假服务一直不出片 → 点取消 → 确认没有落库、任务标 cancelled
+ */
+export async function runCanvasQa(window: BrowserWindow, mode: 'generate' | 'cancel' = 'generate'): Promise<void> {
+  const server = mockVideoServer(mode === 'cancel' ? { stallAtPoll: 1 } : {});
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const address = server.address();
+  videoServerPort = address && typeof address === 'object' ? address.port : 0;
+
+  const before = getDatabase().prepare(`SELECT COUNT(*) AS n FROM outputs WHERE kind = 'video'`).get() as {
+    n: number;
+  };
+
+  const mockSaved = saveProvider({
+    kind: 'video',
+    name: '本地模拟视频',
+    baseUrl: `http://127.0.0.1:${videoServerPort}`,
+    model: 'wan-3.0',
+    apiKey: 'sk-mock',
+  });
+  // 必须把它设成当前视频服务：生成走 config.videoProviderId，
+  // 不设的话画页会用用户真正的 ComfyUI 服务，自检就打到真机上去了
+  const mockId = mockSaved.providers.find((item) => item.name === '本地模拟视频')?.id ?? null;
+  const previousVideoId = getConfigView().videoProviderId;
+  if (mockId) setVideoProvider(mockId);
+  console.log('[qa] 模拟服务 id =', mockId, '· 原当前视频服务 =', previousVideoId);
+
+  try {
+    // 看页面上有没有段落，而不是有没有空状态：第一段可能已经有片子
+    const ready = await waitFor(window, `Boolean(document.querySelector('.segitem'))`, 10_000);
+    console.log('[qa] 画页就绪 =', ready, '· 生成前视频条数', before.n);
+    if (!ready) return;
+
+    // 挑一段还没生成过的：有片子的段不会出现「生成这一段」按钮
+    const chosen = (await window.webContents.executeJavaScript(`(() => {
+      const items = [...document.querySelectorAll('.segitem')];
+      const target = items.find((el) => el.textContent.includes('未生成')) ?? items[1] ?? null;
+      if (!target) return 'none';
+      target.click();
+      return target.querySelector('.segitem__seq')?.textContent ?? 'clicked';
+    })()`)) as string;
+    console.log('[qa] 选中的段 =', chosen);
+    await delay(400);
+
+    const promptHead = (await window.webContents.executeJavaScript(`(() => {
+      const box = document.querySelector('.splitpeek');
+      if (!box) return 'none';
+      box.open = true;
+      const text = box.querySelector('.canvas__prompt');
+      const out = text ? text.innerText.slice(0, 260) : 'empty';
+      box.open = false;
+      return out;
+    })()`)) as string;
+    console.log('[qa] 提示词开头 →', JSON.stringify(promptHead));
+
+    const started = await clickByText(window, '生成这一段');
+    console.log('[qa] 点「生成这一段」=', started);
+    // 进度条已被去掉：生成中的凭据是「生成中…」占位 ＋「取消生成」按钮
+    const moving = await waitFor(
+      window,
+      `Boolean([...document.querySelectorAll('.canvas__empty')].some((el) => el.textContent.includes('生成中')) &&
+             [...document.querySelectorAll('button')].some((el) => el.textContent.includes('取消生成')))`,
+      8000,
+    );
+    await delay(600);
+    const shot = await window.webContents.capturePage();
+    await writeFile(path.join(process.cwd(), 'data', 'qa-canvas-running.png'), shot.toPNG());
+    console.log('[qa] 进度条可见 =', moving);
+
+    if (mode === 'cancel') {
+      await clickByText(window, '取消生成');
+      const toast = await waitFor(
+        window,
+        `Boolean([...document.querySelectorAll('.toast')].find((el) => el.textContent.includes('已取消')))`,
+        15_000,
+      );
+      const after = getDatabase().prepare(`SELECT COUNT(*) AS n FROM outputs WHERE kind = 'video'`).get() as {
+        n: number;
+      };
+      const job = getDatabase()
+        .prepare(`SELECT status, error_message FROM jobs WHERE kind = 'video_gen' ORDER BY created_at DESC LIMIT 1`)
+        .get() as { status: string; error_message: string | null } | undefined;
+      console.log('[qa] 取消提示 =', toast, '· 视频条数', after.n, '· 任务', JSON.stringify(job));
+      await delay(400);
+      return;
+    }
+
+    const played = await waitFor(window, `Boolean(document.querySelector('.canvas__video'))`, 60_000);
+    const after = getDatabase()
+      .prepare(
+        `SELECT (SELECT COUNT(*) FROM outputs WHERE kind = 'video') AS outputs,
+                (SELECT COUNT(*) FROM outputs WHERE kind = 'video' AND is_selected = 1) AS selected,
+                (SELECT status FROM jobs WHERE kind = 'video_gen' ORDER BY created_at DESC LIMIT 1) AS job,
+                (SELECT size_bytes FROM outputs WHERE kind = 'video' ORDER BY created_at DESC LIMIT 1) AS size`,
+      )
+      .get() as { outputs: number; selected: number; job: string; size: number };
+    const probing = (await window.webContents.executeJavaScript(`(() => {
+      const el = document.querySelector('.canvas__video');
+      return el ? JSON.stringify({ src: el.currentSrc.slice(0, 40), duration: Number.isFinite(el.duration) ? Math.round(el.duration) : null, readyState: el.readyState }) : 'none';
+    })()`)) as string;
+    console.log('[qa] 片子已上屏 =', played, '· 库', JSON.stringify(after), '· 播放器', probing);
+    // 等首帧出来再截图，否则播放器区域是黑的
+    await delay(2000);
+
+    // 任务页应该能看到这条视频，并且「去画页」回到生成它的那一段
+    // 侧栏在功能页是收起态（图标按钮），在首页是展开态（文字按钮）：两种都要能点
+    const nav = (await window.webContents.executeJavaScript(
+      `(() => {
+        const icon = document.querySelector('.rail__iconbtn[aria-label="任务"]');
+        if (icon) { icon.click(); return true; }
+        const text = [...document.querySelectorAll('.navitem')].find((el) => el.textContent.trim() === '任务');
+        if (!text) return false;
+        text.click();
+        return true;
+      })()`,
+    )) as boolean;
+    await waitFor(window, `Boolean(document.querySelector('.taskcard'))`, 8000);
+    await delay(500);
+    const taskshot = await window.webContents.capturePage();
+    await writeFile(path.join(process.cwd(), 'data', 'qa-tasks-video.png'), taskshot.toPNG());
+    const back = (await window.webContents.executeJavaScript(
+      `(() => {
+        for (const card of document.querySelectorAll('.taskcard')) {
+          const btn = [...card.querySelectorAll('button')].find((el) => el.textContent.trim() === '去画页');
+          if (btn) { btn.click(); return true; }
+        }
+        return false;
+      })()`,
+    )) as boolean;
+    const backOk = await waitFor(window, `Boolean(document.querySelector('.canvas__video'))`, 10_000);
+    const activeSeq = (await window.webContents.executeJavaScript(
+      `document.querySelector('.segitem--active .segitem__seq')?.textContent ?? 'none'`,
+    )) as string;
+    console.log('[qa] 任务页去画页 →', JSON.stringify({ nav, back, backOk, activeSeq }));
+  } finally {
+    server.close();
+    // 自检建的服务要连记录一起删掉：只关端口会留下一条指向死地址的服务，
+    // 下次点生成就是「连不上 …」——2026-11-06 用户正是这么踩到的。
+    if (mockId) deleteProvider(mockId);
+    // 删完再还回去，顺序反了会被 deleteProvider 的兜底逻辑改到别的服务上
+    if (previousVideoId) setVideoProvider(previousVideoId);
+  }
+}
+
+/** 没配视频服务时的画页：验证「为什么不能生成」说得清楚 */
+export async function runCanvasEmptyQa(window: BrowserWindow): Promise<void> {
+  const ready = await waitFor(window, `Boolean(document.querySelector('.segitem'))`, 10_000);
+  if (!ready) return;
+  await delay(400);
+  await window.webContents.executeJavaScript(`(() => {
+    const items = [...document.querySelectorAll('.segitem')];
+    if (items[1]) items[1].click();
+    return true;
+  })()`);
+  const blocked = (await window.webContents.executeJavaScript(
+    `(() => { const el = document.querySelector('.alert--inline'); return el ? el.innerText : 'kein'; })()`,
+  )) as string;
+  const service = (await window.webContents.executeJavaScript(
+    `(() => { const el = document.querySelector('.view__actions'); return el ? el.innerText : 'kein'; })()`,
+  )) as string;
+  console.log('[qa] 无服务提示 →', JSON.stringify(blocked), '· 顶部', JSON.stringify(service));
+  await delay(300);
+}
+
+/** 首页第 4 张卡（画）应当直接打开成片页 */
+export async function runHomeCanvasQa(window: BrowserWindow): Promise<void> {
+  const ready = await waitFor(window, `Boolean(document.querySelector('.steps'))`, 8000);
+  if (!ready) return;
+  await delay(300);
+  const clicked = (await window.webContents.executeJavaScript(`(() => {
+    const buttons = [...document.querySelectorAll('.step')];
+    const target = buttons.find((el) => (el.textContent || '').trim().startsWith('画'));
+    if (!target) return 'no-card';
+    if (target.disabled) return 'disabled';
+    target.click();
+    return 'clicked';
+  })()`)) as string;
+  const opened = await waitFor(window, `Boolean(document.querySelector('.canvas__panel'))`, 6000);
+  console.log('[qa] 首页第 4 张卡 →', clicked, '· 打开画页 =', opened);
+  await delay(300);
+}
+
+/**
+ * 新建项目自检：装完第一次打开就是这个场景。
+ * 空库 → 建 A（20 秒 / 竖屏）→ 改名 → 再建 B（30 秒 / 横屏）→ 切回 A
+ * → 导入时用 A 的默认值 → 删 A 并确认媒体文件一起清掉。
+ * 截图留在 .tmp/qa/project/。
+ */
+export async function runProjectQa(window: BrowserWindow): Promise<void> {
+  const shotDir = process.env['STARMIX_SHOT']
+    ? path.dirname(path.resolve(process.env['STARMIX_SHOT']))
+    : path.join(process.cwd(), '.tmp', 'qa', 'project');
+  mkdirSync(shotDir, { recursive: true });
+  const shoot = async (name: string): Promise<void> => {
+    const image = await window.webContents.capturePage();
+    await writeFile(path.join(shotDir, name), image.toPNG());
+  };
+
+  const crumb = async (): Promise<string> =>
+    (await window.webContents.executeJavaScript(
+      `document.querySelector('.topbar .crumb--btn')?.textContent ?? ''`,
+    )) as string;
+
+  const fillName = async (selector: string, value: string): Promise<boolean> =>
+    (await window.webContents.executeJavaScript(`(() => {
+      const input = document.querySelector(${JSON.stringify(selector)});
+      if (!input) return false;
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(input, ${JSON.stringify(value)});
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()`)) as boolean;
+
+  const openDialog = async (): Promise<void> => {
+    await window.webContents.executeJavaScript(`document.querySelector('.rail__projectbtn')?.click()`);
+    await delay(400);
+  };
+
+  // 1. 空库首页：主按钮必须是「新建项目」，不能是终端命令
+  const empty = await waitFor(
+    window,
+    `(() => {
+      const title = document.querySelector('.empty__title');
+      const button = [...document.querySelectorAll('.empty .btn')].find((el) => el.textContent.includes('新建项目'));
+      return Boolean(title && title.textContent.includes('还没有项目') && button);
+    })()`,
+    8000,
+  );
+  console.log('[qa] 空库首页', empty);
+  await delay(250);
+  await shoot('project-1-empty.png');
+
+  // 2. 建第一个项目：20 秒 / 竖屏
+  await clickByText(window, '新建项目');
+  const formOpen = await waitFor(window, `Boolean(document.querySelector('.projcreate input'))`, 4000);
+  await delay(200);
+  await shoot('project-2-create.png');
+
+  const filled = (await window.webContents.executeJavaScript(`(() => {
+    const input = document.querySelector('.projcreate input');
+    if (!input) return false;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(input, '长夜难明');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const items = [...document.querySelectorAll('.projcreate .segdur__item')];
+    const duration = items.find((el) => el.textContent.trim() === '20 秒');
+    const aspect = items.find((el) => el.textContent.includes('竖屏'));
+    if (!duration || !aspect) return false;
+    duration.click();
+    aspect.click();
+    return true;
+  })()`)) as boolean;
+  await delay(200);
+  await shoot('project-3-filled.png');
+
+  await clickByText(window, '创建项目');
+  await waitFor(window, `!document.querySelector('.projdlg')`, 6000);
+  await delay(500);
+  const created = getDatabase()
+    .prepare("SELECT duration_default, aspect_default FROM projects WHERE name = '长夜难明'")
+    .get() as { duration_default: number; aspect_default: string } | undefined;
+  console.log('[qa] 建 A', formOpen && filled, JSON.stringify({
+    defaults: created ? `${created.duration_default}s/${created.aspect_default}` : null,
+    crumb: await crumb(),
+    projects: listProjects().length,
+  }));
+  await shoot('project-4-created.png');
+
+  // 3. 改名
+  await openDialog();
+  await waitFor(window, `Boolean(document.querySelector('.projrow'))`, 4000);
+  await clickByText(window, '改名');
+  await waitFor(window, `Boolean(document.querySelector('.projrow__rename input'))`, 2000);
+  await fillName('.projrow__rename input', '长夜难明 · 第一季');
+  await clickByText(window, '保存');
+  await delay(600);
+  console.log('[qa] 改名 →', (getDatabase().prepare('SELECT name FROM projects').get() as { name: string }).name);
+  await shoot('project-5-dialog.png');
+
+  // 4. 再建一个项目：30 秒 / 横屏
+  await clickByText(window, '新建项目');
+  await waitFor(window, `Boolean(document.querySelector('.projcreate input'))`, 3000);
+  await fillName('.projcreate input', '第二部');
+  await window.webContents.executeJavaScript(`(() => {
+    const items = [...document.querySelectorAll('.projcreate .segdur__item')];
+    items.find((el) => el.textContent.trim() === '30 秒')?.click();
+    items.find((el) => el.textContent.includes('横屏'))?.click();
+    return true;
+  })()`);
+  await clickByText(window, '创建项目');
+  await waitFor(window, `!document.querySelector('.projdlg')`, 6000);
+  await delay(500);
+  console.log('[qa] 建 B', JSON.stringify({ crumb: await crumb(), projects: listProjects().length }));
+
+  // 5. 打开对话框切回 A
+  await openDialog();
+  await waitFor(window, `Boolean(document.querySelectorAll('.projrow').length === 2)`, 4000);
+  await delay(250);
+  await shoot('project-6-two-projects.png');
+  const switched = (await window.webContents.executeJavaScript(`(() => {
+    const row = [...document.querySelectorAll('.projrow__main')].find((el) => el.textContent.includes('长夜难明'));
+    if (!row) return false;
+    row.click();
+    return true;
+  })()`)) as boolean;
+  await waitFor(window, `!document.querySelector('.projdlg')`, 4000);
+  await delay(400);
+  console.log('[qa] 切回 A', switched, '→', await crumb());
+
+  // 6. 导入时用 A 的默认值：新集应当是 20 秒 / 9:16
+  const projectA = getDatabase().prepare("SELECT id FROM projects WHERE name LIKE '长夜难明%'").get() as
+    | { id: string }
+    | undefined;
+  if (!projectA) return;
+  const draft = parseDraft(SAMPLE, '长夜难明.txt');
+  const result = applyImport(projectA.id, draft.token, 'overwrite', 1);
+  const episode = getDatabase()
+    .prepare('SELECT id, duration_target, aspect_ratio FROM episodes WHERE project_id = ? ORDER BY seq LIMIT 1')
+    .get(projectA.id) as { id: string; duration_target: number; aspect_ratio: string } | undefined;
+  console.log('[qa] 导入 A', JSON.stringify({
+    added: result.summary.added,
+    episode: episode ? `${episode.duration_target}s/${episode.aspect_ratio}` : null,
+  }));
+  if (!episode) return;
+
+  // 7. 造一个资产与两类媒体文件，走界面删掉 A：磁盘上不能留下认不出归属的孤儿
+  const assetId = createAsset({
+    projectId: projectA.id,
+    episodeId: episode.id,
+    type: 'character',
+    name: '林深',
+    description: '风衣，短发，右手有一道旧疤。',
+  });
+  const dir = path.join(mediaRoot(), 'outputs', episode.id);
+  const assetDir = path.join(mediaRoot(), 'assets', assetId);
+  mkdirSync(dir, { recursive: true });
+  mkdirSync(assetDir, { recursive: true });
+  writeFileSync(path.join(dir, 'probe.mp4'), 'qa');
+  writeFileSync(path.join(assetDir, 'probe.png'), 'qa');
+
+  await openDialog();
+  await clickByText(window, '删除');
+  const confirming = await waitFor(window, `Boolean(document.querySelector('.projrow__confirm'))`, 2000);
+  await delay(200);
+  await shoot('project-7-confirm.png');
+  await clickByText(window, '确认删除');
+  await delay(900);
+
+  const after = {
+    projects: (getDatabase().prepare('SELECT COUNT(*) AS n FROM projects').get() as { n: number }).n,
+    remaining: listProjects().map((item) => item.name),
+    mediaGone: !existsSync(dir) && !existsSync(assetDir),
+    episodesOfA: (
+      getDatabase().prepare('SELECT COUNT(*) AS n FROM episodes WHERE project_id = ?').get(projectA.id) as {
+        n: number;
+      }
+    ).n,
+  };
+  const toast = (await window.webContents.executeJavaScript(
+    `document.querySelector('.toast')?.textContent ?? ''`,
+  )) as string;
+  console.log('[qa] 删 A', confirming, JSON.stringify(after), '·', toast);
+  await delay(300);
+  await shoot('project-8-after-delete.png');
+
+  await clickByText(window, '关闭');
+  await delay(400);
+  await shoot('project-9-remaining.png');
+}
+
+/**
+ * 真实链路自检：用配置里那个 ComfyUI 服务，真的生成一段。
+ *
+ * 为的是复现「ComfyUI 已经出片，Starmix 却停在 100% 不动」。
+ * 只读 DOM 的进度，不碰业务代码，跑多久就记多久。
+ *
+ * 用法（要指到隔离配置，别动真实的那份）：
+ *   STARMIX_CONFIG_DIR=<临时目录> STARMIX_QA=comfy-real npx electron .
+ * 超时上限给足：15 秒的段在 4070 上约 3 分钟。
+ */
+export async function runComfyRealQa(window: BrowserWindow): Promise<void> {
+  const shotDir = process.env['STARMIX_SHOT']
+    ? path.dirname(path.resolve(process.env['STARMIX_SHOT']))
+    : path.join(process.cwd(), '.tmp', 'qa');
+  const shoot = async (name: string): Promise<void> => {
+    mkdirSync(shotDir, { recursive: true });
+    const image = await window.webContents.capturePage();
+    await writeFileSync(path.join(shotDir, name), image.toPNG());
+  };
+
+  const ready = await waitFor(window, `Boolean(document.querySelector('.segitem'))`, 20_000);
+  console.log('[qa] 画页就绪 =', ready);
+  if (!ready) return;
+
+  // 挑一个还没生成过的段：有片子的段不会有「生成这一段」按钮
+  const picked = (await window.webContents.executeJavaScript(
+    `(() => {
+      const items = [...document.querySelectorAll('.segitem')];
+      const fresh = items.find((el) => el.textContent.includes('未生成'));
+      const target = fresh ?? items[0];
+      if (!target) return '';
+      target.click();
+      return target.textContent.trim().slice(0, 30);
+    })()`,
+  )) as string;
+  console.log('[qa] 选中的段 =', picked);
+  await delay(600);
+
+  const started = Date.now();
+  const stamped = (): string => ((Date.now() - started) / 1000).toFixed(1).padStart(6);
+
+  const probe = async (): Promise<{
+    stage: string;
+    progress: string;
+    hasVideo: boolean;
+    alert: string;
+    button: string;
+  }> =>
+    JSON.parse(
+      (await window.webContents.executeJavaScript(
+        `JSON.stringify({
+          stage: document.querySelector('.canvas__empty div')?.textContent ?? '',
+          progress: document.querySelector('.splitprog__meta')?.textContent ?? '',
+          hasVideo: Boolean(document.querySelector('.canvas__video')),
+          alert: document.querySelector('.alert')?.textContent ?? '',
+          button: [...document.querySelectorAll('button')].find((el) => el.textContent.trim() === '取消生成')?.textContent ?? '',
+        })`,
+      )) as string,
+    ) as { stage: string; progress: string; hasVideo: boolean; alert: string; button: string };
+
+  const clicked = (await window.webContents.executeJavaScript(
+    `(() => {
+      const btn = [...document.querySelectorAll('button')].find((el) => el.textContent.trim() === '生成这一段');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`,
+  )) as boolean;
+  console.log(`[qa] ${stamped()}s 点了生成 =`, clicked);
+
+  // 每 3 秒看一眼，直到出现视频或报错，最多 15 分钟
+  let last = '';
+  let finished = false;
+  for (let i = 0; i < 300; i += 1) {
+    await delay(3000);
+    const now = await probe();
+    const line = `${now.stage} | ${now.progress}`.trim();
+    if (line !== last) {
+      console.log(`[qa] ${stamped()}s ${line}`);
+      last = line;
+    }
+    if (now.hasVideo) {
+      console.log(`[qa] ${stamped()}s 视频上屏`);
+      finished = true;
+      break;
+    }
+    if (now.alert && !now.button) {
+      console.log(`[qa] ${stamped()}s 报错：${now.alert}`);
+      finished = true;
+      break;
+    }
+  }
+
+  await shoot('comfy-real.png');
+
+  // 片子出来之后，「工作流」按钮要能把当时的快照叫出来
+  const workflowBtn = (await window.webContents.executeJavaScript(
+    `(() => {
+      const btn = [...document.querySelectorAll('.canvas__take-actions button')].find(
+        (el) => el.textContent.trim() === '工作流'
+      );
+      if (!btn) return 'none';
+      btn.click();
+      return 'clicked';
+    })()`,
+  )) as string;
+  console.log(`[qa] ${stamped()}s 工作流按钮 =`, workflowBtn);
+
+  if (workflowBtn === 'clicked') {
+    await waitFor(window, `Boolean(document.querySelector('.wfsnap'))`, 8000);
+    await delay(400);
+    const snap = (await window.webContents.executeJavaScript(
+      `JSON.stringify({
+        title: document.querySelector('.dialog__title')?.textContent ?? '',
+        rows: [...document.querySelectorAll('.wfsnap__row')].map((el) => el.textContent),
+        files: [...document.querySelectorAll('.wfsnap__files li')].length,
+        hasJson: Boolean(document.querySelector('.wfsnap__code')),
+      })`,
+    )) as string;
+    console.log('[qa] 快照 =', snap);
+    await shoot('comfy-real-workflow.png');
+  }
+
+  console.log(`[qa] 结束：${finished ? '有结果' : '等到超时'}，共 ${stamped()}s`);
+}
+
+/**
+ * H3 分镜技能自检：把它切成当前技能，看同一段分镜拼出来的提示词变没变。
+ *
+ * 验的是一条链：技能能不能装、能不能切、切完生成走的是不是 H3 格式。
+ * 拿库里已有的段落做样本，不动任何分镜数据——切技能只影响拼装那一步。
+ */
+export async function runH3SkillQa(window: BrowserWindow): Promise<void> {
+  void window;
+  const problems: string[] = [];
+  const check = (ok: boolean, message: string): void => {
+    if (ok) console.log(`[qa] ✓ ${message}`);
+    else {
+      problems.push(message);
+      console.log(`[qa] ✗ ${message}`);
+    }
+  };
+
+  // ── ① 技能被认出来，且加载期没有报错 ──
+  const list = listSkills();
+  const h3 = list.find((item) => item.id === 'shot-split-h3');
+  check(Boolean(h3), `技能列表里有 H3 版（${h3?.label ?? '没找到'}）`);
+  check((h3?.provides ?? []).includes('h3'), '声明了 h3 能力——生成时靠它选拼装器');
+  check((h3?.issues ?? []).length === 0, `加载期没有报错（${(h3?.issues ?? []).join('；') || '无'}）`);
+  check(h3?.task === 'shot-split', '归在「分镜拆分」这个任务下，能和另外两套切换');
+
+  // ── ② 拿一段真实分镜做样本 ──
+  const row = getDatabase()
+    .prepare(
+      `SELECT s.id FROM segments s
+         JOIN shots sh ON sh.segment_id = s.id
+        GROUP BY s.id
+        ORDER BY s.seq
+        LIMIT 1`,
+    )
+    .get() as { id: string } | undefined;
+  check(Boolean(row), '库里能找到一段有分镜的段落');
+
+  if (row) {
+    const before = activeSkillId('shot-split');
+    // 原本有没有显式选过技能：没有的话，自检结束后要把这条也擦掉，
+    // 不然用户配置里会多出一条「shot-split: shot-split」的测试痕迹
+    const hadExplicit = 'shot-split' in loadConfig().skills.active;
+
+    // 不能假设当前是哪套技能（用户可能正用着 H3 版），先显式切到中文版做对照。
+    // 从这一步起就进 try：中途任何一步抛错都要把用户的技能切回去。
+    try {
+      activateSkill('shot-split', 'shot-split');
+      const plain = previewSegmentPrompt(row.id);
+      check(plain.includes('【镜头序列】'), '中文版技能拼的是中文镜头序列');
+
+      activateSkill('shot-split', 'shot-split-h3');
+      const text = previewSegmentPrompt(row.id);
+      const fullReference = text.includes('subject_definitions:');
+      if (fullReference) {
+        check(text.includes('summary:\n[reference generation]'), '带上 H3 full-reference 的任务类型');
+        check(text.includes('<Subject 1>'), '建立 Subject 与资产的对应关系');
+        check(text.includes('<Picture 1>'), '建立 Picture 与参考图的对应关系');
+        check(text.includes('retention_analysis:'), '带上参考对象保留分析');
+        check(text.includes('detailed_description:'), '带上 H3 的详细描述字段');
+      } else {
+        check(text.includes('integrated_multimodal_description:'), '切过去后拼出 H3 的主体字段');
+      }
+      check(text.includes('overall_soundscape:'), '带上了整段音景');
+      check(text.includes('non_diegetic_music:'), '带上了画外配乐');
+      check(
+        /\[Shot 1\][\s\S]*?\[Shot 2\] At \d{2}:\d{2}\.\d{3},/.test(text),
+        '第二镜按 H3 写成 At MM:SS.mmm 的切镜',
+      );
+      check(!text.includes('【镜头序列】'), '不再出现中文模板');
+      console.log(`[qa] H3 提示词（前 300 字）：${text.slice(0, 300)}`);
+    } finally {
+      // 自检不能把用户选的技能改掉
+      if (hadExplicit) {
+        activateSkill('shot-split', before);
+      } else {
+        const config = loadConfig();
+        delete config.skills.active['shot-split'];
+        writeConfig(config);
+      }
+    }
+
+    const restored = activeSkillId('shot-split');
+    check(restored === before, `结束后切回了原来的技能（${restored}）`);
+  }
+
+  if (problems.length) {
+    throw new Error(`H3 分镜技能自检 ${problems.length} 项没过：${problems.join('；')}`);
+  }
+  console.log('[qa] H3 分镜技能自检通过');
+}
+
+/**
+ * 工作流详情界面自检：切到「工作流」标签，看节点栏、参数表与参数编辑。
+ *
+ * 验的是用户定的几条界面规矩：
+ *   1. 左栏只有节点与子图，不再有「概览」「生成时填入」
+ *   2. 参数表三列：参数名 / 所属节点 / 当前值
+ *   3. 参数的值能直接改，改完能恢复原值
+ */
+export async function runComfyDetailQa(window: BrowserWindow): Promise<void> {
+  const problems: string[] = [];
+  const check = (ok: boolean, message: string): void => {
+    if (ok) console.log(`[qa] ✓ ${message}`);
+    else {
+      problems.push(message);
+      console.log(`[qa] ✗ ${message}`);
+    }
+  };
+
+  const shotDir = process.env['STARMIX_SHOT']
+    ? path.dirname(path.resolve(process.env['STARMIX_SHOT']))
+    : path.join(process.cwd(), '.tmp', 'qa');
+  const shoot = async (name: string): Promise<void> => {
+    mkdirSync(shotDir, { recursive: true });
+    const image = await window.webContents.capturePage();
+    await writeFileSync(path.join(shotDir, name), image.toPNG());
+  };
+
+  await waitFor(window, `Boolean(document.querySelector('.settings__tabs'))`, 8000);
+  await clickByText(window, '工作流');
+  await waitFor(window, `Boolean(document.querySelector('.wftabs'))`, 8000);
+  await delay(900);
+
+  // ── ① 顶部能切换 ──
+  const tabs = (await window.webContents.executeJavaScript(
+    `JSON.stringify({
+      count: document.querySelectorAll('.wftab').length,
+      names: [...document.querySelectorAll('.wftab__name')].map((el) => el.textContent),
+      active: document.querySelector('.wftab--on .wftab__name')?.textContent ?? '',
+    })`,
+  )) as string;
+  const tabData = JSON.parse(tabs) as { count: number; names: string[]; active: string };
+  check(tabData.count > 0, `顶部列出了工作流（${tabData.count} 个：${tabData.names.join('、')}）`);
+  check(tabData.active.length > 0, `有当前选中的工作流（${tabData.active}）`);
+
+  // ── ② 左栏只有节点与子图 ──
+  const shell = (await window.webContents.executeJavaScript(
+    `JSON.stringify({
+      hasSide: Boolean(document.querySelector('.wfside')),
+      hasMain: Boolean(document.querySelector('.wfwork__main')),
+      groups: [...document.querySelectorAll('.wfside__group')].map((el) => el.textContent),
+      items: [...document.querySelectorAll('.wfside__label')].map((el) => el.textContent),
+      subs: [...document.querySelectorAll('.wfside__item .wfside__sub')].map((el) => el.textContent),
+      panelLabel: document.querySelector('.wfpanel__label')?.textContent ?? '',
+      rows: document.querySelectorAll('.wfparams tbody tr').length,
+      overview: document.querySelectorAll('.wfoverview__summary').length,
+      slotSelect: document.querySelectorAll('.wfslot__select').length,
+    })`,
+  )) as string;
+  const shellData = JSON.parse(shell) as {
+    hasSide: boolean;
+    hasMain: boolean;
+    groups: string[];
+    items: string[];
+    subs: string[];
+    panelLabel: string;
+    rows: number;
+    overview: number;
+    slotSelect: number;
+  };
+
+  check(shellData.hasSide, '左侧有节点栏');
+  check(shellData.hasMain, '右侧有详情区');
+  // 有节点就有「节点」组；带子图的工作流才多一组。别的不该有
+  check(
+    shellData.groups.length >= 1 && shellData.groups.length <= 2,
+    `左栏最多两组（${shellData.groups.join(' / ')}）`,
+  );
+  check(
+    shellData.groups.some((group) => group.startsWith('节点')),
+    '左栏有「节点」分组',
+  );
+  check(!shellData.items.includes('概览'), '左栏没有「概览」');
+  check(!shellData.items.includes('生成时填入'), '左栏没有「生成时填入」');
+  check(shellData.overview === 0, '页面上没有概览面板');
+  check(shellData.slotSelect === 0, '页面上没有槽位下拉');
+  check(shellData.items.length > 0, `列出了节点条目（${shellData.items.join('、')}）`);
+
+  // 有子图的话，那一项要报出「几个节点、几个参数」
+  const hasSubgroup = shellData.groups.some((group) => group.startsWith('子图'));
+  if (hasSubgroup) {
+    const subItem = shellData.subs.find((text) => /个节点 · \d+ 个参数/.test(text));
+    check(Boolean(subItem), `子图报出了规模（${subItem ?? '无'}）`);
+  }
+
+  // ── ③ 默认就停在第一个节点的参数表上 ──
+  check(shellData.rows > 0, `进来就能看到参数表（${shellData.rows} 行，当前 ${shellData.panelLabel}）`);
+  const headers = (await window.webContents.executeJavaScript(
+    `JSON.stringify([...document.querySelectorAll('.wfparams th')].map((el) => el.textContent))`,
+  )) as string;
+  check(
+    (JSON.parse(headers) as string[]).join('/') === '参数名/所属节点/当前值',
+    `参数表三列（${(JSON.parse(headers) as string[]).join('/')}）`,
+  );
+
+  await shoot('comfy-detail-node.png');
+
+  // ── ④ 改一个数字参数 ──
+  // 逐个点左栏节点，找到第一个带数字参数的
+  let found = -1;
+  for (let index = 0; index < 8; index += 1) {
+    const clicked = (await window.webContents.executeJavaScript(
+      `(() => {
+        const items = [...document.querySelectorAll('.wfside__item')];
+        if (!items[${index}]) return false;
+        items[${index}].click();
+        return true;
+      })()`,
+    )) as boolean;
+    if (!clicked) break;
+    await delay(260);
+    const nums = (await window.webContents.executeJavaScript(
+      `String(document.querySelectorAll('.wfparam__input--num').length)`,
+    )) as string;
+    if (Number(nums) > 0) {
+      found = index;
+      break;
+    }
+  }
+  check(found >= 0, `找到了带数字参数的节点（第 ${found + 1} 项）`);
+
+  if (found >= 0) {
+    const before = JSON.parse(
+      (await window.webContents.executeJavaScript(
+        `JSON.stringify({
+          field: document.querySelector('.wfparams__field')?.textContent ?? '',
+          value: document.querySelector('.wfparam__input--num')?.value ?? '',
+        })`,
+      )) as string,
+    ) as { field: string; value: string };
+
+    // 先聚焦再改值再失焦：React 的受控输入要经过 input 事件才认
+    await window.webContents.executeJavaScript(
+      `(() => {
+        const input = document.querySelector('.wfparam__input--num');
+        input.focus();
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        setter.call(input, String(Number(input.value) + 3));
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      })()`,
+    );
+    await delay(150);
+    await window.webContents.executeJavaScript(
+      `(() => { document.querySelector('.wfparam__input--num').blur(); return true; })()`,
+    );
+    await delay(700);
+
+    const after = JSON.parse(
+      (await window.webContents.executeJavaScript(
+        `JSON.stringify({
+          value: document.querySelector('.wfparam__input--num')?.value ?? '',
+          tags: [...document.querySelectorAll('.wftag')].map((el) => el.textContent),
+          resets: document.querySelectorAll('.wfparam__reset').length,
+        })`,
+      )) as string,
+    ) as { value: string; tags: string[]; resets: number };
+
+    check(Number(after.value) === Number(before.value) + 3, `改的值存下来了（${before.value} → ${after.value}）`);
+    check(after.tags.includes('已改'), `改过的行有标记（${after.tags.join('、')}）`);
+    check(after.resets > 0, `改过的行有「恢复」入口（${after.resets} 个）`);
+
+    await shoot('comfy-detail-edit.png');
+
+    // 恢复原值
+    await window.webContents.executeJavaScript(
+      `(() => { document.querySelector('.wfparam__reset').click(); return true; })()`,
+    );
+    await delay(700);
+    const restored = JSON.parse(
+      (await window.webContents.executeJavaScript(
+        `JSON.stringify({
+          value: document.querySelector('.wfparam__input--num')?.value ?? '',
+          tags: document.querySelectorAll('.wftag').length,
+        })`,
+      )) as string,
+    ) as { value: string; tags: number };
+    check(restored.value === before.value, `恢复回了原值（${restored.value}）`);
+    check(restored.tags === 0, '恢复后「已改」标记消失');
+  }
+
+  // ── ⑤ 点开子图，看它对外露出的可配置参数 ──
+  // 不是每份工作流都有子图（r2v 那份就没有），所以找不到就跳过这一节
+  const subName = (await window.webContents.executeJavaScript(
+    `(() => {
+      const groups = [...document.querySelectorAll('.wfside__group')];
+      const subGroup = groups.find((el) => el.textContent.startsWith('子图'));
+      const item = subGroup?.nextElementSibling;
+      if (!item) return '';
+      item.click();
+      return item.querySelector('.wfside__label')?.textContent ?? '';
+    })()`,
+  )) as string;
+
+  if (String(subName).length > 0) {
+    await delay(500);
+
+    const subPanel = JSON.parse(
+      (await window.webContents.executeJavaScript(
+        `JSON.stringify({
+          label: document.querySelector('.wfpanel__label')?.textContent ?? '',
+          rows: document.querySelectorAll('.wfparams tbody tr').length,
+          nodes: [...document.querySelectorAll('.wfparams__node')].map((el) => el.textContent),
+          editables: document.querySelectorAll('.wfparam__input').length,
+        })`,
+      )) as string,
+    ) as { label: string; rows: number; nodes: string[]; editables: number };
+
+    check(subPanel.rows > 0, `子图展示了可配置参数（${subPanel.rows} 行）`);
+    check(
+      subPanel.nodes.every((name) => name.length > 0),
+      `每行都指明所属节点（${[...new Set(subPanel.nodes)].slice(0, 4).join('、')}…）`,
+    );
+    check(subPanel.editables > 0, `子图的参数也能改（${subPanel.editables} 个编辑框）`);
+
+    await shoot('comfy-detail-subgraph.png');
+  } else {
+    console.log('[qa] · 这份工作流没有子图，跳过子图那一节');
+  }
+
+  // ── ⑥ 切工作流 ──
+  const switched = (await window.webContents.executeJavaScript(
+    `(() => {
+      const tabs = [...document.querySelectorAll('.wftab')];
+      if (tabs.length < 2) return '';
+      const target = tabs.find((el) => !el.classList.contains('wftab--on'));
+      if (!target) return '';
+      target.click();
+      return target.querySelector('.wftab__name')?.textContent ?? '';
+    })()`,
+  )) as string;
+  await delay(900);
+  const afterSwitch = JSON.parse(
+    (await window.webContents.executeJavaScript(
+      `JSON.stringify({
+        active: document.querySelector('.wftab--on .wftab__name')?.textContent ?? '',
+        rows: document.querySelectorAll('.wfparams tbody tr').length,
+        sideItems: [...document.querySelectorAll('.wfside__label')].map((el) => el.textContent),
+        slots: document.querySelectorAll('.wfslot__select').length,
+      })`,
+    )) as string,
+  ) as { active: string; rows: number; sideItems: string[]; slots: number };
+
+  if (String(switched).length > 0) {
+    check(afterSwitch.active === switched, `切换到了另一个工作流（${afterSwitch.active}）`);
+    check(afterSwitch.rows > 0, `切换后参数表跟着换了（${afterSwitch.rows} 行）`);
+    check(!afterSwitch.sideItems.includes('概览'), '切换后左栏仍然没有「概览」');
+  }
+  await shoot('comfy-detail-switch.png');
+
+  if (problems.length) {
+    throw new Error(`工作流详情界面自检 ${problems.length} 项没过：${problems.join('；')}`);
+  }
+  console.log('[qa] 工作流详情界面自检通过');
+}
+
+/**
+ * ComfyUI 后端自检：用假 ComfyUI 跑通全链路，不依赖真机。
+ *
+ * 验的是提交 → WebSocket 监听 → 等 history 出现记录 → 取产物 → 落盘，
+ * 以及真机上踩过的几个坑：history 有延迟、outputs 会先写空、
+ * 视频产物落在 images 数组里。
+ */
+export async function runComfyQa(): Promise<void> {
+  const problems: string[] = [];
+  const check = (ok: boolean, message: string): void => {
+    if (ok) console.log(`[qa] ✓ ${message}`);
+    else {
+      problems.push(message);
+      console.log(`[qa] ✗ ${message}`);
+    }
+  };
+
+  const fake = await startFakeComfy({
+    historyDelayMs: 400,
+    writeEmptyFirst: true,
+    width: 768,
+    height: 1360,
+    durationSeconds: 5,
+  });
+  console.log('[qa] 假 ComfyUI 在', fake.base);
+
+  // 工作流放进隔离的模板目录
+  const dir = path.join(userDataRoot(), 'comfy-workflows');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    path.join(dir, 'qa_sample_video.json'),
+    JSON.stringify(
+      {
+        '1': { class_type: 'CLIPTextEncode', inputs: { text: '原始提示词' }, _meta: { title: '提示词' } },
+        '2': { class_type: 'EmptyLatentImage', inputs: { width: 1024, height: 576 } },
+        '92': { class_type: 'SaveVideo', inputs: { filename_prefix: 'video' } },
+      },
+      null,
+      2,
+    ),
+    'utf8',
+  );
+
+  // 参数覆盖：改一个不会被槽位盖掉的参数（输出前缀），验提交时用的是改后的值
+  writeFileSync(
+    path.join(dir, 'qa_sample_video.params.json'),
+    JSON.stringify({ '92': { filename_prefix: 'qa_custom' } }, null, 2),
+    'utf8',
+  );
+
+  try {
+    // ── 清单 ──
+    const list = listComfyWorkflows();
+    const sample = list.find((item) => item.id === 'qa_sample_video');
+    check(!!sample, '清单里能看到 qa_sample_video');
+    check(sample?.kind === 'video', `类型认出是视频（实际 ${sample?.kind}）`);
+    check(sample?.nodeCount === 3, `节点数是 3（实际 ${sample?.nodeCount}）`);
+
+    // ── 全链路生成 ──
+    const ctx = {
+      providerId: 'qa-comfy',
+      providerName: '假 ComfyUI',
+      baseUrl: fake.base,
+      apiKey: '',
+      model: 'fake',
+      params: {
+        temperature: null,
+        maxTokens: null,
+        timeoutMs: null,
+        videoMaxSeconds: null,
+        videoBackend: 'comfy' as const,
+        comfyWorkflowId: 'qa_sample_video',
+        comfySshHost: fake.base,
+      },
+      signal: new AbortController().signal,
+    };
+
+    const result = await comfyVideoBackend.generate(
+      ctx,
+      {
+        prompt: '林深站在雨夜的仓库门口',
+        durationSeconds: 5,
+        aspectRatio: '16:9',
+        resolution: '720P',
+        referenceImages: [],
+      },
+      () => {},
+    );
+
+    check(result.buffer.length > 0, `取回了产物（${result.buffer.length} 字节）`);
+    check(result.ext === '.mp4', `扩展名是 .mp4（实际 ${result.ext}）`);
+    check(result.taskId.startsWith('fake-prompt-'), `任务号是提交返回的 prompt_id（${result.taskId}）`);
+    check(result.width === 768, `宽读出来了（${result.width}）`);
+    check(result.height === 1360, `高读出来了（${result.height}）`);
+    check(result.durationMs === 5000, `时长是 5000 毫秒（${result.durationMs}）`);
+
+    // ── 提交内容：提示词填进去了，画幅换算对了 ──
+    const prompt = (fake.state.submitted?.prompt ?? {}) as Record<
+      string,
+      { inputs: Record<string, unknown> }
+    >;
+    check(prompt['1']?.inputs?.text === '林深站在雨夜的仓库门口', '提示词被填进了槽位');
+    check(prompt['2']?.inputs?.width === 1024, `画幅 16:9 换算成宽 1024（实际 ${prompt['2']?.inputs?.width}）`);
+    check(prompt['2']?.inputs?.height === 576, `画幅 16:9 换算成高 576（实际 ${prompt['2']?.inputs?.height}）`);
+    check(
+      prompt['92']?.inputs?.filename_prefix === 'qa_custom',
+      `改过的参数按改后的值提交（输出前缀 ${String(prompt['92']?.inputs?.filename_prefix)}）`,
+    );
+    check(fake.state.clientIds.length >= 1, '提交时带上了 client_id');
+    check(fake.state.historyQueries >= 1, `history 被查了 ${fake.state.historyQueries} 次（说明等到了记录）`);
+
+    // ── 连通性测试 ──
+    const testResult = await comfyVideoBackend.test(ctx);
+    check(testResult.ok, `测试连接成功：${testResult.message}`);
+
+    // ── UI 格式转 API 格式 ──
+    const converted = uiToApi(
+      {
+        nodes: [
+          {
+            id: 1,
+            type: 'CLIPTextEncode',
+            inputs: [{ name: 'text', link: null, widget: { name: 'text' } }],
+            outputs: [],
+            widgets_values: ['一个提示词'],
+          },
+          {
+            id: 2,
+            type: 'KSampler',
+            // widgets_values 是按 inputs 数组里带 widget 标记的项依次消费的，
+            // 所以这几个槽位必须都声明出来，否则值对不上位置
+            inputs: [
+              { name: 'model', link: null },
+              { name: 'seed', link: null, widget: { name: 'seed' } },
+              { name: 'steps', link: null, widget: { name: 'steps' } },
+              { name: 'cfg', link: null, widget: { name: 'cfg' } },
+              { name: 'sampler_name', link: null, widget: { name: 'sampler_name' } },
+              { name: 'scheduler', link: null, widget: { name: 'scheduler' } },
+              { name: 'denoise', link: null, widget: { name: 'denoise' } },
+            ],
+            outputs: [],
+            // seed 后面跟着 "fixed"（control_after_generate 的伴随值）
+            widgets_values: [42, 'fixed', 20, 8, 'euler', 'normal', 1],
+          },
+        ],
+        links: [],
+      },
+      fakeObjectInfo() as never,
+    );
+    const ksampler = converted.api['2'];
+    check(ksampler?.inputs?.seed === 42, `seed 对齐到 42（实际 ${ksampler?.inputs?.seed}）`);
+    check(
+      ksampler?.inputs?.sampler_name === 'euler',
+      `sampler_name 对齐到 euler（实际 ${ksampler?.inputs?.sampler_name}）`,
+    );
+    check(
+      ksampler?.inputs?.scheduler === 'normal',
+      `scheduler 对齐到 normal（实际 ${ksampler?.inputs?.scheduler}）`,
+    );
+    check(ksampler?.inputs?.denoise === 1, `denoise 对齐到 1（实际 ${ksampler?.inputs?.denoise}）`);
+
+    // ── 导入：UI 格式 → API 格式 → 存进模板目录 ──
+    const uiSource = path.join(userDataRoot(), 'qa_import_source.json');
+    writeFileSync(
+      uiSource,
+      JSON.stringify({
+        nodes: [
+          {
+            id: 1,
+            type: 'CLIPTextEncode',
+            inputs: [{ name: 'text', link: null, widget: { name: 'text' } }],
+            outputs: [],
+            widgets_values: ['原始提示词'],
+          },
+          {
+            id: 2,
+            type: 'SaveVideo',
+            inputs: [{ name: 'filename_prefix', link: null, widget: { name: 'filename_prefix' } }],
+            outputs: [],
+            widgets_values: ['video'],
+          },
+        ],
+        links: [],
+      }),
+      'utf8',
+    );
+    const imported = importComfyWorkflow(uiSource, 'qa_imported', fakeObjectInfo() as never);
+    check(imported.nodeCount === 2, `导入后有 2 个节点（实际 ${imported.nodeCount}）`);
+    check(imported.kind === 'video', `导入后认出是视频（实际 ${imported.kind}）`);
+    const importedApi = loadComfyWorkflow('qa_imported');
+    check(importedApi['1']?.inputs?.text === '原始提示词', '导入后提示词槽位对上了');
+    check(
+      importedApi['2']?.inputs?.filename_prefix === 'video',
+      `导入后输出前缀对上了（实际 ${importedApi['2']?.inputs?.filename_prefix}）`,
+    );
+    rmSync(uiSource, { force: true });
+
+    // ── 槽位绑定：改了之后生成时真的按绑定的来 ──
+    // 造一份有两个文本槽的工作流：一个空的（会被自动匹配误选），一个叫「主提示词」
+    const bindSource = path.join(userDataRoot(), 'qa_bind_source.json');
+    writeFileSync(
+      bindSource,
+      JSON.stringify({
+        '1': {
+          class_type: 'CLIPTextEncode',
+          inputs: { text: '原来的提示词' },
+          _meta: { title: '空的那个' },
+        },
+        '2': {
+          class_type: 'CLIPTextEncode',
+          inputs: { prompt: '' },
+          _meta: { title: '主提示词' },
+        },
+        '92': { class_type: 'SaveVideo', inputs: { filename_prefix: 'video' } },
+      }),
+      'utf8',
+    );
+    const bindApi = importComfyWorkflow(bindSource, 'qa_bind', fakeObjectInfo() as never);
+    check(bindApi.nodeCount === 3, `绑测试工作流有 3 个节点（实际 ${bindApi.nodeCount}）`);
+
+    const bindAnalysis = analyzeSlots(loadComfyWorkflow('qa_bind'), fakeObjectInfo() as never);
+    const promptCandidates = bindAnalysis.candidates.prompt;
+    check(promptCandidates.length === 2, `识别出 2 个提示词候选（实际 ${promptCandidates.length}）`);
+
+    // 自动匹配：两个都是 prompt/text，评分里 prompt > text，
+    // 但「空的那个」标题没有加分，所以要看实际选了谁
+    const suggestedPrompt = bindAnalysis.suggested.prompt;
+    check(!!suggestedPrompt, '给出了提示词的建议位置');
+
+    // 手动改绑到另一个位置，然后按绑定填
+    const other = promptCandidates.find(
+      (item) => item.nodeId !== suggestedPrompt?.nodeId || item.field !== suggestedPrompt?.field,
+    );
+    check(!!other, '有另一个可选的提示词位置');
+
+    const boundApi = loadComfyWorkflow('qa_bind');
+    const appliedWithBinding = applySlots(
+      boundApi,
+      {
+        prompt: '绑定后的提示词',
+        durationSeconds: 5,
+        aspectRatio: '16:9',
+        resolution: '720P',
+      },
+      bindAnalysis,
+      { prompt: { nodeId: other!.nodeId, field: other!.field } },
+      fakeObjectInfo() as never,
+    );
+    check(
+      boundApi[other!.nodeId]?.inputs?.[other!.field] === '绑定后的提示词',
+      `按绑定填到了指定位置（${other!.nodeId}.${other!.field}）`,
+    );
+    check(
+      boundApi[suggestedPrompt!.nodeId]?.inputs?.[suggestedPrompt!.field] !== '绑定后的提示词',
+      '自动匹配的那个位置没有被误填',
+    );
+    check(appliedWithBinding.filled.some((item) => item.kind === 'prompt'), '填充记录里有提示词这一项');
+
+    // 绑定存取往返
+    saveSlotBindings('qa_bind', { prompt: { nodeId: other!.nodeId, field: other!.field } });
+    const loaded = loadSlotBindings('qa_bind');
+    check(
+      loaded?.prompt?.nodeId === other!.nodeId && loaded?.prompt?.field === other!.field,
+      '绑定存下来再读出来是对的',
+    );
+    clearSlotBindings('qa_bind');
+    check(loadSlotBindings('qa_bind') === null, '清掉绑定后回到自动匹配');
+
+    rmSync(bindSource, { force: true });
+  } finally {
+    await fake.stop();
+    rmSync(path.join(userDataRoot(), 'comfy-workflows', 'qa_sample_video.json'), { force: true });
+    rmSync(path.join(userDataRoot(), 'comfy-workflows', 'qa_sample_video.params.json'), { force: true });
+    rmSync(path.join(userDataRoot(), 'comfy-workflows', 'qa_imported.json'), { force: true });
+    rmSync(path.join(userDataRoot(), 'comfy-workflows', 'qa_bind.json'), { force: true });
+    rmSync(path.join(userDataRoot(), 'comfy-workflows', 'qa_bind.slots.json'), { force: true });
+  }
+
+  if (problems.length) {
+    throw new Error(`ComfyUI 自检 ${problems.length} 项没过：${problems.join('；')}`);
+  }
+  console.log('[qa] ComfyUI 全链路自检通过');
+}
