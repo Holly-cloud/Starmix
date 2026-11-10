@@ -46,6 +46,17 @@ import { createServer as createNetServer } from 'node:net';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
+/**
+ * 自检截图的落盘目录。
+ * data/ 只放数据库与素材，截图属于运行产物，统一进 .tmp/qa/（npm run clean 会回收）。
+ * 需要改到别处时用 STARMIX_QA_ARTIFACT_DIR 覆盖。
+ */
+function qaArtifactDir(): string {
+  const dir = process.env['STARMIX_QA_ARTIFACT_DIR'] ?? path.join(process.cwd(), '.tmp', 'qa');
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
 const SAMPLE = `第一章 雨夜来客
 
 雨下了一整夜。林深把风衣领子立起来，站在旧仓库的铁门前。
@@ -866,14 +877,14 @@ export async function runShotsBindQa(window: BrowserWindow): Promise<void> {
   await delay(600);
 }
 
-/** 导出格式自检：直接生成 Markdown 到 data/qa-shots-export.md，不弹保存框 */
+/** 导出格式自检：直接生成 Markdown 到 .tmp/qa/qa-shots-export.md，不弹保存框 */
 export async function runShotsExportQa(): Promise<void> {
   const episode = getDatabase().prepare('SELECT id FROM episodes ORDER BY seq LIMIT 1').get() as
     | { id: string }
     | undefined;
   if (!episode) return;
   const { text, segmentCount } = buildShotsMarkdown(episode.id, 30);
-  const out = path.join(process.cwd(), 'data', 'qa-shots-export.md');
+  const out = path.join(qaArtifactDir(), 'qa-shots-export.md');
   await writeFile(out, text, 'utf8');
   console.log('[qa] export', segmentCount, '段', Array.from(text).length, '字 →', out);
 }
@@ -1020,7 +1031,7 @@ export async function runSplitQa(
 
   const snapshot = async (name: string): Promise<void> => {
     const image = await window.webContents.capturePage();
-    const artifacts = process.env.STARMIX_QA_ARTIFACT_DIR ?? path.join(process.cwd(), 'data');
+    const artifacts = qaArtifactDir();
     await mkdir(artifacts, { recursive: true });
     await writeFile(path.join(artifacts, name), image.toPNG());
   };
@@ -1327,7 +1338,7 @@ export async function runTasksQa(window: BrowserWindow): Promise<void> {
     .get(jobId) as { status: string; progress: number };
   console.log('[qa] 列表可见 →', shown ? '是' : '否', '· 任务', JSON.stringify(running));
   const image = await window.webContents.capturePage();
-  await writeFile(path.join(process.cwd(), 'data', 'qa-tasks-running.png'), image.toPNG());
+  await writeFile(path.join(qaArtifactDir(), 'qa-tasks-running.png'), image.toPNG());
 
   const clicked = (await window.webContents.executeJavaScript(
     `(() => {
@@ -1351,7 +1362,7 @@ export async function runTasksQa(window: BrowserWindow): Promise<void> {
   await delay(500);
   console.log('[qa] 取消后', JSON.stringify(after));
   const done = await window.webContents.capturePage();
-  await writeFile(path.join(process.cwd(), 'data', 'qa-tasks-cancelled.png'), done.toPNG());
+  await writeFile(path.join(qaArtifactDir(), 'qa-tasks-cancelled.png'), done.toPNG());
   server.close();
 }
 
@@ -1840,7 +1851,7 @@ export async function runScreenplayQa(
     console.log('[qa] 生成中提示 →', JSON.stringify(progressText), '可见 =', live);
 
     const shot = await window.webContents.capturePage();
-    await writeFile(path.join(process.cwd(), 'data', 'qa-screenplay-progress.png'), shot.toPNG());
+    await writeFile(path.join(qaArtifactDir(), 'qa-screenplay-progress.png'), shot.toPNG());
 
     await clickByText(window, '取消');
     const cancelled = await waitFor(
@@ -1935,7 +1946,7 @@ export async function runImageGenQa(window: BrowserWindow): Promise<void> {
     apiKey: 'sk-mock',
   });
 
-  const artifactDir = process.env['STARMIX_QA_ARTIFACT_DIR'] ?? path.join(process.cwd(), 'data');
+  const artifactDir = qaArtifactDir();
   await mkdir(artifactDir, { recursive: true });
   // 自检使用显式的隔离数据库、配置和素材目录。
   if (!process.env['STARMIX_DB'] || !process.env['STARMIX_CONFIG_DIR'] || !process.env['STARMIX_MEDIA_DIR']) {
@@ -2484,7 +2495,7 @@ export async function runSplitWriteQa(window: BrowserWindow): Promise<void> {
   await clickByText(window, '自动拆分');
   if (!await waitFor(window, 'Boolean(document.querySelector(".splitplan"))', 8000)) return;
   console.log('[qa] 准备页', await window.webContents.executeJavaScript(`JSON.stringify({ analyze: [...document.querySelectorAll('button')].some((button) => button.textContent.includes('分析剧情并预览')), deferred: document.body.innerText.includes('生成后可审阅全部镜头'), immediateWrite: Boolean(document.querySelector('.writemode')) })`));
-  await writeFile(path.join(process.cwd(), 'data', 'qa-split-write.png'), (await window.webContents.capturePage()).toPNG());
+  await writeFile(path.join(qaArtifactDir(), 'qa-split-write.png'), (await window.webContents.capturePage()).toPNG());
   await clickByText(window, '取消');
 }
 
@@ -2879,7 +2890,7 @@ export async function runVideoPlayQa(window: BrowserWindow): Promise<void> {
   console.log('[qa] 拖到 10 秒 →', seeked);
 
   const shot = await window.webContents.capturePage();
-  await writeFile(path.join(process.cwd(), 'data', 'qa-video-play.png'), shot.toPNG()).catch(() => undefined);
+  await writeFile(path.join(qaArtifactDir(), 'qa-video-play.png'), shot.toPNG()).catch(() => undefined);
 }
 
 /**
@@ -3131,7 +3142,7 @@ export async function runCanvasQa(window: BrowserWindow, mode: 'generate' | 'can
     );
     await delay(600);
     const shot = await window.webContents.capturePage();
-    await writeFile(path.join(process.cwd(), 'data', 'qa-canvas-running.png'), shot.toPNG());
+    await writeFile(path.join(qaArtifactDir(), 'qa-canvas-running.png'), shot.toPNG());
     console.log('[qa] 进度条可见 =', moving);
 
     if (mode === 'cancel') {
@@ -3184,7 +3195,7 @@ export async function runCanvasQa(window: BrowserWindow, mode: 'generate' | 'can
     await waitFor(window, `Boolean(document.querySelector('.taskcard'))`, 8000);
     await delay(500);
     const taskshot = await window.webContents.capturePage();
-    await writeFile(path.join(process.cwd(), 'data', 'qa-tasks-video.png'), taskshot.toPNG());
+    await writeFile(path.join(qaArtifactDir(), 'qa-tasks-video.png'), taskshot.toPNG());
     const back = (await window.webContents.executeJavaScript(
       `(() => {
         for (const card of document.querySelectorAll('.taskcard')) {

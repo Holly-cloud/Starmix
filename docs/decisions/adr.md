@@ -569,7 +569,7 @@ GET {base}/v1/api/result?id=<id>
 | 取消 | 任务 `cancelled`，`error_message = 已取消生成，没有写入任何文件`，视频条数没变 |
 | 提示词 | 真实第 2 段的 10 镜按 `0–4 / 4–7.5 …` 逐镜展开，承上与收尾都在 |
 | 单元测试 | `scripts/test/test-video.mjs` 17/17（档位、画幅、逐镜时间、空镜头、截断、`$&` 不被替换） |
-| 隔离 | 自检用 `STARMIX_MEDIA_DIR=data/qa-media`，确认文件只落在临时目录，真实 `data/media` 只有用户的 2 张定妆图 |
+| 隔离 | 自检用 `STARMIX_MEDIA_DIR=.tmp/qa/qa-media`，确认文件只落在临时目录，真实 `data/media` 只有用户的 2 张定妆图 |
 
 `npm test` 13/13 + 28/28 + 17/17 + 28/28。
 
@@ -669,7 +669,7 @@ segments.combat            INTEGER NOT NULL DEFAULT 0      CHECK IN (0,1)
 | 数据模型 | `db/verify.mjs` 33/33（新增：默认值、三档/两档/0-1 约束、换模式换指纹） |
 | 自检 `shots-split-modes` | 9 项全过：规则拼进提示词 / 台词换档 / 武戏拼进 / 关掉不残留 / 模式原样带回 / 正常版不带武戏 / 落库三模式 / 版本带两份 / 画页风格尾 |
 | 自检 `shots-split-modes-ui` | 在界面上点「Q版头面 / 可删并 / 开」，选中态为 `30 秒 / Q版头面 / 可删并 / 开`（第十六节去掉了「追加」），发给模型的提示词三段规则都在 |
-| 准备页 | `data/qa-split-plan.png`（默认）、`data/qa-split-modes-plan.png`（选中 Q版 + 可删并 + 武戏开）：三行与已有行对齐，元信息未截断 |
+| 准备页 | `.tmp/qa/qa-split-plan.png`（默认）、`.tmp/qa/qa-split-modes-plan.png`（选中 Q版 + 可删并 + 武戏开）：三行与已有行对齐，元信息未截断 |
 
 隔离三件套（`STARMIX_DB` / `STARMIX_CONFIG_DIR` / `STARMIX_MEDIA_DIR`）跑自检，真实库与素材库没动。自检里顺手修了一处：假的「本地模拟服务」改成按 baseUrl 找，不再按名字找——同一配置目录跑第二次会拿到上次那个已关闭的端口。
 
@@ -723,7 +723,7 @@ segments.combat            INTEGER NOT NULL DEFAULT 0      CHECK IN (0,1)
 | 数据模型 | `db/verify.mjs` 36/36（新增分档 3 项：两档共存 / 同档拒绝 / 删一档不动另一档） |
 | 覆盖自检 | 30 秒档 21 段 → 4 段（1 段问题跳过）、40 镜，视频 1 → 0 条；15 秒档仍 1 段 |
 | 分档界面 | `preview-shots-tabs.png`（15 秒 · 1 段 / 20 秒 · 0 段 / 30 秒 · 21 段）、`preview-canvas-tabs.png` |
-| 覆盖提示 | `data/qa-split-plan.png` 的「覆盖」行；`preview-split-overwrite.png` 的 toast「已覆盖 30 秒档：新写 4 段，删掉旧段 21 段、视频 1 条」 |
+| 覆盖提示 | `.tmp/qa/qa-split-plan.png` 的「覆盖」行；`preview-split-overwrite.png` 的 toast「已覆盖 30 秒档：新写 4 段，删掉旧段 21 段、视频 1 条」 |
 
 ### 未做 / 边界
 
@@ -763,8 +763,8 @@ segments.combat            INTEGER NOT NULL DEFAULT 0      CHECK IN (0,1)
 | 项目 | 结果 |
 |---|---|
 | 自检 `shots-split-badjson`（新） | 假服务第 2 次分镜返回半截 JSON：失败行 1 行、完全落在卡片内（`inside: true`） |
-| 正常拆镜 | 问题段「模型给了 7 镜，这一段应为 10 镜」完整显示一行，元信息只剩「7/10 镜 · 28 秒」；截图 `data/qa-split-problem.png` |
-| 底部统计 | `4 段可写入 · 1 段跳过`，「1 段跳过」为警示色；截图 `data/qa-split-review.png` |
+| 正常拆镜 | 问题段「模型给了 7 镜，这一段应为 10 镜」完整显示一行，元信息只剩「7/10 镜 · 28 秒」；截图 `.tmp/qa/qa-split-problem.png` |
+| 底部统计 | `4 段可写入 · 1 段跳过`，「1 段跳过」为警示色；截图 `.tmp/qa/qa-split-review.png` |
 | 单元测试 | 13/13 + 28/28 + 21/21 + 14/14 + 数据库 36/36 |
 
 ---
@@ -814,7 +814,7 @@ segments.combat            INTEGER NOT NULL DEFAULT 0      CHECK IN (0,1)
 | 单元测试 | `scripts/test/test-split.mjs` 30/30（新增 2 项：没写时原样返回、写了排在身份与规则之前且原样保留换行） |
 | 多模式自检 | 12/12（新增 3 项：系统提示词排在身份之前、没写时不加料、版本只给有手写的那次加 `+custom@`） |
 | 界面自检 `shots-split-custom` | 在准备页真输入 → 请求 `messages[0]` 以优先级标记开头、包含原文、位于「你是短剧分镜师」之前，且没有混进 user 消息 |
-| 准备页 | `data/qa-split-custom.png`：标签与输入框首行对齐，与上下行间距一致，弹窗不需要滚动 |
+| 准备页 | `.tmp/qa/qa-split-custom.png`：标签与输入框首行对齐，与上下行间距一致，弹窗不需要滚动 |
 
 ---
 
@@ -839,7 +839,7 @@ segments.combat            INTEGER NOT NULL DEFAULT 0      CHECK IN (0,1)
 | 单元测试 | 31/31，新增「头场很重的 8 场样本，推荐 6 段必须切出 6 段」（旧实现只切 2 段） |
 | 多模式自检 | 12/12 |
 | 整档覆盖 | 6 段里 1 段模型少给镜头被跳过，写入 5 段 50 镜；其他段长未动 |
-| 准备页 | `data/qa-split-plan.png`：段数 6、推荐 6 段、成片约 3 分，不再出现「用推荐值」 |
+| 准备页 | `.tmp/qa/qa-split-plan.png`：段数 6、推荐 6 段、成片约 3 分，不再出现「用推荐值」 |
 
 ### 边界
 
@@ -950,8 +950,8 @@ segments.combat            INTEGER NOT NULL DEFAULT 0      CHECK IN (0,1)
 | 数据库 | 37/37（新增：`missing_assets` 默认 `[]`、读写） |
 | 多模式自检 | 15/15（新增：镜头资产自动绑定、缺失单独记、资产分三类） |
 | 覆盖自检 | 30 秒档 5 段 50 镜，每镜绑上「林深 / 旧仓库」；5 段 `missing_assets` 均为 `["狱警甲"]` |
-| 界面 | `data/qa-split-review.png`（预览的资产列与缺资产行）、`preview-shots-missing.png`（分镜页提示与「去素材库补建」） |
-| 导出 | `data/qa-shots-export.md`：资产列 `@林深 @旧仓库`，段头「缺资产：狱警甲」 |
+| 界面 | `.tmp/qa/qa-split-review.png`（预览的资产列与缺资产行）、`preview-shots-missing.png`（分镜页提示与「去素材库补建」） |
+| 导出 | `.tmp/qa/qa-shots-export.md`：资产列 `@林深 @旧仓库`，段头「缺资产：狱警甲」 |
 
 ### 边界
 
@@ -1004,7 +1004,7 @@ segments.combat            INTEGER NOT NULL DEFAULT 0      CHECK IN (0,1)
 |---|---|
 | 素材库自检 | 侧栏自动收起 = true；整页无滚动 = true；点缩略图出大图 = true；Esc 关闭 = true |
 | 首页 / 画页 / 分镜页 | 首页展开（带收起按钮），功能页收起；截图 `preview-home-rail.png`、`preview-canvas-rail.png`、`preview-rail-closed.png` |
-| 大图 | `data/qa-lightbox.png`：遮罩、标题、计数、图片、路径齐全 |
+| 大图 | `.tmp/qa/qa-lightbox.png`：遮罩、标题、计数、图片、路径齐全 |
 | 回归 | `shots-split-apply` / `tasks-running` / `canvas` 三个流程零失败；canvas 末尾任务页跳转四键全真 |
 | 单元测试 | 13/13 + 39/39 + 22/22 + 14/14 + 数据库 37/37 |
 
@@ -1017,7 +1017,7 @@ segments.combat            INTEGER NOT NULL DEFAULT 0      CHECK IN (0,1)
 ### 一、git
 
 - 初始化在 `C:/Users/Holly/Documents/Starmix`，两个提交：`初始提交：织星 Starmix · AI 短剧生产工作台`、`版本与更新：打包脚本、自动更新、设置页「更新」面板`。
-- 入库的：源码、`db/migrations`、`prompts`、文档、自检截图（`data/qa-*.png`、`preview-*.png`）。
+- 入库的：源码、`db/migrations`、`prompts`、文档、自检截图（`.tmp/qa/qa-*.png`、`preview-*.png`）。
 - 不入库的：`node_modules/`、`out/`、`release*/`、`data/*.db`、`data/media/`、`.workbuddy/`、`*.log`。
 - **敏感文件**：`userData/config.json` 与 `secrets.json` 不在仓库里（它们在用户数据目录，本就不在项目内）。
 
@@ -1060,8 +1060,8 @@ segments.combat            INTEGER NOT NULL DEFAULT 0      CHECK IN (0,1)
 | 项目 | 结果 |
 |---|---|
 | 打标签 → 面板 | 标签栏就绪 / 点「更新」/ 面板出现 = 全 true |
-| 检查更新 | 「有新版本 · 9.9.9」+「下载这一版」按钮（`data/qa-update-available.png`） |
-| 坏包拦截 | 下载后校验失败，停在「检查失败 · 9.9.9」，给出中文原因，**没有安装**（`data/qa-update-error.png`） |
+| 检查更新 | 「有新版本 · 9.9.9」+「下载这一版」按钮（`.tmp/qa/qa-update-available.png`） |
+| 坏包拦截 | 下载后校验失败，停在「检查失败 · 9.9.9」，给出中文原因，**没有安装**（`.tmp/qa/qa-update-error.png`） |
 | 打包版启动 | 迁移 0001–0005 全部应用，登录无报错；`resources/` 下有 db 与 prompts |
 | 单测 | 13/13 + 39/39 + 22/22 + 14/14 + 数据库 37/37 |
 
@@ -1147,7 +1147,7 @@ segments.combat            INTEGER NOT NULL DEFAULT 0      CHECK IN (0,1)
 | GitHub 线路 | 地址栏显示「填好作者与仓库名后自动生成」；空仓库点保存被拦下并给出红框原因 |
 | 回归 | 13/39/22/14 单测 + 数据库 37/37 全过；typecheck 通过 |
 
-截图：`data/qa-update-pane.png`、`qa-update-available.png`、`qa-update-error.png`、`qa-update-github.png`。
+截图：`.tmp/qa/qa-update-pane.png`、`qa-update-available.png`、`qa-update-error.png`、`qa-update-github.png`。
 
 ### 已知限制
 
@@ -1303,7 +1303,7 @@ C:/Users/Holly/AppData/Local/Programs/织星Starmix
 
 | 场景 | 结果 |
 |---|---|
-| 页面 | 一屏、勾选框默认空、路径正确、无文字重叠（`data/qa-uninstall-page.png`） |
+| 页面 | 一屏、勾选框默认空、路径正确、无文字重叠（`.tmp/qa/qa-uninstall-page.png`） |
 | `/S` 不勾选 | 安装目录消失且不留空文件夹；`starmix.db`、`media/clip.mp4` 仍在；下载缓存已删 |
 | `/S /PURGE` 勾选等价 | 安装目录、`%APPDATA%\starmix`、下载缓存全不存在；开始菜单与注册表项为 0 |
 | 真实数据 | 测试前改名备份、测完还原：3686 个文件 → 3686 个文件 |
@@ -1554,7 +1554,7 @@ v1 为什么不行：米纸底在浅色桌面上没有边界，像一张便签�
 
 ### 产物
 
-`design/icon/starmix.ico`（16–256 七档 DIB）、1024/512 PNG；v1 全套移到 `design/icon/_archive-v1/`。
+`design/icon/starmix.ico`（16–256 七档 DIB）、1024/512 PNG；v1 全套移到 `design/icon/_archive/v1/`。
 安装包已用新图标重打：`release/织星Starmix-0.1.0-x64.exe`（17:38），exe 内图标组七档核对一致。
 
 ## 三十四、技能模块化与工作台（2026-11-04）
@@ -2552,7 +2552,7 @@ reload 分镜页 → 数 chip、看激活项、点回第 1 套确认段落标题
 [qa] 清理后：套数 1 · 当前套 第 1 套 · 段数 6
 ```
 
-截图：`data/qa-split-sets.png`、`data/qa-canvas-sets.png`。
+截图：`.tmp/qa/qa-split-sets.png`、`.tmp/qa/qa-canvas-sets.png`。
 
 ### 教训
 
@@ -2700,7 +2700,7 @@ Range 实现保留：拖动、换片、外部播放器仍需要它，两层并�
 有声播放 10.24 秒 · 未暂停 · 197 帧 · bufferedEnd 15.08 · 无 error → 通过
 ```
 
-截图 `data/qa-video-stall.png`：`0:10 / 0:15`、`⏸`（播放中）、进度条走到三分之二，
+截图 `.tmp/qa/qa-video-stall.png`：`0:10 / 0:15`、`⏸`（播放中）、进度条走到三分之二，
 与用户报障截图的 `0:03 / 0:15`、`▶`（已暂停）正好对照。
 
 配套加了两个只在自检/诊断时生效的开关：
