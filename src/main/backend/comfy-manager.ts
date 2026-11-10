@@ -28,6 +28,7 @@ import type {
   ComfyWorkflowView,
 } from '../../shared/contract';
 import { analyzeSlots, workflowNodeViews } from '../../shared/comfy-slots';
+import { collectMaterialSlots, summarizeMaterials } from '../../shared/comfy-media';
 import type { SlotBindings } from '../../shared/comfy-slots';
 import { describeOutcome, workflowDisplayName } from '../../shared/comfy-outcome';
 import { fieldLabel, nodeLabel, nodePurpose } from '../../shared/comfy-glossary';
@@ -167,6 +168,7 @@ export async function comfyWorkflowDetail(id: string): Promise<ComfyWorkflowDeta
     suggested: analysis.suggested,
     bindings: bindings ?? {},
     overrides: flattenOverrides(overrides),
+    materials: summarizeMaterials(collectMaterialSlots(api)),
     notes: analysis.notes,
   };
 }

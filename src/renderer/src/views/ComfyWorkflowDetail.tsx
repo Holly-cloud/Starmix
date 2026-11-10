@@ -159,6 +159,19 @@ export function ComfyWorkflowDetailView({
         </div>
       )}
 
+      {/* 素材位：这个工作流能接几种素材、各有几个位置、模型上限多少 */}
+      <div className="wfwork__media">
+        <span className="wfwork__media-title">素材位</span>
+        {detail.materials.map((item) => (
+          <span key={item.kind} className={item.declared > item.limit ? 'wfwork__media-item wfwork__media-item--over' : 'wfwork__media-item'}>
+            {item.kind === 'image' ? '图片' : item.kind === 'video' ? '视频' : '音频'} {item.usable}/{item.limit}
+          </span>
+        ))}
+        {detail.materials.some((item) => item.declared > item.limit) ? (
+          <span className="wfwork__media-note">工作流留的位置比模型上限多，超出部分不会送进去</span>
+        ) : null}
+      </div>
+
       <div className="wfwork__body">
         {/* ── 左：节点栏 ── */}
         <aside className="wfside">

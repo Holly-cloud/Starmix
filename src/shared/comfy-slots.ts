@@ -426,31 +426,6 @@ export function applySlots(
 }
 
 /**
- * 把某个参考图位置整段摘掉：先断开所有指向它的连线，再删节点本身。
- *
- * 为什么必须断连线：工作流里作者留下的 LoadImage 常常指向他自己机器上的文件名，
- * 提交时 ComfyUI 会做一次校验，找不到图就整份拒绝（400），连带把这一段的生成也废掉。
- * 本段没有给这张图时，正确做法是让这个位置不存在，而不是留一个指向空文件的节点。
- *
- * @returns 被摘掉的连线数（0 表示没有别的节点用到它）
- */
-export function dropReferenceSlot(api: ApiWorkflow, nodeId: string): number {
-  if (!api[nodeId]) return 0;
-  let unlinked = 0;
-  for (const [id, node] of Object.entries(api)) {
-    if (id === nodeId) continue;
-    for (const [field, value] of Object.entries(node.inputs ?? {})) {
-      if (Array.isArray(value) && String(value[0]) === nodeId) {
-        delete node.inputs[field];
-        unlinked += 1;
-      }
-    }
-  }
-  delete api[nodeId];
-  return unlinked;
-}
-
-/**
  * 工作流的 aspect_ratio 是下拉选项（如 '16:9 (Widescreen)'），
  * 要在候选里找最接近用户要的比例，而不是硬塞 '16:9'（那样节点不认）。
  */

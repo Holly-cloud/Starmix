@@ -138,6 +138,21 @@ Hyper-V 的虚拟交换机会随宿主的网络环境重新分配网段，宿主
 换主机名/换主机后第一次连接，新版会自动接受新的主机密钥（`StrictHostKeyChecking=accept-new`）；
 若对方密钥真的变了（换机或重装），仍会拒绝并提示先在终端核对指纹。
 
+## 素材位与上限
+
+H3 这几个输入都是「可增长的组」（`COMFY_AUTOGROW`），能接多少由模型定，工作流留再多也只按上限生效：
+
+| 组 | 接什么 | 上限 | 加载节点 |
+|---|---|---|---|
+| `ref_images` | 参考图 | **9** | `LoadImage` |
+| `ref_videos` | 参考视频的帧（24fps，2–15 秒） | **3** | `LoadVideo` → `GetVideoComponents` 的 IMAGE 输出 |
+| `ref_video_audios` | 随视频一起送的原声 | 与视频同序号 | 同上，取 AUDIO 输出 |
+| `ref_audios` | 独立参考音频 | **3** | `LoadAudio` |
+
+判定写在 `src/shared/comfy-media.ts`：从消费方往回走到加载节点，把「自己又被别人引用」的中间节点（如 `GetVideoComponents`）筛掉，只留末端消费方。素材位与上限显示在工作流详情顶部，格式是「图片 9/9 · 视频 3/3 · 音频 3/3」——前一个数是工作流留了几个位置，后一个是模型上限。
+
+没有素材的位置会在提交前整段摘掉：删掉消费方那几条输入，再从输出节点往回剪掉走不到的节点。不摘的话，作者留在工作流里的文件名（如 `mecha_dragon_lightning.png`）会让 ComfyUI 整份拒绝（400 `prompt_outputs_failed_validation`）。
+
 ## 三、API 契约
 
 ### 3.1 端点

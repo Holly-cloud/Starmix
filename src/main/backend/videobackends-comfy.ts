@@ -22,7 +22,8 @@ import { loadSlotBindings } from './comfy-bindings';
 import { applyParamOverrides, flattenOverrides, loadParamOverrides } from './comfy-params';
 import { workflowDisplayName } from '../../shared/comfy-outcome';
 import { comfyWorkflowsDir, listComfyWorkflows, loadComfyWorkflow } from './comfy-workflows';
-import { analyzeSlots, applySlots, dropReferenceSlot, SLOT_LABEL } from '../../shared/comfy-slots';
+import { analyzeSlots, applySlots, SLOT_LABEL } from '../../shared/comfy-slots';
+import { MATERIAL_LABEL, collectMaterialSlots, dropMaterialSlot, outputRoots, pruneUnreachable } from '../../shared/comfy-media';
 
 import { sanitize } from '../core/sanitize';
 import type {
@@ -211,26 +212,29 @@ export const comfyVideoBackend: VideoBackend = {
       onProgress({ percent: 5, note: `${SLOT_LABEL[item.kind]}填到「${title}」的 ${item.field}` });
     }
 
-    // 没拿到图的参考图位置：作者留在工作流里的文件名在对方机器上通常不存在，
-    // 带着它提交会被 ComfyUI 整份拒绝（400 prompt_outputs_failed_validation）。
-    // 本段给了图的照旧；没给图、原文件又确实不在的，把这个位置摘掉，让这一段按现有的图跑。
-    const filledRefs = new Set(
+    // 素材位：填过图的保留；没图的、以及暂时还接不上的视频/音频位，都从图上摘掉。
+    // 留着的话，ComfyUI 会校验它们指向的文件，找不到就整份拒绝（400）。
+    const filledLoaders = new Set(
       applied.filled.filter((item) => item.kind === 'reference').map((item) => item.nodeId),
     );
-    const skippedRefs: string[] = [];
-    for (const slot of analysis.candidates.reference) {
-      if (filledRefs.has(slot.nodeId)) continue;
-      const current = api[slot.nodeId]?.inputs?.[slot.field];
-      if (typeof current !== 'string' || !current.trim()) continue;
-      if (await comfyImageExists(base, current)) continue;
-      dropReferenceSlot(api, slot.nodeId);
-      skippedRefs.push(current);
+    // 输出节点要在摘之前取：摘完孤岛自己也会变成「没人引用」，那时再取就剪不动了
+    const roots = outputRoots(api);
+    const droppedKinds: string[] = [];
+    for (const slot of collectMaterialSlots(api)) {
+      // 图片：这一段给了图就留着；没给图时，只有作者那张图确实在对方机器上才留
+      if (slot.kind === 'image') {
+        if (filledLoaders.has(slot.loaderId)) continue;
+        if (slot.file.trim() && (await comfyImageExists(base, slot.file))) continue;
+      }
+      // 视频/音频：目前没有素材通道，一律摘掉，别让作者的文件名把整份工作流带崩
+      dropMaterialSlot(api, slot);
+      droppedKinds.push(MATERIAL_LABEL[slot.kind]);
     }
-    if (skippedRefs.length) {
-      onProgress({
-        percent: 5,
-        note: `工作流留了 ${skippedRefs.length} 个参考图位置本段没有图（原图 ${skippedRefs[0]} 不在对方机器上），已跳过这些位置`,
-      });
+    if (droppedKinds.length) {
+      pruneUnreachable(api, roots);
+      const summary = droppedKinds.reduce<Record<string, number>>((sum, kind) => ({ ...sum, [kind]: (sum[kind] ?? 0) + 1 }), {});
+      const detail = Object.entries(summary).map(([kind, count]) => `${count} 个${kind}位`).join('、');
+      onProgress({ percent: 5, note: `本次没有素材的 ${detail}已跳过，工作流按现有素材运行` });
     }
 
     const clientId = randomUUID();

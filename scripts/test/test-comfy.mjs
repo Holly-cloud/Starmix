@@ -148,6 +148,49 @@ try {
     assert.equal(result.workflow.id, 'local_api');
   });
   await check('HTTP 导入、连接和生成全程没有启动 SSH', () => assert.equal(api.tunnelCalls.length, 0));
+  // 视频位是 LoadVideo → GetVideoComponents 两跳，音频位是 LoadAudio；
+  // 本段没有这类素材时，整条链都要摘掉，不能留下没有输入的拆解节点。
+  const mediaFile = path.join(scratch, '三类素材位.json');
+  writeFileSync(mediaFile, JSON.stringify({ prompt: {
+    '30': { class_type: 'LoadImage', inputs: { image: '' }, _meta: { title: '参考图 1' } },
+    '31': { class_type: 'LoadImage', inputs: { image: '' }, _meta: { title: '参考图 2' } },
+    '32': { class_type: 'LoadVideo', inputs: { file: '' }, _meta: { title: '参考视频 1' } },
+    '33': { class_type: 'GetVideoComponents', inputs: { video: ['32', 0] }, _meta: { title: '参考视频 1 拆帧' } },
+    '34': { class_type: 'LoadAudio', inputs: { audio: '' }, _meta: { title: '参考音频 1' } },
+    '35': { class_type: 'MiniMaxH3ReferenceToVideo', inputs: {
+      'ref_images.ref_image_0': ['30', 0],
+      'ref_images.ref_image_1': ['31', 0],
+      'ref_videos.ref_video_0': ['33', 0],
+      'ref_video_audios.ref_video_audio_0': ['33', 1],
+      'ref_audios.ref_audio_0': ['34', 0],
+    } },
+    '36': { class_type: 'SaveVideo', inputs: { filename_prefix: 'video' } },
+  } }));
+  await check('视频与音频位没素材时整条链摘掉，孤岛节点一并剪掉', async () => {
+    await api.importComfyWorkflowFile({ filePath: mediaFile, id: 'three_kinds', sshHost: fake.base });
+    const context = ctx(fake.base); context.params.comfyWorkflowId = 'three_kinds';
+    const portrait = path.join(root, 'scripts', 'fixtures', 'mock-portrait.png');
+    const progress = [];
+    await api.comfyVideoBackend.generate(context, { prompt: '三类素材位', durationSeconds: 5, aspectRatio: '16:9', resolution: '1080P', referenceImages: [portrait] }, item => progress.push(item));
+    const submitted = fake.state.submitted.prompt;
+    assert.equal(submitted['32'], undefined, '视频加载节点要剪掉');
+    assert.equal(submitted['33'], undefined, '视频拆帧节点要剪掉，不然它没有输入');
+    assert.equal(submitted['34'], undefined, '音频加载节点要剪掉');
+    assert.equal(submitted['35'].inputs['ref_videos.ref_video_0'], undefined);
+    assert.equal(submitted['35'].inputs['ref_video_audios.ref_video_audio_0'], undefined);
+    assert.equal(submitted['35'].inputs['ref_audios.ref_audio_0'], undefined);
+    assert.equal(submitted['31'], undefined, '空着的第二个图片位也要摘');
+    assert.ok(String(submitted['30'].inputs.image).endsWith('mock-portrait.png'));
+    assert.ok(progress.some(item => /音频位/.test(item.note ?? '')), '跳过的位置要按种类说清楚');
+  });
+  await check('工作流详情报出素材位与上限', async () => {
+    const detail = await api.comfyWorkflowDetail('three_kinds');
+    assert.deepEqual(detail.materials, [
+      { kind: 'image', declared: 2, usable: 2, limit: 9 },
+      { kind: 'video', declared: 1, usable: 1, limit: 3 },
+      { kind: 'audio', declared: 1, usable: 1, limit: 3 },
+    ]);
+  });
   // 工作流留了两个图片位，本段只给一张：多出来的位置不能带着作者的原始文件名提交，
   // 否则 ComfyUI 会整份拒绝（400 prompt_outputs_failed_validation）。
   const refFile = path.join(scratch, '两位参考图.json');
@@ -170,7 +213,7 @@ try {
     assert.equal(submitted['21'], undefined, '没给图的位置节点整个移除');
     assert.equal(submitted['22'].inputs['ref_images.ref_image_1'], undefined, '指向被移除节点的连线也要断掉');
     assert.ok(String(submitted['20'].inputs.image).endsWith('mock-portrait.png'));
-    assert.ok(progress.some(item => /已跳过这些位置/.test(item.note ?? '')), '要在进度里说明跳过了几个位置');
+    assert.ok(progress.some(item => /已跳过/.test(item.note ?? '')), '要在进度里说明跳过了几个位置');
   });
   await check('已有 SSH 服务保留保存与解析行为', async () => {
     const view = api.saveProvider(providerInput('旧 SSH 服务', 'user@host:2222'));

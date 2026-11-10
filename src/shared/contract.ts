@@ -1273,6 +1273,8 @@ export interface ComfyWorkflowDetail {
    * 有这一项就说明这行被改过，可以「恢复原值」。
    */
   overrides: Record<string, unknown>;
+  /** 能接几种素材、各有几个位置、上限多少 */
+  materials: Array<{ kind: 'image' | 'video' | 'audio'; declared: number; usable: number; limit: number }>;
   /** 说不准的地方，要如实告诉用户 */
   notes: string[];
 }
