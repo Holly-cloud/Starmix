@@ -4,9 +4,9 @@ import { rolldown } from 'rolldown';
 import { mkdtempSync, mkdirSync, rmSync, existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { seedDemo } from '../db/seed.mjs';
-import { compileAssetPromptDraft } from '../src/shared/asset-prompt.mjs';
-import { assetVersionHash } from '../db/lib/hash.mjs';
+import { seedDemo } from '../../db/seed.mjs';
+import { compileAssetPromptDraft } from '../../src/shared/asset-prompt.mjs';
+import { assetVersionHash } from '../../db/lib/hash.mjs';
 
 const root = process.cwd();
 const tmpRoot = path.join(root, '.tmp');

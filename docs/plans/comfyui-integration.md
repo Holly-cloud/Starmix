@@ -386,7 +386,7 @@ GGUF 模型（在子图里用的，不在 object_info 的枚举里，需从工�
 - [x] `src/main/config.ts`：参数校验与迁移（老配置自动用第一个视频服务顶���）
 - [x] `src/main/videogen.ts`：改成只认后端接口
 - [x] 设置页：视频服务可选（原来只能有一个）、ProviderDialog 加「生成方式」选择与 ComfyUI 专属字段
-- [x] `scripts/smoke-comfy.mjs`：冒烟脚本
+- [x] `scripts/tools/smoke-comfy.mjs`：冒烟脚本
 - [x] **端到端验证通过**：MiniMax H3 视频工作流，产物 567475 字节 mp4，耗时 618 秒
 
 ### 已完成（2026-11-06 续）

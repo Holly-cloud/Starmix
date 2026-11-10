@@ -4,10 +4,10 @@ import { rolldown } from 'rolldown';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { seedDemo } from '../db/seed.mjs';
-import { expectedShots, fitDurations } from '../src/shared/split.mjs';
-import { buildStorySources } from '../src/shared/story-grouping.mjs';
-import { hashText, hashFields } from '../db/lib/hash.mjs';
+import { seedDemo } from '../../db/seed.mjs';
+import { expectedShots, fitDurations } from '../../src/shared/split.mjs';
+import { buildStorySources } from '../../src/shared/story-grouping.mjs';
+import { hashText, hashFields } from '../../db/lib/hash.mjs';
 
 const root = process.cwd();
 const tmpRoot = path.join(root, '.tmp'); mkdirSync(tmpRoot, { recursive: true });

@@ -12,11 +12,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..');
+const root = path.resolve(here, '../..');
 
 // 直接 import 编译产物（build 后的 out/main 里没有单独导出，这里走源码的 tsx）
-const mod = await import('../src/main/backend/videobackends-comfy.ts');
-const tunnel = await import('../src/main/backend/comfy-tunnel.ts');
+const mod = await import('../../src/main/backend/videobackends-comfy.ts');
+const tunnel = await import('../../src/main/backend/comfy-tunnel.ts');
 
 const ssh = process.env.STARMIX_COMFY_SSH || 'holly@172.20.128.1';
 const workflowId = process.argv[2] || 'image_firered_image_edit1_1';

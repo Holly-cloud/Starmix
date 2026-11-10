@@ -22,7 +22,7 @@ import { existsSync, lstatSync, readdirSync, rmSync, rmdirSync, statSync } from 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const args = new Set(process.argv.slice(2));
 const DRY = args.has('--dry-run');
 

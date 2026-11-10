@@ -1,6 +1,6 @@
 // 用真实 React 对话框验证规划编辑、确认失效及部分草稿保存；模型接口均为内存夹具。
 import { build } from 'vite';
-import { buildStorySources, regroupStory } from '../src/shared/story-grouping.mjs';
+import { buildStorySources, regroupStory } from '../../src/shared/story-grouping.mjs';
 import react from '@vitejs/plugin-react';
 import electron from 'electron';
 import { spawn } from 'node:child_process';

@@ -16,10 +16,10 @@
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { updateVersion } from '../src/shared/version.mjs';
+import { updateVersion } from '../../src/shared/version.mjs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 /**
  * 返回 { ok, version, entry }。

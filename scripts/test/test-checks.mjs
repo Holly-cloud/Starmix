@@ -8,9 +8,9 @@
 //   3. 技能文件本身（JSON 合法、变量声明与提示词一致、必需段落齐）
 
 import { readFileSync, existsSync } from 'node:fs';
-import { runChecks, KNOWN_CHECKS } from '../src/shared/checks.mjs';
+import { runChecks, KNOWN_CHECKS } from '../../src/shared/checks.mjs';
 
-const ROOT = new URL('../', import.meta.url);
+const ROOT = new URL('../../', import.meta.url);
 const SKILL = new URL('skills/shot-split-wuxi/', ROOT);
 
 let pass = 0;

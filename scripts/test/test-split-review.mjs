@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { normalizeSemanticReport, splitReviewContent, semanticReviewAllowsSave, SEMANTIC_CATEGORIES } from '../src/shared/split-review.mjs';
+import { normalizeSemanticReport, splitReviewContent, semanticReviewAllowsSave, SEMANTIC_CATEGORIES } from '../../src/shared/split-review.mjs';
 const source = [{ id: 'p1', text: '隔天，陆景行来到教室门口。' }];
 const input = { title: '入学', durationTarget: 15, performanceMode: 'normal', dialogueMode: 'locked', shots: [{ durationMs: 3000, action: 'Lu walks along the village road.', sceneId: 'classroom', entityIds: ['hero'], sourceSpanIds: ['p1'], cast: ['陆景行'] }] };
 const candidate = splitReviewContent(input);

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { usedPriorFactIds, selectedPriorContext, priorEvidence, exactFactEvidence } from '../src/shared/split-context.mjs';
-import { normalizeFactPlan, markFactEdits, validateFactPlan } from '../src/shared/split-provenance.mjs';
-import { buildStorySources, regroupStory } from '../src/shared/story-grouping.mjs';
+import { usedPriorFactIds, selectedPriorContext, priorEvidence, exactFactEvidence } from '../../src/shared/split-context.mjs';
+import { normalizeFactPlan, markFactEdits, validateFactPlan } from '../../src/shared/split-provenance.mjs';
+import { buildStorySources, regroupStory } from '../../src/shared/story-grouping.mjs';
 const source = '陆景行推开门。陆景行坐下。', spans = buildStorySources(source), ids = spans.map(span => span.id);
 const context = { enabled: true, note: '上一集确认依据', dependency: { episodeId: 'before' }, facts: ['location','time'].map((kind,index) => ({ id: 'prior_'+kind, kind, value: index ? '夜晚' : '教室', episodeId:'before',episodeSeq:7,episodeTitle:'前集',source:'novel',spans:[{id:'prior_source',start:0,end:12,text:'夜晚，陆景行在教室。',kind:'body'}] })) };
 function fixture() {

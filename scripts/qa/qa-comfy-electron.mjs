@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import electron from 'electron';
-import { openDatabase, applyMigrations } from '../db/migrate.mjs';
+import { openDatabase, applyMigrations } from '../../db/migrate.mjs';
 
 const root = process.cwd();
 mkdirSync(path.join(root, '.tmp'), { recursive: true });

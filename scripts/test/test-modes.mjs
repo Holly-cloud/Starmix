@@ -15,7 +15,7 @@ import {
   parseModeSections,
   performanceTail,
   pickModeSections,
-} from '../src/shared/modes.mjs';
+} from '../../src/shared/modes.mjs';
 
 let pass = 0;
 const failures = [];
@@ -45,8 +45,8 @@ const throws = (fn, pattern, message) => {
   throw new Error(`${message}：本应抛错但没有`);
 };
 
-const MODES_FILE = readFileSync(new URL('../skills/shot-split/modes.md', import.meta.url), 'utf8');
-const SPLIT_FILE = readFileSync(new URL('../skills/shot-split/prompt.md', import.meta.url), 'utf8');
+const MODES_FILE = readFileSync(new URL('../../skills/shot-split/modes.md', import.meta.url), 'utf8');
+const SPLIT_FILE = readFileSync(new URL('../../skills/shot-split/prompt.md', import.meta.url), 'utf8');
 
 const SAMPLE = `# 说明
 

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 if (process.platform !== 'win32') throw Error('安装器回归需要 Windows');
 const nsisCache = path.join(process.env.LOCALAPPDATA, 'electron-builder', 'Cache', 'nsis');
 const compilerRoot = (fs.existsSync(nsisCache) ? fs.readdirSync(nsisCache) : []).map(name => path.join(nsisCache, name)).find(dir => fs.existsSync(path.join(dir, 'makensis.exe')));

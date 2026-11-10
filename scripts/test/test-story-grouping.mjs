@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildStorySources, normalizeStoryBeats, regroupStory, validateStoryBeats, validateStoryGrouping } from '../src/shared/story-grouping.mjs';
-import { normalizeFactPlan, markFactEdits, validatePlannedDraft } from '../src/shared/split-provenance.mjs';
+import { buildStorySources, normalizeStoryBeats, regroupStory, validateStoryBeats, validateStoryGrouping } from '../../src/shared/story-grouping.mjs';
+import { normalizeFactPlan, markFactEdits, validatePlannedDraft } from '../../src/shared/split-provenance.mjs';
 const source = '第8章 引气修炼\r\n隔天，陆景行到教室门口。陆景行停下，望向室内。\r\n随后陆景行来到走廊。陆景行打开窗户。';
 function planFor(text, sceneAt = () => 'classroom') {
   const spans = buildStorySources(text), body = spans.filter(s => s.kind === 'body');

@@ -238,7 +238,7 @@ ADR #6 的 diff / 回滚 / A/B 仍未做，只做到了「注册表 + 产物记�
 
 ### 切块（不花 token，先给人看）
 
-- 纯文本逻辑放 `src/shared/split.mjs`，可被 `node scripts/test-split.mjs` 直接测，不依赖 Electron 与数据库。
+- 纯文本逻辑放 `src/shared/split.mjs`，可被 `node scripts/test/test-split.mjs` 直接测，不依赖 Electron 与数据库。
 - 只在**句子边界**切断（句末标点、换行）；超过 80 字的长句在逗号处再切。章节标题挂到它引出的第一句上，不单独成块。
 - 时长按 **4 字/秒** 估算（普通话正常语速 ≈ 240 字/分）。估算是给人看的：准备页显示「2278 字 · 约 9 分 49 秒」，据此决定段长。
 - **段数由段长决定，不让人手填段数**：段长是硬约束，段数是它的结果。`段数 = round(总估时 / 段长)`，并保证每段素材不低于段长的 0.75 倍——素材短了模型只能编，编出来的会直接进分镜。
@@ -273,7 +273,7 @@ ADR #6 的 diff / 回滚 / A/B 仍未做，只做到了「注册表 + 产物记�
 
 ### 实测（数据库副本 + 本地假服务）
 
-- 切块：2278 字 → 589 秒 → 20 段（30 秒段，每段素材约 29.5 秒）；`scripts/test-split.mjs` 16/16 通过（不丢字、边界不切句、段数随段长变化、每个段长 200 轮随机时长修复全部成功）。
+- 切块：2278 字 → 589 秒 → 20 段（30 秒段，每段素材约 29.5 秒）；`scripts/test/test-split.mjs` 16/16 通过（不丢字、边界不切句、段数随段长变化、每个段长 200 轮随机时长修复全部成功）。
 - 端到端：20 段里第 3 段故意少给 3 镜 → 预览标「模型给了 7 镜，这一段应为 10 镜」，写入 19 段，`segments 20 / shots 200`（含原有 1 段 10 镜），`v_segment_validation` 20/20 合法，`prompt_version = shot-split@150ad14e`。
 - 未配模型：准备页显示「还没有可用模型」+「去配置」，「开始拆分」禁用。
 
@@ -334,7 +334,7 @@ s.source_script_hash <> COALESCE(NULLIF(e.screenplay_hash, ''), e.script_hash, '
 
 ### 实测
 
-- 算法：`scripts/test-split.mjs` 27/27（新增 11 项剧本稿用例：场景切分、发声行识别、字段名排除、※ 标记不占字数、容量推荐、场次不足时拆场、长台词连读等于原句）。
+- 算法：`scripts/test/test-split.mjs` 27/27（新增 11 项剧本稿用例：场景切分、发声行识别、字段名排除、※ 标记不占字数、容量推荐、场次不足时拆场、长台词连读等于原句）。
 - 端到端（数据库副本 + 本地假服务）：8 场剧本 → 17 句台词 / 285 字台词 / 229 字动作 → 推荐 **3 段**（旧口径按原文会推 19 段），拆分准备页显示「素材：剧本稿 · 台词 285 字（55%）」，写入链路不变。
 - 数据库：`db/verify.mjs` 28/28（新增 4 项剧本稿标黄用例）。
 - 第 1 集真实数据的预演：原文引号台词 597 字（占 26%），按 110 字/段 ≈ **6 段**（3 分钟），比旧口径的 19 段少三倍。
@@ -568,7 +568,7 @@ GET {base}/v1/api/result?id=<id>
 | 落库 | `jobs` = `succeeded`，`outputs` 新增 1 条 `is_selected=1`，`size_bytes = 991017`（假服务给的 10 秒片段） |
 | 取消 | 任务 `cancelled`，`error_message = 已取消生成，没有写入任何文件`，视频条数没变 |
 | 提示词 | 真实第 2 段的 10 镜按 `0–4 / 4–7.5 …` 逐镜展开，承上与收尾都在 |
-| 单元测试 | `scripts/test-video.mjs` 17/17（档位、画幅、逐镜时间、空镜头、截断、`$&` 不被替换） |
+| 单元测试 | `scripts/test/test-video.mjs` 17/17（档位、画幅、逐镜时间、空镜头、截断、`$&` 不被替换） |
 | 隔离 | 自检用 `STARMIX_MEDIA_DIR=data/qa-media`，确认文件只落在临时目录，真实 `data/media` 只有用户的 2 张定妆图 |
 
 `npm test` 13/13 + 28/28 + 17/17 + 28/28。
@@ -664,8 +664,8 @@ segments.combat            INTEGER NOT NULL DEFAULT 0      CHECK IN (0,1)
 
 | 项目 | 结果 |
 |---|---|
-| 单元测试 | `scripts/test-modes.mjs` 14/14（切段、缺段报错、风格尾、摘要、内置文件的硬边界与八条情绪） |
-| 视频提示词 | `scripts/test-video.mjs` 21/21（新增：正常版不加尾、Q版尾在最后一行、橡皮管写形变、不挤掉分镜） |
+| 单元测试 | `scripts/test/test-modes.mjs` 14/14（切段、缺段报错、风格尾、摘要、内置文件的硬边界与八条情绪） |
+| 视频提示词 | `scripts/test/test-video.mjs` 21/21（新增：正常版不加尾、Q版尾在最后一行、橡皮管写形变、不挤掉分镜） |
 | 数据模型 | `db/verify.mjs` 33/33（新增：默认值、三档/两档/0-1 约束、换模式换指纹） |
 | 自检 `shots-split-modes` | 9 项全过：规则拼进提示词 / 台词换档 / 武戏拼进 / 关掉不残留 / 模式原样带回 / 正常版不带武戏 / 落库三模式 / 版本带两份 / 画页风格尾 |
 | 自检 `shots-split-modes-ui` | 在界面上点「Q版头面 / 可删并 / 开」，选中态为 `30 秒 / Q版头面 / 可删并 / 开`（第十六节去掉了「追加」），发给模型的提示词三段规则都在 |
@@ -811,7 +811,7 @@ segments.combat            INTEGER NOT NULL DEFAULT 0      CHECK IN (0,1)
 
 | 项目 | 结果 |
 |---|---|
-| 单元测试 | `scripts/test-split.mjs` 30/30（新增 2 项：没写时原样返回、写了排在身份与规则之前且原样保留换行） |
+| 单元测试 | `scripts/test/test-split.mjs` 30/30（新增 2 项：没写时原样返回、写了排在身份与规则之前且原样保留换行） |
 | 多模式自检 | 12/12（新增 3 项：系统提示词排在身份之前、没写时不加料、版本只给有手写的那次加 `+custom@`） |
 | 界面自检 `shots-split-custom` | 在准备页真输入 → 请求 `messages[0]` 以优先级标记开头、包含原文、位于「你是短剧分镜师」之前，且没有混进 user 消息 |
 | 准备页 | `data/qa-split-custom.png`：标签与输入框首行对齐，与上下行间距一致，弹窗不需要滚动 |
@@ -1023,7 +1023,7 @@ segments.combat            INTEGER NOT NULL DEFAULT 0      CHECK IN (0,1)
 
 ### 二、发版：`npm run release`
 
-脚本 `scripts/release.mjs`，四道闸，任一不过直接退出：
+脚本 `scripts/tools/release.mjs`，四道闸，任一不过直接退出：
 
 1. 工作区必须干净 —— 带着未提交的改动发版，装上去的代码和 tag 不是一回事。
 2. `v<version>` 不能已存在 —— 同版本发两次，用户永远只会拿到第一次的包。
@@ -1319,7 +1319,7 @@ C:/Users/Holly/AppData/Local/Programs/织星Starmix
 | 层 | 做什么 |
 |---|---|
 | `version-approvals.json` | 唯一真相：只有登记在 `approved` 里的版本才算「存在」。每条带批准日期与说明 |
-| `scripts/check-version.mjs` | 读 `package.json` 的 version，去登记表里找；找不到就退出码 1，并打印「先取得批准、再登记」 |
+| `scripts/tools/check-version.mjs` | 读 `package.json` 的 version，去登记表里找；找不到就退出码 1，并打印「先取得批准、再登记」 |
 | `npm test` 第一步 | `version:check` 排在最前：版本没批，测试直接不过，不会等到打包才发现 |
 | `npm run release` 第一道闸 | 同上，没批准的版本连测试都不会跑 |
 
@@ -1342,8 +1342,8 @@ hook 在 `.git/hooks` 里，不进仓库，换台机器 clone 下来就没了；
 
 | 检查 | 结果 |
 |---|---|
-| `node scripts/check-version.mjs` | 输出「版本号 0.1.0 已获批准（2026-11-04）」，退出码 0 |
-| `node scripts/check-version.mjs 0.1.1` | 输出「版本号 0.1.1 未获用户批准，不能使用」+ 下一步说明，退出码 1 |
+| `node scripts/tools/check-version.mjs` | 输出「版本号 0.1.0 已获批准（2026-11-04）」，退出码 0 |
+| `node scripts/tools/check-version.mjs 0.1.1` | 输出「版本号 0.1.1 未获用户批准，不能使用」+ 下一步说明，退出码 1 |
 | `npm test` | 版本检查通过后，四套单测 + 数据库体检 37/37 全过 |
 
 ---
@@ -1502,14 +1502,14 @@ SVG 默认 `display:inline`，要和文字基线对齐。16px 的图碰上一个
 
 ### 改成了什么样
 
-- `scripts/pack.mjs`（`npm run pack`）：先 `taskkill` 掉正在运行的 `织星Starmix.exe`，
+- `scripts/tools/pack.mjs`（`npm run pack`）：先 `taskkill` 掉正在运行的 `织星Starmix.exe`，
   再在 `.tmp/build-<时间>/` 里构建，最后只把安装包与 blockmap 拷进 `release/`，临时目录删掉。
   `release/` 长期只有 ~120MB，且不含 `win-unpacked`，下次打包不会再被它卡住。
 - `npm run pack:trial`：只构建到 `.tmp/build-<时间>/` 并保留，供冒烟测试，验完 `npm run clean`。
-- `scripts/clean.mjs`（`npm run clean`）：白名单清理 `release-*`、根目录 `preview-*.png`、`.tmp/`；
+- `scripts/tools/clean.mjs`（`npm run clean`）：白名单清理 `release-*`、根目录 `preview-*.png`、`.tmp/`；
   `--deep` 额外清 `release/win-unpacked`；`--dry-run` 只列不删。
   删除是逐文件做的——整棵树一把删，只要有一个 `app.asar` 被占，300MB 的目录会一格不动。
-- `scripts/release.mjs` 不再整目录删 `release/`，改为逐个删同名交付物后调 `pack.mjs`。
+- `scripts/tools/release.mjs` 不再整目录删 `release/`，改为逐个删同名交付物后调 `pack.mjs`。
 
 ### 遗留与已知
 

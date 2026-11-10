@@ -6,8 +6,8 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import electron from 'electron';
-import { openDatabase, applyMigrations } from '../db/migrate.mjs';
-import { assembleScript } from '../src/shared/novel.mjs';
+import { openDatabase, applyMigrations } from '../../db/migrate.mjs';
+import { assembleScript } from '../../src/shared/novel.mjs';
 
 const root = process.cwd();
 const tmpRoot = path.join(root, '.tmp'); mkdirSync(tmpRoot, { recursive: true });

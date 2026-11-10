@@ -5,8 +5,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import electron from 'electron';
-import { openDatabase, applyMigrations } from '../db/migrate.mjs';
-import { seedDemo } from '../db/seed.mjs';
+import { openDatabase, applyMigrations } from '../../db/migrate.mjs';
+import { seedDemo } from '../../db/seed.mjs';
 
 const root = process.cwd();
 const tempRoot = path.join(root, '.tmp');

@@ -28,11 +28,11 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { writeLatestYml } from '../src/shared/latest-yml.mjs';
+import { writeLatestYml } from '../../src/shared/latest-yml.mjs';
 import { build } from 'electron-builder';
-import { updateVersion } from '../src/shared/version.mjs';
+import { updateVersion } from '../../src/shared/version.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const argv = process.argv.slice(2);
 const TRIAL = argv.includes('--trial');
 const KEEP = argv.includes('--keep') || TRIAL;

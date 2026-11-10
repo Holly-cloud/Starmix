@@ -16,9 +16,9 @@ import {
   mergeMissing,
   MAX_CAST_PER_SHOT,
   MAX_MISSING_PER_SEGMENT,
-} from '../src/shared/split.mjs';
+} from '../../src/shared/split.mjs';
 
-import { selectSplitAssets, splitStoryContext, unsupportedSplitAssets } from '../src/shared/split-grounding.mjs';
+import { selectSplitAssets, splitStoryContext, unsupportedSplitAssets } from '../../src/shared/split-grounding.mjs';
 
 let pass = 0;
 const failures = [];

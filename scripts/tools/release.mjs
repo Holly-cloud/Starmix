@@ -20,14 +20,14 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkVersion, explain } from './check-version.mjs';
-import { writeLatestYml } from '../src/shared/latest-yml.mjs';
-import { updateVersion } from '../src/shared/version.mjs';
+import { writeLatestYml } from '../../src/shared/latest-yml.mjs';
+import { updateVersion } from '../../src/shared/version.mjs';
 import semver from 'semver';
 import { extractFile } from '@electron/asar';
-import { openDatabase, applyMigrations } from '../db/migrate.mjs';
-import { seedDemo } from '../db/seed.mjs';
+import { openDatabase, applyMigrations } from '../../db/migrate.mjs';
+import { seedDemo } from '../../db/seed.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PUSH = process.argv.includes('--push');
 const DRY = process.argv.includes('--dry');
 

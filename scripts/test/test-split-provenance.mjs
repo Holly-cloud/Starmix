@@ -1,9 +1,9 @@
 // 拆镜来源、身份和覆盖约束：纯逻辑回归，不访问用户数据库或模型。
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { splitScript, splitScreenplay } from '../src/shared/split.mjs';
-import { mapSplitSources, normalizeFactPlan, repairFactEvidence, markFactEdits, validateFactPlan, validatePlannedDraft, validateSplitCoverage, assertSplitSourceFresh } from '../src/shared/split-provenance.mjs';
-import { buildStorySources } from '../src/shared/story-grouping.mjs';
+import { splitScript, splitScreenplay } from '../../src/shared/split.mjs';
+import { mapSplitSources, normalizeFactPlan, repairFactEvidence, markFactEdits, validateFactPlan, validatePlannedDraft, validateSplitCoverage, assertSplitSourceFresh } from '../../src/shared/split-provenance.mjs';
+import { buildStorySources } from '../../src/shared/story-grouping.mjs';
 
 const source = '第8章 引气修炼\r\n隔天，陆景行到教室门口。\r\n“陆景行，进来。”\r\n陆景行走进教室。\r\n陆景行走进教室。';
 const mapped = mapSplitSources(source, splitScript(source, 15, 2).blocks);

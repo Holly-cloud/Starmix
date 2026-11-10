@@ -324,7 +324,7 @@
 - 迁移 `0006_combat_bible.sql`：段级武戏设定落库，画页提示词在【本段】之后拼【武戏设定】。
 - 检查器执行器 `src/shared/checks.mjs`：10 种，`must` / `warn` 分开，拆镜对话框显示前三条。
 - 开关按 `provides.includes('combat')` 决定可用性。
-- 测试 43 项新增（`scripts/test-checks.mjs`）；真机验收 `STARMIX_QA=wuxi` 全绿。
+- 测试 43 项新增（`scripts/test/test-checks.mjs`）；真机验收 `STARMIX_QA=wuxi` 全绿。
 
 ### 建议顺序
 
