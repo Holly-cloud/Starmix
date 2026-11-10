@@ -42,6 +42,10 @@ function fixture(name, source = current, mode = 'uninstall', hook = 'customUnIns
     assert.ok(isolated.includes('ExecShell "open" "$R9" "" SW_HIDE'));
     isolated = isolated.replace('ExecShell "open" "$R9" "" SW_HIDE', 'WriteINIStr "$EXEDIR\\scheduled.ini" "cleanup" "script" "$R9"');
   }
+  // 安装侧清空数据前会结束运行中的程序；测试机不装真应用，替换成空操作，
+  // 免得回归把自己/用户的正在运行的 Starmix 杀掉。旧版脚本没有这段，跳过即可。
+  const killLine = /nsExec::ExecToLog '\s*"\$SYSDIR\\taskkill\.exe".*?'\r?\n\s*Pop \$0/;
+  if (killLine.test(isolated)) isolated = isolated.replace(killLine, 'StrCpy $0 "stubbed-kill"');
   const include = bounded(path.join(dir, 'isolated.nsh')); fs.writeFileSync(include, isolated);
   const setup = bounded(path.join(dir, 'setup.exe')); const uninstall = bounded(path.join(dir, 'uninstall.exe'));
   const link = bounded(path.join(dir, 'Starmix.lnk'));
@@ -49,6 +53,16 @@ function fixture(name, source = current, mode = 'uninstall', hook = 'customUnIns
   let body;
   if (mode === 'upgrade') {
     body = [`!include "${quote(include)}"`, 'Section', `StrCpy $R0 "${oldExit}"`, 'ClearErrors', `!insertmacro ${hook}`, 'SetOutPath $INSTDIR', 'FileOpen $0 "$INSTDIR\\织星Starmix.exe" w', 'FileWrite $0 "new-version"', 'FileClose $0', `CreateShortCut "${quote(link)}" "$INSTDIR\\织星Starmix.exe"`, 'SectionEnd'];
+  } else if (mode === 'install') {
+    // 安装侧：onInit 解析参数，写入新程序后执行清空钩子（与真实模板的先后一致）
+    body = [`!include "${quote(include)}"`, 'Function .onInit', '!insertmacro customInit', 'FunctionEnd',
+      'Section', 'SetOutPath $INSTDIR', 'FileOpen $0 "$INSTDIR\\织星Starmix.exe" w', 'FileWrite $0 "new-version"', 'FileClose $0',
+      '!insertmacro customInstall', 'SectionEnd'];
+  } else if (mode === 'install-ui') {
+    // 只编译不运行：验证「清空数据」那一页能塞进真实的页序里（静默夹具跑不到这段）
+    body = [`!include "${quote(include)}"`, '!insertmacro MUI_LANGUAGE "SimpChinese"',
+      '!insertmacro MUI_PAGE_DIRECTORY', '!insertmacro customPageAfterChangeDir', '!insertmacro MUI_PAGE_INSTFILES',
+      'Section', 'SectionEnd'];
   } else {
     body = ['!define BUILD_UNINSTALLER', `!include "${quote(include)}"`, '!insertmacro MUI_LANGUAGE "SimpChinese"', 'Function un.onInit', '!insertmacro customUnInit', 'FunctionEnd', 'Section', `WriteUninstaller "${quote(uninstall)}"`, 'SectionEnd', 'Section "Uninstall"', 'SetOutPath $INSTDIR', '!insertmacro customUnInstall', 'SectionEnd'];
   }
@@ -112,5 +126,21 @@ await check('旧卸载失败时中止，不覆盖旧程序', async () => {
 await check('旧清理一直不结束时安全超时，不写入新程序', async () => {
   const item = fixture('cleanup-timeout', current, 'upgrade'); fs.writeFileSync(item.pending, 'fixture never executed');
   assert.equal((await run(item.setup, ['/S'])).code, 2); assert.equal(fs.readFileSync(item.exe, 'utf8'), 'old-version'); assert.equal(fs.existsSync(item.link), false);
+});
+for (const [label, args, keepData] of [
+  ['勾选清空后数据目录被删除，程序照常更新', ['/S', '/PURGE'], false],
+  ['不勾选时保留数据与设置', ['/S'], true],
+  ['自动更新（--updated）即使带 /PURGE 也不清空数据', ['/S', '--updated', '/PURGE'], true],
+]) await check('安装侧：' + label, async () => {
+  const item = fixture('install-' + (keepData ? 'keep' : 'purge') + '-' + args.length, current, 'install');
+  assert.equal((await run(item.setup, args)).code, 0, '安装应成功');
+  assert.equal(fs.readFileSync(item.exe, 'utf8'), 'new-version');
+  assert.equal(fs.existsSync(path.join(item.data, 'keep.txt')), keepData, keepData ? '数据必须保留' : '数据应被清空');
+  // 清空数据不影响程序本身与卸载器
+  assert.ok(fs.existsSync(item.install));
+});
+await check('安装页能编进真实页序（勾选框代码本身可通过编译）', () => {
+  const item = fixture('install-ui', current, 'install-ui');
+  assert.ok(fs.existsSync(item.setup));
 });
 console.log(`安装器：${checks} 项通过；仅使用隔离目录 ${scratch}`);

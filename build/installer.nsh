@@ -106,6 +106,99 @@ FunctionEnd
 
 !ifndef BUILD_UNINSTALLER
 !include "LogicLib.nsh"
+; 安装页要画勾选框，必须引 nsDialogs；MUI2 只为页头标题准备，重复 include 有保护。
+!include "MUI2.nsh"
+!include "nsDialogs.nsh"
+
+; 单独编译（或回归夹具）时模板可能还没定义它；正式打包时 electron-builder 会先定义。
+; 注意：这里不能自己 !define —— common.nsh 里是无条件 !define，重复定义会直接编译失败。
+; 所以在宏展开处判断（!ifdef 在插入时求值，那时模板已经定义好了）。
+Var /GLOBAL starmixFresh
+Var /GLOBAL starmixFreshCheckbox
+
+; 「全新安装」：勾选后安装前删数据目录。
+; 默认不勾——覆盖更新必须保留作品，用户明确勾了才清。
+!macro customInit
+  StrCpy $starmixFresh "0"
+
+  ; 自动更新由 electron-updater 发起，命令行带 --updated：
+  ; 这条路径不能删数据，哪怕外面还传了 /PURGE（一次升级清空作品是不可接受的）。
+  ${GetParameters} $R0
+  ${GetOptions} $R0 "--updated" $R1
+  ${IfNot} ${Errors}
+    StrCpy $starmixFresh "0"
+  ${Else}
+    ; 静默安装没有页面，用 /PURGE 显式表达「要清空」（自检与自动化用）
+    ${GetOptions} $R0 "/PURGE" $R1
+    ${IfNot} ${Errors}
+      StrCpy $starmixFresh "1"
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+; 放在选完安装目录之后、真正写文件之前：用户这时已经知道装到哪儿了。
+!macro customPageAfterChangeDir
+  Page custom starmixFreshPageCreate starmixFreshPageLeave
+!macroend
+
+Function starmixFreshPageCreate
+  !insertmacro MUI_HEADER_TEXT "安装织星 Starmix" "选择是否清空旧数据"
+
+  nsDialogs::Create 1018
+  Pop $0
+  ${If} $0 == error
+    Abort
+  ${EndIf}
+
+  ${NSD_CreateLabel} 0 0 100% 24u "默认保留项目、素材、生成的视频、密钥与设置。勾选下面这一项，安装前会删除数据目录，按全新状态开始。"
+  Pop $0
+
+  ${NSD_CreateCheckbox} 0 30u 100% 24u "清空所有数据（项目、素材、生成的视频、密钥与设置）"
+  Pop $starmixFreshCheckbox
+  ${If} $starmixFresh == "1"
+    ${NSD_SetState} $starmixFreshCheckbox 1
+  ${EndIf}
+
+  ${NSD_CreateLabel} 8u 54u 100% 12u "数据位置：$APPDATA\starmix"
+  Pop $0
+
+  nsDialogs::Show
+FunctionEnd
+
+Function starmixFreshPageLeave
+  ${NSD_GetState} $starmixFreshCheckbox $0
+  ${If} $0 == 1
+    StrCpy $starmixFresh "1"
+  ${Else}
+    StrCpy $starmixFresh "0"
+  ${EndIf}
+FunctionEnd
+
+; 数据目录被运行中的程序占着时删不干净，先结束它。
+; 单独成宏是为了让隔离回归能把它替换掉，测试机上不会去杀真实进程。
+!macro starmixStopRunningApp
+  !ifdef APP_EXECUTABLE_FILENAME
+    nsExec::ExecToLog '"$SYSDIR\taskkill.exe" /F /IM "${APP_EXECUTABLE_FILENAME}"'
+    Pop $0
+  !endif
+!macroend
+
+Function starmixPurgeData
+  DetailPrint "正在清空数据目录…"
+  !insertmacro starmixStopRunningApp
+  RMDir /r "$APPDATA\starmix"
+  IfFileExists "$APPDATA\starmix\*.*" 0 starmixPurgeDone
+    ; 删不干净时如实说出来，不要假装成功了
+    DetailPrint "数据目录没有完全删除，可能有文件仍被占用：$APPDATA\starmix"
+  starmixPurgeDone:
+FunctionEnd
+
+; 装在文件写完之后的钩子点；此时旧版已卸载、新版尚未启动，删数据不会互相干扰。
+!macro customInstall
+  ${If} $starmixFresh == "1"
+    Call starmixPurgeData
+  ${EndIf}
+!macroend
 
 ; 兼容旧版卸载器：旧批处理在卸载器退出后才清目录。
 ; 必须等它自行退出，再让标准安装流程解压新文件；不执行临时目录里的脚本。
