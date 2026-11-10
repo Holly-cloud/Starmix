@@ -70,6 +70,50 @@ export function normalizeFactPlan(raw) {
   };
 }
 
+/**
+ * 模型偶尔能识别正确事实，却漏掉包含该事实的来源编号。
+ * 只从同场景/同实体已经归属的事件片段中补齐精确文字依据，绝不跨场景借证据。
+ */
+export function repairFactEvidence(plan, spans) {
+  if (!plan?.beats?.length) return plan;
+  const spanMap = new Map(spans.map((span) => [span.id, span]));
+  const order = new Map(spans.map((span, index) => [span.id, index]));
+  const sceneCandidates = new Map();
+  const entityCandidates = new Map();
+  const addCandidates = (map, key, ids) => {
+    if (!key) return;
+    const values = map.get(key) ?? new Set();
+    for (const id of ids) if (spanMap.has(id)) values.add(id);
+    map.set(key, values);
+  };
+  for (const beat of plan.beats) {
+    addCandidates(sceneCandidates, beat.sceneId, beat.sourceSpanIds);
+    for (const id of beat.entityIds) addCandidates(entityCandidates, id, beat.sourceSpanIds);
+  }
+  const appendExact = (current, value, candidates) => {
+    const needle = compact(value);
+    if (!needle) return current;
+    const existing = compact(current.map((id) => spanMap.get(id)?.text ?? '').join('\n'));
+    if (existing.includes(needle)) return current;
+    const matches = [...(candidates ?? [])].filter((id) => compact(spanMap.get(id)?.text).includes(needle));
+    if (!matches.length) return current;
+    return [...new Set([...current, ...matches])].sort((left, right) => (order.get(left) ?? Number.MAX_SAFE_INTEGER) - (order.get(right) ?? Number.MAX_SAFE_INTEGER));
+  };
+  for (const scene of plan.scenes) {
+    const candidates = sceneCandidates.get(scene.id);
+    for (const field of ['location', 'time']) {
+      if (!scene.inheritedFrom?.[field]) scene.sourceSpanIds = appendExact(scene.sourceSpanIds, scene[field], candidates);
+    }
+    if (scene.entityId) addCandidates(entityCandidates, scene.entityId, scene.sourceSpanIds);
+  }
+  for (const entity of plan.entities) {
+    if (entity.priorFactIds?.length) continue;
+    const candidates = entityCandidates.get(entity.id);
+    for (const name of [entity.name, ...entity.aliases]) entity.sourceSpanIds = appendExact(entity.sourceSpanIds, name, candidates);
+  }
+  return plan;
+}
+
 /** 用户在规划页的编辑单独记录；模型不能给自己签署用户修订。 */
 export function markFactEdits(base, edited) {
   const next = normalizeFactPlan(edited);
@@ -142,13 +186,18 @@ export function validateFactPlan(plan, blocks, spans, assets = [], priorContext)
   return [...new Set(messages)];
 }
 
-export function validateSplitCoverage(items, blocks, snapshotId) {
-  if (!snapshotId || items.length !== blocks.length) fail('这次分镜没有覆盖全部原文，请先补齐失败或待生成的段落');
+export function validateSplitCoverage(items, blocks, snapshotId, options = {}) {
+  const allowPartial = options.allowPartial === true;
+  if (!snapshotId || !items.length || (!allowPartial && items.length !== blocks.length)) fail('这次分镜没有覆盖全部原文，请先补齐失败或待生成的段落');
+  const blockIndexes = new Set(blocks.map((block) => block.index));
   const seen = new Set();
-  for (let index = 0; index < blocks.length; index += 1) {
+  let previous = 0;
+  for (let index = 0; index < items.length; index += 1) {
     const item = items[index];
-    if (item.snapshotId !== snapshotId || item.sourceIndex !== blocks[index].index || seen.has(item.sourceIndex)) fail('分镜来源或顺序与已确认的规划不一致，请重新核对');
+    const expected = allowPartial ? item.sourceIndex : blocks[index].index;
+    if (item.snapshotId !== snapshotId || item.sourceIndex !== expected || !blockIndexes.has(item.sourceIndex) || item.sourceIndex <= previous || seen.has(item.sourceIndex)) fail('分镜来源或顺序与已确认的规划不一致，请重新核对');
     seen.add(item.sourceIndex);
+    previous = item.sourceIndex;
   }
 }
 

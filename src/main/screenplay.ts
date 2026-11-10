@@ -131,6 +131,7 @@ export async function convertScreenplay(
     },
     {
       signal: options.signal,
+      monitor: { label: '剧本转换', detail: `第 ${row.seq} 集 · ${row.title}` },
       onProgress: (chars) => {
         if (!options.onProgress) return;
         const now = Date.now();

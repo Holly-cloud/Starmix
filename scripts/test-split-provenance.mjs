@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { splitScript, splitScreenplay } from '../src/shared/split.mjs';
-import { mapSplitSources, normalizeFactPlan, markFactEdits, validateFactPlan, validatePlannedDraft, validateSplitCoverage, assertSplitSourceFresh } from '../src/shared/split-provenance.mjs';
+import { mapSplitSources, normalizeFactPlan, repairFactEvidence, markFactEdits, validateFactPlan, validatePlannedDraft, validateSplitCoverage, assertSplitSourceFresh } from '../src/shared/split-provenance.mjs';
+import { buildStorySources } from '../src/shared/story-grouping.mjs';
 
 const source = '第8章 引气修炼\r\n隔天，陆景行到教室门口。\r\n“陆景行，进来。”\r\n陆景行走进教室。\r\n陆景行走进教室。';
 const mapped = mapSplitSources(source, splitScript(source, 15, 2).blocks);
@@ -93,6 +94,42 @@ test('用户真实修订单独标记，原有身份与证据不能被伪造删�
 test('未知地点可保留空值，不能被要求选用无关场景', () => {
   const plan = makePlan(); plan.scenes[0].location = null; plan.scenes[0].time = null; plan.scenes[0].status = 'unknown';
   assert.deepEqual(validateFactPlan(plan, mapped.blocks, mapped.spans, assets), []);
+});
+
+test('模型识别到同场景地点但漏绑坐标时自动补齐，且同步地点实体依据', () => {
+  const raw = '陆景行走出教室。随后跟着人流快步走向食坊。';
+  const spans = buildStorySources(raw), body = spans.filter(span => span.kind === 'body');
+  const food = body.find(span => span.text.includes('食坊'));
+  const plan = normalizeFactPlan({
+    scenes: [{ id: 'scene_food', entityId: 'place_food', location: '食坊', time: null, sourceSpanIds: [body[0].id], status: 'source' }],
+    entities: [{ id: 'place_food', name: '食坊', aliases: [], type: 'scene', sourceSpanIds: [body[0].id] }],
+    beats: body.map((span, index) => ({ id: 'beat_' + index, sceneId: 'scene_food', kind: 'action', sourceSpanIds: [span.id], entityIds: ['place_food'], event: span.text })),
+  });
+  repairFactEvidence(plan, spans);
+  assert.ok(food);
+  assert.ok(plan.scenes[0].sourceSpanIds.includes(food.id));
+  assert.ok(plan.entities[0].sourceSpanIds.includes(food.id));
+});
+
+test('证据补齐不能从其他场景借用同名地点', () => {
+  const raw = '陆景行留在教室。随后李俞文来到食坊。';
+  const spans = buildStorySources(raw), body = spans.filter(span => span.kind === 'body');
+  const food = body.find(span => span.text.includes('食坊'));
+  const plan = normalizeFactPlan({
+    scenes: [
+      { id: 'scene_classroom', location: '食坊', time: null, sourceSpanIds: [body[0].id], status: 'source' },
+      { id: 'scene_food', location: '食坊', time: null, sourceSpanIds: [food.id], status: 'source' },
+    ],
+    entities: [],
+    beats: [
+      { id: 'beat_1', sceneId: 'scene_classroom', kind: 'action', sourceSpanIds: [body[0].id], entityIds: [], event: body[0].text },
+      { id: 'beat_2', sceneId: 'scene_food', kind: 'action', sourceSpanIds: [food.id], entityIds: [], event: food.text },
+    ],
+  });
+  repairFactEvidence(plan, spans);
+  assert.ok(food);
+  assert.ok(!plan.scenes[0].sourceSpanIds.includes(food.id));
+  assert.ok(plan.scenes[1].sourceSpanIds.includes(food.id));
 });
 
 test('写入拒绝缺段、重段、换序及不同快照', () => {

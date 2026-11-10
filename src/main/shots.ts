@@ -30,7 +30,15 @@ import { getDatabase } from './db';
 import { mediaRoot } from './assets';
 import { effectiveScriptHash } from './screenplay';
 import { isDefaultModes, isDialogueMode, isPerformanceMode, modeSummary } from '../shared/modes.mjs';
-import { CAMERA_MAX, MAX_CAST_PER_SHOT, MAX_MISSING_PER_SEGMENT } from '../shared/split.mjs';
+import {
+  CAMERA_MAX,
+  expectedShots,
+  MAX_CAST_PER_SHOT,
+  MAX_MISSING_PER_SEGMENT,
+  SHOT_LIGHTING_MAX,
+  SHOT_MOOD_MAX,
+  TARGETS,
+} from '../shared/split.mjs';
 import { hashFields, segmentHash } from '../../db/lib/hash.mjs';
 import { assertSnapshotCurrent, loadSplitSnapshot, segmentReviewHash, snapshotIssue, splitSourceStaleness } from './split-snapshots';
 import { assertCandidateReviewed, segmentSemanticReview } from './split-review';
@@ -38,7 +46,6 @@ import { validatePlannedDraft, validateSplitCoverage } from '../shared/split-pro
 import { runChecks } from '../shared/checks.mjs';
 import type { CheckRule } from '../shared/checks.mjs';
 
-const TARGETS = [15, 20, 30];
 const ROLES: ShotAssetRole[] = ['subject', 'prop', 'scene'];
 
 function toSummary(row: Record<string, unknown>): SegmentSummary {
@@ -456,6 +463,8 @@ export function getSegmentDetail(segmentId: string): SegmentDetail | null {
     durationMs: Number(shot['duration_ms']),
     shotSize: (shot['shot_size'] as string | null) ?? null,
     camera: (shot['camera'] as string | null) ?? null,
+    lighting: (shot['lighting'] as string | null) ?? null,
+    mood: (shot['mood'] as string | null) ?? null,
     action: String(shot['action']),
     dialogue: (shot['dialogue'] as string | null) ?? null,
     sfx: (shot['sfx'] as string | null) ?? null,
@@ -497,7 +506,7 @@ export function getSegmentDetail(segmentId: string): SegmentDetail | null {
 
 export function createSegment(episodeId: string, durationTarget: number): SegmentDetail {
   const db = getDatabase();
-  if (!TARGETS.includes(durationTarget)) throw new Error('段长只能是 15 / 20 / 30 秒');
+  if (!TARGETS.includes(durationTarget)) throw new Error('段长只能是 8 / 10 / 12 / 15 / 20 / 30 秒');
 
   const episode = db
     .prepare('SELECT id, script_hash, screenplay_hash, duration_target FROM episodes WHERE id = ?')
@@ -542,6 +551,8 @@ interface NormalizedShot {
   durationMs: number;
   shotSize: string | null;
   camera: string | null;
+  lighting: string | null;
+  mood: string | null;
   action: string;
   dialogue: string | null;
   sfx: string | null;
@@ -568,6 +579,8 @@ function normalizeShots(list: unknown): NormalizedShot[] {
       shotSize: textOrNull(shot.shotSize, 30, '景别'),
       // 和拆镜那边共用同一个上限：以前两处各写一个数，拆的时候收下、存的时候拦下
       camera: textOrNull(shot.camera, CAMERA_MAX, '机位 / 运动'),
+      lighting: textOrNull(shot.lighting, SHOT_LIGHTING_MAX, '光线'),
+      mood: textOrNull(shot.mood, SHOT_MOOD_MAX, '情绪'),
       action: String(shot.action ?? '').trim(),
       dialogue: textOrNull(shot.dialogue, 500, '对白'),
       sfx: textOrNull(shot.sfx, 300, '音效'),
@@ -587,6 +600,8 @@ function insertShot(
     duration_ms: shot.durationMs,
     shot_size: shot.shotSize,
     camera: shot.camera,
+    lighting: shot.lighting,
+    mood: shot.mood,
     action: shot.action,
     dialogue: shot.dialogue,
     sfx: shot.sfx,
@@ -595,9 +610,9 @@ function insertShot(
 
   const shotId = `sht_${randomUUID()}`;
   db.prepare(
-    `INSERT INTO shots (id, segment_id, seq, duration_ms, shot_size, camera, action,
+    `INSERT INTO shots (id, segment_id, seq, duration_ms, shot_size, camera, lighting, mood, action,
                         dialogue, sfx, prompt, content_hash, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     shotId,
     segmentId,
@@ -605,6 +620,8 @@ function insertShot(
     shot.durationMs,
     shot.shotSize,
     shot.camera,
+    shot.lighting,
+    shot.mood,
     shot.action,
     shot.dialogue,
     shot.sfx,
@@ -626,7 +643,7 @@ export function saveSegment(segmentId: string, input: SegmentSaveInput): Segment
   const title = String(input.title ?? '').trim();
   if (!title) throw new Error('段落标题不能为空');
   if (title.length > 80) throw new Error('段落标题最多 80 字');
-  if (!TARGETS.includes(input.durationTarget)) throw new Error('段长只能是 15 / 20 / 30 秒');
+  if (!TARGETS.includes(input.durationTarget)) throw new Error('段长只能是 8 / 10 / 12 / 15 / 20 / 30 秒');
   // 段长是「档」的键：在段落里改会把它挪到另一档，还可能撞上那一档的同号段落
   if (input.durationTarget !== segment.duration_target) {
     throw new Error('段长属于整档，要换请在分镜页顶部切换段长后重拆');
@@ -661,6 +678,8 @@ export function saveSegment(segmentId: string, input: SegmentSaveInput): Segment
         duration_ms: shot.durationMs,
         shot_size: shot.shotSize,
         camera: shot.camera,
+        lighting: shot.lighting,
+        mood: shot.mood,
         action: shot.action,
         dialogue: shot.dialogue,
         sfx: shot.sfx,
@@ -670,7 +689,7 @@ export function saveSegment(segmentId: string, input: SegmentSaveInput): Segment
       if (shot.id) {
         db.prepare(
           `UPDATE shots
-              SET seq = ?, duration_ms = ?, shot_size = ?, camera = ?, action = ?,
+              SET seq = ?, duration_ms = ?, shot_size = ?, camera = ?, lighting = ?, mood = ?, action = ?,
                   dialogue = ?, sfx = ?, prompt = ?, content_hash = ?, updated_at = ?
             WHERE id = ?`,
         ).run(
@@ -678,6 +697,8 @@ export function saveSegment(segmentId: string, input: SegmentSaveInput): Segment
           shot.durationMs,
           shot.shotSize,
           shot.camera,
+          shot.lighting,
+          shot.mood,
           shot.action,
           shot.dialogue,
           shot.sfx,
@@ -727,8 +748,13 @@ export function deleteSegment(segmentId: string): void {
   db.prepare('DELETE FROM segments WHERE id = ?').run(segmentId);
 }
 
-function validateSnapshotItems(snapshot: ReturnType<typeof loadSplitSnapshot>, items: SplitItemInput[]): void {
-  validateSplitCoverage(items, snapshot.blocks, snapshot.id);
+function validateSnapshotItems(
+  snapshot: ReturnType<typeof loadSplitSnapshot>,
+  items: SplitItemInput[],
+  options: { allowPartial: boolean; allowUnreviewed: boolean },
+): Set<number> {
+  validateSplitCoverage(items, snapshot.blocks, snapshot.id, { allowPartial: options.allowPartial });
+  const reviewed = new Set<number>();
   for (const item of items) {
     const block = snapshot.blocks.find((entry) => entry.index === item.sourceIndex)!;
     const facts = snapshot.facts.blocks.find((entry) => entry.index === item.sourceIndex)!;
@@ -737,13 +763,19 @@ function validateSnapshotItems(snapshot: ReturnType<typeof loadSplitSnapshot>, i
     const errors = validatePlannedDraft(item, facts, { ...block, sourceSpanIds: block.sourceSpanIds! }, snapshot.facts, snapshot.assets);
     const issues = runChecks(snapshot.skill.checks as CheckRule[] | null, {
       title: item.title, shots: item.shots.map((shot, index) => ({ ...shot, seq: index + 1 })),
-    }, { expectedShots: snapshot.durationTarget === 15 ? 5 : snapshot.durationTarget === 20 ? 7 : 10,
+    }, { expectedShots: expectedShots(snapshot.durationTarget),
       targetMs: snapshot.durationTarget * 1000, assetNames: snapshot.assets.map((asset) => asset.name), shotSizes: ['远景', '全景', '中景', '近景', '特写', '大特写', '超远景'] });
     errors.push(...issues.filter((issue) => issue.level === 'must').map((issue) => issue.message));
-    if (item.shots.length !== (snapshot.durationTarget === 15 ? 5 : snapshot.durationTarget === 20 ? 7 : 10) || item.shots.reduce((sum, shot) => sum + shot.durationMs, 0) !== snapshot.durationTarget * 1000) errors.push('镜数或总时长不符合交付要求');
+    if (item.shots.length !== expectedShots(snapshot.durationTarget) || item.shots.reduce((sum, shot) => sum + shot.durationMs, 0) !== snapshot.durationTarget * 1000) errors.push('镜数或总时长不符合交付要求');
     if (errors.length) throw new Error('第 ' + item.sourceIndex + ' 段尚未通过核验：' + errors.slice(0, 4).join('；'));
-    assertCandidateReviewed(snapshot, item, item.reviewId);
+    try {
+      assertCandidateReviewed(snapshot, item, item.reviewId);
+      reviewed.add(item.sourceIndex!);
+    } catch (cause) {
+      if (!options.allowUnreviewed) throw cause;
+    }
   }
+  return reviewed;
 }
 
 /**
@@ -764,14 +796,17 @@ export function applySplit(input: SplitApplyInput): SplitApplyResult {
     | { id: string; script_hash: string | null; screenplay_hash: string | null }
     | undefined;
   if (!episode) throw new Error('这一集不存在');
-  if (!TARGETS.includes(input.durationTarget)) throw new Error('段长只能是 15 / 20 / 30 秒');
+  if (!TARGETS.includes(input.durationTarget)) throw new Error('段长只能是 8 / 10 / 12 / 15 / 20 / 30 秒');
   if (!Array.isArray(input.items) || input.items.length === 0) throw new Error('没有可以写入的段落');
   if (input.items.length > 60) throw new Error('一次最多写入 60 段');
   if (!input.snapshotId) throw new Error('这份草稿没有固定的剧情依据，请先重新分析剧情');
   const snapshot = loadSplitSnapshot(input.snapshotId, true);
   if (snapshot.episodeId !== input.episodeId || snapshot.durationTarget !== input.durationTarget) throw new Error('这份规划不属于当前集或段长');
   assertSnapshotCurrent(snapshot);
-  validateSnapshotItems(snapshot, input.items);
+  const allowPartial = input.allowPartial === true;
+  const allowUnreviewed = input.allowUnreviewed === true;
+  if (allowPartial && input.mode === 'replace') throw new Error('部分草稿只能另存一套，不能覆盖已有分镜');
+  const reviewedSources = validateSnapshotItems(snapshot, input.items, { allowPartial, allowUnreviewed });
 
   const prepared = input.items.map((item, index) => {
     const title = String(item.title ?? '').trim();
@@ -791,7 +826,7 @@ export function applySplit(input: SplitApplyInput): SplitApplyResult {
     if (shots.length === 0) throw new Error(`第 ${index + 1} 段没有镜头`);
 
     return {
-      reviewId: snapshot.reviewPolicy ? item.reviewId ?? null : null,
+      reviewId: snapshot.reviewPolicy && reviewedSources.has(item.sourceIndex!) ? item.reviewId ?? null : null,
       sourceIndex: item.sourceIndex!,
       provenance: item.shots.map((shot) => ({ sceneId: shot.sceneId, entityIds: shot.entityIds, sourceSpanIds: shot.sourceSpanIds, beatIds: shot.beatIds })),
       title,
@@ -1033,7 +1068,7 @@ export function buildShotsMarkdown(
   durationTarget: number,
 ): { text: string; segmentCount: number } {
   const db = getDatabase();
-  if (!TARGETS.includes(durationTarget)) throw new Error('段长只能是 15 / 20 / 30 秒');
+  if (!TARGETS.includes(durationTarget)) throw new Error('段长只能是 8 / 10 / 12 / 15 / 20 / 30 秒');
   const episode = db
     .prepare('SELECT id, seq, title FROM episodes WHERE id = ?')
     .get(episodeId) as { id: string; seq: number; title: string } | undefined;
@@ -1096,8 +1131,8 @@ export function buildShotsMarkdown(
     const missing = parseMissing(segment['missing_assets']);
     if (missing.length) lines.push(`缺资产：${missing.join('、')}`);
 
-    lines.push('| 镜号 | 时长 | 景别 / 机位 / 运动 | 画面与动作 | 资产 | 对白 / 音效 |');
-    lines.push('| --- | --- | --- | --- | --- | --- |');
+    lines.push('| 镜号 | 时长 | 景别 / 机位 / 运动 | 光线 / 情绪 | 画面与动作 | 资产 | 对白 / 音效 |');
+    lines.push('| --- | --- | --- | --- | --- | --- | --- |');
 
     const shots = db
       .prepare('SELECT * FROM shots WHERE segment_id = ? ORDER BY seq')
@@ -1129,12 +1164,16 @@ export function buildShotsMarkdown(
         .filter(Boolean)
         .join('；');
       const camera = [shot['shot_size'], shot['camera']].filter(Boolean).join(' / ');
+      const atmosphere = [
+        shot['lighting'] ? `光线：${trimTail(String(shot['lighting']))}` : '',
+        shot['mood'] ? `情绪：${trimTail(String(shot['mood']))}` : '',
+      ].filter(Boolean).join('；');
       // 资产列写成 @名字：和可可的分镜稿同一个记法，也方便把某一行单独粘给别的工具
       const cast = (castByShot.get(String(shot['id'])) ?? []).map((name) => `@${name}`);
       lines.push(
         `| ${String(Number(shot['seq'])).padStart(2, '0')} | ${seconds(Number(shot['duration_ms']))} | ${cell(
           camera,
-        )} | ${cell(String(shot['action']))} | ${cell(cast.join(' '))} | ${cell(sound)} |`,
+        )} | ${cell(atmosphere)} | ${cell(String(shot['action']))} | ${cell(cast.join(' '))} | ${cell(sound)} |`,
       );
     }
 

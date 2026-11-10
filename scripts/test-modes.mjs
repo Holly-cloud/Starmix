@@ -111,7 +111,7 @@ check('取到的段就是这三段，不多不少', () => {
 check('风格尾：正常版不加，Q版与橡皮管各有一段', () => {
   eq(performanceTail('normal'), '', '正常版');
   assert(performanceTail('chibi').includes('Q 版头面'), 'Q 版风格尾');
-  assert(performanceTail('chibi').includes('身体保持写实'), 'Q 版不应整体卡通化');
+  assert(performanceTail('chibi').includes('身体比例、服装与材质继续遵循项目统一画风'), 'Q 版不应擅自改写项目画风');
   assert(performanceTail('rubberhose').includes('橡皮管'), '橡皮管风格尾');
   assert(performanceTail('rubberhose').includes('夸张形变'), '橡皮管要写形变');
   eq(performanceTail('不认识的模式'), '', '未知模式按正常处理');

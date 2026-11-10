@@ -20,6 +20,7 @@ import { CanvasView } from './views/CanvasView';
 import { TasksView } from './views/TasksView';
 import { StudioView } from './views/StudioView';
 import { ProjectDialog } from './components/ProjectDialog';
+import { LlmStreamMonitor } from './components/LlmStreamMonitor';
 import { messageOf } from './lib/errors';
 
 type Route = RailPage | 'import';
@@ -256,6 +257,7 @@ export default function App(): JSX.Element {
             </span>
           </div>
           <div className="topbar__right">
+            <LlmStreamMonitor />
             {episodes.length > 0 && route !== 'import' && route !== 'settings' && route !== 'tasks' && (
               <label className="picker">
                 <span className="picker__label">当前集</span>

@@ -5,7 +5,8 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { seedDemo } from '../db/seed.mjs';
-import { fitDurations } from '../src/shared/split.mjs';
+import { expectedShots, fitDurations } from '../src/shared/split.mjs';
+import { buildStorySources } from '../src/shared/story-grouping.mjs';
 import { hashText, hashFields } from '../db/lib/hash.mjs';
 
 const root = process.cwd();
@@ -19,8 +20,12 @@ let api;
 let checks = 0;
 const ok = (name, fn) => { fn(); checks++; console.log('  ok   ' + name); };
 const calls = [];
+const destinations = [];
 let analysisOverride = null;
 let failShot = false;
+let stallShot = false;
+let probeReply = 'pong';
+let probeFinish = 'stop';
 let reviewMode = 'passed';
 let beforeReviewResponse = null;
 const isReview = body => body.messages[0].content.includes('独立剧情审阅员');
@@ -28,10 +33,29 @@ const reviewItems = drafts => drafts.map(draft => ({ ...draft, reviewId: draft.r
 let beforeShotResponse = null;
 let holdRequest = false;
 let requestStarted;
+let videoPollMode = 'fail';
+let videoPosts = 0;
+let acceptedPersistedBeforePoll = false;
 const response = value => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(value) } }] }), { status: 200, headers: { 'content-type': 'application/json' } });
 globalThis.fetch = async (url, opts) => {
-  assert.equal(url, 'http://127.0.0.1:19999/v1/chat/completions', '测试禁止外部网络');
+  const href = String(url);
+  if (href === 'http://127.0.0.1:19996/v1/api/generate') {
+    videoPosts += 1;
+    return new Response(JSON.stringify({ id: 'remote_video_task_1' }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }
+  if (href.startsWith('http://127.0.0.1:19996/v1/api/result?')) {
+    const row = api?.getDatabase().prepare("SELECT output_json FROM jobs WHERE kind='video_gen' ORDER BY created_at DESC LIMIT 1").get();
+    acceptedPersistedBeforePoll = Boolean(row?.output_json && JSON.parse(row.output_json).providerTaskId === 'remote_video_task_1');
+    if (videoPollMode === 'fail') throw new Error('模拟轮询网络中断');
+    return new Response(JSON.stringify({ status: 'succeeded', results: [{ url: 'http://127.0.0.1:19996/video.mp4' }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }
+  if (href === 'http://127.0.0.1:19996/video.mp4') {
+    return new Response(Buffer.from('fake-video-bytes'), { status: 200, headers: { 'content-type': 'video/mp4' } });
+  }
+  assert.ok(['http://127.0.0.1:19999/v1/chat/completions', 'http://127.0.0.1:19998/v1/chat/completions'].includes(url), '测试禁止外部网络');
+  destinations.push({ url, authorization: opts.headers.authorization });
   const body = JSON.parse(opts.body); calls.push(body);
+  if (body.messages.length === 1) return new Response(JSON.stringify({model:body.model,choices:[{message:{content:probeReply},finish_reason:probeFinish}]}));
   if (holdRequest) {
     requestStarted?.();
     return new Promise((_, reject) => opts.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true }));
@@ -39,12 +63,15 @@ globalThis.fetch = async (url, opts) => {
   if (body.messages[0].content.includes('剧本事实规划员')) {
     const input = JSON.parse(body.messages[1].content);
     assert.equal(input.blocks, undefined, '新规划不能收到已按字数切好的交付段落');
+    assert.ok(Array.isArray(input.source) && input.source.every(span => span.id && span.kind && typeof span.text === 'string'), '规划模型应收到整集原文坐标');
+    assert.equal(input.spans, undefined, '原文坐标只通过 source 发送一次');
     if (analysisOverride) return response(analysisOverride(input));
-    const ids = input.source.filter(s => s.kind === 'body').map(s => s.id);
+    const bodySpans = input.source.filter(s => s.kind === 'body');
+    const allIds = input.source.map(span => span.id);
     return response({
-      scenes: [{ id: 'classroom', location: '教室', time: '隔天', sourceSpanIds: ids, status: 'source' }],
-      entities: [{ id: 'hero', name: '陆景行', aliases: [], type: 'character', sourceSpanIds: ids }],
-      beats: input.source.filter(s => s.kind === 'body').map((span, index) => ({ id: 'beat_' + index, sceneId: 'classroom', kind: 'action', sourceSpanIds: [span.id], entityIds: ['hero'], event: '陆景行进入教室，坐下看书。', openingState: '隔天，陆景行来到教室。', closingState: '陆景行在教室里看书。' })),
+      scenes: [{ id: 'classroom', location: '教室', time: '隔天', sourceSpanIds: allIds, status: 'source' }],
+      entities: [{ id: 'hero', name: '陆景行', aliases: [], type: 'character', sourceSpanIds: bodySpans.map(span => span.id) }],
+      beats: bodySpans.map((span, index) => ({ id: 'beat_' + index, sceneId: 'classroom', kind: 'action', sourceSpanIds: [span.id], entityIds: ['hero'], event: '陆景行进入教室，坐下看书。', openingState: '隔天，陆景行来到教室。', closingState: '陆景行在教室里看书。' })),
     });
   }
   if (isReview(body)) {
@@ -67,12 +94,14 @@ globalThis.fetch = async (url, opts) => {
     return response({ summary: '独立剧情审阅完成', checks, findings });
   }
   if (failShot) throw new Error('模拟单段连接失败');
+  if (stallShot) return new Promise((_, reject) => opts.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), {once:true}));
   const context = JSON.parse(body.messages[1].content.split('\n')[1]);
   const target = Number(body.messages[1].content.match(/段长：(\d+) 秒/)?.[1] ?? 15);
-  const shotCount = target === 15 ? 5 : target === 20 ? 7 : 10;
+  const shotCount = expectedShots(target);
   const durations = fitDurations(Array(shotCount).fill(3000), target);
   const payload = { title: '教室读书', carryIn: '模型错误的上塘村承接', carryOut: '模型擅自添加的结尾', soundscape: '教室翻书声', music: 'N/A', shots: Array.from({ length: shotCount }, (_, i) => ({
     seq: i + 1, durationMs: durations[i], shotSize: '中景', camera: 'Push In',
+    lighting: 'Soft daylight falls from the classroom windows.', mood: 'Quiet and attentive.',
     action: '陆景行站在教室门口，迈步进入室内，随后在座位坐下，翻开面前的书本。' + 'The student enters the classroom, sits down and opens the book. Soft daylight falls across the desk while his hands turn the pages. He keeps his attention on the book, without any change of location.',
     dialogue: null, sfx: '翻书声', sceneId: context.scenes[0].id,
     beatIds: context.beats?.map(beat => beat.id), entityIds: context.entities.map(e => e.id), sourceSpanIds: context.source.map(s => s.id),
@@ -89,7 +118,7 @@ try {
       resolveId(id) { if (id === 'electron') return '\0fake-electron'; if (id === '\0split-test-entry') return id; },
       load(id) {
         if (id === '\0fake-electron') return `export const app={isPackaged:false,getAppPath:()=>${JSON.stringify(root)},getPath:()=>${JSON.stringify(scratch)}};export const dialog={};export class BrowserWindow {}`;
-        if (id === '\0split-test-entry') return ['db', 'config', 'skills', 'splitplan', 'split-snapshots', 'splitjob', 'split-review', 'shots', 'videogen', 'queries', 'episodes', 'split-context'].map(name => 'export * from ' + JSON.stringify(path.join(root, 'src/main', name + '.ts')) + ';').join('\n');
+        if (id === '\0split-test-entry') return ['db', 'config', 'skills', 'splitplan', 'split-snapshots', 'splitjob', 'split-review', 'shots', 'videogen', 'queries', 'episodes', 'split-context', 'providers', 'tasks'].map(name => 'export * from ' + JSON.stringify(path.join(root, 'src/main', name + '.ts')) + ';').join('\n');
       },
     }], logLevel: 'silent',
   });
@@ -117,10 +146,15 @@ try {
     }
     throw new Error('模拟任务未完成');
   };
-  const snap = await prepare();
+  const analysisProgress=[];
+  const snap = await api.prepareSplitSnapshot({...input,requestId:crypto.randomUUID()},{onProgress:progress=>analysisProgress.push(progress)});
   ok('独立数据库完成全部迁移，规划不会收到旧资产库', () => {
     assert.ok(migrated.some(m => m.startsWith('0012')));
     assert.equal(calls.length, 1);
+    assert.equal(calls[0].stream,true);assert.equal(calls[0].max_tokens,16384);
+    assert.equal(analysisProgress[0].stage,'requesting');assert.equal(analysisProgress.at(-1).stage,'checking');assert.ok(analysisProgress.at(-1).receivedChars>0);
+    assert.equal(api.loadSplitSnapshot(snap.id).analysis.status,'completed');
+    assert.deepEqual(JSON.parse(calls[0].messages[1].content).source, buildStorySources(original).map(({ id, kind, text }) => ({ id, kind, text })), '模型收到完整原文坐标，包含标题、段落和标点');
     assert.ok(!calls[0].messages[1].content.includes('上塘村'));
     assert.equal(snap.facts.scenes[0].location, '教室');
     assert.equal(snap.facts.entities.find(e => e.name === '教室').assetId, null);
@@ -145,6 +179,7 @@ try {
       assert.ok(draft.promptVersion.startsWith('shot-split-h3@'));
       assert.equal(draft.carryIn, '隔天，陆景行来到教室。');
       assert.ok(draft.missing.includes('教室'));
+      assert.equal(draft.review, undefined, '后台生成不应串行追加语义审阅');
     }
     for (const call of calls.slice(1)) { assert.equal(call.model, 'frozen-model'); assert.equal(call.temperature, isReview(call) ? 0 : 0.2); assert.ok(!call.messages[1].content.includes('上塘村')); }
     assert.throws(() => db.prepare('UPDATE split_snapshots SET source_hash = ? WHERE id = ?').run('tamper', snap.id), /不可修改/);
@@ -155,7 +190,11 @@ try {
     assert.deepEqual(snap.blocks.map(block => block.text).join(''), original);
     assert.ok(api.loadSplitSnapshot(snap.id,true).facts.blocks.every(block=>!block.userEdited), '未编辑的规划不能成为人工删改事件的凭证');
     assert.ok(job.drafts.every(draft => draft.shots.every(shot => shot.beatIds?.length)));
-    const changed = structuredClone(snap.facts); changed.beats[0].sourceSpanIds = ['forged'];
+  });
+  const frozen = api.loadSplitSnapshot(snap.id, true);
+  for (const draft of job.drafts) draft.review = await api.reviewSplitCandidate(frozen, draft);
+  ok('生成草稿可按需独立审阅，不需要重新生成镜头', () => {
+    assert.ok(job.drafts.every(draft => draft.review?.status === 'passed'));
     const legacy = { ...job.drafts[0], reviewId: job.drafts[0].review.id, shots: job.drafts[0].shots.map(shot => ({...shot, beatIds:[]})) };
     assert.throws(() => api.assertCandidateReviewed(api.loadSplitSnapshot(snap.id, true), legacy, legacy.reviewId), /版本不同/);
   });
@@ -180,7 +219,6 @@ try {
     assert.deepEqual(bindings.map(b => b.asset_id), ['ast_lin_shen']);
     assert.ok(db.prepare('SELECT source_json FROM shots WHERE segment_id=?').all(rows[0].id).every(r => JSON.parse(r.source_json).sourceSpanIds.length && JSON.parse(r.source_json).beatIds.length));
   });
-  const frozen = api.loadSplitSnapshot(snap.id, true);
   const first = job.drafts[0];
   ok('独立审阅记录不可改写，初次保存的文字与资产指纹完全匹配', () => {
     assert.equal(first.review.status, 'passed');
@@ -285,17 +323,17 @@ try {
   setSource(original);
   for (const skill of ['shot-split', 'shot-split-doc', 'shot-split-wuxi', 'shot-split-h3']) {
     api.activateSkill('shot-split', skill);
-    for (const target of [15, 20, 30]) {
+    for (const target of [8, 10, 12, 15, 20, 30]) {
       const modeInput = { ...input, durationTarget: target, count: 1, performanceMode: 'chibi', dialogueMode: 'adapt', combat: true };
       const preview = await api.prepareSplitSnapshot({ ...modeInput, requestId: crypto.randomUUID() });
       const generated = await waitJob(api.startSplitJob({ ...modeInput, snapshotId: preview.id, facts: preview.facts }).jobId);
       assert.equal(generated.drafts.length, 1, JSON.stringify(generated.errors));
       assert.equal(generated.drafts[0].problem, null, JSON.stringify(generated.drafts[0].issues));
-      const saved = api.applySplit({ episodeId: epId, durationTarget: target, mode: 'new', snapshotId: preview.id, items: reviewItems(generated.drafts) });
+      const saved = api.applySplit({ episodeId: epId, durationTarget: target, mode: 'new', snapshotId: preview.id, allowUnreviewed: true, items: reviewItems(generated.drafts) });
       assert.equal(saved.created, 1);
     }
   }
-  ok('四套技能均通过 15/20/30 秒完整分析、生成及保存，多模式保持一致', () => assert.equal(db.prepare('SELECT COUNT(*) AS n FROM segments WHERE split_snapshot_id IS NOT NULL').get().n, rows.length + 12));
+  ok('四套技能均通过全部时长档完整分析、生成及保存，多模式保持一致', () => assert.equal(db.prepare('SELECT COUNT(*) AS n FROM segments WHERE split_snapshot_id IS NOT NULL').get().n, rows.length + 24));
   // 已存在的schema 2审阅记录不含beatIds，新规范化逻辑须保留其可用性。
   const legacySnapshot = structuredClone(frozen); legacySnapshot.id='legacy_schema_2'; legacySnapshot.schemaVersion=2; delete legacySnapshot.grouping; delete legacySnapshot.facts.beats;
   legacySnapshot.reviewPolicy.version='story-review-v1';
@@ -309,7 +347,7 @@ try {
   analysisOverride = input => {
     const body=input.source.filter(span=>span.kind==='body');let scene='classroom';
     const beats=body.map((span,index)=>{if(span.text.includes('走廊'))scene='hallway';return{id:'event_'+index,sceneId:scene,kind:'action',sourceSpanIds:[span.id],entityIds:['hero'],event:span.text,openingState:span.text,closingState:span.text}});
-    return {scenes:['classroom','hallway'].map((id,index)=>({id,location:index?'走廊':'教室',time:null,status:'source',sourceSpanIds:body.filter(span=>span.text.includes(index?'走廊':'教室')).map(span=>span.id)})),entities:[{id:'hero',name:'陆景行',aliases:[],type:'character',sourceSpanIds:body.filter(span=>span.text.includes('陆景行')).map(span=>span.id)}],beats};
+    return {scenes:['classroom','hallway'].map((id,index)=>({id,location:index?'走廊':'教室',time:null,sourceSpanIds:beats.filter(beat=>beat.sceneId===id).flatMap(beat=>beat.sourceSpanIds),status:'source'})),entities:[{id:'hero',name:'陆景行',aliases:[],type:'character',sourceSpanIds:body.map(span=>span.id)}],beats};
   };
   setSource('陆景行走进教室。陆景行坐下看书。随后陆景行来到走廊。陆景行推开窗户。');
   const sceneInput={...input,count:1};
@@ -323,14 +361,118 @@ try {
   const callsBeforeInvalidCount=calls.length;
   await assert.rejects(api.prepareSplitSnapshot({...sceneInput,count:1.5,requestId:crypto.randomUUID()}),/期望段数/);
   ok('非法期望段数在模型请求前拒绝',()=>assert.equal(calls.length,callsBeforeInvalidCount));
+  analysisOverride=input=>{
+    const body=input.source.filter(span=>span.kind==='body');
+    return {scenes:[{id:'food_hall',location:'食坊',time:null,sourceSpanIds:[body[0].id],status:'source'}],entities:[{id:'hero',name:'陆景行',aliases:[],type:'character',sourceSpanIds:body.map(span=>span.id)}],beats:body.map((span,index)=>({id:'food_event_'+index,sceneId:'food_hall',kind:'action',sourceSpanIds:[span.id],entityIds:['hero'],event:span.text,openingState:null,closingState:null}))};
+  };
+  setSource('陆景行走出教室。随后跟着人流快步走向食坊。');
+  const repairedPreview=await api.prepareSplitSnapshot({...input,count:1,requestId:crypto.randomUUID()});
+  ok('剧情模型识别食坊但漏绑对应坐标时，本地按同场景事件补齐而不重新请求模型',()=>{
+    const foodSpan=repairedPreview.spans.find(span=>span.text.includes('食坊'));
+    const scene=repairedPreview.facts.scenes.find(item=>item.id==='food_hall');
+    const place=repairedPreview.facts.entities.find(item=>item.name==='食坊');
+    assert.ok(foodSpan);assert.ok(scene.sourceSpanIds.includes(foodSpan.id));assert.ok(place.sourceSpanIds.includes(foodSpan.id));
+  });
+  analysisOverride=()=>({scenes:[],entities:[],beats:[]});
+  await assert.rejects(api.prepareSplitSnapshot({...input,requestId:crypto.randomUUID()}),/剧情分析|剧情分段/);
+  ok('分析失败保存阶段、时间和原因，不再只留下无法诊断的空快照',()=>{
+    const failed=JSON.parse(db.prepare('SELECT snapshot_json FROM split_snapshots ORDER BY rowid DESC LIMIT 1').get().snapshot_json);
+    assert.equal(failed.analysis.status,'failed');assert.match(failed.analysis.error,/剧情分析|剧情分段/);assert.ok(failed.analysis.finishedAt>=failed.analysis.startedAt);assert.equal(failed.facts.scenes.length,0);
+  });
   analysisOverride=null;setSource(original);
+  const selectedConfig = api.saveProvider({ name: '本次备用模型', kind: 'llm', baseUrl: 'http://127.0.0.1:19998/v1', model: 'provider-default', apiKey: 'alternate-test-key', params: { temperature: 0.65, maxTokens: 4096, timeoutMs: 1000 } });
+  const alternateId = selectedConfig.providers.find(provider => provider.name === '本次备用模型').id;
+  const missingConfig = api.saveProvider({ name: '缺密钥模型', kind: 'llm', baseUrl: 'http://127.0.0.1:19998/v1', model: 'no-key' });
+  const missingId = missingConfig.providers.find(provider => provider.name === '缺密钥模型').id;
+  const videoConfig = api.saveProvider({ name: '不能拆镜的视频模型', kind: 'video', baseUrl: 'http://127.0.0.1:19998/v1', model: 'video-only', apiKey: fakeKey });
+  const videoId = videoConfig.providers.find(provider => provider.name === '不能拆镜的视频模型').id;
+  const beforeInvalidModel = calls.length;
+  for (const llm of [{providerId:'missing',model:'custom'}, {providerId:missingId,model:'custom'}, {providerId:videoId,model:'custom'}, {providerId:alternateId,model:''}, {providerId:alternateId,model:'x'.repeat(121)}, {providerId:'',model:'custom'}]) {
+    await assert.rejects(api.prepareSplitSnapshot({...input,llm,requestId:crypto.randomUUID()}));
+  }
+  ok('无效、缺密钥及非文本模型在发起付费请求前拒绝',()=>assert.equal(calls.length,beforeInvalidModel));
+  const bindingsBeforeSelection = api.getConfigView().bindings;
+  const selectedInput = {...input, llm: {providerId:alternateId,model:'custom-for-this-split'}};
+  const selectedPreview = await api.prepareSplitSnapshot({...selectedInput,requestId:crypto.randomUUID()});
+  ok('本次可跨服务并指定模型名称，不改变全局绑定，预览只返回安全选择信息',()=>{
+    assert.equal(calls.at(-1).model,'custom-for-this-split');assert.equal(calls.at(-1).temperature,0.65);assert.equal(calls.at(-1).max_tokens,4096);
+    assert.equal(destinations.at(-1).url,'http://127.0.0.1:19998/v1/chat/completions');assert.equal(destinations.at(-1).authorization,'Bearer alternate-test-key');
+    assert.deepEqual(selectedPreview.llm,selectedInput.llm);assert.deepEqual(api.getConfigView().bindings,bindingsBeforeSelection);
+    assert.ok(!JSON.stringify(selectedPreview).includes('alternate-test-key'));
+    assert.ok(!db.prepare('SELECT snapshot_json FROM split_snapshots WHERE id=?').get(selectedPreview.id).snapshot_json.includes('alternate-test-key'));
+  });
+  for (const llm of [{providerId,model:'custom-for-this-split'},{providerId:alternateId,model:'different-model'}]) {
+    assert.throws(()=>api.startSplitJob({...selectedInput,llm,snapshotId:selectedPreview.id,facts:selectedPreview.facts}),/所选模型/);
+    assert.equal(db.prepare('SELECT sealed FROM split_snapshots WHERE id=?').get(selectedPreview.id).sealed,0);
+  }
+  ok('预览后更换服务或模型会原子拒绝，必须重新分析后再生成',()=>assert.equal(db.prepare('SELECT sealed FROM split_snapshots WHERE id=?').get(selectedPreview.id).sealed,0));
+  const oldBinding = bindingsBeforeSelection.find(binding=>binding.task==='shot-split');
+  api.setBinding({task:'shot-split',providerId,model:'changed-after-selection',temperature:0.9});
+  api.saveProvider({id:alternateId,name:'已改过默认值的备用模型',kind:'llm',baseUrl:'http://127.0.0.1:19999/v1',model:'changed-provider-default',params:{temperature:0.1}});
+  const chosenCalls = calls.length;
+  const selectedJob = await waitJob(api.startSplitJob({...selectedInput,snapshotId:selectedPreview.id,facts:selectedPreview.facts}).jobId);
+  assert.equal(selectedJob.errors.length,0);
+  await api.retrySplitReview(selectedJob.id,1);
+  await api.retrySplitJob(selectedJob.id,1);
+  ok('本次生成、审阅和重试沿用已选模型与服务地址，不受后续设置变化影响',()=>{
+    assert.equal(selectedJob.drafts.length,selectedPreview.blocks.length);
+    assert.ok(calls.length>chosenCalls);
+    for(let index=chosenCalls;index<calls.length;index++){
+      assert.equal(calls[index].model,'custom-for-this-split');assert.equal(calls[index].temperature,isReview(calls[index])?0:0.65);
+      assert.equal(destinations[index].url,'http://127.0.0.1:19998/v1/chat/completions');
+    }
+  });
+
+  // 前面的用例刻意修改过承接字段；视频恢复测试使用重新审阅后的真实当前版本。
+  await api.reviewSavedSegment(rows[0].id);
+  api.assertSegmentReviewed(rows[0].id);
+  const videoProviderView = api.saveProvider({
+    name: '模拟远端视频服务',
+    kind: 'video',
+    baseUrl: 'http://127.0.0.1:19996',
+    model: 'video-test',
+    apiKey: fakeKey,
+    params: { videoMaxSeconds: 15, videoBackend: 'api' },
+  });
+  const videoProviderId = videoProviderView.providers.find(provider => provider.name === '模拟远端视频服务').id;
+  api.setVideoProvider(videoProviderId);
+  videoPollMode = 'fail';
+  videoPosts = 0;
+  acceptedPersistedBeforePoll = false;
+  await assert.rejects(api.generateSegmentVideo(rows[0].id), /轮询|查询|中断/);
+  const videoJob = db.prepare("SELECT id, status, output_json FROM jobs WHERE kind='video_gen' ORDER BY created_at DESC LIMIT 1").get();
+  ok('远端视频已提交后轮询失败，任务号先落库且任务页可找回', () => {
+    assert.equal(videoPosts, 1);
+    assert.equal(videoJob.status, 'failed');
+    assert.equal(JSON.parse(videoJob.output_json).providerTaskId, 'remote_video_task_1');
+    assert.equal(acceptedPersistedBeforePoll, true);
+    assert.equal(api.listTasks().tasks.find(task => task.id === videoJob.id).canRecover, true);
+  });
+  videoPollMode = 'succeed';
+  await api.recoverVideoJob(videoJob.id);
+  ok('找回原任务只轮询并下载，不会再次 POST 或重复扣费', () => {
+    assert.equal(videoPosts, 1);
+    assert.equal(db.prepare("SELECT status FROM jobs WHERE id=?").get(videoJob.id).status, 'succeeded');
+    assert.equal(db.prepare("SELECT provider_task_id FROM outputs WHERE job_id=?").get(videoJob.id).provider_task_id, 'remote_video_task_1');
+  });
+  stallShot=true;
+  const stalledAt=Date.now();const timedOut=await api.retrySplitJob(selectedJob.id,1);stallShot=false;
+  ok('单段生成遵守本次服务配置的超时，不再写死120秒',()=>{assert.ok(timedOut.errors.some(error=>error.seq===1&&error.message.includes('1 秒')));assert.ok(Date.now()-stalledAt<5000);});
+  await api.retrySplitJob(selectedJob.id,1);
+  ok('分析、镜头生成与独立审阅都启用流式接收',()=>{for(let index=chosenCalls;index<calls.length;index++)assert.equal(calls[index].stream,true);});
+  const probe=await api.testProvider(alternateId);
+  ok('连接测试明确只验证短回复，并尊重服务温度和输出上限',()=>{assert.equal(probe.ok,true);assert.match(probe.message,/仅验证短回复/);assert.equal(calls.at(-1).temperature,0.1);assert.equal(calls.at(-1).max_tokens,4096);});
+  for(const empty of ['', '  ', null]){probeReply=empty;assert.equal((await api.testProvider(alternateId)).ok,false);}
+  probeReply='pong';probeFinish='length';assert.equal((await api.testProvider(alternateId)).ok,false);probeFinish='stop';
+  ok('空正文、仅推理和截断回复不能被标记为连接测试通过',()=>assert.equal(probeFinish,'stop'));
+  api.setBinding({task:'shot-split',providerId:oldBinding.providerId,model:oldBinding.overrideModel,temperature:oldBinding.overrideTemperature});
   holdRequest = true;
   const ready = new Promise(resolve => requestStarted = resolve);
   const cancelId = crypto.randomUUID();
   const pending = api.prepareSplitSnapshot({ ...input, requestId: cancelId });
   await ready; api.cancelSplitSnapshot(cancelId); await assert.rejects(pending, /取消/);
   holdRequest = false;
-  ok('剧情分析可取消且不会创建生成任务', () => assert.equal(db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status='running'").get().n, 0));
+  ok('剧情分析可取消且不会创建生成任务', () => {assert.equal(db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status='running'").get().n,0);assert.equal(JSON.parse(db.prepare('SELECT snapshot_json FROM split_snapshots ORDER BY rowid DESC LIMIT 1').get().snapshot_json).analysis.status,'cancelled');});
   // 相邻三集链路：引用的是原文事实，绝不读取旧分镜的 carryOut 当故事来源。
   const createEpisode = (id, seq, text) => db.prepare(`INSERT INTO episodes(id,project_id,seq,title,chapter_from,chapter_to,script_text,script_hash,created_at,updated_at)
     VALUES(?,'prj_demo',?,?,1,1,?,?,?,?)`).run(id,seq,'承接测试'+seq,text,hashText(text),Date.now(),Date.now());
@@ -340,25 +482,27 @@ try {
   createEpisode('context_102',102,'陆景行继续阅读。陆景行合上书。');
   let wantInheritance=true;
   analysisOverride=analysis=>{
-    const body=analysis.source.filter(span=>span.kind==='body'),ids=body.map(span=>span.id),text=body.map(span=>span.text).join('');
+    const body=analysis.source.filter(span=>span.kind==='body'),text=analysis.source.map(span=>span.text).join('\n');
     let location=text.includes('图书馆')?'图书馆':text.includes('教室')?'教室':null,time=text.includes('夜晚')?'夜晚':text.includes('隔天')?'隔天':null;
     const inheritedFrom={};
     if(wantInheritance&&!text.includes('隔天'))for(const fact of analysis.previousContext?.facts??[]){if(fact.kind==='location'&&!location){location=fact.value;inheritedFrom.location=fact.id;}if(fact.kind==='time'&&!time){time=fact.value;inheritedFrom.time=fact.id;}}
-    return {scenes:[{id:'room',location,time,sourceSpanIds:ids,status:Object.keys(inheritedFrom).length?'inherited':location?'source':'unknown',...(Object.keys(inheritedFrom).length?{inheritedFrom}:{})}],
-      entities:[{id:'hero',name:'陆景行',aliases:[],type:'character',sourceSpanIds:ids}],
+    return {scenes:[{id:'room',location,time,sourceSpanIds:body.map(span=>span.id),status:Object.keys(inheritedFrom).length?'inherited':location?'source':'unknown',...(Object.keys(inheritedFrom).length?{inheritedFrom}:{})}],
+      entities:[{id:'hero',name:'陆景行',aliases:[],type:'character',sourceSpanIds:body.map(span=>span.id)}],
       beats:body.map((span,index)=>({id:'context_beat_'+index,sceneId:'room',kind:span.text.includes('回忆')?'memory':'action',sourceSpanIds:[span.id],entityIds:['hero'],event:span.text,openingState:span.text,closingState:span.text}))};
   };
   const contextInput=(id,extra={})=>({...input,episodeId:id,count:1,...extra});
   const previewContext=(id,extra={})=>api.prepareSplitSnapshot({...contextInput(id,extra),requestId:crypto.randomUUID()});
   const generateContext=async(id,preview,extra={})=>waitJob(api.startSplitJob({...contextInput(id,extra),snapshotId:preview.id,facts:preview.facts}).jobId);
-  const saveContext=(id,preview,generated)=>{
+  const saveContext=async(id,preview,generated)=>{
     assert.equal(generated.errors.length,0,JSON.stringify(generated.errors));
+    const frozenContext=api.loadSplitSnapshot(preview.id,true);
+    for(const draft of generated.drafts)draft.review=await api.reviewSplitCandidate(frozenContext,draft);
     const result=api.applySplit({episodeId:id,durationTarget:15,mode:'new',snapshotId:preview.id,items:reviewItems(generated.drafts)});
     api.setActiveSegmentSet(result.setId);return result;
   };
   const priorPreview=await previewContext('context_100',{inheritPrevious:false});
   const priorGenerated=await generateContext('context_100',priorPreview,{inheritPrevious:false});
-  const priorSaved=saveContext('context_100',priorPreview,priorGenerated);
+  const priorSaved=await saveContext('context_100',priorPreview,priorGenerated);
   const nextPreview=await previewContext('context_101');
   ok('前集原文结尾事实经完整保存及独立审阅后才可作为本集候选',()=>{
     assert.equal(nextPreview.priorContext.dependency.episodeId,'context_100');assert.equal(nextPreview.priorContext.facts.length,2);
@@ -371,7 +515,7 @@ try {
     assert.throws(()=>api.startSplitJob({...contextInput('context_101',{inheritPrevious:false}),snapshotId:nextPreview.id,facts:nextPreview.facts}),/前集承接选项/);
     assert.equal(db.prepare('SELECT sealed FROM split_snapshots WHERE id=?').get(nextPreview.id).sealed,0);
   });
-  const nextGenerated=await generateContext('context_101',nextPreview),nextSaved=saveContext('context_101',nextPreview,nextGenerated);
+  const nextGenerated=await generateContext('context_101',nextPreview),nextSaved=await saveContext('context_101',nextPreview,nextGenerated);
   const nextRow=db.prepare('SELECT id FROM segments WHERE set_id=?').get(nextSaved.setId);
   const lastReviewCall=calls.filter(isReview).at(-1),reviewRequest=JSON.parse(lastReviewCall.messages[1].content);
   ok('生成/独立审核收到逐段使用的前集原文证据，保存后可预览出处',()=>{
@@ -386,7 +530,7 @@ try {
     assert.equal(conflictReview.status,'blocked');assert.ok(conflictReview.findings[0].sourceSpanIds[0].startsWith('prior_'));
     assert.throws(()=>api.applySplit({episodeId:'context_101',durationTarget:15,mode:'new',snapshotId:nextPreview.id,items:[{...conflictItem,reviewId:conflictReview.id}]}),/承接地点|剧情审阅|冲突/);
   });
-  const thirdPreview=await previewContext('context_102'),thirdGenerated=await generateContext('context_102',thirdPreview),thirdSaved=saveContext('context_102',thirdPreview,thirdGenerated);
+  const thirdPreview=await previewContext('context_102'),thirdGenerated=await generateContext('context_102',thirdPreview),thirdSaved=await saveContext('context_102',thirdPreview,thirdGenerated);
   const thirdRow=db.prepare('SELECT id,content_hash FROM segments WHERE set_id=?').get(thirdSaved.setId);
   db.prepare(`INSERT INTO outputs(id,job_id,episode_id,segment_id,kind,local_path,source_hash,created_at) VALUES('context_video',?,'context_102',?,'video','fixture-no-real-video.mp4',?,?)`).run(thirdGenerated.id,thirdRow.id,thirdRow.content_hash,Date.now());
   ok('连续继承保留最初原文出处，依赖链经中间集传递',()=>{
@@ -454,7 +598,7 @@ try {
   createEpisode('memory_200',200,'陆景行在教室看书。陆景行回忆上塘村。');
   createEpisode('memory_201',201,'陆景行继续阅读。');
   const memoryPreview=await previewContext('memory_200',{inheritPrevious:false}),memoryGenerated=await generateContext('memory_200',memoryPreview,{inheritPrevious:false});
-  saveContext('memory_200',memoryPreview,memoryGenerated);
+  await saveContext('memory_200',memoryPreview,memoryGenerated);
   const memoryContext=api.collectPreviousContext('memory_201',15,true);
   ok('前集以回忆结束时不把回忆地点当作下一集现实场景',()=>{assert.equal(memoryContext.facts.length,0);assert.match(memoryContext.note,/结尾为回忆/)});
   analysisOverride=null;

@@ -3,10 +3,12 @@ import { assetImageAspectRatio, assetImageRole, buildAssetImagePrompt } from '..
 
 assert.equal(assetImageAspectRatio('character'), '16:9');
 assert.equal(assetImageAspectRatio('character', 'portrait'), '3:4');
+assert.equal(assetImageAspectRatio('character', 'group'), '16:9');
 assert.equal(assetImageAspectRatio('prop'), '16:9');
 assert.equal(assetImageAspectRatio('scene'), '16:9');
 assert.equal(assetImageRole('character'), 'sheet');
 assert.equal(assetImageRole('character', 'portrait'), 'front');
+assert.equal(assetImageRole('character', 'group'), 'group');
 assert.equal(assetImageRole('prop'), 'prop');
 assert.equal(assetImageRole('scene'), 'scene');
 
@@ -17,6 +19,10 @@ assert.match(sheet, /右侧为完整背面全身视图/);
 assert.match(sheet, /同一角色、同一基础出场身份、同一套服装/);
 assert.match(sheet, /非人角色/);
 assert.match(buildAssetImagePrompt('character', '林深', '外观', null, 'portrait'), /正面半身像/);
+const group = buildAssetImagePrompt('character', '狱警', '深色制服，低檐帽，腰间挂着警棍', null, 'group');
+for (const phrase of ['角色群像图', '群体定妆图', '多名角色', '同一群体', '不把所有人画成同一张脸']) {
+  assert.ok(group.includes(phrase), `群像提示词缺少 ${phrase}`);
+}
 
 const prop = buildAssetImagePrompt('prop', '铜钥匙', '旧铜钥匙，边缘磨损', null);
 for (const phrase of ['完整物件居中展示', '白色或浅灰色隔离背景', '材质', '磨损', '封口与边角', '不添加描述未支持']) {

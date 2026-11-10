@@ -35,7 +35,7 @@ try {
         if (id === './providers' && importer?.replaceAll('\\', '/').endsWith('/llm.ts')) return '\0providers';
       },
       load(id) {
-        if (id === '\0llm-test') return 'export * from ' + JSON.stringify(path.join(root, 'src/main/llm.ts')) + ';export {configureProvider} from "\\0providers";';
+        if (id === '\0llm-test') return 'export * from ' + JSON.stringify(path.join(root, 'src/main/llm.ts')) + ';export * from ' + JSON.stringify(path.join(root, 'src/main/llm-streams.ts')) + ';export {configureProvider} from "\\0providers";';
         if (id === '\0providers') return `let maxTokens=null;export function configureProvider(value){maxTokens=value};export function resolveLlm(){return {providerName:'模拟文字服务',providerId:'fake',baseUrl:'http://127.0.0.1:19997/v1',apiKey:'not-a-real-key',model:'fake',temperature:0.2,maxTokens,timeoutMs:3000}};export function resolveFrozenLlm(target){return {...target,apiKey:'not-a-real-key'}};export function sanitize(value){return value}`;
       },
     }], logLevel: 'silent',
@@ -92,12 +92,33 @@ try {
     await assert.rejects(api.chatJson(request, { onProgress() {} }), error => error.confirmed && /截断/.test(error.message));
   });
   await check('正常流式与忽略 stream 的完整响应仍能交付并报告进度', async () => {
-    const counts = [];
+    const counts = [];let activity=0;
     reply = () => streamResponse('{"ok":true}');
-    assert.deepEqual(await api.chatJson(request, { onProgress: n => counts.push(n) }), { ok: true });
+    assert.deepEqual(await api.chatJson(request, { onProgress: n => counts.push(n),onActivity:()=>activity++ }), { ok: true });
+    assert.ok(activity>=2);
     assert.ok(counts.at(-1) > 0);
     reply = () => new Response(JSON.stringify(envelope('```\n完整剧本\n```')));
     assert.equal(await api.chatText(request, { onProgress() {} }), '完整剧本');
+  });
+  await check('流式任务可被实时监控，增量、结束状态与全文都可查询', async () => {
+    api.clearLlmStreams();
+    const events = [];
+    const off = api.onLlmStreamEvent(event => events.push(event));
+    reply = () => streamResponse('{"ok":true}');
+    await api.chatJson(request, { onProgress() {}, monitor: { label: '监控用例', detail: '第 1 集 · 测试' } });
+    off();
+    const session = api.listLlmStreams().find(item => item.label === '监控用例');
+    assert.equal(session.status, 'succeeded');
+    assert.equal(session.text, '{"ok":true}');
+    assert.equal(session.detail, '第 1 集 · 测试');
+    assert.equal(events[0].type, 'start');
+    assert.equal(events.at(-1).type, 'end');
+    assert.equal(events.map(event => event.append).join(''), '{"ok":true}');
+    reply = () => new Response('{"error":"boom"}', { status: 500 });
+    await assert.rejects(api.chatJson(request, { onProgress() {}, monitor: { label: '失败用例' } }));
+    const failed = api.listLlmStreams().find(item => item.label === '失败用例');
+    assert.equal(failed.status, 'failed');
+    assert.match(failed.error, /500/);
   });
   await check('网关 504 的 HTML 只显示可执行的中文提示，不泄漏页面源码', async () => {
     reply = () => new Response('<!DOCTYPE html><html><head><title>504 Gateway Time-out</title></head><body><h1>504 Gateway Time-out</h1><script>secret()</script></body></html>', { status: 504, headers: { 'content-type': 'text/html' } });

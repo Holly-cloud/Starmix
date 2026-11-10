@@ -209,8 +209,8 @@ export function Rail({
     <aside className={`rail${collapsed ? ' rail--closed' : ''}`}>
       <div className="brand">
         <svg className="brand__mark" viewBox="0 0 32 32" aria-hidden="true">
-          <path d="M16 2.5 L18.6 12.2 L28.5 14.4 L18.6 16.9 L16 26.8 L13.4 16.9 L3.5 14.4 L13.4 12.2 Z" fill="#A64B2A" />
-          <circle cx="25.5" cy="24.5" r="2.1" fill="none" stroke="#A64B2A" strokeWidth="1.2" />
+          <path d="M16 2.5 L18.6 12.2 L28.5 14.4 L18.6 16.9 L16 26.8 L13.4 16.9 L3.5 14.4 L13.4 12.2 Z" fill="var(--accent)" />
+          <circle cx="25.5" cy="24.5" r="2.1" fill="none" stroke="var(--accent)" strokeWidth="1.2" />
         </svg>
         <div className="brand__text">
           <div className="brand__name">织星 Starmix</div>

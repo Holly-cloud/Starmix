@@ -1,6 +1,6 @@
 import { composeAssetStyle, assetPromptContent } from './asset-style.mjs';
 
-export const CHARACTER_IMAGE_MODES = ['sheet', 'portrait'];
+export const CHARACTER_IMAGE_MODES = ['sheet', 'portrait', 'group'];
 
 export function assetImageAspectRatio(type, mode = 'sheet') {
   if (type === 'character') return mode === 'portrait' ? '3:4' : '16:9';
@@ -8,7 +8,10 @@ export function assetImageAspectRatio(type, mode = 'sheet') {
 }
 
 export function assetImageRole(type, mode = 'sheet') {
-  if (type === 'character') return mode === 'portrait' ? 'front' : 'sheet';
+  if (type === 'character') {
+    if (mode === 'portrait') return 'front';
+    return mode === 'group' ? 'group' : 'sheet';
+  }
   if (type === 'prop') return 'prop';
   if (type === 'scene') return 'scene';
   return 'other';
@@ -19,6 +22,9 @@ export function buildAssetImagePrompt(type, name, description, genPrompt, mode =
   const body = `【资产事实】${description.trim()}${content ? `。\n【单项视觉设定（已保存，剧情事实与全局风格优先）】${content}` : ''}`;
   const style = `\n【项目全局风格（统一执行）】\n${composeAssetStyle(projectStyle)}\n画面清晰、结构可辨；不要额外标题、说明文字、水印、边框；保留描述明确要求的物件原有文字或标记。除角色设定板规定的分区视图外，不要拼贴。`;
 
+  if (type === 'character' && mode === 'group') {
+    return `角色群像图：${name}。${body}。16:9 横向群体定妆图，按描述呈现同一群体的多名角色，统一身份、服装、时代与所属关系；人物站位错落，轮廓和服装仍然清晰可辨，保留群体内部的个体差异，不把所有人画成同一张脸。简洁纯色背景，不添加描述未出现的角色、服饰或关键道具。${style}`;
+  }
   if (type === 'character' && mode === 'portrait') {
     return `角色定妆照：${name}。${body}。单人正面半身像，中性表情，简洁纯色背景，准确呈现服装和身份特征。${style}`;
   }

@@ -259,6 +259,93 @@ try {
     assert.equal(calls.filter(call => call.kind === 'llm').at(-1).body.max_tokens, 8192);
     assert.equal(db.prepare('SELECT COUNT(*) n FROM assets').get().n, assetCount);
   });
+  const segment = db.prepare(
+    `SELECT s.id FROM segments s JOIN segment_sets st ON st.id = s.set_id
+      WHERE s.episode_id = 'ep_demo_01' AND st.is_active = 1 LIMIT 1`,
+  ).get();
+  db.prepare('UPDATE segments SET missing_assets = ? WHERE id = ?').run(JSON.stringify(['狱警甲', '雨夜小巷', '林深']), segment.id);
+  check('分镜缺失名单只报当前分镜点名且库里没有的资产', () => {
+    assert.deepEqual(api.listMissingAssets('ep_demo_01'), ['狱警甲', '雨夜小巷']);
+  });
+  const targeted = api.applyExtraction('ep_demo_01', { assets: [
+    { type: 'character', name: '狱警甲', description: '穿深色制服、戴低檐帽的狱警，站在走廊尽头。' },
+    { type: 'character', name: '宫女们', group: true, description: '穿统一青灰色宫装的数名宫女，发髻样式一致，站成两列。' },
+    { type: 'scene', name: '雨夜小巷', description: '积水反光的狭窄小巷，两侧是斑驳的砖墙与铁皮门。' },
+  ] }, 'asset-extract@qa', ['狱警甲', '宫女们', '不存在的道具']);
+  check('定向抽取只落名单内资产，并回报名单里没抽到的名字', () => {
+    const assets = api.listAssets(projectId);
+    const names = assets.map(row => row.name);
+    assert.ok(names.includes('狱警甲'));
+    assert.ok(names.includes('宫女们'));
+    assert.ok(!names.includes('雨夜小巷'));
+    assert.equal(assets.find(row => row.name === '宫女们').isGroup, true);
+    assert.equal(assets.find(row => row.name === '狱警甲').isGroup, false);
+    assert.deepEqual(targeted.unmatched, ['不存在的道具']);
+    assert.ok(targeted.skipped.some(item => item.name === '雨夜小巷' && item.reason.includes('定向')));
+  });
+  check('群像模式使用独立画幅、图片角色与提示词', () => {
+    const group = api.previewAssetImage(versionId, 'group');
+    assert.equal(group.aspectRatio, '16:9');
+    assert.equal(group.imageRole, 'group');
+    assert.match(group.prompt, /角色群像图/);
+    assert.match(group.prompt, /多名角色/);
+  });
+  const tempId = api.createAsset({
+    projectId,
+    episodeId: 'ep_demo_01',
+    type: 'prop',
+    name: '临时道具',
+    description: '一把用于覆盖测试的临时道具，木柄铁头，没有任何分镜引用。',
+  });
+  llmResponseOverride = { choices: [{ message: { content: JSON.stringify({ assets: [
+    { type: 'character', name: '林深', description: '重新提取后的林深描述：黑发，深色长风衣，怀表链露出。' },
+    { type: 'prop', name: '怀表', description: '重新提取后的怀表描述：黄铜表壳，表盘有裂纹。' },
+    { type: 'character', name: '新角色', description: '穿灰蓝短打的新角色，腰间系深色腰带。' },
+  ] }) } }] };
+  const cover = await api.previewAssetExtraction('ep_demo_01');
+  check('覆盖提取预览会对比现有资产并标出同名项', () => {
+    const overwriteCall = calls.filter(call => call.kind === 'llm').at(-1);
+    assert.match(overwriteCall.body.messages[1].content, /本次为覆盖式重新提取，不提供已有资产清单/);
+    assert.ok(!overwriteCall.body.messages[1].content.includes('（还没有任何资产）'));
+    assert.equal(cover.candidates.length, 3);
+    assert.ok(cover.existing.some(item => item.assetId === tempId && !item.sameName));
+    assert.equal(cover.existing.find(item => item.assetId === 'ast_lin_shen').sameName, true);
+    assert.equal(cover.existing.find(item => item.assetId === 'ast_pocket_watch').sameName, true);
+    assert.equal(cover.existing.find(item => item.assetId === 'ast_warehouse').sameName, false);
+    assert.equal(cover.existing.find(item => item.assetId === 'ast_warehouse').referenced, true);
+  });
+  const covered = api.applyAssetExtraction(cover.token, ['ast_pocket_watch']);
+  check('二次提取清空所有未保留资产，保留项合并', () => {
+    const assets = api.listAssets(projectId);
+    assert.equal(covered.created, 2, '林深与新角色写入');
+    assert.equal(covered.removed, cover.existing.length - 1, '除保留的怀表外全部清空');
+    assert.equal(covered.kept, 1, '只保留用户勾选的怀表');
+    assert.ok(assets.some(item => item.id === 'ast_pocket_watch'), '保留的怀表仍在');
+    assert.equal(api.getAssetDetail(tempId), null, '未保留的临时道具被删除');
+    assert.equal(api.getAssetDetail('ast_lin_shen'), null, '未保留的林深整条被清空');
+    assert.equal(api.getAssetDetail('ast_warehouse'), null, '未保留的旧仓库整条被清空');
+    const lin = assets.find(item => item.name === '林深');
+    assert.ok(lin && lin.description.includes('重新提取后的林深描述'), '同名新资产已写入');
+    assert.ok(lin.id !== 'ast_lin_shen', '未保留的同名资产不是原地保留');
+    assert.ok(assets.some(item => item.name === '新角色'), '新批次资产已写入');
+    assert.ok(covered.skipped.some(item => item.name === '怀表' && item.reason.includes('保留')));
+  });
+  llmResponseOverride = undefined;
+  llmResponseOverride = { choices: [{ message: { content: JSON.stringify({ assets: [
+    { type: 'character', name: '林深', description: '完全不保留时的重新提取描述：黑发，深色长风衣。' },
+  ] }) } }] };
+  const wipePreview = await api.previewAssetExtraction('ep_demo_01');
+  const beforeIds = api.listAssets(projectId).map(item => item.id);
+  const wiped = api.applyAssetExtraction(wipePreview.token, []);
+  check('一个都不保留时，现有资产全部清空，只写入新批次', () => {
+    assert.equal(wiped.kept, 0);
+    assert.equal(wiped.removed, beforeIds.length);
+    const after = api.listAssets(projectId);
+    assert.equal(after.length, 1);
+    assert.equal(after[0].name, '林深');
+    assert.ok(!beforeIds.includes(after[0].id), '同名资产也重新创建，不是原 ID');
+  });
+  llmResponseOverride = undefined;
   console.log(`asset style and detailed prompt workflow: ${checks} checks passed`);
 } finally {
   api?.closeDatabase();

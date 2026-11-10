@@ -2,6 +2,7 @@
 // 两侧都从这里取类型与通道名，避免字符串各写一份。
 
 import type { AssetStyleProfile } from './asset-style.mjs';
+import type { CharacterImageMode } from './asset-image.mjs';
 import type { DialogueMode, PerformanceMode } from './modes.mjs';
 
 export const IPC = {
@@ -31,6 +32,7 @@ export const IPC = {
   episodeDetail: 'episode:detail',
   episodeSaveScript: 'episode:save-script',
   assetsList: 'assets:list',
+  assetsMissing: 'assets:missing',
   assetDetail: 'assets:detail',
   assetCreate: 'assets:create',
   assetRename: 'assets:rename',
@@ -48,6 +50,8 @@ export const IPC = {
   assetPromptRegenerate: 'assets:prompt-regenerate',
   assetPromptPrepare: 'assets:prompt-prepare',
   assetExtract: 'assets:extract',
+  assetExtractionPreview: 'assets:extraction-preview',
+  assetExtractionApply: 'assets:extraction-apply',
   assetVersions: 'assets:versions',
   shotsBoard: 'shots:board',
   segmentDetail: 'shots:segment-detail',
@@ -59,6 +63,7 @@ export const IPC = {
   splitPrepare: 'shots:split-prepare',
   splitSnapshotPrepare: 'shots:split-snapshot-prepare',
   splitSnapshotCancel: 'shots:split-snapshot-cancel',
+  splitSnapshotProgress: 'shots:split-snapshot-progress',
   splitJobRetry: 'tasks:split-retry',
   splitReviewRetry: 'tasks:split-review-retry',
   splitReviewAccept: 'tasks:split-review-accept',
@@ -70,6 +75,9 @@ export const IPC = {
   segmentSetDelete: 'shots:set-delete',
   tasksList: 'tasks:list',
   taskCancel: 'tasks:cancel',
+  taskVideoRecover: 'tasks:video-recover',
+  llmStreams: 'llm:streams',
+  llmStreamEvent: 'llm:stream-event',
   splitJobStart: 'tasks:split-start',
   splitJobGet: 'tasks:split-get',
   splitJobApplied: 'tasks:split-applied',
@@ -84,6 +92,7 @@ export const IPC = {
   canvasProgress: 'canvas:progress',
   canvasPrompt: 'canvas:prompt',
   canvasReferences: 'canvas:references',
+  canvasReferencesSave: 'canvas:references-save',
   canvasSelectOutput: 'canvas:select-output',
   canvasDeleteOutput: 'canvas:delete-output',
   canvasOutputWorkflow: 'canvas:output-workflow',
@@ -339,7 +348,7 @@ export interface ProjectAssetStyle {
 export interface AssetImagePreview {
   filteredStyleHints: string[];
   versionId: string;
-  mode: 'sheet' | 'portrait';
+  mode: CharacterImageMode;
   prompt: string;
   aspectRatio: string;
   imageRole: string;
@@ -354,6 +363,8 @@ export interface AssetListItem {
   type: AssetType;
   name: string;
   description: string;
+  /** 角色是否为群像（多人/群体资产）；非角色恒为 false */
+  isGroup: boolean;
   versionCount: number;
   imageCount: number;
   isLocked: boolean;
@@ -380,6 +391,7 @@ export interface AssetImageView {
   styleStatus: 'unconfigured' | 'unverified' | 'changed' | 'current';
   id: string;
   versionId: string;
+  versionLabel: string;
   role: string;
   url: string;
   filePath: string;
@@ -416,6 +428,49 @@ export interface ExtractionResult {
   created: number;
   skipped: Array<{ name: string; reason: string }>;
   promptVersion: string;
+  /** 定向抽取时，名单里没有落库的项：原文依据不足、已存在或被模型漏掉 */
+  unmatched: string[];
+}
+
+/** 覆盖式提取里，模型给出的一条待写入资产。 */
+export interface AssetExtractionCandidate {
+  name: string;
+  type: AssetType;
+  isGroup: boolean;
+  description: string;
+  genPrompt: string | null;
+  sourceQuote: string | null;
+}
+
+/** 覆盖前用于对比的一条现有资产。 */
+export interface AssetExtractionExisting {
+  assetId: string;
+  name: string;
+  type: AssetType;
+  isGroup: boolean;
+  versionCount: number;
+  imageCount: number;
+  originEpisodeId: string | null;
+  /** 已被分镜引用：未保留时会解除镜头绑定并删除 */
+  referenced: boolean;
+  /** 本次提取里有同类型同名资产，默认会被覆盖 */
+  sameName: boolean;
+}
+
+export interface AssetExtractionPreview {
+  token: string;
+  promptVersion: string;
+  candidates: AssetExtractionCandidate[];
+  existing: AssetExtractionExisting[];
+  /** 模型输出里未通过校验的条目 */
+  skipped: Array<{ name: string; reason: string }>;
+}
+
+export interface AssetExtractionApplyResult {
+  created: number;
+  removed: number;
+  kept: number;
+  skipped: Array<{ name: string; reason: string }>;
 }
 
 // ---------------- 「镜」：段落与镜头 ----------------
@@ -449,6 +504,10 @@ export interface ShotView {
   durationMs: number;
   shotSize: string | null;
   camera: string | null;
+  /** 本镜可见的光源、方向、色温与明暗关系 */
+  lighting: string | null;
+  /** 本镜表演与画面要传达的情绪基调 */
+  mood: string | null;
   action: string;
   dialogue: string | null;
   sfx: string | null;
@@ -519,9 +578,9 @@ export interface ShotsBoard {
   episodeId: string;
   episodeSeq: number;
   episodeTitle: string;
-  /** 当前打开的是哪一档（15 / 20 / 30） */
+  /** 当前打开的是哪一档（8 / 10 / 12 / 15 / 20 / 30） */
   durationTarget: number;
-  /** 三档各自的存量：切档时靠它显示「有几段、几条片子」 */
+  /** 各时长档的存量：切档时靠它显示「有几段、几条片子」 */
   durationSets: DurationSetView[];
   /** 当前这一档里的所有套，界面按它给切换条 */
   segmentSets: SegmentSetView[];
@@ -549,6 +608,8 @@ export interface ShotInput {
   durationMs: number;
   shotSize: string | null;
   camera: string | null;
+  lighting?: string | null;
+  mood?: string | null;
   action: string;
   dialogue: string | null;
   sfx: string | null;
@@ -684,7 +745,20 @@ export interface SplitSemanticReview {
   parentReviewId?: string | null; acceptanceNote?: string | null;
 }
 
+/** 本次拆镜使用的服务及模型，不修改全局用途绑定。 */
+export interface SplitAnalysisProgress {
+  requestId: string;
+  stage: 'requesting' | 'receiving' | 'checking';
+  receivedChars: number;
+}
+
+export interface SplitLlmSelection {
+  providerId: string;
+  model: string;
+}
+
 export interface SplitSnapshotView {
+  llm?: SplitLlmSelection;
   priorContext?: SplitPriorContext;
   grouping?: SplitGrouping;
   reviewRequired?: boolean;
@@ -767,6 +841,10 @@ export interface SplitShotDraft {
   durationMs: number;
   shotSize: string | null;
   camera: string | null;
+  /** 可选；旧技能或旧分镜可以为空 */
+  lighting?: string | null;
+  /** 可选；旧技能或旧分镜可以为空 */
+  mood?: string | null;
   action: string;
   dialogue: string | null;
   sfx: string | null;
@@ -803,7 +881,7 @@ export interface SplitSegmentDraft {
   totalMs: number;
   /** 模型给的时长被修正过（加起来不等于段长） */
   repaired: boolean;
-  /** 格式或来源问题；语义审阅另由 review 表示，全部通过后才可写入 */
+  /** 格式或来源问题；语义审阅另由 review 表示，未审阅草稿可写入但不能生成视频 */
   problem: string | null;
   promptVersion: string;
   /** 这一段要用、但资产库里没有的名字；提示补建，不写进任何镜头 */
@@ -854,6 +932,10 @@ export interface SplitApplyInput {
   setId?: string | null;
   /** new 时可给这一套起个名字，不传按「第 N 套」自动编号 */
   label?: string | null;
+  /** 明确允许只保存已成功生成的来源段；部分草稿不能覆盖已有套。 */
+  allowPartial?: boolean;
+  /** 明确允许保存尚未通过语义审阅的草稿；视频生成仍会单独拦截。 */
+  allowUnreviewed?: boolean;
   items: SplitItemInput[];
 }
 
@@ -919,6 +1001,8 @@ export interface TaskView {
   finishedAt: number | null;
   canCancel: boolean;
   canOpen: boolean;
+  /** 线上任务已拿到远端 id，可继续轮询而不重新提交。 */
+  canRecover: boolean;
 }
 
 export interface TaskBoard {
@@ -927,6 +1011,7 @@ export interface TaskBoard {
 }
 
 export interface StartSplitJobInput {
+  llm?: SplitLlmSelection | null;
   inheritPrevious?: boolean;
   snapshotId?: string;
   facts?: SplitFactPlan;
@@ -1067,6 +1152,41 @@ export type VideoBackend = 'api' | 'comfy';
 
 /** 会用到大模型的三个用途。任务名是稳定标识，不进界面。 */
 export type LlmTask = 'asset-extract' | 'shot-split' | 'script-check' | 'script-adapt' | 'asset-prompt';
+
+export type LlmStreamStatus = 'running' | 'succeeded' | 'failed' | 'cancelled';
+
+/** 一条正在流式输出的模型请求。 */
+export interface LlmStreamSession {
+  id: string;
+  task: LlmTask;
+  /** 界面上的任务名，例如「分镜生成」 */
+  label: string;
+  /** 补充上下文，例如「第 1 集 · 第 3 段」 */
+  detail: string | null;
+  providerName: string;
+  status: LlmStreamStatus;
+  /** 已收到的总字数（不受保留文本长度上限影响） */
+  chars: number;
+  startedAt: number;
+  updatedAt: number;
+  error: string | null;
+}
+
+export interface LlmStreamView extends LlmStreamSession {
+  /** 当前保留的输出全文；超长只留尾部 */
+  text: string;
+  /** 列表用的一行摘要 */
+  preview: string;
+}
+
+export interface LlmStreamEvent {
+  type: 'start' | 'update' | 'end';
+  session: LlmStreamSession;
+  /** 本次新增片段对应总字数的起点；界面据此跳过列表快照里已有的部分 */
+  fromChars: number;
+  /** start 为已有全文，update / end 为本次新增片段 */
+  append: string;
+}
 
 export interface ProviderParams {
   temperature: number | null;
@@ -1326,6 +1446,21 @@ export interface CanvasOutputView {
   createdAt: number;
   /** 生成它时用的工作流；线上 API 没有这一项 */
   workflow: { id: string | null; name: string | null; hasSnapshot: boolean } | null;
+  /** 生成这条片子时实际确认并带入的资产候选图。 */
+  references: CanvasOutputReferenceView[];
+}
+
+export interface CanvasOutputReferenceView {
+  id: string;
+  assetVersionId: string;
+  assetName: string;
+  versionLabel: string;
+  assetType: AssetType;
+  role: string;
+  url: string | null;
+  filePath: string;
+  available: boolean;
+  stale: boolean;
 }
 
 /**
@@ -1345,6 +1480,8 @@ export interface CanvasWorkflowSnapshot {
   resolution: string;
   /** 传进去的参考图（ComfyUI 是它那边的文件名） */
   referenceImages: string[];
+  /** 生成前确认的本地资产候选图 id；老快照没有此字段。 */
+  referenceImageIds?: string[];
   /** 在工作流面板里改过的参数：`节点id.字段名` → 值 */
   overrides: Record<string, unknown>;
   /** 提交出去的完整工作流（API 格式） */
@@ -1385,6 +1522,8 @@ export interface CanvasReferencePreview {
   groups: CanvasReferenceGroupView[];
   defaultImageIds: string[];
   selectedImageIds: string[];
+  /** true = 当前段落已有用户确认的候选图选择；false = 使用主图默认值 */
+  selectionConfirmed: boolean;
 }
 
 export interface CanvasSegmentView {
@@ -1421,9 +1560,9 @@ export interface CanvasBoard {
   episodeSeq: number;
   episodeTitle: string;
   aspectRatio: string;
-  /** 当前打开的是哪一档（15 / 20 / 30） */
+  /** 当前打开的是哪一档（8 / 10 / 12 / 15 / 20 / 30） */
   durationTarget: number;
-  /** 三档各自的段落与片子数 */
+  /** 各时长档的段落与片子数 */
   durationSets: DurationSetView[];
   /** 当前这一档里的所有套 */
   segmentSets: SegmentSetView[];
@@ -1460,7 +1599,7 @@ export interface StarmixApi {
   getProjectAssetStyle(projectId: string): Promise<ProjectAssetStyle>;
   updateProjectAssetStyle(projectId: string, profile: AssetStyleProfile, expectedHash: string): Promise<ProjectAssetStyle>;
   confirmAssetImageStyle(imageId: string, expectedHash: string): Promise<void>;
-  previewAssetImage(versionId: string, mode: 'sheet' | 'portrait'): Promise<AssetImagePreview>;
+  previewAssetImage(versionId: string, mode: CharacterImageMode): Promise<AssetImagePreview>;
   listAssets(projectId: string): Promise<AssetListItem[]>;
   getAssetDetail(assetId: string): Promise<AssetDetail | null>;
   createAsset(input: {
@@ -1469,6 +1608,8 @@ export interface StarmixApi {
     type: AssetType;
     name: string;
     description: string;
+    /** 角色是否为群像；其他类型忽略 */
+    isGroup?: boolean;
   }): Promise<string>;
   renameAsset(assetId: string, name: string): Promise<void>;
   deleteAsset(assetId: string): Promise<void>;
@@ -1481,7 +1622,7 @@ export interface StarmixApi {
   setActiveAssetVersion(assetId: string, versionId: string): Promise<void>;
   addAssetImage(versionId: string): Promise<number>;
   /** 用图像服务给这个造型生成一张定妆图，完成后返回最新资产详情 */
-  generateAssetImage(versionId: string, mode: 'sheet' | 'portrait', previewFingerprint: string): Promise<AssetDetail>;
+  generateAssetImage(versionId: string, mode: CharacterImageMode, previewFingerprint: string): Promise<AssetDetail>;
   /**
    * 让模型按这个造型的描述重写一版生图提示词。
    * 只返回文本，不落库、不出图——填进输入框由人过目，改完再保存。
@@ -1490,7 +1631,12 @@ export interface StarmixApi {
   prepareAssetPromptDraft(versionId: string, allowDesignDetails: boolean): Promise<AssetPromptDraft>;
   removeAssetImage(imageId: string): Promise<void>;
   setPrimaryAssetImage(imageId: string): Promise<void>;
-  extractAssets(episodeId: string): Promise<ExtractionResult>;
+  extractAssets(episodeId: string, targets?: string[]): Promise<ExtractionResult>;
+  /** 覆盖式提取：先对比现有资产，确认保留名单后再写入 */
+  previewAssetExtraction(episodeId: string): Promise<AssetExtractionPreview>;
+  applyAssetExtraction(token: string, keepAssetIds: string[]): Promise<AssetExtractionApplyResult>;
+  /** 这一集分镜点名、且资产库里还没有的资产 */
+  listMissingAssets(episodeId: string): Promise<string[]>;
   listAssetVersions(projectId: string): Promise<AssetVersionOption[]>;
   getShotsBoard(
     episodeId: string,
@@ -1510,6 +1656,7 @@ export interface StarmixApi {
   ): Promise<SplitPlan>;
   prepareSplitSnapshot(input: StartSplitJobInput & { requestId: string }): Promise<SplitSnapshotView>;
   cancelSplitSnapshot(requestId: string): Promise<void>;
+  onSplitSnapshotProgress(handler: (progress: SplitAnalysisProgress) => void): () => void;
   retrySplitJob(jobId: string, seq: number): Promise<SplitJobDetail>;
   retrySplitReview(jobId: string, seq: number): Promise<SplitJobDetail>;
   acceptSplitReview(jobId: string, seq: number, reviewId: string, note: string): Promise<SplitJobDetail>;
@@ -1523,7 +1670,12 @@ export interface StarmixApi {
   deleteSegmentSet(setId: string): Promise<void>;
   /** 后台任务：拆镜 / 图片 / 视频都在这里看 */
   listTasks(): Promise<TaskBoard>;
+  /** 当前可监控的流式模型请求 */
+  listLlmStreams(): Promise<LlmStreamView[]>;
+  /** 模型流式增量的推送；返回取消订阅函数 */
+  onLlmStreamEvent(handler: (event: LlmStreamEvent) => void): () => void;
   cancelTask(jobId: string): Promise<void>;
+  recoverVideoJob(jobId: string): Promise<CanvasBoard>;
   /** 把一次拆镜放进后台；立即返回，进度看 listTasks */
   startSplitJob(input: StartSplitJobInput): Promise<{ jobId: string }>;
   getSplitJob(jobId: string): Promise<SplitJobDetail>;
@@ -1544,6 +1696,8 @@ export interface StarmixApi {
   previewSegmentPrompt(segmentId: string, selectedImageIds?: string[]): Promise<string>;
   /** 预览这一段将带入的全部资产参考图，生成前可编辑选择 */
   previewSegmentReferences(segmentId: string): Promise<CanvasReferencePreview>;
+  /** 保存本段生成前确认的候选图；每个资产版本最多一张。 */
+  saveSegmentReferenceSelection(segmentId: string, selectedImageIds: string[]): Promise<CanvasReferencePreview>;
   /** 生成一段视频；完成后返回最新看板 */
   generateSegmentVideo(segmentId: string, selectedImageIds?: string[]): Promise<CanvasBoard>;
   /** 中断正在跑的生成；已经下载的文件不会入账 */

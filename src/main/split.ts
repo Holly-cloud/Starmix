@@ -1,4 +1,3 @@
-import { selectedPriorContext } from '../shared/split-context.mjs';
 // 「镜」的自动拆分：切块 → 逐块调模型 → 归一化。
 //
 // 三处刻意的取舍：
@@ -9,9 +8,12 @@ import { selectedPriorContext } from '../shared/split-context.mjs';
 //    「问题段」——不猜、不凑数，让重试或手改来兜底。
 
 import type { SplitPlan, SplitSegmentDraft, SplitSegmentInput, SplitShotDraft } from '../shared/contract';
+import { selectedPriorContext } from '../shared/split-context.mjs';
 import { isDialogueMode, isPerformanceMode, pickModeSections } from '../shared/modes.mjs';
 import {
   CAMERA_MAX,
+  SHOT_LIGHTING_MAX,
+  SHOT_MOOD_MAX,
   composeSplitSystem,
   expectedShots,
   fitDurations,
@@ -41,7 +43,6 @@ const TYPE_LABEL: Record<string, string> = { character: '角色', prop: '道具'
 const SHOT_SIZES = ['远景', '全景', '中景', '近景', '特写', '大特写', '超远景'];
 const MAX_SCRIPT_CHARS = 4000;
 /** 准备页那栏手写提示词的硬上限：再长会把分镜规则挤出模型的注意力 */
-const SEGMENT_TIMEOUT = 120_000;
 
 function clip(value: unknown, max: number): string | null {
   if (value === null || value === undefined) return null;
@@ -64,7 +65,7 @@ export function prepareSplit(
   durationTarget: number,
   segmentCount: number | null = null,
 ): SplitPlan {
-  if (!TARGETS.includes(durationTarget)) throw new Error('段长只能是 15 / 20 / 30 秒');
+  if (!TARGETS.includes(durationTarget)) throw new Error('段长只能是 8 / 10 / 12 / 15 / 20 / 30 秒');
 
   const db = getDatabase();
   const episode = db
@@ -262,6 +263,8 @@ function normalizeSegment(
           durationMs: shot.durationMs,
           shotSize: shot.shotSize,
           camera: shot.camera,
+          lighting: shot.lighting,
+          mood: shot.mood,
           action: shot.action,
           dialogue: shot.dialogue,
           sfx: shot.sfx,
@@ -290,6 +293,8 @@ function normalizeSegment(
       durationMs: ms ?? 3000,
       shotSize: clip(item.shotSize ?? item.size ?? item.shot_size, 30),
       camera: clip(item.camera ?? item.cameraMove, CAMERA_MAX),
+      lighting: clip(item.lighting ?? item.light, SHOT_LIGHTING_MAX),
+      mood: clip(item.mood ?? item.emotion, SHOT_MOOD_MAX),
       action: clip(item.action ?? item.description, 600) ?? '',
       dialogue: clip(item.dialogue, 500),
       sfx: clip(item.sfx ?? item.sound, 300),
@@ -348,7 +353,7 @@ function normalizeSegment(
 
 export async function splitSegment(
   input: SplitSegmentInput,
-  options: { signal?: AbortSignal } = {},
+  options: { signal?: AbortSignal; review?: boolean } = {},
 ): Promise<SplitSegmentDraft> {
   if (!input.snapshotId) throw new Error('这份旧任务没有固定的剧情依据，请先重新分析剧情');
   const snapshot = loadSplitSnapshot(input.snapshotId, true);
@@ -393,8 +398,10 @@ export async function splitSegment(
   });
   const payload = await chatJson({ task: 'shot-split',
     system: composeSplitSystem([skill.system.trim() || '你是短剧分镜师。只输出 JSON。', SPLIT_GROUNDING_RULES, provenanceRule].join('\n\n'), extraPrompt),
-    user, timeoutMs: SEGMENT_TIMEOUT,
-  }, { signal: options.signal, target: snapshot.llm });
+    user, timeoutMs: snapshot.llm.timeoutMs,
+  }, { signal: options.signal, target: snapshot.llm,
+    monitor: { label: '分镜生成', detail: `第 ${snapshot.episodeSeq} 集 · 第 ${seq} 段 · ${target} 秒` },
+    onProgress: () => {} });
   assertSnapshotCurrent(snapshot);
   const draft = normalizeSegment(payload, {
     seq, text, target, promptVersion: skill.version + '+plan@' + snapshot.planHash?.slice(-8),
@@ -413,6 +420,8 @@ export async function splitSegment(
     const assetIds = new Set(entities.filter(entity => shot.entityIds?.includes(entity.id)).map(entity => entity.assetId));
     shot.cast = snapshot.assets.filter(asset => assetIds.has(asset.id) && asset.versionId && asset.versionHash).map(asset => asset.name);
   }
-  if (snapshot.reviewPolicy && !draft.problem) draft.review = await reviewSplitCandidate(snapshot, draft, options.signal);
+  if (options.review !== false && snapshot.reviewPolicy && !draft.problem) {
+    draft.review = await reviewSplitCandidate(snapshot, draft, options.signal);
+  }
   return draft;
 }

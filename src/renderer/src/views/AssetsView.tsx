@@ -1,7 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
-import type { AssetDetail, AssetListItem, AssetType, AssetImagePreview, ProjectAssetStyle, AssetPromptDraft } from '../../../shared/contract';
+import type {
+  AssetDetail,
+  AssetExtractionApplyResult,
+  AssetExtractionPreview,
+  AssetListItem,
+  AssetType,
+  AssetImagePreview,
+  ProjectAssetStyle,
+  AssetPromptDraft,
+} from '../../../shared/contract';
 import { normalizeAssetStyle, ASSET_STYLE_PRESETS } from '../../../shared/asset-style.mjs';
+import type { CharacterImageMode } from '../../../shared/asset-image.mjs';
+import { AssetExtractionDialog } from '../components/AssetExtractionDialog';
 import { AssetPromptDraftDialog } from '../components/AssetPromptDraftDialog';
 import { AssetStyleEditor } from '../components/AssetStyleEditor';
 import { Lightbox } from '../components/Lightbox';
@@ -9,6 +20,7 @@ import { messageOf } from '../lib/errors';
 
 const TYPE_LABEL: Record<AssetType, string> = { character: '角色', prop: '道具', scene: '场景' };
 const TYPE_ORDER: AssetType[] = ['character', 'scene', 'prop'];
+type AssetFilter = 'all' | 'new' | AssetType;
 
 function formatTime(ms: number): string {
   const date = new Date(ms);
@@ -26,11 +38,14 @@ export function AssetsView({
   onOpenSettings: () => void;
 }): JSX.Element {
   const [assets, setAssets] = useState<AssetListItem[]>([]);
+  const [missingAssets, setMissingAssets] = useState<string[]>([]);
+  const [missingSelected, setMissingSelected] = useState<string[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [detail, setDetail] = useState<AssetDetail | null>(null);
   const [versionId, setVersionId] = useState('');
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<null | 'extract' | 'save' | 'image' | 'gen' | 'prompt' | 'style' | 'preview'>(null);
+  const [busy, setBusy] = useState<null | 'extract' | 'extract-missing' | 'save' | 'image' | 'gen' | 'prompt' | 'style' | 'preview'>(null);
+  const [extractionPreview, setExtractionPreview] = useState<AssetExtractionPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -38,10 +53,11 @@ export function AssetsView({
   const [labelDraft, setLabelDraft] = useState('');
   const [descDraft, setDescDraft] = useState('');
   const [promptDraft, setPromptDraft] = useState('');
-  const [characterImageMode, setCharacterImageMode] = useState<'sheet' | 'portrait'>('sheet');
+  const [characterImageMode, setCharacterImageMode] = useState<CharacterImageMode>('sheet');
   const [newType, setNewType] = useState<AssetType>('character');
   const [newName, setNewName] = useState('');
   const [newDesc, setNewDesc] = useState('');
+  const [newIsGroup, setNewIsGroup] = useState(false);
   const [broken, setBroken] = useState<string[]>([]);
   // 点缩略图看大图：记下标，关掉时置 null
   const [lightbox, setLightbox] = useState<number | null>(null);
@@ -52,6 +68,8 @@ export function AssetsView({
   const [promptPreparation, setPromptPreparation] = useState<AssetPromptDraft | null>(null);
   const [allowDesignDetails, setAllowDesignDetails] = useState(false);
   const [promptSourceFingerprint, setPromptSourceFingerprint] = useState<string | null>(null);
+  const [assetFilter, setAssetFilter] = useState<AssetFilter>('all');
+  const [showAllCandidates, setShowAllCandidates] = useState(true);
   const editorState = useRef({ projectId, versionId, labelDraft, descDraft, promptDraft });
   editorState.current = { projectId, versionId, labelDraft, descDraft, promptDraft };
   const styleDirty = Boolean(styleState) && JSON.stringify(styleDraft) !== JSON.stringify(styleState?.profile);
@@ -69,9 +87,15 @@ export function AssetsView({
     setVersionId((prev) => (next?.versions.some((v) => v.id === prev) ? prev : fallback));
   }, []);
 
+  const loadMissing = useCallback(async () => {
+    const list = await window.starmix.listMissingAssets(episodeId);
+    setMissingAssets(list);
+    setMissingSelected((prev) => prev.filter((name) => list.includes(name)));
+  }, [episodeId]);
+
   const refresh = useCallback(
     async (preferId?: string) => {
-      const list = await window.starmix.listAssets(projectId);
+      const [list] = await Promise.all([window.starmix.listAssets(projectId), loadMissing()]);
       setAssets(list);
       const target = preferId ?? selectedId;
       const nextId = list.some((item) => item.id === target) ? target : (list[0]?.id ?? '');
@@ -79,16 +103,22 @@ export function AssetsView({
       if (nextId) await loadDetail(nextId);
       else setDetail(null);
     },
-    [loadDetail, projectId, selectedId],
+    [loadDetail, loadMissing, projectId, selectedId],
   );
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       try {
-        const [list, style] = await Promise.all([window.starmix.listAssets(projectId), window.starmix.getProjectAssetStyle(projectId)]);
+        const [list, style, missing] = await Promise.all([
+          window.starmix.listAssets(projectId),
+          window.starmix.getProjectAssetStyle(projectId),
+          window.starmix.listMissingAssets(episodeId),
+        ]);
         if (cancelled) return;
         setAssets(list);
+        setMissingAssets(missing);
+        setMissingSelected([]);
         setStyleState(style);
         setStyleDraft(style.profile);
         setStyleOpen(!style.configured);
@@ -105,7 +135,7 @@ export function AssetsView({
     return () => {
       cancelled = true;
     };
-  }, [loadDetail, projectId]);
+  }, [episodeId, loadDetail, projectId]);
 
   useEffect(() => {
     if (!toast) return;
@@ -117,6 +147,11 @@ export function AssetsView({
     () => detail?.versions.find((item) => item.id === versionId) ?? null,
     [detail, versionId],
   );
+
+  // 群像角色默认看群像图；普通角色仍从设定板开始。
+  useEffect(() => {
+    setCharacterImageMode(detail?.type === 'character' && detail.isGroup ? 'group' : 'sheet');
+  }, [detail?.id, detail?.type, detail?.isGroup]);
 
   useEffect(() => {
     setLabelDraft(version?.label ?? '');
@@ -132,10 +167,17 @@ export function AssetsView({
       descDraft !== version?.description ||
       promptDraft !== (version?.genPrompt ?? ''));
 
-  const images = useMemo(
+  const versionImages = useMemo(
     () => (detail?.images ?? []).filter((image) => image.versionId === versionId),
     [detail, versionId],
   );
+  const images = showAllCandidates ? (detail?.images ?? []) : versionImages;
+  const filteredAssets = useMemo(
+    () => assets.filter((item) => assetFilter === 'all' || (assetFilter === 'new' ? item.originEpisodeId === episodeId : item.type === assetFilter)),
+    [assetFilter, assets, episodeId],
+  );
+  const newAssetCount = useMemo(() => assets.filter((item) => item.originEpisodeId === episodeId).length, [assets, episodeId]);
+  const pendingImageCount = useMemo(() => assets.filter((item) => item.imageCount === 0).length, [assets]);
 
   const select = async (assetId: string): Promise<void> => {
     setSelectedId(assetId);
@@ -148,23 +190,62 @@ export function AssetsView({
     }
   };
 
-  const extract = async (): Promise<void> => {
+  const summarizeExtraction = (result: AssetExtractionApplyResult): string => {
+    const parts = [`新增 ${result.created}`];
+    if (result.removed > 0) parts.push(`删除 ${result.removed}`);
+    if (result.kept > 0) parts.push(`保留 ${result.kept}`);
+    if (result.skipped.length > 0) parts.push(`跳过 ${result.skipped.length}`);
+    return `提取完成：${parts.join(' · ')}`;
+  };
+
+  const extraction = async (): Promise<void> => {
     setBusy('extract');
     setError(null);
     try {
-      const result = await window.starmix.extractAssets(episodeId);
-      setToast(
-        result.created > 0
-          ? `抽取完成：新增 ${result.created} 个资产${result.skipped.length ? `，跳过 ${result.skipped.length} 个` : ''}`
-          : `没有新增：${result.skipped[0]?.reason ?? '模型没有识别到新资产'}`,
-      );
-      await refresh();
+      const preview = await window.starmix.previewAssetExtraction(episodeId);
+      if (preview.candidates.length === 0) {
+        setToast('本次没有提取到可用资产，资产库未改变');
+        return;
+      }
+      if (preview.existing.length === 0) {
+        const result = await window.starmix.applyAssetExtraction(preview.token, []);
+        setToast(summarizeExtraction(result));
+        await refresh();
+        return;
+      }
+      setExtractionPreview(preview);
     } catch (cause) {
-      const message = messageOf(cause);
-      setError(message);
+      setError(messageOf(cause));
     } finally {
       setBusy(null);
     }
+  };
+
+  const extractMissing = async (targets: string[]): Promise<void> => {
+    setBusy('extract-missing');
+    setError(null);
+    try {
+      const result = await window.starmix.extractAssets(episodeId, targets);
+      const unmatched = result.unmatched ?? [];
+      setToast(
+        result.created > 0
+          ? `定向抽取完成：新增 ${result.created} 个${unmatched.length ? `；未抽到 ${unmatched.join('、')}` : ''}`
+          : `定向抽取没有新增：未抽到 ${unmatched.join('、') || '名单里的资产'}`,
+      );
+      await refresh();
+    } catch (cause) {
+      setError(messageOf(cause));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const toggleMissing = (name: string): void => {
+    setMissingSelected((prev) => (prev.includes(name) ? prev.filter((item) => item !== name) : [...prev, name]));
+  };
+
+  const toggleAllMissing = (): void => {
+    setMissingSelected((prev) => (prev.length === missingAssets.length ? [] : [...missingAssets]));
   };
 
   const rename = async (): Promise<void> => {
@@ -359,10 +440,12 @@ export function AssetsView({
         type: newType,
         name: newName.trim(),
         description: newDesc.trim(),
+        isGroup: newType === 'character' ? newIsGroup : false,
       });
       setCreating(false);
       setNewName('');
       setNewDesc('');
+      setNewIsGroup(false);
       await refresh(id);
       setSelectedId(id);
       setError(null);
@@ -379,6 +462,10 @@ export function AssetsView({
         <div className="view__title">
           <div className="view__eyebrow">图 · 资产</div>
           <h2>{assets.length > 0 ? `${assets.length} 个资产` : '还没有资产'}</h2>
+          <div className="assetstats" aria-label="资产统计">
+            <span>本次新增 {newAssetCount}</span>
+            <span>待生图 {pendingImageCount}</span>
+          </div>
         </div>
         <div className="view__actions">
           <button type="button" className="btn btn--ghost" onClick={onOpenSettings}>
@@ -387,8 +474,16 @@ export function AssetsView({
           <button type="button" className="btn" onClick={() => setCreating(true)}>
             新增资产
           </button>
-          <button type="button" className="btn btn--primary" disabled={busy !== null || styleDirty} onClick={() => void extract()}>
-            {busy === 'extract' ? '抽取中…' : '从剧本抽取'}
+          <button
+            type="button"
+            className="btn btn--primary"
+            disabled={busy !== null || styleDirty}
+            title={assets.length > 0 ? '再次提取会覆盖资产库，覆盖前可选择保留哪些现有资产' : '首次提取会把剧本里的资产写入资产库'}
+            onClick={() => void extraction()}
+          >
+            {busy === 'extract'
+              ? assets.length > 0 ? '再次提取中…' : '首次提取中…'
+              : assets.length > 0 ? '再次提取' : '首次提取'}
           </button>
         </div>
       </div>
@@ -420,19 +515,81 @@ export function AssetsView({
         {!styleState?.configured && <p className="warnline assetstyle__notice">请先确定项目画风，再生成参考图。</p>}
       </div>
 
+      {missingAssets.length > 0 && (
+        <section className="assetmissing" aria-label="分镜缺失资产">
+          <div className="assetmissing__head">
+            <div>
+              <strong>分镜缺失</strong>
+              <span>分镜直接指出 {missingAssets.length} 个资产缺失；勾选后只抽取这些资产。</span>
+            </div>
+            <div className="assetmissing__actions">
+              <button type="button" className="btn btn--ghost btn--small" disabled={busy !== null} onClick={toggleAllMissing}>
+                {missingSelected.length === missingAssets.length ? '取消全选' : '全选'}
+              </button>
+              <button
+                type="button"
+                className="btn btn--primary btn--small"
+                disabled={busy !== null || styleDirty || missingSelected.length === 0}
+                title={styleDirty ? '请先保存全局风格' : '只从剧本抽取勾选的缺失资产'}
+                onClick={() => void extractMissing(missingSelected)}
+              >
+                {busy === 'extract-missing' ? '定向抽取中…' : `定向抽取${missingSelected.length ? ` ${missingSelected.length} 个` : ''}`}
+              </button>
+            </div>
+          </div>
+          <div className="assetmissing__list">
+            {missingAssets.map((name) => (
+              <label
+                key={name}
+                className={`assetmissing__item${missingSelected.includes(name) ? ' assetmissing__item--active' : ''}`}
+              >
+                <input
+                  type="checkbox"
+                  checked={missingSelected.includes(name)}
+                  disabled={busy !== null}
+                  onChange={() => toggleMissing(name)}
+                />
+                <span>{name}</span>
+              </label>
+            ))}
+          </div>
+        </section>
+      )}
+
       <div className="assets">
         <aside className="assetlist">
+          <div className="assetfilters" role="tablist" aria-label="资产筛选">
+            {([
+              ['all', '全部'],
+              ['new', '本次新增'],
+              ['character', '角色'],
+              ['scene', '场景'],
+              ['prop', '道具'],
+            ] as Array<[AssetFilter, string]>).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={assetFilter === value}
+                className={assetFilter === value ? 'assetfilter assetfilter--active' : 'assetfilter'}
+                onClick={() => setAssetFilter(value)}
+              >
+                {label}
+                <span>{value === 'all' ? assets.length : value === 'new' ? newAssetCount : assets.filter((item) => item.type === value).length}</span>
+              </button>
+            ))}
+          </div>
           {loading ? (
             <div className="placeholder">读取中…</div>
-          ) : assets.length === 0 ? (
+          ) : filteredAssets.length === 0 ? (
             <div className="assetlist__empty">
-              还没有资产。
+              {assets.length === 0 ? '还没有资产。' : '当前筛选没有资产。'}
               <br />
-              点右上角「从剧本抽取」，或手工新增。
+              {assets.length === 0 ? '点右上角「首次提取」，或手工新增。' : '切换筛选查看其他资产。'}
             </div>
           ) : (
             TYPE_ORDER.map((type) => {
-              const group = assets.filter((item) => item.type === type);
+              const group = filteredAssets.filter((item) => item.type === type);
               if (group.length === 0) return null;
               return (
                 <div className="assetgroup" key={type}>
@@ -449,7 +606,8 @@ export function AssetsView({
                     >
                       <span className="assetitem__name">{item.name}</span>
                       <span className="assetitem__meta">
-                        {item.versionCount} 造型 · {item.imageCount} 图
+                        {item.isGroup ? '群像 · ' : ''}
+                        {item.versionCount} 造型 · {item.imageCount > 0 ? `${item.imageCount} 张候选图` : '待生图'}
                       </span>
                       {item.stale && <span className="assetitem__dot" title="剧本已变，资产需要重抽" />}
                     </button>
@@ -466,13 +624,21 @@ export function AssetsView({
               <h3 className="createform__title">新增资产</h3>
               <label className="formrow formrow--inline">
                 <span>类型</span>
-                <select value={newType} onChange={(event) => setNewType(event.target.value as AssetType)}>
+                <select value={newType} onChange={(event) => {
+                  const next = event.target.value as AssetType;
+                  setNewType(next);
+                  if (next !== 'character') setNewIsGroup(false);
+                }}>
                   {TYPE_ORDER.map((type) => (
                     <option key={type} value={type}>
                       {TYPE_LABEL[type]}
                     </option>
                   ))}
                 </select>
+              </label>
+              <label className="checkline">
+                <input type="checkbox" aria-label="群像角色" checked={newIsGroup} disabled={newType !== 'character'} onChange={(event) => setNewIsGroup(event.target.checked)} />
+                群像角色（同一类角色的群体资产）
               </label>
               <label className="formrow">
                 <span>名称</span>
@@ -514,6 +680,7 @@ export function AssetsView({
                   spellCheck={false}
                 />
                 <span className="tag">{TYPE_LABEL[detail.type]}</span>
+                {detail.isGroup && <span className="badge badge--group">群像角色</span>}
                 {detail.isLocked && <span className="badge badge--done">形象已锁定</span>}
                 {detail.stale && <span className="badge badge--stale">剧本已变</span>}
                 <button type="button" className="btn btn--ghost assethead__del" onClick={() => void removeAsset()}>
@@ -603,18 +770,24 @@ export function AssetsView({
 
               <div className="section">
                 <div className="section__head">
-                  <span>参考图</span>
-                  <span className="muted">{images.length} 张 · 这个造型</span>
+                  <div>
+                    <span>候选图</span>
+                    <span className="muted">{images.length} 张{showAllCandidates ? ' · 全部造型' : ` · ${version?.label ?? '当前造型'}`}</span>
+                  </div>
+                  <button type="button" className="btn btn--ghost btn--small" onClick={() => setShowAllCandidates((value) => !value)}>
+                    {showAllCandidates ? '只看当前造型' : '查看全部候选图'}
+                  </button>
                 </div>
                 {detail.type === 'character' && (
                   <div className="assetimage__mode" role="group" aria-label="角色生图模式">
                     <button type="button" className={characterImageMode === 'sheet' ? 'assetimage__mode-active' : ''} aria-pressed={characterImageMode === 'sheet'} onClick={() => setCharacterImageMode('sheet')}>设定板 16:9</button>
                     <button type="button" className={characterImageMode === 'portrait' ? 'assetimage__mode-active' : ''} aria-pressed={characterImageMode === 'portrait'} onClick={() => setCharacterImageMode('portrait')}>单人像 3:4</button>
+                    <button type="button" className={characterImageMode === 'group' ? 'assetimage__mode-active' : ''} aria-pressed={characterImageMode === 'group'} onClick={() => setCharacterImageMode('group')}>群像 16:9</button>
                   </div>
                 )}
                 <div className="images">
                   {images.map((image) => (
-                    <figure key={image.id} className={`thumb${image.stale ? ' thumb--stale' : ''}${image.isPrimary ? ' thumb--primary' : ''}${['sheet', 'prop', 'scene'].includes(image.role) ? ' thumb--wide' : ''}`}>
+                    <figure key={image.id} className={`thumb${image.stale ? ' thumb--stale' : ''}${image.isPrimary ? ' thumb--primary' : ''}${['sheet', 'prop', 'scene', 'group'].includes(image.role) ? ' thumb--wide' : ''}`}>
                       {broken.includes(image.id) ? (
                         <div className="thumb__missing">
                           <span>文件缺失</span>
@@ -629,7 +802,8 @@ export function AssetsView({
                           onError={() => setBroken((prev) => (prev.includes(image.id) ? prev : [...prev, image.id]))}
                         />
                       )}
-                      <span className="thumb__role">{{ sheet: '设定板', front: '单人像', prop: '道具', scene: '场景' }[image.role] ?? '参考图'}</span>
+                      <span className="thumb__role">{{ sheet: '设定板', front: '单人像', group: '群像', prop: '道具', scene: '场景' }[image.role] ?? '参考图'}</span>
+                      {showAllCandidates && <span className="thumb__version">{image.versionLabel}</span>}
                       {(image.styleStatus === 'unverified' || image.styleStatus === 'changed') && <span className="thumb__style">{image.styleStatus === 'unverified' ? '风格待核对' : '全局风格已变'}</span>}
                       <div className="thumb__tools">
                         {(image.styleStatus === 'unverified' || image.styleStatus === 'changed') && <button type="button" disabled={busy !== null || styleDirty} onClick={() => void confirmImageStyle(image.id)} title="查看大图核对后，确认符合当前全局风格">确认风格</button>}
@@ -649,7 +823,7 @@ export function AssetsView({
                     title={dirty || styleDirty ? '请先保存修改' : '查看实际提交提示词后确认生成'}
                     onClick={() => void previewImage()}
                   >
-                    <span>{busy === 'gen' ? '生成中…' : busy === 'preview' ? '准备预览…' : detail.type === 'character' ? `✦ ${characterImageMode === 'sheet' ? '预览设定板' : '预览单人像'}` : '✦ 预览生成'}</span>
+                    <span>{busy === 'gen' ? '生成中…' : busy === 'preview' ? '准备预览…' : detail.type === 'character' ? `✦ ${characterImageMode === 'sheet' ? '预览设定板' : characterImageMode === 'portrait' ? '预览单人像' : '预览群像'}` : '✦ 预览生成'}</span>
                   </button>
                   <button
                     type="button"
@@ -676,6 +850,19 @@ export function AssetsView({
           )}
         </section>
       </div>
+
+      {extractionPreview && (
+        <AssetExtractionDialog
+          preview={extractionPreview}
+          onClose={() => setExtractionPreview(null)}
+          onApply={async (keepAssetIds) => {
+            const result = await window.starmix.applyAssetExtraction(extractionPreview.token, keepAssetIds);
+            setExtractionPreview(null);
+            setToast(summarizeExtraction(result));
+            await refresh();
+          }}
+        />
+      )}
 
       {promptPreparation && <AssetPromptDraftDialog key={promptPreparation.sourceFingerprint} draft={promptPreparation} onClose={() => setPromptPreparation(null)} onApply={(text, fingerprint) => {
         if (promptPreparation.versionId !== versionId) { setPromptPreparation(null); return; }

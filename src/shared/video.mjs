@@ -94,6 +94,61 @@ function assetLines(assets) {
   return lines;
 }
 
+function referencePictureLabel(ref, h3 = false) {
+  return String(ref?.pictureLabel ?? (h3 ? `<Picture ${ref?.index ?? ''}>` : `@图片${ref?.index ?? ''}`)).trim();
+}
+
+function referenceSubjectLabel(ref) {
+  return String(ref?.subjectLabel ?? `<Subject ${ref?.index ?? ''}>`).trim();
+}
+
+function referenceRoleLabel(role) {
+  return { subject: '角色', scene: '场景', prop: '道具' }[role] ?? '视觉资产';
+}
+
+function h3ReferenceRoleLabel(role) {
+  return { subject: 'character', scene: 'setting', prop: 'prop' }[role] ?? 'visual asset';
+}
+
+function referenceCue(refs, h3 = false) {
+  return (refs ?? [])
+    .filter((ref) => ref && ref.name)
+    .map((ref) => {
+      const subject = referenceSubjectLabel(ref);
+      const picture = referencePictureLabel(ref, h3);
+      const name = String(ref.name).trim();
+      return h3 ? `${subject} (${name}, from ${picture})` : `${picture}（${name}）`;
+    })
+    .join(h3 ? ' and ' : '、');
+}
+
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function replaceReferenceNames(text, refs) {
+  let value = String(text ?? '');
+  const ordered = [...(refs ?? [])]
+    .filter((ref) => ref?.name && ref?.subjectLabel)
+    .sort((left, right) => String(right.name).length - String(left.name).length);
+  for (const ref of ordered) {
+    value = value.replace(new RegExp(escapeRegExp(ref.name), 'g'), referenceSubjectLabel(ref));
+  }
+  return value;
+}
+
+function referencePromptLines(references) {
+  const refs = Array.isArray(references) ? references.filter((ref) => ref?.name) : [];
+  if (!refs.length) return [];
+  const lines = ['【参考图分工】'];
+  for (const ref of refs) {
+    const picture = referencePictureLabel(ref);
+    const role = referenceRoleLabel(ref.role);
+    lines.push(`${picture}（${ref.name}，${role}）：作为本段${role}的外观与空间参考；本段涉及它的镜头都保持同一造型、材质、色彩和位置关系。`);
+  }
+  return lines;
+}
+
 /**
  * 把一段的分镜表拼成视频模型的提示词。
  * 关键：写出**每镜的起止秒**，模型才知道 30 秒里要演几件事；
@@ -101,16 +156,20 @@ function assetLines(assets) {
  */
 export function buildSegmentPrompt(input) {
   const shots = Array.isArray(input.shots) ? input.shots : [];
+  const references = Array.isArray(input.references) ? input.references.filter((ref) => ref?.name) : [];
   const lines = [];
 
-  lines.push('写实电影短剧。自然光，浅景深，手持轻微晃动，色彩克制。');
+  lines.push('【项目统一画风】');
+  lines.push(String(input.stylePrompt ?? '').trim() || '项目尚未确定全局画风。只遵循剧本事实和资产参考，不擅自指定写实、电影、动画等视觉媒介。');
   lines.push('不要出现字幕、文字、水印、logo、边框、分屏、界面元素；不要多出镜头里没有的人。');
   lines.push('');
   lines.push(`【本段】第 ${input.seq} 段《${input.title}》，目标 ${input.durationTarget} 秒，${input.aspectRatio} 画幅。`);
 
   if (input.carryIn) lines.push(`【承接上一段】${String(input.carryIn).trim()}`);
 
-  if (Number(input.referenceCount) > 0) {
+  if (references.length) {
+    lines.push(...referencePromptLines(references));
+  } else if (Number(input.referenceCount) > 0) {
     lines.push(`【参考图】本段已带入 ${Number(input.referenceCount)} 张资产参考图；角色、场景和道具的外观以参考图为准，并保持跨镜一致。`);
   }
 
@@ -120,8 +179,8 @@ export function buildSegmentPrompt(input) {
   if (bible) {
     lines.push('【武戏设定】');
     for (const line of bible.split('\n')) {
-      const text = line.trim();
-      if (text) lines.push(text);
+      const value = line.trim();
+      if (value) lines.push(value);
     }
   }
 
@@ -136,6 +195,14 @@ export function buildSegmentPrompt(input) {
       const spec = [shot.shotSize, shot.camera].filter(Boolean).join(' · ');
       const head = `${index + 1}. ${sec(start)}–${sec(cursor)} 秒`;
       lines.push(`${head}${spec ? `｜${spec}` : ''}｜${String(shot.action ?? '').trim()}`);
+      const lighting = String(shot.lighting ?? '').trim();
+      if (lighting) lines.push(`   光线：${lighting}`);
+      const mood = String(shot.mood ?? '').trim();
+      if (mood) lines.push(`   情绪：${mood}`);
+      const shotReferences = Array.isArray(shot.references) ? shot.references.filter((ref) => ref?.name) : [];
+      if (shotReferences.length) {
+        lines.push(`   参考图：${referenceCue(shotReferences)}；本镜按这些参考保持角色、场景和道具连续。`);
+      }
       const dialogue = String(shot.dialogue ?? '').trim();
       if (dialogue) lines.push(`   台词（口型要对）：${dialogue}`);
       const sfx = String(shot.sfx ?? '').trim();
@@ -218,10 +285,66 @@ function h3Soundscape(input, shots) {
  *
  * 中文只出现在两处：资产名（「林深」）和台词，这是官方规范明确保留的。
  */
+function h3ReferenceSections(references, shots) {
+  const refs = Array.isArray(references) ? references.filter((ref) => ref?.name) : [];
+  if (!refs.length) return [];
+
+  const subjectDefinitions = refs.map((ref) => {
+    const subject = referenceSubjectLabel(ref);
+    const picture = referencePictureLabel(ref, true);
+    const role = h3ReferenceRoleLabel(ref.role);
+    const name = String(ref.name).trim();
+    const description = String(ref.description ?? '').trim();
+    const details = description ? ` Visual details to preserve: ${description}.` : '';
+    return `${subject} is the ${role} named ${name}, with its appearance and visual identity defined by ${picture}.${details} Preserve the identity, material cues, color palette, and spatial role of this reference.`;
+  });
+
+  const summary = `[reference generation] The target video is a continuous scene using ${refs.map((ref) => referenceSubjectLabel(ref)).join(', ')}. Keep each referenced subject aligned with its corresponding picture across all shots.`;
+  const retention = refs.map((ref) => {
+    const subject = referenceSubjectLabel(ref);
+    const picture = referencePictureLabel(ref, true);
+    const shotNumbers = shots
+      .map((shot, index) => (Array.isArray(shot.references) && shot.references.some((item) => referenceSubjectLabel(item) === subject) ? `[Shot ${index + 1}]` : null))
+      .filter(Boolean);
+    const appears = shotNumbers.length ? shotNumbers.join(', ') : 'the full sequence';
+    return `${subject} (appears in ${appears}): fully_preserved - follow the visual identity from ${picture} without changing the face, costume, material, color, or spatial role.`;
+  });
+
+  return [
+    'subject_definitions:',
+    ...subjectDefinitions,
+    '',
+    'summary:',
+    summary,
+    '',
+    'retention_analysis:',
+    ...retention,
+    '',
+  ];
+}
+
+/**
+ * 按 MiniMax H3 的提示词规范拼一段。
+ *
+ * 没有参考图时保留基础 H3 三段结构；有参考图时切到 full-reference 六段结构，
+ * 用 <Subject N> / <Picture N> 建立资产与图片的一一对应，并在每个相关镜头再次引用。
+ */
 export function buildH3Prompt(input) {
   const shots = Array.isArray(input.shots) ? input.shots : [];
+  const references = Array.isArray(input.references) ? input.references.filter((ref) => ref?.name) : [];
   const blocks = [];
   let cursor = 0;
+
+  const medium = String(input.styleMedium ?? 'unset');
+  const styleLead = {
+    'live-action': 'Live-action visual direction.',
+    anime: '2D animated visual direction with consistent linework and cel-shaded color blocks.',
+    '3d': '3D animated visual direction with consistent modeling, materials, and rendering.',
+    ink: 'Chinese ink-painting visual direction with consistent brushwork, ink layers, and negative space.',
+    custom: 'Follow the project visual direction consistently.',
+    unset: 'Do not assume live-action, animation, or another visual medium; follow the script facts and supplied references.',
+  }[medium] ?? 'Follow the project visual direction consistently.';
+  const projectStyle = String(input.stylePrompt ?? '').trim();
 
   shots.forEach((shot, index) => {
     const start = cursor;
@@ -229,21 +352,31 @@ export function buildH3Prompt(input) {
 
     const parts = [];
     const size = h3ShotSize(shot.shotSize);
+    const shotReferences = Array.isArray(shot.references) ? shot.references.filter((ref) => ref?.name) : [];
 
     if (index === 0) {
       // 风格只在开场声明一次，后面每镜重复会让模型以为要换风格
-      parts.push(`Live-action, cinematic, ${/^[aeiou]/i.test(size) ? 'an' : 'a'} ${size}.`);
+      parts.push(`${styleLead} The opening frame is ${/^[aeiou]/i.test(size) ? 'an' : 'a'} ${size}.`);
     } else {
       // 第一个镜头不带时间戳，后续每个镜头都写明切在第几秒
       parts.push(`At ${h3Time(start)}, the camera cuts to ${/^[aeiou]/i.test(size) ? 'an' : 'a'} ${size}.`);
     }
 
+    if (shotReferences.length) {
+      parts.push(`Use ${referenceCue(shotReferences, true)} as the visual reference for this shot.`);
+    }
+
     // 机位只认 H3 的英文运动词。老分镜（其他技能拆的）写的是「跟拍」「缓推」，
-    // 原样拼进去会变成 `a wide shot. 跟拍.`——模型读不懂，还挤占了描述的位置
+    // 原样拼进去会变成 `a wide shot. 跟拍.`——模型读不懂，还挤占描述的位置
     const rawCamera = String(shot.camera ?? '').trim();
     if (rawCamera && H3_MOTION.test(rawCamera)) parts.push(sentence(rawCamera));
 
-    const action = sentence(shot.action);
+    const lighting = sentence(shot.lighting);
+    if (lighting) parts.push(`Lighting: ${lighting}`);
+    const mood = sentence(shot.mood);
+    if (mood) parts.push(`Emotional tone: ${mood}`);
+
+    const action = sentence(replaceReferenceNames(shot.action, shotReferences));
     if (action) parts.push(action);
 
     const dialogue = String(shot.dialogue ?? '').trim();
@@ -258,18 +391,30 @@ export function buildH3Prompt(input) {
   });
 
   const lines = [];
-
-  // 参考图对齐指令必须在第一行，与正文之间留一个空行
-  if (Number(input.referenceCount) > 0) {
-    lines.push(
-      'The reference images define the appearance of the subjects and the setting; keep each subject\'s face, hair, clothing, and the surrounding environment consistent with them.',
-    );
+  if (references.length) {
+    lines.push(...h3ReferenceSections(references, shots));
+    lines.push('detailed_description:');
+    lines.push(`${styleLead} Keep lighting, spatial continuity, and subject identity stable across the complete video.`);
+    if (projectStyle) lines.push(`Project visual direction: ${projectStyle}`);
+    if (blocks.length > 0) lines.push(blocks.join(' '));
     lines.push('');
-  }
+  } else {
+    // 参考图对齐指令必须在第一行，与正文之间留一个空行
+    if (Number(input.referenceCount) > 0) {
+      lines.push(
+        'The reference images define the appearance of the subjects and the setting; keep each subject\'s face, hair, clothing, and the surrounding environment consistent with them.',
+      );
+      lines.push('');
+    }
 
-  if (blocks.length > 0) {
-    lines.push(`integrated_multimodal_description: ${blocks.join(' ')}`);
-    lines.push('');
+    if (blocks.length > 0) {
+      lines.push(`integrated_multimodal_description: ${blocks.join(' ')}`);
+      lines.push('');
+    }
+    if (projectStyle) {
+      lines.push(`project_visual_direction: ${projectStyle}`);
+      lines.push('');
+    }
   }
 
   lines.push(`overall_soundscape: ${h3Soundscape(input, shots)}`);
@@ -279,10 +424,8 @@ export function buildH3Prompt(input) {
   return trimPrompt(lines.join('\n'));
 }
 
-/** 超长就按行截断，并明确标出来——不要悄悄丢掉后半段 */
+/** 视频提示词必须完整提交；超限时拒绝，不能丢掉后半段镜头后继续付费生成。 */
 export function trimPrompt(text) {
   if (text.length <= PROMPT_LIMIT) return text;
-  const head = text.slice(0, PROMPT_LIMIT);
-  const cut = head.lastIndexOf('\n');
-  return `${cut > 0 ? head.slice(0, cut) : head}\n（分镜描述过长，后半段已省略）`;
+  throw new Error(`视频提示词共 ${text.length} 字，超过 ${PROMPT_LIMIT} 字上限；请精简镜头动作、资产描述或音景后再生成`);
 }

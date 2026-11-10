@@ -1,11 +1,13 @@
 export const CHARS_PER_SECOND: number;
 export const DIALOGUE_CHARS_PER_SECOND: number;
-export const DIALOGUE_CAPACITY: { 15: number; 20: number; 30: number };
+export const DIALOGUE_CAPACITY: Record<number, number>;
 export const SHOT_LINE_BUDGET: number;
 export const TARGETS: number[];
 export const DURATION_STEPS: number[];
 /** 单镜「机位 / 运动」的字数上限，拆镜与保存共用 */
 export const CAMERA_MAX: number;
+export const SHOT_LIGHTING_MAX: number;
+export const SHOT_MOOD_MAX: number;
 
 export interface ScriptBlock {
   index: number;

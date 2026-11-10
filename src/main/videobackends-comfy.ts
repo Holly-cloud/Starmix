@@ -152,6 +152,7 @@ export const comfyVideoBackend: VideoBackend = {
     ctx: VideoBackendContext,
     request: VideoRequest,
     onProgress: (p: VideoProgress) => void,
+    _options = {},
   ): Promise<VideoResult> {
     onProgress({ percent: 2, note: '连 ComfyUI' });
     const base = await resolveComfyBase(ctx.params.comfySshHost);

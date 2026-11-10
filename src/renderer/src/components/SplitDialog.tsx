@@ -3,8 +3,10 @@ import type { JSX } from 'react';
 import type {
   ConfigView,
   SplitApplyResult,
+  SplitAnalysisProgress,
   SplitBlock,
   SplitJobDetail,
+  SplitLlmSelection,
   SplitPlan,
   SplitSegmentDraft,
   SplitSnapshotView,
@@ -17,14 +19,13 @@ import {
   PERFORMANCE_LABEL,
   PERFORMANCE_MODES,
 } from '../../../shared/modes.mjs';
-import { capacityOf, SHOT_LINE_BUDGET } from '../../../shared/split.mjs';
+import { capacityOf, SHOT_LINE_BUDGET, TARGETS } from '../../../shared/split.mjs';
+import { capsOf, comfyCapsOf } from '../../../shared/video.mjs';
 import { messageOf } from '../lib/errors';
 import { validateFactPlan } from '../../../shared/split-provenance.mjs';
 import { semanticReviewAllowsSave } from '../../../shared/split-review.mjs';
 import { SplitReview } from './SplitReview';
 import { SplitFactEditor } from './SplitFactEditor';
-
-const TARGETS = [15, 20, 30];
 
 interface Row {
   key: string;
@@ -38,6 +39,32 @@ type Phase = 'plan' | 'run' | 'review';
 
 function message(cause: unknown): string {
   return messageOf(cause);
+}
+
+type SplitErrorKind = 'gateway-timeout' | 'generic';
+
+interface SplitErrorInfo {
+  kind: SplitErrorKind;
+  title: string;
+  code: string | null;
+  summary: string;
+}
+
+function splitErrorInfo(value: string): SplitErrorInfo {
+  if (/HTTP\s*504|网关超时|gateway timeout/i.test(value)) {
+    return {
+      kind: 'gateway-timeout',
+      title: '模型服务响应超时',
+      code: 'HTTP 504 · 网关超时',
+      summary: '上游服务没有在网关规定时间内返回。',
+    };
+  }
+  return {
+    kind: 'generic',
+    title: '操作失败',
+    code: null,
+    summary: value,
+  };
 }
 
 function seconds(ms: number): string {
@@ -89,17 +116,22 @@ export function SplitDialog({
   const [plan, setPlan] = useState<SplitPlan | null>(null);
   const [jobDetail, setJobDetail] = useState<SplitJobDetail | null>(null);
   const [config, setConfig] = useState<ConfigView | null>(null);
+  const [providerId, setProviderId] = useState('');
+  const [modelName, setModelName] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [snapshot, setSnapshot] = useState<SplitSnapshotView | null>(null);
   const [confirmed, setConfirmed] = useState(false);
+  const [analysisProgress, setAnalysisProgress] = useState<SplitAnalysisProgress | null>(null);
+  const [analysisElapsed, setAnalysisElapsed] = useState(0);
   const previewCount = count ?? snapshot?.grouping?.actualCount ?? plan?.segmentCount ?? 1;
   const analysisRequest = useRef<string | null>(null);
   const factErrors = useMemo(() => snapshot ? validateFactPlan(snapshot.facts, snapshot.blocks, snapshot.spans, snapshot.assets, snapshot.priorContext) : [], [snapshot]);
-
+  const errorInfo = error ? splitErrorInfo(error) : null;
   useEffect(() => {
     if (reviewJobId) return;
     if (analysisRequest.current) {
@@ -110,21 +142,64 @@ export function SplitDialog({
     }
     setSnapshot(null);
     setConfirmed(false);
-  }, [episodeId, target, count, performance, dialogue, combat, extraPrompt, inheritPrevious, reviewJobId]);
+    setAnalysisProgress(null);
+  }, [episodeId, target, count, performance, dialogue, combat, extraPrompt, inheritPrevious, providerId, modelName, reviewJobId]);
   useEffect(() => () => {
     if (analysisRequest.current) void window.starmix.cancelSplitSnapshot(analysisRequest.current);
   }, []);
 
-  const model = useMemo(() => {
-    if (!config) return { ready: false, label: '读取配置…' };
+  useEffect(() => {
+    if (!window.starmix.onSplitSnapshotProgress) return;
+    return window.starmix.onSplitSnapshotProgress((progress) => {
+      if (progress.requestId === analysisRequest.current) setAnalysisProgress(progress);
+    });
+  }, []);
+  useEffect(() => {
+    if (!analysisProgress?.requestId) return;
+    const started = Date.now();
+    setAnalysisElapsed(0);
+    const timer = setInterval(() => setAnalysisElapsed(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [analysisProgress?.requestId]);
+
+  const model = useMemo<{ ready: boolean; label: string; name: string; selection: SplitLlmSelection | null }>(() => {
+    const unavailable = { ready: false, name: '', selection: null };
+    if (!config) return { ...unavailable, label: '读取配置…' };
     const binding = config.bindings.find((item) => item.task === 'shot-split');
-    const providerId = binding?.providerId ?? config.defaultProviderId ?? null;
-    const provider = config.providers.find((item) => item.id === providerId) ?? null;
-    if (!provider) return { ready: false, label: '还没有可用模型' };
-    if (provider.kind !== 'llm') return { ready: false, label: `「${provider.name}」不是 LLM 服务` };
-    if (!provider.hasKey) return { ready: false, label: `「${provider.name}」缺 API Key` };
-    return { ready: true, label: `${provider.name} · ${binding?.model ?? provider.model}` };
+    const effectiveId = providerId || binding?.providerId || config.defaultProviderId;
+    const provider = config.providers.find((item) => item.id === effectiveId);
+    if (!provider) return { ...unavailable, label: '还没有可用模型' };
+    const name = modelName ?? (providerId ? provider.model : binding?.model ?? provider.model);
+    const selection = { providerId: provider.id, model: name.trim() };
+    if (provider.kind !== 'llm') return { ready: false, label: `「${provider.name}」不是 LLM 服务`, name, selection };
+    if (!provider.hasKey) return { ready: false, label: `「${provider.name}」缺 API Key`, name, selection };
+    if (!selection.model) return { ready: false, label: '请输入模型名称', name, selection };
+    return { ready: true, label: `${provider.name} · ${selection.model}`, name, selection };
+  }, [config, providerId, modelName]);
+  const videoCapability = useMemo(() => {
+    if (!config) return null;
+    const provider = config.providers.find((item) => item.id === config.videoProviderId)
+      ?? config.providers.find((item) => item.kind === 'video');
+    if (!provider || provider.kind !== 'video') return null;
+    const caps = provider.params.videoBackend === 'comfy'
+      ? comfyCapsOf(provider.params.videoMaxSeconds)
+      : capsOf(provider.model, provider.params.videoMaxSeconds);
+    return { providerName: provider.name, maxSeconds: caps.maxSeconds };
   }, [config]);
+  useEffect(() => {
+    if (reviewJobId || snapshot || !videoCapability || target <= videoCapability.maxSeconds) return;
+    const supported = TARGETS.filter((value) => value <= videoCapability.maxSeconds).at(-1);
+    if (supported) setTarget(supported);
+  }, [reviewJobId, snapshot, target, videoCapability]);
+  const primaryActionLabel = busy
+    ? '分析剧情中…'
+    : loading || !plan
+      ? '读取分集信息…'
+      : !model.ready
+        ? config ? '请先配置模型' : '读取模型配置…'
+        : snapshot ? '确认规划并生成镜头' : '分析剧情并预览';
+
+
 
   useEffect(() => {
     let cancelled = false;
@@ -145,6 +220,7 @@ export function SplitDialog({
     if (reviewJobId) return;
     let cancelled = false;
     setLoading(true);
+    setError(null);
     window.starmix
       .prepareSplit(episodeId, target, count)
       .then((next) => {
@@ -161,7 +237,7 @@ export function SplitDialog({
     return () => {
       cancelled = true;
     };
-  }, [episodeId, target, count, reviewJobId]);
+  }, [episodeId, target, count, reviewJobId, refreshKey]);
 
   // 武戏开关跟着技能走：技能没声明 combat，开关点了也不会有规则拼进去（COCO-38）
   useEffect(() => {
@@ -221,7 +297,7 @@ export function SplitDialog({
     return () => {
       cancelled = true;
     };
-  }, [reviewJobId]);
+  }, [reviewJobId, refreshKey]);
 
   // 写入目标取当前套数；镜头和来源仍取任务冻结的规划，不重新切分任务。
   useEffect(() => {
@@ -238,20 +314,21 @@ export function SplitDialog({
   }, []);
 
   const analyze = async (): Promise<void> => {
-    if (!plan) return;
+    if (!plan || !model.ready || !model.selection) return;
     const requestId = crypto.randomUUID();
     analysisRequest.current = requestId;
+    setAnalysisProgress({ requestId, stage: 'requesting', receivedChars: 0 });
     setBusy(true);
     setError(null);
     setConfirmed(false);
     try {
       const next = await window.starmix.prepareSplitSnapshot({ requestId, episodeId, durationTarget: plan.durationTarget,
-        inheritPrevious, count, performanceMode: performance, dialogueMode: dialogue, combat, extraPrompt: extraPrompt.trim() || null });
+        llm: model.selection, inheritPrevious, count, performanceMode: performance, dialogueMode: dialogue, combat, extraPrompt: extraPrompt.trim() || null });
       if (analysisRequest.current === requestId) setSnapshot(next);
     } catch (cause) {
       if (analysisRequest.current === requestId) setError(message(cause));
     } finally {
-      if (analysisRequest.current === requestId) { analysisRequest.current = null; setBusy(false); }
+      if (analysisRequest.current === requestId) { analysisRequest.current = null; setBusy(false); setAnalysisProgress(null); }
     }
   };
 
@@ -260,6 +337,7 @@ export function SplitDialog({
     if (!id) return;
     analysisRequest.current = null;
     setBusy(false);
+    setAnalysisProgress(null);
     void window.starmix.cancelSplitSnapshot(id).catch((cause: unknown) => setError(message(cause)));
   };
 
@@ -270,7 +348,7 @@ export function SplitDialog({
     try {
       // 只负责起任务，不在这里等：进度与草稿都在「任务」里
       const { jobId } = await window.starmix.startSplitJob({
-        snapshotId: snapshot.id, inheritPrevious,
+        snapshotId: snapshot.id, llm: model.selection, inheritPrevious,
         facts: snapshot.facts,
         episodeId,
         durationTarget: plan.durationTarget,
@@ -327,27 +405,33 @@ export function SplitDialog({
     finally { setBusy(false); }
   };
 
-  const writable = rows.filter((row) => row.status === 'done' && row.draft && !row.draft.problem && !row.draft.issues?.some((issue) => issue.level === 'must') && (!snapshot?.reviewRequired || semanticReviewAllowsSave(row.draft.review)));
+  const writable = rows.filter((row) => row.status === 'done' && row.draft && !row.draft.problem && !row.draft.issues?.some((issue) => issue.level === 'must'));
+  const reviewed = writable.filter((row) => !snapshot?.reviewRequired || semanticReviewAllowsSave(row.draft?.review));
+  const unreviewed = writable.length - reviewed.length;
   const skipped = rows.length - writable.length;
-  const complete = rows.length > 0 && skipped === 0 && Boolean(snapshot) && !jobDetail?.sourceIssue;
+  const fullCoverage = rows.length > 0 && skipped === 0;
+  const canApply = writable.length > 0 && Boolean(snapshot) && !jobDetail?.sourceIssue;
 
   const apply = async (): Promise<void> => {
-    if (!complete || !snapshot) return;
+    if (!canApply || !snapshot) return;
     setBusy(true);
     setError(null);
     try {
-      const useReplace = writeMode === 'replace' && Boolean(plan?.activeSetId);
+      const useReplace = fullCoverage && writeMode === 'replace' && Boolean(plan?.activeSetId);
       const result = await window.starmix.applySplit({
         snapshotId: snapshot.id,
         episodeId,
         durationTarget: jobDetail?.durationTarget ?? plan?.durationTarget ?? target,
         mode: useReplace ? 'replace' : 'new',
         setId: useReplace ? (plan?.activeSetId ?? null) : null,
+        label: fullCoverage ? null : `草稿（${writable.length}/${rows.length} 段）`,
+        allowPartial: !fullCoverage,
+        allowUnreviewed: unreviewed > 0,
         items: writable.map((row) => {
           const draft = row.draft as SplitSegmentDraft;
           return {
             snapshotId: draft.snapshotId,
-            reviewId: draft.review?.id ?? null,
+            reviewId: semanticReviewAllowsSave(draft.review) ? draft.review?.id ?? null : null,
             sourceIndex: draft.sourceIndex,
             title: draft.title,
             durationTarget: draft.durationTarget,
@@ -378,10 +462,36 @@ export function SplitDialog({
     }
   };
 
+  const retryError = (): void => {
+    if (busy) return;
+    setError(null);
+    if (phase === 'plan') {
+      if (snapshot) {
+        void start();
+      } else if (plan) {
+        void analyze();
+      } else {
+        setRefreshKey((value) => value + 1);
+      }
+      return;
+    }
+    if (phase === 'review' && canApply) {
+      void apply();
+      return;
+    }
+    setRefreshKey((value) => value + 1);
+  };
+
+  const retryLabel = phase === 'plan'
+    ? snapshot ? '继续生成镜头' : plan ? '重新分析剧情' : '重新读取计划'
+    : canApply ? '重新写入' : '重新读取结果';
+
   const nextSetSeq = (plan?.existingSets ?? 0) + 1;
-  const replaceMode = writeMode === 'replace' && Boolean(plan?.activeSetId);
+  const replaceMode = fullCoverage && writeMode === 'replace' && Boolean(plan?.activeSetId);
   const writeHint = !plan
     ? '—'
+    : !fullCoverage
+      ? `当前仅 ${writable.length}/${rows.length} 段可保存，将另存为草稿套，不覆盖已有分镜`
     : replaceMode
       ? `会删掉${plan.activeSetLabel ?? '当前这套'}的 ${plan.existingSegments} 段${
           plan.existingVideos > 0 ? `与 ${plan.existingVideos} 条视频` : ''
@@ -409,15 +519,48 @@ export function SplitDialog({
         </header>
 
         <div className="dialog__body">
-          {error && (
-            <div className="alert">
-              <strong>操作失败</strong>
-              <span>{error}</span>
+          {errorInfo?.kind === 'gateway-timeout' && (
+            <div className="spliterror spliterror--timeout" role="alert" aria-live="polite">
+              <span className="spliterror__icon" aria-hidden="true">!</span>
+              <div className="spliterror__content">
+                <div className="spliterror__title">
+                  <strong>{errorInfo.title}</strong>
+                  <span className="spliterror__code">{errorInfo.code}</span>
+                </div>
+                <p>{errorInfo.summary}</p>
+                <div className="spliterror__assurance">
+                  <span aria-hidden="true">✓</span>
+                  <span>原文和已有剧本稿未改动，当前拆镜设置也已保留。</span>
+                </div>
+                <p className="spliterror__hint">可以稍后重试；如果反复发生，去「设置 → 模型服务」提高超时或更换服务。</p>
+                <div className="spliterror__actions">
+                  <button type="button" className="btn btn--primary btn--small" onClick={retryError}>
+                    {retryLabel}
+                  </button>
+                  <button type="button" className="btn btn--ghost btn--small" onClick={onOpenSettings}>
+                    打开模型服务设置
+                  </button>
+                </div>
+                <details className="spliterror__details">
+                  <summary>查看技术详情</summary>
+                  <code>{error}</code>
+                </details>
+              </div>
+            </div>
+          )}
+          {errorInfo?.kind === 'generic' && (
+            <div className="alert" role="alert">
+              <strong>{errorInfo.title}</strong>
+              <span>{errorInfo.summary}</span>
             </div>
           )}
 
           {phase === 'plan' && (
             <>
+              {analysisProgress && <div className="splitprogress" role="status">
+                <strong>{analysisProgress.stage === 'checking' ? '正在核对原文与剧情规划' : analysisProgress.stage === 'receiving' ? '模型已响应，正在接收剧情规划' : '正在连接模型，等待响应'}</strong>
+                <span>{model.label} · 已等待 {duration(analysisElapsed * 1000)}{analysisProgress.receivedChars > 0 ? ` · 已收到 ${analysisProgress.receivedChars.toLocaleString()} 字` : ''}</span>
+              </div>}
               <div className="splitplan">
                 <div className="splitplan__row">
                   <span className="splitplan__label">素材</span>
@@ -456,6 +599,8 @@ export function SplitDialog({
                           key={value}
                           type="button"
                           className={`segdur__item${target === value ? ' segdur__item--active' : ''}`}
+                          disabled={busy || Boolean(videoCapability && value > videoCapability.maxSeconds)}
+                          title={videoCapability && value > videoCapability.maxSeconds ? `「${videoCapability.providerName}」单次最长 ${videoCapability.maxSeconds} 秒` : undefined}
                           onClick={() => {
                             setTarget(value);
                             setCount(null);
@@ -467,6 +612,7 @@ export function SplitDialog({
                     </div>
                     <span className="splitplan__count">
                       {plan ? `每段 ${plan.expectedShots} 镜 · 台词容量 ${capacityOf(target)} 字` : '—'}
+                      {videoCapability ? ` · 当前视频服务最长 ${videoCapability.maxSeconds} 秒` : ''}
                     </span>
                   </div>
                 </div>
@@ -595,18 +741,26 @@ export function SplitDialog({
 
                 <p className="splitplan__count">生成后可审阅全部镜头，再选择另存一套或覆盖已有分镜。</p>
 
-                <div className="splitplan__row">
-                  <span className="splitplan__label">模型</span>
-                  <span className="splitplan__value splitplan__value--row">
-                    <span className={model.ready ? 'splitplan__model' : 'splitplan__model splitplan__model--bad'}>
-                      {model.label}
-                    </span>
-                    {!model.ready && (
-                      <button type="button" className="btn btn--small btn--ghost" onClick={onOpenSettings}>
-                        去配置
-                      </button>
-                    )}
-                  </span>
+                <div className="splitplan__row splitplan__row--top">
+                  <label className="splitplan__label" htmlFor="split-provider">模型</label>
+                  <div className="splitplan__value splitplan__models">
+                    <div className="splitplan__model-fields">
+                      <select id="split-provider" aria-label="拆镜模型服务" value={providerId} disabled={busy || !config} onChange={(event) => { setProviderId(event.target.value); setModelName(null); setError(null); }}>
+                        <option value="">跟随设置</option>
+                        {config?.providers.filter((provider) => provider.kind === 'llm').map((provider) => (
+                          <option key={provider.id} value={provider.id} disabled={!provider.hasKey}>
+                            {provider.name} · {provider.model}{provider.hasKey ? '' : '（缺 API Key）'}
+                          </option>
+                        ))}
+                      </select>
+                      <input id="split-model" aria-label="拆镜模型名称" value={model.name} disabled={busy || !model.selection} maxLength={120} spellCheck={false} placeholder="模型名称" onChange={(event) => { setModelName(event.target.value); setError(null); }} />
+                    </div>
+                    <div className="splitplan__value--row">
+                      <span className={model.ready ? 'splitplan__count' : 'splitplan__model splitplan__model--bad'}>{model.label}</span>
+                      <button type="button" className="btn btn--small btn--ghost" onClick={onOpenSettings} disabled={busy}>管理模型</button>
+                    </div>
+                    <span className="splitplan__count">本次分析、生成与审阅使用此模型。切换后需重新分析剧情。</span>
+                  </div>
                 </div>
               </div>
 
@@ -635,7 +789,7 @@ export function SplitDialog({
               <label className="splitfacts__confirm"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />已核对原文、场景、完整事件、分段及资产参考；按 {snapshot.blocks.length} 段生成，待确定项保持未指定。</label>
             </>
           )}
-          {phase === 'plan' && snapshot?.reviewRequired && <p className="notice">生成后，每段会使用本次固定的模型再发起一次独立剧情审阅，核对地点、人物、事件、台词、连续性和叙事层次；会增加模型调用与等待时间。审阅失败时保留草稿，可只重审。</p>}
+          {phase === 'plan' && snapshot?.reviewRequired && <p className="notice">生成阶段只产出镜头草稿，不再为每段自动追加一次模型调用。草稿可先保存；需要生成视频的段落仍须通过独立剧情审阅。</p>}
           {phase === 'review' && plan && (
                 <div className="splitplan__row">
                   <span className="splitplan__label">写入</span>
@@ -653,7 +807,7 @@ export function SplitDialog({
                         <button
                           type="button"
                           className={`writemode__opt${replaceMode ? ' writemode__opt--active' : ''}`}
-                          disabled={busy}
+                          disabled={busy || !fullCoverage}
                           onClick={() => setWriteMode('replace')}
                         >
                           覆盖{plan.activeSetLabel ?? '当前这套'}
@@ -782,6 +936,7 @@ export function SplitDialog({
                               <th>镜号</th>
                               <th>时长</th>
                               <th>景别 / 机位</th>
+                              <th>光线 / 情绪</th>
                               <th>画面与动作</th>
                               <th>资产</th>
                               <th>对白 / 音效</th>
@@ -793,6 +948,10 @@ export function SplitDialog({
                                 <td>{pad(shotIndex + 1)}</td>
                                 <td>{seconds(shot.durationMs)}</td>
                                 <td>{[shot.shotSize, shot.camera].filter(Boolean).join(' / ') || '—'}</td>
+                                <td>{[
+                                  shot.lighting ? `光线：${shot.lighting}` : '',
+                                  shot.mood ? `情绪：${shot.mood}` : '',
+                                ].filter(Boolean).join('；') || '—'}</td>
                                 <td>{shot.action || '—'}
                                   {snapshot && <details className="splitshot-source"><summary>查看本镜原文依据</summary>
                                     <p>场景：{snapshot.facts.scenes.find((scene) => scene.id === shot.sceneId)?.location ?? '地点待确定'} · 出场：{snapshot.facts.entities.filter((entity) => shot.entityIds?.includes(entity.id)).map((entity) => entity.name).join('、') || '—'}</p>
@@ -838,8 +997,9 @@ export function SplitDialog({
                   : '—'
                 : (
                     <>
-                      {writable.length} 段可写入
-                      {skipped > 0 && <span className="shotcount__skip"> · {skipped} 段待处理，补齐后保存</span>}
+                      {writable.length} 段可保存
+                      {unreviewed > 0 && <span className="shotcount__skip"> · {unreviewed} 段未审阅，仅作为草稿</span>}
+                      {skipped > 0 && <span className="shotcount__skip"> · {skipped} 段待处理，可先保存其余草稿</span>}
                     </>
                   )}
           </span>
@@ -856,9 +1016,10 @@ export function SplitDialog({
                   type="button"
                   className="btn btn--primary"
                   disabled={loading || !plan || !model.ready || busy || (Boolean(snapshot) && (!confirmed || factErrors.length > 0))}
+                  title={loading || !plan ? '正在读取分集信息' : !model.ready ? model.label : undefined}
                   onClick={() => void (snapshot ? start() : analyze())}
                 >
-                  {busy ? '分析剧情中…' : snapshot ? '确认规划并生成镜头' : '分析剧情并预览'}
+                  {primaryActionLabel}
                 </button>
               </>
             )}
@@ -882,11 +1043,13 @@ export function SplitDialog({
                 <button
                   type="button"
                   className="btn btn--primary"
-                  disabled={busy || !complete}
+                  disabled={busy || !canApply}
                   onClick={() => void apply()}
                 >
                   {busy
-                    ? '写入中…'
+                    ? '保存中…'
+                    : !fullCoverage || unreviewed > 0
+                      ? `保存草稿（${writable.length} 段）`
                     : replaceMode
                       ? `覆盖${plan?.activeSetLabel ?? '当前这套'}（${writable.length} 段）`
                       : plan

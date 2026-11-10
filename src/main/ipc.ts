@@ -34,6 +34,7 @@ import { getEpisodeDetail, saveEpisodeScript } from './episodes';
 import { applyImport, parseDraft, planImport } from './importer';
 import {
   addAssetImages,
+  applyAssetExtraction,
   createAsset,
   createAssetVersion,
   deleteAsset,
@@ -41,7 +42,9 @@ import {
   extractAssets,
   getAssetDetail,
   listAssets,
+  listMissingAssets,
   mediaRoot,
+  previewAssetExtraction,
   removeAssetImage,
   renameAsset,
   setActiveAssetVersion,
@@ -98,11 +101,14 @@ import {
   getCanvasBoard,
   previewSegmentPrompt,
   previewSegmentReferences,
+  recoverVideoJob,
+  saveSegmentReferenceSelection,
   readOutputWorkflow,
   selectCanvasOutput,
 } from './videogen';
 import { activateSkill, listSkills, readSkill, resetSkillFile, saveSkillFile, skillsOverrideDir } from './skills';
 import { cancelTask, listTasks } from './tasks';
+import { listLlmStreams, onLlmStreamEvent } from './llm-streams';
 import { reviewSavedSegment, acceptSavedSegmentReview } from './split-review';
 import { getSplitJob, markSplitJobApplied, retrySplitJob, retrySplitReview, acceptSplitReview, startSplitJob } from './splitjob';
 import { cancelSplitSnapshot, prepareSplitSnapshot } from './splitplan';
@@ -130,6 +136,9 @@ const asAssetType = (value: unknown): AssetType => {
   if (value === 'character' || value === 'prop' || value === 'scene') return value;
   throw new Error('资产类型不合法');
 };
+
+const asCharacterImageMode = (value: unknown): 'sheet' | 'portrait' | 'group' =>
+  value === 'portrait' || value === 'group' ? value : 'sheet';
 
 // 模式是可选参数：没传按默认值，传了但不认识就报错，不静默改成默认
 const asPerformanceMode = (value: unknown): PerformanceMode => {
@@ -263,6 +272,10 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC.assetsList, (_event, projectId: unknown) => listAssets(asString(projectId, 'projectId')));
 
+  ipcMain.handle(IPC.assetsMissing, (_event, episodeId: unknown) =>
+    listMissingAssets(asString(episodeId, 'episodeId')),
+  );
+
   ipcMain.handle(IPC.assetDetail, (_event, assetId: unknown) => getAssetDetail(asString(assetId, 'assetId')));
 
   ipcMain.handle(IPC.assetCreate, (_event, input: unknown): string => {
@@ -273,6 +286,7 @@ export function registerIpcHandlers(): void {
       type: asAssetType(payload?.type),
       name: asString(payload?.name, 'name'),
       description: asString(payload?.description, 'description'),
+      isGroup: payload?.isGroup === true,
     });
   });
 
@@ -313,12 +327,11 @@ export function registerIpcHandlers(): void {
   });
 
   ipcMain.handle(IPC.assetImageGenerate, (_event, versionId: unknown, mode: unknown, fingerprint: unknown) => {
-    const characterMode = mode === 'portrait' ? 'portrait' : 'sheet';
-    return generateAssetImage(asString(versionId, 'versionId'), characterMode, asString(fingerprint, 'fingerprint'));
+    return generateAssetImage(asString(versionId, 'versionId'), asCharacterImageMode(mode), asString(fingerprint, 'fingerprint'));
   });
 
   ipcMain.handle(IPC.assetImagePreview, (_event, versionId: unknown, mode: unknown) =>
-    previewAssetImage(asString(versionId, 'versionId'), mode === 'portrait' ? 'portrait' : 'sheet'));
+    previewAssetImage(asString(versionId, 'versionId'), asCharacterImageMode(mode)));
 
   ipcMain.handle(IPC.assetImageAdd, (_event, versionId: unknown): Promise<number> => {
     return addAssetImages(asString(versionId, 'versionId'));
@@ -339,8 +352,28 @@ export function registerIpcHandlers(): void {
     return regenerateAssetPrompt(asString(versionId, 'versionId'));
   });
 
-  ipcMain.handle(IPC.assetExtract, (_event, episodeId: unknown): Promise<ExtractionResult> => {
-    return extractAssets(asString(episodeId, 'episodeId'));
+  ipcMain.handle(IPC.assetExtract, (_event, episodeId: unknown, targets: unknown): Promise<ExtractionResult> => {
+    const list =
+      targets === undefined || targets === null
+        ? []
+        : Array.isArray(targets)
+          ? targets.map((value, index) => asString(value, `targets[${index}]`))
+          : (() => {
+              throw new Error('targets 必须是数组');
+            })();
+    return extractAssets(asString(episodeId, 'episodeId'), list);
+  });
+
+  ipcMain.handle(IPC.assetExtractionPreview, (_event, episodeId: unknown) =>
+    previewAssetExtraction(asString(episodeId, 'episodeId')),
+  );
+
+  ipcMain.handle(IPC.assetExtractionApply, (_event, token: unknown, keepAssetIds: unknown) => {
+    if (!Array.isArray(keepAssetIds)) throw new Error('keepAssetIds 必须是数组');
+    return applyAssetExtraction(
+      asString(token, 'token'),
+      keepAssetIds.map((value, index) => asString(value, `keepAssetIds[${index}]`)),
+    );
   });
 
   ipcMain.handle(IPC.assetVersions, (_event, projectId: unknown) => {
@@ -419,7 +452,11 @@ export function registerIpcHandlers(): void {
 
   const splitStartInput = (input: unknown): StartSplitJobInput => {
     const payload = (input ?? {}) as Record<string, unknown>;
+    const llm = payload.llm as Record<string, unknown> | null | undefined;
+    if (payload.inheritPrevious != null && typeof payload.inheritPrevious !== 'boolean') throw new Error('前文承接选项不合法');
     return {
+      llm: llm == null ? null : { providerId: asString(llm.providerId, 'llm.providerId'), model: asString(llm.model, 'llm.model') },
+      inheritPrevious: payload.inheritPrevious as boolean | undefined,
       episodeId: asString(payload.episodeId, 'episodeId'),
       durationTarget: asNumber(payload.durationTarget, 'durationTarget'),
       count: payload.count == null ? null : asNumber(payload.count, 'count'),
@@ -429,9 +466,12 @@ export function registerIpcHandlers(): void {
       facts: payload.facts as StartSplitJobInput['facts'],
     };
   };
-  ipcMain.handle(IPC.splitSnapshotPrepare, (_event, input: unknown) => {
+  ipcMain.handle(IPC.splitSnapshotPrepare, (event, input: unknown) => {
     const payload = (input ?? {}) as Record<string, unknown>;
-    return prepareSplitSnapshot({ ...splitStartInput(input), requestId: asString(payload.requestId, 'requestId') });
+    const sender = event.sender;
+    return prepareSplitSnapshot({ ...splitStartInput(input), requestId: asString(payload.requestId, 'requestId') }, {
+      onProgress: (progress) => { if (!sender.isDestroyed()) sender.send(IPC.splitSnapshotProgress, progress); },
+    });
   });
   ipcMain.handle(IPC.splitSnapshotCancel, (_event, requestId: unknown) => cancelSplitSnapshot(asString(requestId, 'requestId')));
   ipcMain.handle(IPC.splitJobRetry, (_event, jobId: unknown, seq: unknown) => retrySplitJob(asString(jobId, 'jobId'), asNumber(seq, 'seq')));
@@ -478,6 +518,8 @@ export function registerIpcHandlers(): void {
       mode: payload.mode as 'new' | 'replace' | undefined,
       setId: payload.setId == null ? null : asString(payload.setId, 'setId'),
       label: payload.label == null ? null : asString(payload.label, 'label'),
+      allowPartial: payload.allowPartial === true,
+      allowUnreviewed: payload.allowUnreviewed === true,
       episodeId: asString(payload.episodeId, 'episodeId'),
       durationTarget: asNumber(payload.durationTarget, 'durationTarget'),
       items: payload.items as SplitItemInput[],
@@ -488,9 +530,12 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC.tasksList, () => listTasks());
 
+  ipcMain.handle(IPC.llmStreams, () => listLlmStreams());
+
   ipcMain.handle(IPC.taskCancel, (_event, jobId: unknown) => {
     cancelTask(asString(jobId, 'jobId'));
   });
+  ipcMain.handle(IPC.taskVideoRecover, (_event, jobId: unknown) => recoverVideoJob(asString(jobId, 'jobId')));
 
   ipcMain.handle(IPC.splitJobStart, (_event, input: unknown) => startSplitJob(splitStartInput(input)));
 
@@ -578,6 +623,13 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC.canvasReferences, (_event, segmentId: unknown) => {
     return previewSegmentReferences(asString(segmentId, 'segmentId'));
+  });
+
+  ipcMain.handle(IPC.canvasReferencesSave, (_event, segmentId: unknown, selectedImageIds: unknown) => {
+    if (!Array.isArray(selectedImageIds) || selectedImageIds.some((id) => typeof id !== 'string')) {
+      throw new Error('参考图选择不合法');
+    }
+    return saveSegmentReferenceSelection(asString(segmentId, 'segmentId'), selectedImageIds);
   });
 
   ipcMain.handle(IPC.canvasCancel, (_event, segmentId: unknown) => {
@@ -815,5 +867,12 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC.skillsActivate, (_event, task: unknown, id: unknown) => {
     activateSkill(asString(task, 'task'), asString(id, 'id'));
     return listSkills();
+  });
+
+  // 流式模型输出：不管任务从哪一页发起，都广播给所有窗口的监控按钮。
+  onLlmStreamEvent((event) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send(IPC.llmStreamEvent, event);
+    }
   });
 }

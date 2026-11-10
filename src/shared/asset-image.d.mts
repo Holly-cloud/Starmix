@@ -1,4 +1,4 @@
-export type CharacterImageMode = 'sheet' | 'portrait';
+export type CharacterImageMode = 'sheet' | 'portrait' | 'group';
 export function assetImageAspectRatio(type: string, mode?: CharacterImageMode): string;
 export function assetImageRole(type: string, mode?: CharacterImageMode): string;
 export function buildAssetImagePrompt(

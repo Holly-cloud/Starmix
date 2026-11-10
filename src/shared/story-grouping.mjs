@@ -85,7 +85,7 @@ function workload(beat, spans) {
 
 /** 同场相邻事件可以合并；从不切开事件，也不为了凑段数跨场景拼接。 */
 export function regroupStory(source, spans, plan, { durationTarget, requestedCount = null }) {
-  if (![15, 20, 30].includes(durationTarget)) fail('段长只能是15/20/30秒');
+  if (![8, 10, 12, 15, 20, 30].includes(durationTarget)) fail('段长只能是8/10/12/15/20/30秒');
   if (requestedCount !== null && (!Number.isInteger(requestedCount) || requestedCount < 1 || requestedCount > 80)) fail('期望段数必须是1–80的整数');
   const errors = validateStoryBeats(plan, spans); if (errors.length) fail(errors.join('；'));
   const beats = plan.beats, loads = beats.map(beat => workload(beat, spans));

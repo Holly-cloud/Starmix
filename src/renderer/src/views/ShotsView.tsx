@@ -12,6 +12,7 @@ import { AssetBindDialog } from '../components/AssetBindDialog';
 import { SplitReview } from '../components/SplitReview';
 import { SplitDialog } from '../components/SplitDialog';
 import { isDefaultModes, modeSummary } from '../../../shared/modes.mjs';
+import { expectedShots, TARGETS } from '../../../shared/split.mjs';
 import { messageOf } from '../lib/errors';
 
 interface ShotDraft {
@@ -20,6 +21,8 @@ interface ShotDraft {
   durationMs: number;
   shotSize: string;
   camera: string;
+  lighting: string;
+  mood: string;
   action: string;
   dialogue: string;
   sfx: string;
@@ -42,12 +45,7 @@ interface SegmentDraft {
   shots: ShotDraft[];
 }
 
-const TARGETS = [15, 20, 30];
 const DURATIONS = [2000, 2500, 3000, 3500, 4000];
-
-function expectedOf(target: number): number {
-  return target === 15 ? 5 : target === 20 ? 7 : 10;
-}
 
 function seconds(ms: number): string {
   return ms % 1000 === 0 ? `${ms / 1000}` : `${(ms / 1000).toFixed(1)}`;
@@ -69,6 +67,8 @@ function toDraft(detail: SegmentDetail): SegmentDraft {
       durationMs: shot.durationMs,
       shotSize: shot.shotSize ?? '',
       camera: shot.camera ?? '',
+      lighting: shot.lighting ?? '',
+      mood: shot.mood ?? '',
       action: shot.action,
       dialogue: shot.dialogue ?? '',
       sfx: shot.sfx ?? '',
@@ -83,6 +83,8 @@ function emptyShot(): ShotDraft {
     durationMs: 3000,
     shotSize: '',
     camera: '',
+    lighting: '',
+    mood: '',
     action: '',
     dialogue: '',
     sfx: '',
@@ -200,7 +202,7 @@ export function ShotsView({
   );
 
   const targetMs = (draft?.durationTarget ?? 30) * 1000;
-  const expected = expectedOf(draft?.durationTarget ?? 30);
+  const expected = expectedShots(draft?.durationTarget ?? 30);
   const totalMs = draft ? draft.shots.reduce((sum, shot) => sum + shot.durationMs, 0) : 0;
   const countOk = Boolean(draft) && (draft?.shots.length ?? 0) === expected;
   const sumOk = Boolean(draft) && totalMs === targetMs;
@@ -239,6 +241,8 @@ export function ShotsView({
           durationMs: shot.durationMs,
           shotSize: shot.shotSize || null,
           camera: shot.camera || null,
+          lighting: shot.lighting || null,
+          mood: shot.mood || null,
           action: shot.action,
           dialogue: shot.dialogue || null,
           sfx: shot.sfx || null,
@@ -500,7 +504,7 @@ export function ShotsView({
       ) : board.segments.length === 0 ? (
         <div className="empty">
           <div className="empty__title">{board.durationTarget} 秒这一档还没有段落</div>
-          <p className="empty__text">一个段落 = 一次 15 / 20 / 30 秒的生成单元。</p>
+          <p className="empty__text">一个段落 = 一次 8 / 10 / 12 / 15 / 20 / 30 秒的生成单元。</p>
           <button type="button" className="btn btn--primary" disabled={busy} onClick={() => setSplitOpen(true)}>
             按剧本自动拆分
           </button>
@@ -755,6 +759,27 @@ export function ShotsView({
                         >
                           删除
                         </button>
+                      </div>
+
+                      <div className="shotcard__line">
+                        <label className="shotfield">
+                          <span>光线</span>
+                          <input
+                            value={shot.lighting}
+                            data-field="lighting"
+                            placeholder="窗侧柔光 / 顶部冷光"
+                            onChange={(event) => patchShot(shot.key, { lighting: event.target.value })}
+                          />
+                        </label>
+                        <label className="shotfield">
+                          <span>情绪</span>
+                          <input
+                            value={shot.mood}
+                            data-field="mood"
+                            placeholder="克制、警觉 / 轻松"
+                            onChange={(event) => patchShot(shot.key, { mood: event.target.value })}
+                          />
+                        </label>
                       </div>
 
                       <label className="shotfield shotfield--block">

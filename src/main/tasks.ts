@@ -58,7 +58,12 @@ function titleOf(row: JobRow, input: Record<string, unknown>): string {
 }
 
 function detailOf(row: JobRow, output: Record<string, unknown>): string | null {
-  if (row.status === 'failed') return clip(row.error_message ?? '失败');
+  if (row.status === 'failed') {
+    const reason = clip(row.error_message ?? '失败');
+    return row.kind === 'video_gen' && typeof output.providerTaskId === 'string'
+      ? `${reason} · 远端任务已提交，可找回原任务`
+      : reason;
+  }
   // 取消不需要再说一遍「已取消」：状态列已经写了；拆镜补一句停在哪一段
   if (row.status === 'cancelled') {
     if (row.kind === 'shot_split') {
@@ -79,7 +84,7 @@ function detailOf(row: JobRow, output: Record<string, unknown>): string | null {
     const errors = Array.isArray(output.errors) ? output.errors.length : 0;
     const total = Number(output.total ?? 0);
     if (row.status === 'succeeded') {
-      // 存在问题或缺段时不能保存，任务卡说明还有多少段需要处理
+      // 合法草稿可以先保存；问题段、失败段与未审阅段分别留在任务摘要里，避免用户误以为整批都丢了
       const writable = drafts.filter((draft) => !draft.problem && (!draft.review || ['passed', 'accepted'].includes(draft.review.status)));
       const shots = writable.reduce(
         (sum, draft) => sum + (Array.isArray(draft.shots) ? draft.shots.length : 0),
@@ -87,7 +92,8 @@ function detailOf(row: JobRow, output: Record<string, unknown>): string | null {
       );
       const skipped = drafts.length - writable.length + errors;
       const applied = output.applied === true;
-      return `${writable.length} 段 · ${shots} 镜${skipped > 0 ? ` · ${skipped} 段待处理` : ''}${
+      const unreviewed = drafts.filter((draft) => !draft.problem && !draft.review).length;
+      return `${writable.length} 段 · ${shots} 镜${unreviewed > 0 ? ` · ${unreviewed} 段未审阅` : ''}${skipped > 0 ? ` · ${skipped} 段待处理` : ''}${
         applied ? ' · 已写入' : ''
       }`;
     }
@@ -150,6 +156,9 @@ export function listTasks(limit = 60): TaskBoard {
       canOpen:
         row.status === 'succeeded' &&
         (row.kind === 'shot_split' || (row.kind === 'video_gen' && row.segment_seq !== null)),
+      canRecover: row.status === 'failed' && row.kind === 'video_gen'
+        && row.segment_seq !== null && typeof output.providerTaskId === 'string'
+        && input.backend === 'api',
     };
   });
 

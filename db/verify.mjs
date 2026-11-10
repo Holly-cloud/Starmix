@@ -53,12 +53,12 @@ check('迁移可重复执行（第二次无待执行项）', () => {
   eq(applyMigrations(db).length, 0, '重复执行迁移');
 });
 
-check('16 张业务表齐备', () => {
+check('17 张业务表齐备', () => {
   const tables = all(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name <> '_migrations'`)
     .map((r) => r.name)
     .sort();
   const expected = ['asset_images', 'asset_versions', 'assets', 'chapters', 'episodes', 'import_batches',
-    'jobs', 'outputs', 'projects', 'segment_sets', 'segments', 'shot_assets', 'shots', 'source_documents', 'split_semantic_reviews', 'split_snapshots'];
+    'jobs', 'outputs', 'projects', 'segment_reference_selections', 'segment_sets', 'segments', 'shot_assets', 'shots', 'source_documents', 'split_semantic_reviews', 'split_snapshots'];
   eq(tables.join(','), expected.join(','), '表清单');
 });
 
@@ -161,6 +161,16 @@ check('换表演模式会换掉段落指纹（旧视频随之标黄）', () => {
   assert(before !== after, '换模式后指纹应变化');
 });
 
+check('镜头光线与情绪有独立列，修改后会换掉段落指纹', () => {
+  const columns = all('PRAGMA table_info(shots)').map((item) => item.name);
+  assert(columns.includes('lighting') && columns.includes('mood'), 'shots 应有 lighting / mood 列');
+  const segment = one('SELECT * FROM segments LIMIT 1');
+  const shots = all('SELECT * FROM shots WHERE segment_id = ? ORDER BY seq', segment.id);
+  const before = segmentHash(segment, shots, []);
+  const changed = shots.map((shot, index) => index === 0 ? { ...shot, lighting: '窗侧冷光', mood: '警觉' } : shot);
+  assert(before !== segmentHash(segment, changed, []), '修改光线或情绪后指纹应变化');
+});
+
 check('缺资产清单：默认空数组，读得出、写得出', () => {
   const column = all("PRAGMA table_info(segments)").find((item) => item.name === 'missing_assets');
   assert(column, 'segments 应有 missing_assets 列');
@@ -169,6 +179,22 @@ check('缺资产清单：默认空数组，读得出、写得出', () => {
   run(`UPDATE segments SET missing_assets = '["狱警甲"]' WHERE id = '${segment.id}'`);
   eq(one('SELECT missing_assets FROM segments WHERE id = ?', segment.id).missing_assets, '["狱警甲"]', '能写入');
   run(`UPDATE segments SET missing_assets = '[]' WHERE id = '${segment.id}'`);
+});
+
+check('群像角色：资产可标记，群像图角色可写入', () => {
+  const column = all('PRAGMA table_info(assets)').find((item) => item.name === 'is_group');
+  assert(column, 'assets 应有 is_group 列');
+  eq(one("SELECT is_group FROM assets WHERE id = 'ast_lin_shen'").is_group, 0, '默认不是群像');
+  const version = one('SELECT id, content_hash FROM asset_versions LIMIT 1');
+  run(
+    `INSERT INTO asset_images (id, asset_version_id, role, file_path, width, height, source,
+                               is_primary, version_content_hash, job_id, created_at)
+     VALUES ('img_group_verify', ?, 'group', 'verify/group.png', NULL, NULL, 'generated', 0, ?, NULL, 0)`,
+    version.id,
+    version.content_hash,
+  );
+  eq(one("SELECT role FROM asset_images WHERE id = 'img_group_verify'").role, 'group', '能写入群像图角色');
+  run("DELETE FROM asset_images WHERE id = 'img_group_verify'");
 });
 
 
@@ -289,7 +315,7 @@ check('删除版本后 active 指针自动清空', () => {
   eq(one(`SELECT active_version_id v FROM assets WHERE id = 'ast_pocket_watch'`).v, null, '删除后应清空');
 });
 
-check('5/7/10 以外的段长被拒绝', () => {
+check('未支持的 25 秒段长被拒绝', () => {
   throws(
     () => run(
       `INSERT INTO segments (id, set_id, episode_id, seq, title, duration_target, source_script_hash, content_hash, created_at, updated_at)
@@ -298,6 +324,24 @@ check('5/7/10 以外的段长被拒绝', () => {
     'CHECK',
     '段长 25',
   );
+});
+
+check('分镜候选图确认可持久化并随段落级联', () => {
+  run(
+    `INSERT INTO segment_sets (id, episode_id, duration_target, seq, label, is_active, created_at)
+     VALUES ('set_ref_tmp', 'ep_demo_01', 15, 99, '候选图测试', 0, 0)`,
+  );
+  run(
+    `INSERT INTO segments (id, set_id, episode_id, seq, title, duration_target, source_script_hash, created_at, updated_at)
+     VALUES ('seg_ref_tmp', 'set_ref_tmp', 'ep_demo_01', 1, '候选图测试段', 15, 'sha256-demo-script', 0, 0)`,
+  );
+  run(
+    `INSERT INTO segment_reference_selections (segment_id, selection_json, updated_at)
+     VALUES ('seg_ref_tmp', '["img_lin_front"]', 0)`,
+  );
+  eq(one(`SELECT selection_json FROM segment_reference_selections WHERE segment_id = 'seg_ref_tmp'`).selection_json, '["img_lin_front"]', '保存确认选择');
+  run(`DELETE FROM segment_sets WHERE id = 'set_ref_tmp'`);
+  eq(one(`SELECT COUNT(*) n FROM segment_reference_selections WHERE segment_id = 'seg_ref_tmp'`).n, 0, '段落删除后确认选择应清理');
 });
 
 // ------------------------------------------------------------

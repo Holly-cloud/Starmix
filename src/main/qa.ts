@@ -3613,7 +3613,16 @@ export async function runH3SkillQa(window: BrowserWindow): Promise<void> {
 
       activateSkill('shot-split', 'shot-split-h3');
       const text = previewSegmentPrompt(row.id);
-      check(text.includes('integrated_multimodal_description:'), '切过去后拼出 H3 的主体字段');
+      const fullReference = text.includes('subject_definitions:');
+      if (fullReference) {
+        check(text.includes('summary:\n[reference generation]'), '带上 H3 full-reference 的任务类型');
+        check(text.includes('<Subject 1>'), '建立 Subject 与资产的对应关系');
+        check(text.includes('<Picture 1>'), '建立 Picture 与参考图的对应关系');
+        check(text.includes('retention_analysis:'), '带上参考对象保留分析');
+        check(text.includes('detailed_description:'), '带上 H3 的详细描述字段');
+      } else {
+        check(text.includes('integrated_multimodal_description:'), '切过去后拼出 H3 的主体字段');
+      }
       check(text.includes('overall_soundscape:'), '带上了整段音景');
       check(text.includes('non_diegetic_music:'), '带上了画外配乐');
       check(

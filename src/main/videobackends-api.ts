@@ -19,6 +19,7 @@ import type {
   VideoRequest,
   VideoResult,
   VideoTestResult,
+  VideoGenerateOptions,
 } from './videobackends';
 
 const POLL_INTERVAL = 3000;
@@ -47,22 +48,28 @@ export const apiVideoBackend: VideoBackend = {
     ctx: VideoBackendContext,
     request: VideoRequest,
     onProgress: (p: VideoProgress) => void,
+    options: VideoGenerateOptions = {},
   ): Promise<VideoResult> {
     const target = targetOf(ctx);
-    const images = await Promise.all(
-      request.referenceImages.map(async (filePath) => imageDataUrl(filePath, await readFile(filePath, { signal: ctx.signal }))),
-    );
-
-    onProgress({ percent: 6, note: null });
-    const taskId = await submitTask(target, {
-      model: ctx.model,
-      prompt: request.prompt,
-      images,
-      duration: request.durationSeconds,
-      resolution: request.resolution,
-      aspectRatio: request.aspectRatio,
-      replyType: 'async',
-    });
+    let taskId = options.existingTaskId?.trim() || '';
+    if (!taskId) {
+      const images = await Promise.all(
+        request.referenceImages.map(async (filePath) => imageDataUrl(filePath, await readFile(filePath, { signal: ctx.signal }))),
+      );
+      onProgress({ percent: 6, note: null });
+      taskId = await submitTask(target, {
+        model: ctx.model,
+        prompt: request.prompt,
+        images,
+        duration: request.durationSeconds,
+        resolution: request.resolution,
+        aspectRatio: request.aspectRatio,
+        replyType: 'async',
+      });
+      options.onAccepted?.(taskId);
+    } else {
+      onProgress({ percent: 10, note: `继续查询远端任务 ${taskId}` });
+    }
 
     onProgress({ percent: 10, note: null });
     const remoteUrl = await waitForTask(target, taskId, {

@@ -2,7 +2,9 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { IpcRendererEvent } from 'electron';
 import type {
   CanvasProgress,
+  LlmStreamEvent,
   ScreenplayProgress,
+  SplitAnalysisProgress,
   StarmixApi,
   UpdateState,
 } from '../shared/contract';
@@ -32,6 +34,7 @@ const api: StarmixApi = {
   confirmAssetImageStyle: (imageId, hash) => ipcRenderer.invoke(IPC.assetImageStyleConfirm, imageId, hash),
   previewAssetImage: (versionId, mode) => ipcRenderer.invoke(IPC.assetImagePreview, versionId, mode),
   listAssets: (projectId: string) => ipcRenderer.invoke(IPC.assetsList, projectId),
+  listMissingAssets: (episodeId: string) => ipcRenderer.invoke(IPC.assetsMissing, episodeId),
   getAssetDetail: (assetId: string) => ipcRenderer.invoke(IPC.assetDetail, assetId),
   createAsset: (input) => ipcRenderer.invoke(IPC.assetCreate, input),
   renameAsset: (assetId: string, name: string) => ipcRenderer.invoke(IPC.assetRename, assetId, name),
@@ -50,7 +53,10 @@ const api: StarmixApi = {
   regenerateAssetPrompt: (versionId: string) => ipcRenderer.invoke(IPC.assetPromptRegenerate, versionId),
   removeAssetImage: (imageId: string) => ipcRenderer.invoke(IPC.assetImageRemove, imageId),
   setPrimaryAssetImage: (imageId: string) => ipcRenderer.invoke(IPC.assetImagePrimary, imageId),
-  extractAssets: (episodeId: string) => ipcRenderer.invoke(IPC.assetExtract, episodeId),
+  extractAssets: (episodeId: string, targets?: string[]) => ipcRenderer.invoke(IPC.assetExtract, episodeId, targets),
+  previewAssetExtraction: (episodeId: string) => ipcRenderer.invoke(IPC.assetExtractionPreview, episodeId),
+  applyAssetExtraction: (token: string, keepAssetIds: string[]) =>
+    ipcRenderer.invoke(IPC.assetExtractionApply, token, keepAssetIds),
   listAssetVersions: (projectId: string) => ipcRenderer.invoke(IPC.assetVersions, projectId),
   getShotsBoard: (episodeId: string, durationTarget: number | null) =>
     ipcRenderer.invoke(IPC.shotsBoard, episodeId, durationTarget),
@@ -66,6 +72,11 @@ const api: StarmixApi = {
     ipcRenderer.invoke(IPC.splitPrepare, episodeId, durationTarget, segmentCount),
   prepareSplitSnapshot: (input) => ipcRenderer.invoke(IPC.splitSnapshotPrepare, input),
   cancelSplitSnapshot: (requestId: string) => ipcRenderer.invoke(IPC.splitSnapshotCancel, requestId),
+  onSplitSnapshotProgress: (handler) => {
+    const listener = (_event: IpcRendererEvent, progress: SplitAnalysisProgress): void => handler(progress);
+    ipcRenderer.on(IPC.splitSnapshotProgress, listener);
+    return () => { ipcRenderer.removeListener(IPC.splitSnapshotProgress, listener); };
+  },
   retrySplitJob: (jobId: string, seq: number) => ipcRenderer.invoke(IPC.splitJobRetry, jobId, seq),
   splitSegment: (input) => ipcRenderer.invoke(IPC.splitSegment, input),
   retrySplitReview: (jobId, seq) => ipcRenderer.invoke(IPC.splitReviewRetry, jobId, seq),
@@ -76,7 +87,16 @@ const api: StarmixApi = {
   activateSegmentSet: (setId: string) => ipcRenderer.invoke(IPC.segmentSetActivate, setId),
   deleteSegmentSet: (setId: string) => ipcRenderer.invoke(IPC.segmentSetDelete, setId),
   listTasks: () => ipcRenderer.invoke(IPC.tasksList),
+  listLlmStreams: () => ipcRenderer.invoke(IPC.llmStreams),
+  onLlmStreamEvent: (handler) => {
+    const listener = (_event: IpcRendererEvent, payload: LlmStreamEvent): void => handler(payload);
+    ipcRenderer.on(IPC.llmStreamEvent, listener);
+    return () => {
+      ipcRenderer.removeListener(IPC.llmStreamEvent, listener);
+    };
+  },
   cancelTask: (jobId: string) => ipcRenderer.invoke(IPC.taskCancel, jobId),
+  recoverVideoJob: (jobId: string) => ipcRenderer.invoke(IPC.taskVideoRecover, jobId),
   startSplitJob: (input) => ipcRenderer.invoke(IPC.splitJobStart, input),
   getSplitJob: (jobId: string) => ipcRenderer.invoke(IPC.splitJobGet, jobId),
   markSplitJobApplied: (jobId: string) => ipcRenderer.invoke(IPC.splitJobApplied, jobId),
@@ -98,6 +118,8 @@ const api: StarmixApi = {
   previewSegmentPrompt: (segmentId: string, selectedImageIds?: string[]) =>
     ipcRenderer.invoke(IPC.canvasPrompt, segmentId, selectedImageIds),
   previewSegmentReferences: (segmentId: string) => ipcRenderer.invoke(IPC.canvasReferences, segmentId),
+  saveSegmentReferenceSelection: (segmentId: string, selectedImageIds: string[]) =>
+    ipcRenderer.invoke(IPC.canvasReferencesSave, segmentId, selectedImageIds),
   generateSegmentVideo: (segmentId: string, selectedImageIds?: string[]) =>
     ipcRenderer.invoke(IPC.canvasGenerate, segmentId, selectedImageIds),
   cancelSegmentVideo: (segmentId: string) => ipcRenderer.invoke(IPC.canvasCancel, segmentId),

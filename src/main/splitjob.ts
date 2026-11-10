@@ -96,6 +96,7 @@ export function startSplitJob(input: StartSplitJobInput): { jobId: string } {
     if (snapshot.episodeId !== episodeId || snapshot.durationTarget !== durationTarget || snapshot.performanceMode !== performanceMode || snapshot.dialogueMode !== dialogueMode || snapshot.combat !== combat || snapshot.extraPrompt !== extraPrompt) {
       throw new Error('生成参数与已预览的规划不同，请重新分析');
     }
+    if (input.llm && (input.llm.providerId !== snapshot.llm.providerId || input.llm.model?.trim() !== snapshot.llm.model)) throw new Error('所选模型与已预览的规划不同，请重新分析');
     if (snapshot.priorContext && (input.inheritPrevious !== false) !== snapshot.priorContext.enabled) throw new Error('前集承接选项与已预览的规划不同，请重新分析');
     if (snapshot.grouping && (input.count ?? null) !== snapshot.grouping.requestedCount) throw new Error('期望段数与已预览的规划不同，请重新分析');
     const frozen: JobInput = { snapshotId: snapshot.id, durationTarget, count: snapshot.blocks.length,
@@ -152,7 +153,7 @@ async function runJob(
             combat: input.combat,
             extraPrompt: input.extraPrompt,
           },
-          { signal },
+          { signal, review: false },
         );
         drafts.push(draft);
       } catch (cause) {
@@ -284,7 +285,7 @@ export async function retrySplitJob(jobId: string, seq: number): Promise<SplitJo
   try {
     const draft = await splitSegment({ snapshotId: snapshot.id, episodeId: snapshot.episodeId, seq, text: block.text,
       durationTarget: snapshot.durationTarget, carryIn: null, performanceMode: snapshot.performanceMode, dialogueMode: snapshot.dialogueMode, combat: snapshot.combat, extraPrompt: snapshot.extraPrompt,
-    }, { signal: controller.signal });
+    }, { signal: controller.signal, review: false });
     output.drafts!.push(draft);
     output.drafts!.sort((a, b) => a.seq - b.seq);
   } catch (cause) {

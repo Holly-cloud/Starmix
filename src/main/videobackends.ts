@@ -67,6 +67,13 @@ export interface VideoProgress {
   note: string | null;
 }
 
+export interface VideoGenerateOptions {
+  /** 已经提交过的远端任务号；线上后端只轮询和下载，不再次 POST。 */
+  existingTaskId?: string | null;
+  /** 远端接受任务后立即回调，调用方必须在开始轮询前持久化。 */
+  onAccepted?: (taskId: string) => void;
+}
+
 /** 后端上下文：调用方给后端的全部信息 */
 export interface VideoBackendContext {
   providerId: string;
@@ -93,6 +100,7 @@ export interface VideoBackend {
     ctx: VideoBackendContext,
     request: VideoRequest,
     onProgress: (p: VideoProgress) => void,
+    options?: VideoGenerateOptions,
   ): Promise<VideoResult>;
   /** 连通性测试，返回给设置页 */
   test(ctx: VideoBackendContext): Promise<VideoTestResult>;

@@ -5,6 +5,7 @@
 import type { LlmTask } from '../shared/contract';
 import { resolveFrozenLlm, resolveLlm, sanitize } from './providers';
 import type { ResolvedLlm } from './providers';
+import { startLlmStream } from './llm-streams';
 
 export interface ChatRequest {
   task: LlmTask;
@@ -24,7 +25,19 @@ export interface ChatOptions {
   signal?: AbortSignal;
   /** 传了就走流式：每收到一段正文回调一次「已收到的字数」 */
   onProgress?: (chars: number) => void;
+  /** 收到响应头或流式字节；推理阶段没有正文时也能报告线路活动。 */
+  onActivity?: () => void;
+  /** 顶栏「LLM 输出」里显示的任务名与上下文；只在流式请求时生效。 */
+  monitor?: { label: string; detail?: string | null };
 }
+
+const TASK_LABEL: Record<LlmTask, string> = {
+  'asset-extract': '资产抽取',
+  'shot-split': '分镜生成',
+  'script-check': '剧本校验',
+  'script-adapt': '剧本转换',
+  'asset-prompt': '视觉细节展开',
+};
 
 const DEFAULT_TIMEOUT = 180_000;
 
@@ -134,7 +147,7 @@ interface StreamResult {
 
 async function readStream(
   response: Response,
-  hooks: { onActivity: () => void; onChars: (chars: number) => void },
+  hooks: { onActivity: () => void; onChars: (chars: number) => void; onPiece: (piece: string) => void },
 ): Promise<StreamResult> {
   const body = response.body;
   if (!body) throw new Error('这个服务没有返回内容');
@@ -156,6 +169,7 @@ async function readStream(
     if (piece) {
       text += piece;
       chars += Array.from(piece).length;
+      hooks.onPiece(piece);
       hooks.onChars(chars);
     }
     try {
@@ -204,6 +218,23 @@ async function complete(request: ChatRequest, options: ChatOptions = {}): Promis
   const truncatedError = (): LlmOutputTruncatedError => new LlmOutputTruncatedError({ providerName: target.providerName, maxTokens, task: request.task, confirmed: true });
   const streaming = typeof options.onProgress === 'function';
 
+  if (options.signal?.aborted) throw new LlmCancelledError();
+  // 只有流式请求才有连续正文可看；非流式请求不出现在监控窗口里。
+  const monitor = streaming
+    ? startLlmStream({
+        task: request.task,
+        label: options.monitor?.label ?? TASK_LABEL[request.task],
+        detail: options.monitor?.detail ?? null,
+        providerName: target.providerName,
+      })
+    : null;
+  let monitorDone = false;
+  const finishMonitor = (status: 'succeeded' | 'failed' | 'cancelled', error?: unknown): void => {
+    if (!monitor || monitorDone) return;
+    monitorDone = true;
+    monitor.finish(status, error);
+  };
+
   // 超时用「多久没动静」衡量：流式请求只要还在吐字就一直续命，
   // 否则一段长文正常生成五分钟，会被一个固定总时长误杀。
   const controller = new AbortController();
@@ -222,7 +253,6 @@ async function complete(request: ChatRequest, options: ChatOptions = {}): Promis
     controller.abort();
   };
 
-  if (options.signal?.aborted) throw new LlmCancelledError();
   options.signal?.addEventListener('abort', onCancel, { once: true });
   arm();
 
@@ -262,9 +292,15 @@ async function complete(request: ChatRequest, options: ChatOptions = {}): Promis
   } catch (error) {
     if (timer) clearTimeout(timer);
     options.signal?.removeEventListener('abort', onCancel);
-    if (isAbort(error)) throw abortError();
+    if (isAbort(error)) {
+      const mapped = abortError();
+      finishMonitor(cancelled ? 'cancelled' : 'failed', mapped.message);
+      throw mapped;
+    }
     const detail = error instanceof Error ? error.message : String(error);
-    throw new Error(`连不上「${target.providerName}」：${endpoint}（${sanitize(detail, target.apiKey)}）`);
+    const mapped = new Error(`连不上「${target.providerName}」：${endpoint}（${sanitize(detail, target.apiKey)}）`);
+    finishMonitor('failed', mapped.message);
+    throw mapped;
   }
 
   try {
@@ -273,6 +309,7 @@ async function complete(request: ChatRequest, options: ChatOptions = {}): Promis
       throw httpError(target.providerName, response.status, body, target.apiKey);
     }
 
+    options.onActivity?.();
     if (!streaming) {
       const data = (await response.json()) as { choices?: Array<{ message?: { content?: unknown }; finish_reason?: string }> };
       if (isLengthStop(data.choices?.[0]?.finish_reason)) throw truncatedError();
@@ -284,12 +321,14 @@ async function complete(request: ChatRequest, options: ChatOptions = {}): Promis
     }
 
     const result = await readStream(response, {
-      onActivity: arm,
+      onActivity: () => { arm(); options.onActivity?.(); },
       onChars: (chars) => options.onProgress?.(chars),
+      onPiece: (piece) => monitor?.push(piece),
     });
     if (result.truncated) throw truncatedError();
     if (result.text.trim()) {
       options.onProgress?.(Array.from(result.text).length);
+      finishMonitor('succeeded');
       return resultOf(result.text);
     }
 
@@ -299,18 +338,26 @@ async function complete(request: ChatRequest, options: ChatOptions = {}): Promis
     if (isLengthStop(fallback?.choices?.[0]?.finish_reason)) throw truncatedError();
     const content = fallback?.choices?.[0]?.message?.content;
     if (typeof content === 'string' && content.trim()) {
+      monitor?.push(content);
       options.onProgress?.(Array.from(content).length);
+      finishMonitor('succeeded');
       return resultOf(content);
     }
     throw new Error(
       `「${target.providerName}」返回的内容看不懂：${sanitize(result.raw.slice(0, 160), target.apiKey)}`,
     );
   } catch (error) {
-    if (isAbort(error)) throw abortError();
+    if (isAbort(error)) {
+      const mapped = abortError();
+      finishMonitor(cancelled ? 'cancelled' : 'failed', mapped.message);
+      throw mapped;
+    }
+    finishMonitor('failed', error);
     throw error;
   } finally {
     if (timer) clearTimeout(timer);
     options.signal?.removeEventListener('abort', onCancel);
+    if (!monitorDone) finishMonitor(cancelled ? 'cancelled' : 'failed');
   }
 }
 

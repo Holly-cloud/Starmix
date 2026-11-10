@@ -33,7 +33,13 @@ ${allowDesignDetails ? '本次允许提供 designs 美术补全建议：只在�
 道具强调已有部件如何连接、材料差别和使用尺度，不在隔离图中生成人物、持物手或背景。
 场景将锚点与位置、前后层次、作用连起来描述，不列随机家具清单；保持可走位的空间，缺少布局时明确待补。
 全局画风由应用出图时统一追加，details/designs 不重复媒介词、质量词、镜头参数、画幅或拼图格式。`;
-  const payload = await chatJson({ task: 'asset-prompt', system, user, temperature: 0.6, defaultMaxTokens: 8192 });
+  const payload = await chatJson({ task: 'asset-prompt', system, user, temperature: 0.6, defaultMaxTokens: 8192 }, {
+    onProgress: () => {},
+    monitor: {
+      label: '视觉细节展开',
+      detail: context.episodeTitle ? `${context.name} · ${context.episodeTitle}` : context.name,
+    },
+  });
   assertAssetPromptContext(versionId, context.fingerprint);
   const result = normalizeAssetPromptResult(payload, context.type, context.evidence, allowDesignDetails);
   return { versionId, assetName: context.name, assetType: context.type, sourceFingerprint: context.fingerprint,

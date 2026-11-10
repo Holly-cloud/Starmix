@@ -6,7 +6,7 @@
 // - 小说原文：按句子切、按 4 字/秒 估时、段数默认由估时定（可指定）。
 //   4 字/秒 是朗读速度，对改编来说是偏保守的上界，所以界面写「约」。
 // - 剧本稿：按场景切，段数按「台词字数 ÷ 每段台词容量」推荐（COCO-20/21，已批准）。
-//   55/73/110 是拍片时一段 15/20/30 秒装得下的说话量，比按总字数估准。
+//   容量按段长缩放，是拍片时一段能装下的说话量，比按总字数估准。
 
 /** 中文短剧的中值语速：对白偏快、动作描写偏慢，取 4 字/秒 */
 export const CHARS_PER_SECOND = 4;
@@ -15,7 +15,7 @@ export const CHARS_PER_SECOND = 4;
 export const DIALOGUE_CHARS_PER_SECOND = 4.5;
 
 /** 每段能装的台词字数（COCO-20） */
-export const DIALOGUE_CAPACITY = { 15: 55, 20: 73, 30: 110 };
+export const DIALOGUE_CAPACITY = { 8: 29, 10: 37, 12: 44, 15: 55, 20: 73, 30: 110 };
 
 /** 一镜台词上限：4 秒 × 4 字/秒（含呼吸），超过就要改写 */
 export const SHOT_LINE_BUDGET = 16;
@@ -46,7 +46,7 @@ const NON_SPEAKER = new Set([
   '人物', '地点', '时间', '场景', '场次', '镜头', '字幕', '画外音', '旁白', '音效', '备注', '环境声',
 ]);
 
-export const TARGETS = [15, 20, 30];
+export const TARGETS = [8, 10, 12, 15, 20, 30];
 
 /**
  * 单镜「机位 / 运动」的字数上限。
@@ -57,15 +57,20 @@ export const TARGETS = [15, 20, 30];
  * 一句常在 80–110 字符，60 根本装不下。
  */
 export const CAMERA_MAX = 160;
+/** 单镜光线与情绪字段上限；两者是提示词约束，不承载长篇动作描述。 */
+export const SHOT_LIGHTING_MAX = 300;
+export const SHOT_MOOD_MAX = 200;
 
 export function expectedShots(target) {
-  if (target === 15) return 5;
-  if (target === 20) return 7;
-  return 10;
+  const seconds = TARGETS.includes(target) ? target : 30;
+  return Math.max(
+    Math.ceil(seconds / 4),
+    Math.min(Math.floor(seconds / 2), Math.round(seconds / 3)),
+  );
 }
 
 export function capacityOf(target) {
-  return DIALOGUE_CAPACITY[target] ?? DIALOGUE_CAPACITY[30];
+  return DIALOGUE_CAPACITY[target] ?? Math.max(1, Math.round(DIALOGUE_CAPACITY[30] * Number(target || 30) / 30));
 }
 
 /** 按台词字数推荐段数：一段装不下就再来一段（COCO-20） */
@@ -333,7 +338,7 @@ function novelUnits(script) {
 /**
  * 切块（小说原文）。
  * @param {string} script
- * @param {number} targetSeconds 段长 15 / 20 / 30
+ * @param {number} targetSeconds 段长 8 / 10 / 12 / 15 / 20 / 30
  * @param {number} [segmentCount] 指定段数；不传就按估时自动定
  */
 export function splitScript(script, targetSeconds = 30, segmentCount) {

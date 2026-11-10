@@ -25,7 +25,7 @@ const image={id:'legacy',versionId:'v1',role:'sheet',url:img,filePath:'fixture.s
 const detail=()=>({...asset,sourceQuote:'陆景行身着青灰长衫，走进书院。',promptVersion:null,activeVersionId:'v1',updatedAt:Date.now(),versions:[version],images:[image]});
 window.__generated=0;window.__previews=0;window.__confirmed=0;window.__expire=false;
 window.starmix={
- listAssets:async()=>[asset],getAssetDetail:async()=>detail(),getProjectAssetStyle:async()=>style(),
+ listAssets:async()=>[asset],listMissingAssets:async()=>[],getAssetDetail:async()=>detail(),getProjectAssetStyle:async()=>style(),
  updateProjectAssetStyle:async(id,p,expected)=>{if(expected!==hash)throw Error('项目风格已被修改，请重新载入后核对');profile=p;hash='style_'+Date.now();image.styleStatus='unverified';image.stale=true;version.staleImages=1;return style()},
  updateAssetVersion:async(id,v)=>{if(v.promptSourceFingerprint&&window.__staleDraft)throw Error('资产、原文、同类资产或全局风格已变化，请重新展开提示词后再保存');window.__savedPromptFingerprint=v.promptSourceFingerprint;Object.assign(version,v,{contentHash:'edited'});},
  previewAssetImage:async(id,mode)=>{window.__previews++;return{filteredStyleHints:assetPromptContent(version.genPrompt).removed,versionId:id,mode,prompt:buildAssetImagePrompt('character',asset.name,version.description,version.genPrompt,mode,profile),aspectRatio:mode==='portrait'?'3:4':'16:9',imageRole:mode==='portrait'?'front':'sheet',style:style(),fingerprint:hash+'_'+mode+'_'+version.contentHash}},
@@ -37,7 +37,9 @@ window.starmix={
  details:[{id:'detail_1',dimension:'identity',label:'身份与整体轮廓',description:'保留青灰长衫和朴素布带形成的整体轮廓，衣袖的已有磨损仅表现于资料明确的位置。',evidenceIds:['description']},{id:'detail_2',dimension:'hair',label:'发型与外被',description:'黑发的前侧轮廓与背面发量保持一致，不移用同类角色的发式。',evidenceIds:['description']}],
  designs:allow?[{id:'design_1',dimension:'head',label:'面部与识别结构',description:'较长的脸部轮廓，平缓的眉峰与收窄的下颌形成克制的识别组合。',reason:'原文未锁定面部形态，可与张铁柱较短较宽的轮廓区别；不改变身份或服装。'},{id:'design_2',dimension:'material',label:'材质与配色',description:'现有青灰衣料使用低光泽、细密织纹，配色保持不变。',reason:'只细化已有衣料表面，不增添挂饰和纹章。'}]:[],
  unresolved:['年龄与具体面部结构缺少明确原文依据，不能冒充剧情事实。'],warnings:[],prompt:'基于资料展开的视觉细节'};
- if(window.__deferPrompt)return await new Promise(resolve=>{window.__finishPrompt=()=>resolve(draft)});return draft;},renameAsset:async()=>{},extractAssets:async()=>({created:0,skipped:[]}),
+ if(window.__deferPrompt)return await new Promise(resolve=>{window.__finishPrompt=()=>resolve(draft)});return draft;},renameAsset:async()=>{},extractAssets:async()=>({created:0,skipped:[],promptVersion:'asset-extract@test',unmatched:[]}),
+ previewAssetExtraction:async()=>({token:'cover_1',promptVersion:'asset-extract@test',candidates:[{name:'陆景行',type:'character',isGroup:false,description:'当前造型的重新提取描述，保留黑发与青灰长衫。',genPrompt:null,sourceQuote:null},{name:'新角色',type:'character',isGroup:true,description:'群像角色的新描述，统一青灰制服。',genPrompt:null,sourceQuote:null}],existing:[{assetId:'hero',name:'陆景行',type:'character',isGroup:false,versionCount:1,imageCount:1,originEpisodeId:'ep8',referenced:true,sameName:true}],skipped:[]}),
+ applyAssetExtraction:async(token,keep)=>{window.__cover={token,keep};return{created:1,removed:0,kept:keep.length,skipped:[]}},
 };
 createRoot(document.getElementById('root')!).render(<main style={{padding:24,height:'100vh',boxSizing:'border-box'}}><AssetsView projectId="project" episodeId="ep8" onOpenSettings={()=>{}}/></main>);
 `);
@@ -147,6 +149,23 @@ async function runQa(options) {
     assert.equal(await js('Boolean(document.querySelector(".dialog--asset-prompt"))'), false);
     assert.equal(await js('document.querySelector("[aria-label=资产描述]").value.includes("应保留")'), true);
     console.log('  ok   保守模式不补设计；过期保存报错可撤销；迟到结果不覆盖本地编辑');
+    await delay(120);
+    await click('再次提取');
+    await until('Boolean(document.querySelector(".dialog--extraction"))');
+    assert.equal(await js('document.querySelectorAll(".extractrow input:checked").length'), 0);
+    await js('document.querySelector(".extractrow input").click()');
+    await click('覆盖并写入');
+    await until('document.body.innerText.includes("提取完成")');
+    assert.deepEqual(await js('window.__cover.keep'), ['hero']);
+    assert.equal(await js('Boolean(document.querySelector(".dialog--extraction"))'), false);
+    console.log('  ok   再次提取默认不保留，勾选后可保留并覆盖其余资产');
+    await delay(150);
+    await click('再次提取');
+    await until('Boolean(document.querySelector(".dialog--extraction"))');
+    await click('覆盖并写入');
+    await until('!document.querySelector(".dialog--extraction")');
+    assert.deepEqual(await js('window.__cover.keep'), []);
+    console.log('  ok   不勾选任何资产时以空保留名单提交覆盖');
     win.destroy(); app.exit(0);
   } catch (error) { console.error(error); win.destroy(); app.exit(1); }
 }

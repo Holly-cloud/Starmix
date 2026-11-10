@@ -1,7 +1,7 @@
 // 把「用途」翻译成「一次真实请求需要的全部参数」，并提供连通性测试。
 // 只有这里知道 bindings 怎么解析；业务代码只传 task。
 
-import type { LlmTask, ProviderTestResult } from '../shared/contract';
+import type { LlmTask, ProviderTestResult, SplitLlmSelection } from '../shared/contract';
 import { TASK_META, defaultProviderId, loadConfig } from './config';
 import { loadSecrets } from './secrets';
 import { sanitize } from './sanitize';
@@ -20,12 +20,16 @@ export interface ResolvedLlm {
   timeoutMs: number;
 }
 
-export function resolveLlm(task: LlmTask): ResolvedLlm {
+export function resolveLlm(task: LlmTask, selection?: SplitLlmSelection | null): ResolvedLlm {
   const config = loadConfig();
   if (!TASK_META.some((meta) => meta.task === task)) throw new Error('未知的模型用途');
 
   const binding = config.bindings[task];
-  const effectiveId = binding.providerId ?? defaultProviderId(config);
+  const boundId = binding.providerId ?? defaultProviderId(config);
+  if (selection && (typeof selection.providerId !== 'string' || !selection.providerId.trim() || typeof selection.model !== 'string' || !selection.model.trim() || selection.model.trim().length > 120)) {
+    throw new Error('请选择有效的模型服务，模型名称须为 1–120 字');
+  }
+  const effectiveId = selection ? selection.providerId : boundId;
   if (!effectiveId) {
     throw new Error('还没有配置模型服务。打开「设置 → 模型服务」添加一个，再回来试');
   }
@@ -46,8 +50,8 @@ export function resolveLlm(task: LlmTask): ResolvedLlm {
     providerName: provider.name,
     baseUrl: provider.baseUrl,
     apiKey,
-    model: binding.model ?? provider.model,
-    temperature: binding.temperature ?? provider.params.temperature ?? 0.2,
+    model: selection?.model.trim() ?? binding.model ?? provider.model,
+    temperature: (effectiveId === boundId ? binding.temperature : null) ?? provider.params.temperature ?? 0.2,
     maxTokens: provider.params.maxTokens,
     timeoutMs: provider.params.timeoutMs ?? 180_000,
   };
@@ -93,6 +97,7 @@ export async function testProvider(providerId: string): Promise<ProviderTestResu
   const endpoint = `${provider.baseUrl.replace(/\/+$/, '')}/chat/completions`;
   const started = Date.now();
   let response: Response;
+  let text: string;
 
   try {
     response = await fetch(endpoint, {
@@ -100,14 +105,16 @@ export async function testProvider(providerId: string): Promise<ProviderTestResu
       headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({
         model: provider.model,
-        temperature: 0,
+        temperature: provider.params.temperature ?? 0.2,
+        ...(provider.params.maxTokens ? { max_tokens: provider.params.maxTokens } : {}),
         stream: false,
         messages: [{ role: 'user', content: '只回复 pong' }],
       }),
       signal: AbortSignal.timeout(TEST_TIMEOUT),
     });
+    text = await response.text();
   } catch (error) {
-    const timeout = error instanceof Error && error.name === 'TimeoutError';
+    const timeout = error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name);
     return {
       ok: false,
       latencyMs: null,
@@ -117,8 +124,6 @@ export async function testProvider(providerId: string): Promise<ProviderTestResu
   }
 
   const latencyMs = Date.now() - started;
-  const text = await response.text().catch(() => '');
-
   if (!response.ok) {
     const hint =
       response.status === 400
@@ -142,7 +147,7 @@ export async function testProvider(providerId: string): Promise<ProviderTestResu
     };
   }
 
-  let payload: { model?: string; choices?: Array<{ message?: { content?: unknown } }> };
+  let payload: { model?: string; choices?: Array<{ message?: { content?: unknown }; finish_reason?: string }> };
   try {
     payload = JSON.parse(text) as typeof payload;
   } catch {
@@ -150,19 +155,22 @@ export async function testProvider(providerId: string): Promise<ProviderTestResu
   }
 
   const content = payload.choices?.[0]?.message?.content;
-  if (typeof content !== 'string') {
+  if (typeof content !== 'string' || !content.trim()) {
     return {
       ok: false,
       latencyMs,
-      message: '接口能连通，但返回的不是 Chat Completions 格式',
+      message: '接口能连通，但未返回有效正文，不能判为测试通过',
       detail: sanitize(text, apiKey),
     };
   }
 
+  if (['length', 'max_tokens', 'max_output_tokens'].includes(payload.choices?.[0]?.finish_reason ?? '')) {
+    return { ok: false, latencyMs, message: '测试回复被输出上限截断，请检查最大输出配置', detail: null };
+  }
   return {
     ok: true,
     latencyMs,
-    message: `通过 · ${latencyMs} ms · ${payload.model ?? provider.model}`,
+    message: `连接通过 · ${latencyMs} ms · ${payload.model ?? provider.model}（仅验证短回复）`,
     detail: null,
   };
 }

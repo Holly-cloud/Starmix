@@ -15,6 +15,10 @@ import { renderPrompt, skillForTask } from './skills';
 import { chatJson } from './llm';
 import type {
   AssetDetail,
+  AssetExtractionApplyResult,
+  AssetExtractionCandidate,
+  AssetExtractionExisting,
+  AssetExtractionPreview,
   AssetImageView,
   AssetListItem,
   AssetType,
@@ -51,6 +55,7 @@ interface AssetRow {
   asset_type: AssetType;
   name: string;
   description: string;
+  is_group: number;
   origin_episode_id: string | null;
   active_version_id: string | null;
   version_count: number;
@@ -60,7 +65,7 @@ interface AssetRow {
 }
 
 const LIST_SQL = `
-  SELECT a.id, a.asset_type, a.name, a.description, a.origin_episode_id, a.active_version_id,
+  SELECT a.id, a.asset_type, a.name, a.description, a.is_group, a.origin_episode_id, a.active_version_id,
          (SELECT COUNT(*) FROM asset_versions v WHERE v.asset_id = a.id) AS version_count,
          (SELECT COUNT(*) FROM asset_images i
             JOIN asset_versions v ON v.id = i.asset_version_id
@@ -76,6 +81,7 @@ function mapListRow(row: AssetRow): AssetListItem {
     type: row.asset_type,
     name: row.name,
     description: row.description,
+    isGroup: row.is_group === 1,
     versionCount: row.version_count,
     imageCount: row.image_count,
     isLocked: row.is_locked === 1,
@@ -92,6 +98,57 @@ export function listAssets(projectId: string): AssetListItem[] {
     )
     .all(projectId) as AssetRow[];
   return rows.map(mapListRow);
+}
+
+/** segments.missing_assets 存的是 JSON 数组字符串；读坏了按空处理，不影响资产页。 */
+function parseMissingNames(value: unknown): string[] {
+  if (typeof value !== 'string' || !value) return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is string => typeof item === 'string').map((item) => item.trim()).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * 这一集分镜直接点名、且资产库里确实还没有的资产。
+ * 只统计当前启用的分镜套，避免旧套里已经补过的名字反复出现。
+ */
+export function listMissingAssets(episodeId: string): string[] {
+  const db = getDatabase();
+  const episode = db.prepare('SELECT project_id FROM episodes WHERE id = ?').get(episodeId) as
+    | { project_id: string }
+    | undefined;
+  if (!episode) throw new Error('这一集不存在');
+
+  const existing = new Set(
+    (db.prepare('SELECT name FROM assets WHERE project_id = ?').all(episode.project_id) as Array<{ name: string }>).map(
+      (item) => canonicalKey(item.name),
+    ),
+  );
+  const rows = db
+    .prepare(
+      `SELECT s.missing_assets
+         FROM segments s
+         JOIN segment_sets st ON st.id = s.set_id
+        WHERE s.episode_id = ? AND st.is_active = 1
+        ORDER BY s.seq`,
+    )
+    .all(episodeId) as Array<{ missing_assets: string }>;
+
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    for (const name of parseMissingNames(row.missing_assets)) {
+      const key = canonicalKey(name);
+      if (!key || existing.has(key) || seen.has(key)) continue;
+      seen.add(key);
+      out.push(name);
+    }
+  }
+  return out;
 }
 
 export function getAssetDetail(assetId: string): AssetDetail | null {
@@ -125,7 +182,7 @@ export function getAssetDetail(assetId: string): AssetDetail | null {
 
   const images = db
     .prepare(
-      `SELECT i.id, i.asset_version_id, i.role, i.file_path, i.is_primary, i.created_at,
+      `SELECT i.id, i.asset_version_id, v.label AS version_label, i.role, i.file_path, i.is_primary, i.created_at,
               i.asset_style_hash, p.asset_style_hash AS project_style_hash,
               EXISTS(SELECT 1 FROM v_stale_images s WHERE s.image_id = i.id) AS stale
        FROM asset_images i
@@ -137,6 +194,7 @@ export function getAssetDetail(assetId: string): AssetDetail | null {
     .all(assetId) as Array<{
     id: string;
     asset_version_id: string;
+     version_label: string;
     asset_style_hash: string | null;
     project_style_hash: string;
     stale: number;
@@ -169,6 +227,7 @@ export function getAssetDetail(assetId: string): AssetDetail | null {
       stale: image.stale === 1,
       styleStatus: !image.project_style_hash ? 'unconfigured' : image.asset_style_hash === null ? 'unverified' : image.asset_style_hash === image.project_style_hash ? 'current' : 'changed',
       versionId: image.asset_version_id,
+      versionLabel: image.version_label,
       role: image.role,
       url: toMediaUrl(image.file_path),
       filePath: image.file_path,
@@ -184,6 +243,7 @@ interface CreateAssetInput {
   type: AssetType;
   name: string;
   description: string;
+  isGroup?: boolean;
   sourceQuote?: string | null;
   genPrompt?: string | null;
   promptVersion?: string | null;
@@ -199,8 +259,9 @@ function insertAsset(input: CreateAssetInput): string {
 
   db.prepare(
     `INSERT INTO assets (id, project_id, origin_episode_id, asset_type, name, canonical_key, description,
-                         source_quote, active_version_id, source_script_hash, prompt_version, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                         source_quote, active_version_id, source_script_hash, prompt_version, is_group,
+                         created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     assetId,
     input.projectId,
@@ -214,6 +275,7 @@ function insertAsset(input: CreateAssetInput): string {
     null,
     input.sourceScriptHash ?? null,
     input.promptVersion ?? null,
+    input.type === 'character' && input.isGroup === true ? 1 : 0,
     now,
     now,
   );
@@ -235,6 +297,7 @@ export function createAsset(input: {
   type: AssetType;
   name: string;
   description: string;
+  isGroup?: boolean;
 }): string {
   const name = input.name.trim();
   const description = input.description.trim();
@@ -488,65 +551,259 @@ export function setPrimaryAssetImage(imageId: string): void {
   db.prepare('UPDATE asset_images SET is_primary = 1 WHERE id = ?').run(imageId);
 }
 
+/** 把模型输出的校验集中在一处：覆盖式提取先预览候选，再决定写入。 */
+function normalizeExtractionItems(payload: unknown): {
+  candidates: AssetExtractionCandidate[];
+  skipped: Array<{ name: string; reason: string }>;
+} {
+  const list = (payload as { assets?: unknown })?.assets;
+  if (!Array.isArray(list)) throw new Error('模型返回里没有 assets 数组');
+
+  const candidates: AssetExtractionCandidate[] = [];
+  const skipped: Array<{ name: string; reason: string }> = [];
+  const seen = new Set<string>();
+  for (const raw of list) {
+    const item = raw as Record<string, unknown>;
+    const name = String(item?.name ?? '').trim();
+    const description = String(item?.description ?? '').trim();
+    const type = normalizeType(item?.type);
+    const groupFlag = item?.isGroup ?? item?.group;
+
+    if (!type) {
+      skipped.push({ name: name || '未命名', reason: '类型不是 character / prop / scene' });
+      continue;
+    }
+    if (!name || name.length > 40) {
+      skipped.push({ name: name || '未命名', reason: '名称缺失或过长' });
+      continue;
+    }
+    if (description.length < 8) {
+      skipped.push({ name, reason: '描述太短，无法作为出图依据' });
+      continue;
+    }
+
+    const key = canonicalKey(name);
+    if (seen.has(`${type}:${key}`)) {
+      skipped.push({ name, reason: '模型重复输出了同一个资产' });
+      continue;
+    }
+    seen.add(`${type}:${key}`);
+
+    candidates.push({
+      name,
+      type,
+      description,
+      isGroup: type === 'character' && (groupFlag === true || groupFlag === 'true' || groupFlag === 1),
+      sourceQuote: typeof item?.sourceQuote === 'string' ? item.sourceQuote.slice(0, 200) : null,
+      genPrompt: typeof item?.genPrompt === 'string' ? item.genPrompt.trim() : null,
+    });
+  }
+  return { candidates, skipped };
+}
+
 /** 把模型返回的 JSON 落库。与网络调用分开，便于用固定样本测试解析与去重。 */
-export function applyExtraction(episodeId: string, payload: unknown, promptVersion: string): ExtractionResult {
+export function applyExtraction(
+  episodeId: string,
+  payload: unknown,
+  promptVersion: string,
+  targets: string[] = [],
+): ExtractionResult {
   const db = getDatabase();
   const episode = db
     .prepare('SELECT id, project_id, script_hash FROM episodes WHERE id = ?')
     .get(episodeId) as { id: string; project_id: string; script_hash: string | null } | undefined;
   if (!episode) throw new Error('这一集不存在');
 
-  const list = (payload as { assets?: unknown })?.assets;
-  if (!Array.isArray(list)) throw new Error('模型返回里没有 assets 数组');
-
-  const skipped: Array<{ name: string; reason: string }> = [];
+  const { candidates, skipped } = normalizeExtractionItems(payload);
+  const targetKeys = new Set(targets.map((name) => canonicalKey(name)).filter(Boolean));
+  const createdKeys = new Set<string>();
   let created = 0;
 
   const run = db.transaction(() => {
-    const seen = new Set<string>();
-    for (const raw of list) {
-      const item = raw as Record<string, unknown>;
-      const name = String(item?.name ?? '').trim();
-      const description = String(item?.description ?? '').trim();
-      const type = normalizeType(item?.type);
-
-      if (!type) {
-        skipped.push({ name: name || '未命名', reason: '类型不是 character / prop / scene' });
+    for (const candidate of candidates) {
+      const key = canonicalKey(candidate.name);
+      if (targetKeys.size > 0 && !targetKeys.has(key)) {
+        skipped.push({ name: candidate.name, reason: '不在本次定向名单内' });
         continue;
       }
-      if (!name || name.length > 40) {
-        skipped.push({ name: name || '未命名', reason: '名称缺失或过长' });
-        continue;
-      }
-      if (description.length < 8) {
-        skipped.push({ name, reason: '描述太短，无法作为出图依据' });
-        continue;
-      }
-
-      const key = canonicalKey(name);
-      if (seen.has(`${type}:${key}`)) {
-        skipped.push({ name, reason: '模型重复输出了同一个资产' });
-        continue;
-      }
-      seen.add(`${type}:${key}`);
 
       const exists = db
         .prepare('SELECT id FROM assets WHERE project_id = ? AND asset_type = ? AND canonical_key = ?')
-        .get(episode.project_id, type, key) as { id: string } | undefined;
+        .get(episode.project_id, candidate.type, key) as { id: string } | undefined;
       if (exists) {
-        skipped.push({ name, reason: '项目里已有同名资产' });
+        skipped.push({ name: candidate.name, reason: '项目里已有同名资产' });
         continue;
       }
 
       insertAsset({
         projectId: episode.project_id,
         episodeId,
-        type,
-        name,
-        description,
-        sourceQuote: typeof item?.sourceQuote === 'string' ? item.sourceQuote.slice(0, 200) : null,
-        genPrompt: typeof item?.genPrompt === 'string' ? item.genPrompt.trim() : null,
+        ...candidate,
         promptVersion,
+        sourceScriptHash: episode.script_hash,
+      });
+      createdKeys.add(key);
+      created += 1;
+    }
+  });
+
+  run();
+  return {
+    created,
+    skipped,
+    promptVersion,
+    unmatched: targets.filter((name) => !createdKeys.has(canonicalKey(name))),
+  };
+}
+
+interface PendingExtraction {
+  episodeId: string;
+  projectId: string;
+  scriptHash: string | null;
+  promptVersion: string;
+  candidates: AssetExtractionCandidate[];
+  skipped: Array<{ name: string; reason: string }>;
+  createdAt: number;
+}
+
+const pendingExtractions = new Map<string, PendingExtraction>();
+const PENDING_TTL = 15 * 60_000;
+
+function prunePendingExtractions(): void {
+  const cutoff = Date.now() - PENDING_TTL;
+  for (const [token, pending] of pendingExtractions) {
+    if (pending.createdAt < cutoff) pendingExtractions.delete(token);
+  }
+}
+
+/** 覆盖式提取第一步：只调用模型并对比现有资产，不写库。 */
+export async function previewAssetExtraction(episodeId: string): Promise<AssetExtractionPreview> {
+  const { payload, promptVersion, episode } = await requestAssetExtraction(episodeId, []);
+  const db = getDatabase();
+  const { candidates, skipped } = normalizeExtractionItems(payload);
+  prunePendingExtractions();
+
+  const rows = db
+    .prepare(
+      `SELECT a.id, a.name, a.asset_type, a.is_group, a.origin_episode_id,
+              (SELECT COUNT(*) FROM asset_versions v WHERE v.asset_id = a.id) AS version_count,
+              (SELECT COUNT(*) FROM asset_images i
+                 JOIN asset_versions v ON v.id = i.asset_version_id
+                WHERE v.asset_id = a.id) AS image_count,
+              EXISTS(SELECT 1 FROM shot_assets sa
+                       JOIN asset_versions v ON v.id = sa.asset_version_id
+                      WHERE v.asset_id = a.id) AS referenced
+         FROM assets a
+        WHERE a.project_id = ?
+        ORDER BY CASE a.asset_type WHEN 'character' THEN 0 WHEN 'scene' THEN 1 ELSE 2 END, a.name`,
+    )
+    .all(episode.project_id) as Array<{
+    id: string;
+    name: string;
+    asset_type: AssetType;
+    is_group: number;
+    origin_episode_id: string | null;
+    version_count: number;
+    image_count: number;
+    referenced: number;
+  }>;
+
+  const candidateKeys = new Set(candidates.map((item) => `${item.type}:${canonicalKey(item.name)}`));
+  const existing: AssetExtractionExisting[] = rows.map((row) => ({
+    assetId: row.id,
+    name: row.name,
+    type: row.asset_type,
+    isGroup: row.is_group === 1,
+    versionCount: row.version_count,
+    imageCount: row.image_count,
+    originEpisodeId: row.origin_episode_id,
+    referenced: row.referenced === 1,
+    sameName: candidateKeys.has(`${row.asset_type}:${canonicalKey(row.name)}`),
+  }));
+
+  const token = `aex_${randomUUID()}`;
+  pendingExtractions.set(token, {
+    episodeId,
+    projectId: episode.project_id,
+    scriptHash: episode.script_hash,
+    promptVersion,
+    candidates,
+    skipped,
+    createdAt: Date.now(),
+  });
+
+  return { token, promptVersion, candidates, existing, skipped };
+}
+
+/** 覆盖式提取第二步：清空未保留的现有资产，再写入新批次。 */
+export function applyAssetExtraction(token: string, keepAssetIds: string[]): AssetExtractionApplyResult {
+  prunePendingExtractions();
+  const pending = pendingExtractions.get(token);
+  if (!pending) throw new Error('这次提取已过期，请重新提取');
+  if (pending.candidates.length === 0) throw new Error('本次没有提取到可用资产，资产库未改动');
+
+  const db = getDatabase();
+  const episode = db.prepare('SELECT id, script_hash FROM episodes WHERE id = ?').get(pending.episodeId) as
+    | { id: string; script_hash: string | null }
+    | undefined;
+  if (!episode) {
+    pendingExtractions.delete(token);
+    throw new Error('这一集不存在');
+  }
+  if (episode.script_hash !== pending.scriptHash) throw new Error('剧本已变化，请重新提取后再覆盖');
+
+  const keep = new Set(keepAssetIds.filter((id): id is string => typeof id === 'string'));
+  const skipped = [...pending.skipped];
+  const rows = db
+    .prepare('SELECT id, name, asset_type FROM assets WHERE project_id = ?')
+    .all(pending.projectId) as Array<{ id: string; name: string; asset_type: AssetType }>;
+
+  const candidates = pending.candidates.slice();
+  const protectedKeys = new Set<string>();
+  const toDelete: string[] = [];
+  const filesToRemove: string[] = [];
+  let created = 0;
+  let removed = 0;
+  let kept = 0;
+
+  const run = db.transaction(() => {
+    for (const row of rows) {
+      const key = `${row.asset_type}:${canonicalKey(row.name)}`;
+      if (keep.has(row.id)) {
+        kept += 1;
+        protectedKeys.add(key);
+        continue;
+      }
+
+      // 用户没有选择保留：无论是否被分镜引用都清空。先解除镜头绑定，再删资产。
+      db.prepare(
+        `DELETE FROM shot_assets
+          WHERE asset_version_id IN (SELECT id FROM asset_versions WHERE asset_id = ?)`,
+      ).run(row.id);
+      const images = db
+        .prepare(
+          `SELECT i.file_path FROM asset_images i
+             JOIN asset_versions v ON v.id = i.asset_version_id
+            WHERE v.asset_id = ?`,
+        )
+        .all(row.id) as Array<{ file_path: string }>;
+      for (const image of images) filesToRemove.push(image.file_path);
+      toDelete.push(row.id);
+    }
+
+    for (const assetId of toDelete) db.prepare('DELETE FROM assets WHERE id = ?').run(assetId);
+    removed = toDelete.length;
+
+    for (const candidate of candidates) {
+      if (protectedKeys.has(`${candidate.type}:${canonicalKey(candidate.name)}`)) {
+        skipped.push({ name: candidate.name, reason: '用户选择保留原资产' });
+        continue;
+      }
+      insertAsset({
+        projectId: pending.projectId,
+        episodeId: pending.episodeId,
+        ...candidate,
+        promptVersion: pending.promptVersion,
         sourceScriptHash: episode.script_hash,
       });
       created += 1;
@@ -554,39 +811,89 @@ export function applyExtraction(episodeId: string, payload: unknown, promptVersi
   });
 
   run();
-  return { created, skipped, promptVersion };
+  pendingExtractions.delete(token);
+  for (const filePath of filesToRemove) void rm(path.join(mediaRoot(), filePath), { force: true });
+  return { created, removed, kept, skipped };
 }
 
-export async function extractAssets(episodeId: string): Promise<ExtractionResult> {
+/** 定向名单只收干净的名字：去空白、去重、限长，避免把界面上的脏数据带进提示词。 */
+function normalizeExtractionTargets(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of value) {
+    if (typeof raw !== 'string') continue;
+    const name = raw.trim();
+    if (!name || name.length > 30) continue;
+    const key = canonicalKey(name);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(name);
+    if (out.length >= 100) break;
+  }
+  return out;
+}
+
+async function requestAssetExtraction(episodeId: string, requestedTargets: string[]): Promise<{
+  payload: unknown;
+  promptVersion: string;
+  targets: string[];
+  episode: { id: string; project_id: string; title: string; seq: number; script_hash: string | null };
+}> {
   const db = getDatabase();
   const episode = db
-    .prepare('SELECT id, project_id, title, script_text FROM episodes WHERE id = ?')
-    .get(episodeId) as { id: string; project_id: string; title: string; script_text: string } | undefined;
+    .prepare('SELECT id, project_id, title, seq, script_text, script_hash FROM episodes WHERE id = ?')
+    .get(episodeId) as
+    | { id: string; project_id: string; title: string; seq: number; script_text: string; script_hash: string | null }
+    | undefined;
   if (!episode) throw new Error('这一集不存在');
   if (!episode.script_text.trim()) throw new Error('这一集还没有剧本，先导入或编写剧本');
 
+  const targets = normalizeExtractionTargets(requestedTargets);
+  if (requestedTargets.length > 0 && targets.length === 0) throw new Error('定向提取名单为空或不合法');
+  const overwriting = targets.length === 0;
   const skill = skillForTask('asset-extract');
-  const existing = db
-    .prepare(
-      `SELECT name, asset_type FROM assets WHERE project_id = ?
-       ORDER BY CASE asset_type WHEN 'character' THEN 0 WHEN 'scene' THEN 1 ELSE 2 END, name`,
-    )
-    .all(episode.project_id) as Array<{ name: string; asset_type: AssetType }>;
+  const existing = overwriting
+    ? []
+    : (db
+        .prepare(
+          `SELECT name, asset_type FROM assets WHERE project_id = ?
+           ORDER BY CASE asset_type WHEN 'character' THEN 0 WHEN 'scene' THEN 1 ELSE 2 END, name`,
+        )
+        .all(episode.project_id) as Array<{ name: string; asset_type: AssetType }>);
 
-  const existingText =
-    existing.length === 0
+  const existingText = overwriting
+    ? '（本次为覆盖式重新提取，不提供已有资产清单；请按剧本重新列出全部资产）'
+    : existing.length === 0
       ? '（还没有任何资产）'
       : existing.map((item) => `- ${item.name}（${item.asset_type === 'character' ? '角色' : item.asset_type === 'prop' ? '道具' : '场景'}）`).join('\n');
 
   const style = getProjectAssetStyle(episode.project_id);
-  const user = renderPrompt(skill.prompt, { existing: existingText, script: episode.script_text, style: style.prompt });
+  const baseUser = renderPrompt(skill.prompt, { existing: existingText, script: episode.script_text, style: style.prompt });
+  const user = targets.length
+    ? `${baseUser}\n\n## 本次定向提取名单（最高优先级）\n\n只抽取下面这些被分镜指出缺失的资产，name 必须与名单完全一致；名单之外的资产一律不要输出。\n如果某个名字在剧本里找不到足够的可见依据，直接跳过，不要编造。\n\n${targets.map((name) => `- ${name}`).join('\n')}`
+    : baseUser;
+  const targeted = targets.length
+    ? '\n\n【本次定向提取】只输出用户指定名单内的资产，name 必须与名单完全一致；名单外一律不要输出；没有依据时宁可不输出，不得补造。'
+    : '';
+  const overwrite = overwriting
+    ? '\n\n【本次为覆盖式重新提取】不要参考已有资产清单，也不要因为资产库里已有同名资产而省略；请重新输出本集剧本里所有会在画面上出现的资产。'
+    : '';
 
   const payload = await chatJson({
     task: 'asset-extract',
     defaultMaxTokens: 16384,
-    system: `${skill.system.trim() || '你是短剧资产抽取器。只输出 JSON 对象，不要解释。'}\n\n【应用统一美术约束】\n${style.prompt}\n此约束优先于技能中固定的画风建议。全局风格不是剧情证据，不得据此补写 description 或 sourceQuote；genPrompt 仅写资产专属可见事实，不固定添加画风。按轮廓、部件关系、材质和可见辨识点展开，不受旧版英文短语或字数模板限制；资料不足不补造事实。`,
+    system: `${skill.system.trim() || '你是短剧资产抽取器。只输出 JSON 对象，不要解释。'}\n\n【应用统一美术约束】\n${style.prompt}\n此约束优先于技能中固定的画风建议。全局风格不是剧情证据，不得据此补写 description 或 sourceQuote；genPrompt 仅写资产专属可见事实，不固定添加画风。按轮廓、部件关系、材质和可见辨识点展开，不受旧版英文短语或字数模板限制；资料不足不补造事实。${targeted}${overwrite}`,
     user,
+  }, {
+    onProgress: () => {},
+    monitor: { label: '资产抽取', detail: `第 ${episode.seq} 集 · ${episode.title}` },
   });
 
-  return applyExtraction(episodeId, payload, skill.version);
+  return { payload, promptVersion: skill.version, targets, episode };
+}
+
+export async function extractAssets(episodeId: string, requestedTargets: string[] = []): Promise<ExtractionResult> {
+  const { payload, promptVersion, targets } = await requestAssetExtraction(episodeId, requestedTargets);
+  return applyExtraction(episodeId, payload, promptVersion, targets);
 }

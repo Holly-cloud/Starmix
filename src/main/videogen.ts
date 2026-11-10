@@ -15,6 +15,7 @@ import path from 'node:path';
 import type {
   CanvasBoard,
   CanvasOutputView,
+  CanvasOutputReferenceView,
   CanvasProgress,
   CanvasReferenceGroupView,
   CanvasReferenceImageView,
@@ -29,8 +30,9 @@ import { mediaRoot, toMediaUrl } from './assets';
 import { loadConfig } from './config';
 import type { Provider } from './config';
 import { getDatabase } from './db';
+import { getProjectAssetStyle } from './asset-style';
 import { assertSegmentReviewed } from './split-review';
-import { assertSegmentSnapshotCurrent, splitSourceStaleness } from './split-snapshots';
+import { assertSegmentSnapshotCurrent, loadSplitSnapshot, splitSourceStaleness } from './split-snapshots';
 import { loadSecrets } from './secrets';
 import { skillForTask } from './skills';
 import { durationSetsOf, pickDuration, pickSet, segmentSetsOf } from './shots';
@@ -49,11 +51,13 @@ interface VideoTarget {
   ratio: string;
 }
 
-function resolveVideoTarget(aspectRatio: string): VideoTarget {
+function resolveVideoTarget(aspectRatio: string, providerId: string | null = null): VideoTarget {
   const config = loadConfig();
   // 可以同时存在多个视频服务（本地 ComfyUI + 线上 API），用配置里选定的那个
-  const provider = (config.providers.find((item) => item.id === config.videoProviderId) ??
-    config.providers.find((item) => item.kind === 'video')) as Provider | undefined;
+  const provider = (providerId
+    ? config.providers.find((item) => item.id === providerId)
+    : config.providers.find((item) => item.id === config.videoProviderId)
+      ?? config.providers.find((item) => item.kind === 'video')) as Provider | undefined;
   if (!provider) {
     throw new Error('还没有视频服务。打开「设置 → 模型服务」添加一个类型为「视频」的服务');
   }
@@ -123,6 +127,8 @@ interface SegmentRow {
   is_valid: number;
   violation: 'shot_count' | 'duration_sum' | null;
   stale: number;
+  split_snapshot_id: string | null;
+  prompt_version: string | null;
 }
 
 function loadSegment(segmentId: string): SegmentRow | null {
@@ -131,7 +137,8 @@ function loadSegment(segmentId: string): SegmentRow | null {
       .prepare(
         `SELECT s.id, s.episode_id, s.seq, s.title, s.duration_target, s.performance_mode,
                 s.carry_in, s.carry_out, s.combat_bible, s.soundscape, s.music,
-                s.content_hash, v.shot_count, v.is_valid, v.violation,
+                s.content_hash, s.split_snapshot_id, s.prompt_version,
+                v.shot_count, v.is_valid, v.violation,
                 (SELECT COUNT(*) FROM v_stale_segments st WHERE st.segment_id = s.id) AS stale
            FROM segments s
            JOIN v_segment_validation v ON v.segment_id = s.id
@@ -160,11 +167,64 @@ function blockedReason(
 }
 
 function outputsOf(segmentId: string, sourceStale = false): CanvasOutputView[] {
+  const outputReferencesOf = (selectionJson: string | null): CanvasOutputReferenceView[] => {
+    if (!selectionJson) return [];
+    let ids: string[];
+    try {
+      const parsed: unknown = JSON.parse(selectionJson);
+      if (!Array.isArray(parsed) || parsed.some((id) => typeof id !== 'string')) return [];
+      ids = [...new Set(parsed)];
+    } catch {
+      return [];
+    }
+    if (ids.length === 0) return [];
+
+    const placeholders = ids.map(() => '?').join(', ');
+    const rows = getDatabase()
+      .prepare(
+        `SELECT i.id, i.asset_version_id, a.name AS asset_name, a.asset_type,
+                v.label AS version_label, i.role, i.file_path,
+                EXISTS(SELECT 1 FROM v_stale_images s WHERE s.image_id = i.id) AS stale
+           FROM asset_images i
+           JOIN asset_versions v ON v.id = i.asset_version_id
+           JOIN assets a ON a.id = v.asset_id
+          WHERE i.id IN (${placeholders})`,
+      )
+      .all(...ids) as Array<{
+      id: string;
+      asset_version_id: string;
+      asset_name: string;
+      asset_type: 'character' | 'prop' | 'scene';
+      version_label: string;
+      role: string;
+      file_path: string;
+      stale: number;
+    }>;
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return ids.flatMap((id) => {
+      const row = byId.get(id);
+      if (!row) return [];
+      const file = path.join(mediaRoot(), row.file_path);
+      return [{
+        id: row.id,
+        assetVersionId: row.asset_version_id,
+        assetName: row.asset_name,
+        versionLabel: row.version_label,
+        assetType: row.asset_type,
+        role: row.role,
+        url: existsSync(file) ? toMediaUrl(row.file_path) : null,
+        filePath: row.file_path,
+        available: existsSync(file),
+        stale: row.stale === 1,
+      }];
+    });
+  };
+
   const rows = getDatabase()
     .prepare(
       `SELECT o.id, o.local_path, o.duration_ms, o.width, o.height, o.size_bytes,
               o.provider, o.is_selected, o.created_at,
-              o.workflow_id, o.workflow_name, o.workflow_snapshot,
+              o.workflow_id, o.workflow_name, o.workflow_snapshot, o.reference_image_ids_json,
               (SELECT COUNT(*) FROM v_stale_outputs so WHERE so.id = o.id) AS stale
          FROM outputs o
         WHERE o.segment_id = ? AND o.kind = 'video'
@@ -183,6 +243,7 @@ function outputsOf(segmentId: string, sourceStale = false): CanvasOutputView[] {
     workflow_id: string | null;
     workflow_name: string | null;
     workflow_snapshot: string | null;
+    reference_image_ids_json: string | null;
     stale: number;
   }>;
 
@@ -212,6 +273,7 @@ function outputsOf(segmentId: string, sourceStale = false): CanvasOutputView[] {
             ),
           }
         : null,
+      references: outputReferencesOf(row.reference_image_ids_json),
     };
   });
 }
@@ -293,13 +355,20 @@ export function getCanvasBoard(
  * 顺序按「角色 → 场景 → 道具」排；不再限制整个段落只能带三张。
  */
 /**
- * 当前启用的分镜技能是不是 H3 版。
+ * 这一段拆镜时冻结的技能是不是 H3 版。
  *
  * 看的技能自己声明的 `provides`，不去猜「action 是不是英文」——用户在工作室里
- * 换一套技能，下一段就该按新写法拼。技能读不出来（文件坏了、目录不在）就退回
- * 默认的中文拼装，不能因为技能的事把生成卡死。
+ * 后来切换全局技能不应改变旧分镜的提示词格式。旧段落没有快照时才回退当前技能。
  */
-function usesH3Skill(): boolean {
+function usesH3Skill(segment: SegmentRow): boolean {
+  if (segment.split_snapshot_id) {
+    try {
+      const snapshot = loadSplitSnapshot(segment.split_snapshot_id, true);
+      return (snapshot.skill.manifest.provides ?? []).includes('h3');
+    } catch {
+      // 旧数据或损坏快照继续走兼容回退；来源门槛会在生成入口单独报错。
+    }
+  }
   try {
     return (skillForTask('shot-split').manifest.provides ?? []).includes('h3');
   } catch {
@@ -313,6 +382,7 @@ interface ReferenceRow {
   assetVersionId: string;
   assetName: string;
   versionLabel: string;
+  description: string | null;
   role: ShotAssetRole;
   filePath: string;
   file: string;
@@ -329,6 +399,7 @@ interface ReferenceDbRow {
   asset_version_id: string;
   asset_name: string;
   version_label: string;
+  version_description: string | null;
   file_path: string;
   role_rank: number;
   first_shot: number;
@@ -338,11 +409,25 @@ interface ReferenceDbRow {
 
 const REFERENCE_ROLES: ShotAssetRole[] = ['subject', 'scene', 'prop'];
 
+function confirmedReferenceSelectionOf(segmentId: string): string[] | null {
+  const row = getDatabase()
+    .prepare('SELECT selection_json FROM segment_reference_selections WHERE segment_id = ?')
+    .get(segmentId) as { selection_json: string } | undefined;
+  if (!row) return null;
+  try {
+    const value: unknown = JSON.parse(row.selection_json);
+    if (Array.isArray(value) && value.every((id) => typeof id === 'string')) return [...new Set(value)];
+  } catch {
+    // 损坏的确认记录按未确认处理，避免阻塞整段生成。
+  }
+  return null;
+}
+
 function referenceRowsOf(segmentId: string): ReferenceRow[] {
   const rows = getDatabase()
     .prepare(
       `SELECT ai.id, ai.asset_version_id, a.name AS asset_name, av.label AS version_label,
-              ai.file_path, ai.is_primary, ai.created_at,
+              av.description AS version_description, ai.file_path, ai.is_primary, ai.created_at,
               (SELECT reason FROM v_stale_images x WHERE x.image_id = ai.id) AS stale_reason,
               MIN(CASE sa.role WHEN 'subject' THEN 0 WHEN 'scene' THEN 1 ELSE 2 END) AS role_rank,
               MIN(s.seq) AS first_shot
@@ -352,7 +437,7 @@ function referenceRowsOf(segmentId: string): ReferenceRow[] {
          JOIN asset_versions av ON av.id = ai.asset_version_id
          JOIN assets a ON a.id = av.asset_id
         WHERE s.segment_id = ?
-        GROUP BY ai.id, ai.asset_version_id, a.name, av.label,
+        GROUP BY ai.id, ai.asset_version_id, a.name, av.label, av.description,
                  ai.file_path, ai.is_primary, ai.created_at`,
     )
     .all(segmentId) as ReferenceDbRow[];
@@ -367,6 +452,7 @@ function referenceRowsOf(segmentId: string): ReferenceRow[] {
       staleReason: row.stale_reason,
       assetName: row.asset_name,
       versionLabel: row.version_label,
+       description: row.version_description,
       role: REFERENCE_ROLES[roleRank],
       filePath: row.file_path,
       file,
@@ -382,8 +468,9 @@ function referenceRowsOf(segmentId: string): ReferenceRow[] {
 function referencePreviewOf(segmentId: string): CanvasReferencePreview {
   const rows = referenceRowsOf(segmentId);
   const validRows = rows.filter((row) => row.available);
+  const confirmed = confirmedReferenceSelectionOf(segmentId);
   const defaultRows = chooseReferenceRows(validRows);
-  const defaultIds = new Set(defaultRows.map((row) => row.id));
+  const selectedIds = new Set(confirmed ?? defaultRows.map((row) => row.id));
   const grouped = new Map<string, {
     assetVersionId: string;
     assetName: string;
@@ -421,7 +508,7 @@ function referencePreviewOf(segmentId: string): CanvasReferencePreview {
       available: row.available,
       isPrimary: row.isPrimary === 1,
       createdAt: row.createdAt,
-      selected: defaultIds.has(row.id),
+       selected: selectedIds.has(row.id) && row.available,
     });
   }
 
@@ -445,19 +532,21 @@ function referencePreviewOf(segmentId: string): CanvasReferencePreview {
     groups,
     defaultImageIds: defaultRows.map((row) => row.id),
     selectedImageIds: groups.flatMap((group) => (group.selectedImageId ? [group.selectedImageId] : [])),
+    selectionConfirmed: confirmed !== null,
   };
 }
 
-function referenceImagesOf(segmentId: string, selectedImageIds?: readonly string[]): string[] {
+function selectedReferenceRowsOf(segmentId: string, selectedImageIds?: readonly string[]): ReferenceRow[] {
   const rows = referenceRowsOf(segmentId);
-  if (selectedImageIds === undefined) {
-    return chooseReferenceRows(rows.filter((row) => row.available)).map((row) => row.file);
+  const selected = selectedImageIds === undefined ? confirmedReferenceSelectionOf(segmentId) : selectedImageIds;
+  if (selected === null || selected === undefined) {
+    return chooseReferenceRows(rows.filter((row) => row.available)) as unknown as ReferenceRow[];
   }
 
   const byId = new Map(rows.map((row) => [row.id, row]));
   const selectedRows: ReferenceRow[] = [];
   const selectedVersions = new Set<string>();
-  for (const id of new Set(selectedImageIds)) {
+  for (const id of new Set(selected)) {
     const row = byId.get(id);
     if (!row) throw new Error('参考图选择已过期，请重新打开预览后再生成');
     if (!row.available) throw new Error(`参考图文件不存在：${row.filePath}`);
@@ -465,24 +554,90 @@ function referenceImagesOf(segmentId: string, selectedImageIds?: readonly string
     selectedVersions.add(row.assetVersionId);
     selectedRows.push(row);
   }
-  return chooseReferenceRows(selectedRows).map((row) => row.file);
+  return chooseReferenceRows(selectedRows) as unknown as ReferenceRow[];
 }
 
-function segmentPromptOf(segment: SegmentRow, referenceCount = 0): string {
+export function saveSegmentReferenceSelection(segmentId: string, selectedImageIds: string[]): CanvasReferencePreview {
+  const segment = loadSegment(segmentId);
+  if (!segment) throw new Error('这个段落不存在');
+
+  const rows = referenceRowsOf(segmentId);
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const selectedVersions = new Set<string>();
+  const uniqueIds = [...new Set(selectedImageIds)];
+  for (const id of uniqueIds) {
+    const row = byId.get(id);
+    if (!row) throw new Error('参考图选择已过期，请重新打开预览后再保存');
+    if (!row.available) throw new Error(`参考图文件不存在：${row.filePath}`);
+    if (selectedVersions.has(row.assetVersionId)) throw new Error('同一资产版本只能选择一张参考图');
+    selectedVersions.add(row.assetVersionId);
+  }
+
+  getDatabase()
+    .prepare(
+      `INSERT INTO segment_reference_selections (segment_id, selection_json, updated_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(segment_id) DO UPDATE SET selection_json = excluded.selection_json, updated_at = excluded.updated_at`,
+    )
+    .run(segmentId, JSON.stringify(uniqueIds), Date.now());
+  return referencePreviewOf(segmentId);
+}
+
+interface SegmentPromptResult {
+  prompt: string;
+  styleHash: string;
+  stylePrompt: string;
+  styleMedium: string;
+}
+
+function segmentPromptOf(segment: SegmentRow, referenceRows: ReferenceRow[] = []): SegmentPromptResult {
   const db = getDatabase();
   const shots = db
     .prepare(
-      `SELECT duration_ms, shot_size, camera, action, dialogue, sfx
+      `SELECT seq, duration_ms, shot_size, camera, lighting, mood, action, dialogue, sfx
          FROM shots WHERE segment_id = ? ORDER BY seq`,
     )
     .all(segment.id) as Array<{
+    seq: number;
     duration_ms: number;
     shot_size: string | null;
     camera: string | null;
+    lighting: string | null;
+    mood: string | null;
     action: string;
     dialogue: string | null;
     sfx: string | null;
   }>;
+
+  const referenceByVersion = new Map(
+    referenceRows.map((row, index) => [
+      row.assetVersionId,
+      {
+        index: index + 1,
+        name: row.assetName,
+        role: row.role,
+        description: row.description,
+        subjectLabel: `<Subject ${index + 1}>`,
+      },
+    ]),
+  );
+  const shotReferenceRows = db
+    .prepare(
+      `SELECT sh.seq, sa.asset_version_id
+         FROM shots sh
+         JOIN shot_assets sa ON sa.shot_id = sh.id
+        WHERE sh.segment_id = ?
+        ORDER BY sh.seq, sa.role, sa.asset_version_id`,
+    )
+    .all(segment.id) as Array<{ seq: number; asset_version_id: string }>;
+  const shotReferences = new Map<number, Array<{ index: number; name: string; role: ShotAssetRole; description: string | null; subjectLabel: string }>>();
+  for (const row of shotReferenceRows) {
+    const reference = referenceByVersion.get(row.asset_version_id);
+    if (!reference) continue;
+    const current = shotReferences.get(row.seq) ?? [];
+    if (!current.some((item) => item.index === reference.index)) current.push(reference);
+    shotReferences.set(row.seq, current);
+  }
 
   const assets = db
     .prepare(
@@ -498,8 +653,10 @@ function segmentPromptOf(segment: SegmentRow, referenceCount = 0): string {
     .all(segment.id) as Array<{ name: string; role: string; description: string | null }>;
 
   const episode = db
-    .prepare('SELECT aspect_ratio FROM episodes WHERE id = ?')
-    .get(segment.episode_id) as { aspect_ratio: string } | undefined;
+    .prepare('SELECT aspect_ratio, project_id FROM episodes WHERE id = ?')
+    .get(segment.episode_id) as { aspect_ratio: string; project_id: string } | undefined;
+  if (!episode) throw new Error('这一集不存在');
+  const style = getProjectAssetStyle(episode.project_id);
 
   const payload = {
     seq: segment.seq,
@@ -510,13 +667,25 @@ function segmentPromptOf(segment: SegmentRow, referenceCount = 0): string {
     carryOut: segment.carry_out,
     combatBible: segment.combat_bible,
     performanceMode: segment.performance_mode,
+    stylePrompt: style.prompt,
+    styleMedium: style.profile.medium,
     shots: shots.map((shot) => ({
       durationMs: shot.duration_ms,
       shotSize: shot.shot_size,
       camera: shot.camera,
+      lighting: shot.lighting,
+      mood: shot.mood,
       action: shot.action,
       dialogue: shot.dialogue,
       sfx: shot.sfx,
+      references: shotReferences.get(shot.seq) ?? [],
+    })),
+    references: referenceRows.map((row, index) => ({
+      index: index + 1,
+      name: row.assetName,
+      role: row.role,
+      description: row.description,
+      subjectLabel: `<Subject ${index + 1}>`,
     })),
     assets: assets.map((asset) => ({
       name: asset.name,
@@ -526,18 +695,15 @@ function segmentPromptOf(segment: SegmentRow, referenceCount = 0): string {
     })),
   };
 
-  // 当前启用的分镜技能决定了这段分镜是哪种写法——H3 版用英文时间轴格式，
-  // 其余（含武戏版）沿用中文的镜头序列表
-  if (usesH3Skill()) {
-    return buildH3Prompt({
+  // 采用拆镜时冻结的技能格式；后续切换全局技能不改写旧分镜。
+  const prompt = usesH3Skill(segment)
+    ? buildH3Prompt({
       ...payload,
       soundscape: segment.soundscape,
       music: segment.music,
-      referenceCount,
-    });
-  }
-
-  return buildSegmentPrompt({ ...payload, referenceCount });
+    })
+    : buildSegmentPrompt(payload);
+  return { prompt, styleHash: style.hash, stylePrompt: style.prompt, styleMedium: style.profile.medium };
 }
 
 /** 只给界面看一段会发出去的提示词，不花 token */
@@ -551,12 +717,32 @@ export function previewSegmentPrompt(segmentId: string, selectedImageIds?: strin
   assertSegmentReviewed(segmentId);
   const segment = loadSegment(segmentId);
   if (!segment) throw new Error('这个段落不存在');
-  return segmentPromptOf(segment, referenceImagesOf(segmentId, selectedImageIds).length);
+  return segmentPromptOf(segment, selectedReferenceRowsOf(segmentId, selectedImageIds)).prompt;
+}
+
+interface StoredVideoJobInput {
+  providerId: string;
+  provider: string;
+  baseUrl: string;
+  model: string;
+  prompt: string;
+  duration: number;
+  resolution: string;
+  aspectRatio: string;
+  backend: string;
+  referenceImageIds?: string[];
+  sourceHash: string;
+}
+
+interface ResumeVideoState {
+  jobId: string;
+  taskId: string;
+  input: StoredVideoJobInput;
 }
 
 export async function generateSegmentVideo(
   segmentId: string,
-  hooks: { selectedImageIds?: string[]; onProgress?: (progress: CanvasProgress) => void } = {},
+  hooks: { selectedImageIds?: string[]; onProgress?: (progress: CanvasProgress) => void; resume?: ResumeVideoState } = {},
 ): Promise<CanvasBoard> {
   assertSegmentSnapshotCurrent(segmentId);
   assertSegmentReviewed(segmentId);
@@ -567,14 +753,36 @@ export async function generateSegmentVideo(
   const episode = getDatabase()
     .prepare('SELECT aspect_ratio FROM episodes WHERE id = ?')
     .get(segment.episode_id) as { aspect_ratio: string } | undefined;
-  const resolved = resolveVideoTarget(episode?.aspect_ratio ?? '16:9');
-  const blocked = blockedReason(segment, resolved.service, null);
+  const resolved = resolveVideoTarget(episode?.aspect_ratio ?? '16:9', hooks.resume?.input.providerId ?? null);
+  if (hooks.resume) {
+    resolved.context.baseUrl = hooks.resume.input.baseUrl.replace(/\/+$/, '');
+    resolved.context.model = hooks.resume.input.model;
+    resolved.service.model = hooks.resume.input.model;
+    resolved.service.resolution = hooks.resume.input.resolution;
+    resolved.ratio = hooks.resume.input.aspectRatio;
+  }
+  const effectiveService = hooks.resume
+    ? { ...resolved.service, maxSeconds: Math.max(resolved.service.maxSeconds, segment.duration_target) }
+    : resolved.service;
+  const blocked = blockedReason(segment, effectiveService, null);
   if (blocked) throw new Error(blocked);
+  if (hooks.resume && hooks.resume.input.sourceHash !== segment.content_hash) throw new Error('远端任务对应的分镜已经改变，不能把旧结果写到新分镜上');
+  const backendId = (hooks.resume?.input.backend ?? resolved.context.params.videoBackend ?? 'api') as 'api' | 'comfy';
+  if (hooks.resume && backendId !== 'api') throw new Error('这个本地视频任务不能通过远端任务号找回');
 
-  // 参考图先算出来：H3 的提示词开头要写一句「保持与参考图一致」，
-  // 得先知道这次到底带了几张；后面组装请求时复用同一份，不重复查库
-  const referenceFiles = referenceImagesOf(segmentId, hooks.selectedImageIds);
-  const prompt = segmentPromptOf(segment, referenceFiles.length);
+  // 生成请求带入的选择就是用户这次确认的结果，先保存再读取文件。
+  if (!hooks.resume && hooks.selectedImageIds !== undefined) saveSegmentReferenceSelection(segmentId, hooks.selectedImageIds);
+
+  // 参考图先算出来：提示词里的 @图片N / <Picture N> 必须与本次实际上传顺序一致，
+  // 所以后面组装请求时复用同一份结果，不重复查库
+  const referenceRows = hooks.resume ? [] : selectedReferenceRowsOf(segmentId, hooks.selectedImageIds);
+  const referenceFiles = referenceRows.map((row) => row.file);
+  const promptResult = hooks.resume ? null : segmentPromptOf(segment, referenceRows);
+  const prompt = hooks.resume ? hooks.resume.input.prompt : promptResult!.prompt;
+  const referenceImageIds = hooks.resume?.input.referenceImageIds
+    ?? hooks.selectedImageIds
+    ?? confirmedReferenceSelectionOf(segmentId)
+    ?? [];
   const controller = new AbortController();
   running.set(segmentId, controller);
 
@@ -590,9 +798,12 @@ export async function generateSegmentVideo(
   };
 
   const db = getDatabase();
-  const jobId = `job_${randomUUID()}`;
+  const jobId = hooks.resume?.jobId ?? `job_${randomUUID()}`;
   const now = Date.now();
-  db.prepare(
+  if (hooks.resume) {
+    db.prepare(`UPDATE jobs SET status = 'running', progress = 10, error_message = NULL,
+      finished_at = NULL, started_at = COALESCE(started_at, ?) WHERE id = ?`).run(now, jobId);
+  } else db.prepare(
     `INSERT INTO jobs (id, project_id, episode_id, target_type, target_id, kind, request_key,
                        status, progress, input_json, created_at, started_at)
      VALUES (?, (SELECT project_id FROM episodes WHERE id = ?), ?, 'segment', ?, 'video_gen', ?,
@@ -605,13 +816,20 @@ export async function generateSegmentVideo(
     `${segmentId}:video:${now}:${randomUUID().slice(0, 8)}`,
     JSON.stringify({
       provider: resolved.context.providerName,
+      providerId: resolved.context.providerId,
+      baseUrl: resolved.context.baseUrl,
       model: resolved.context.model,
       prompt,
+      styleHash: promptResult!.styleHash,
+      stylePrompt: promptResult!.stylePrompt,
+      styleMedium: promptResult!.styleMedium,
       duration: segment.duration_target,
       resolution: resolved.service.resolution,
       aspectRatio: resolved.ratio,
-      backend: resolved.context.params.videoBackend ?? 'api',
+      backend: backendId,
       referenceImageCount: referenceFiles.length,
+      referenceImageIds,
+      sourceHash: segment.content_hash,
     }),
     now,
     now,
@@ -627,7 +845,7 @@ export async function generateSegmentVideo(
   };
 
   try {
-    const backend = videoBackendOf(resolved.context.params.videoBackend);
+    const backend = videoBackendOf(backendId);
     const request: VideoRequest = {
       prompt,
       durationSeconds: segment.duration_target,
@@ -645,6 +863,20 @@ export async function generateSegmentVideo(
       { ...resolved.context, signal: controller.signal },
       request,
       (progress) => report('render', progress.percent, progress.note),
+      {
+        existingTaskId: hooks.resume?.taskId ?? null,
+        onAccepted: (taskId) => {
+          db.prepare('UPDATE jobs SET progress = 10, output_json = ? WHERE id = ?').run(JSON.stringify({
+            providerTaskId: taskId,
+            phase: 'polling',
+            providerId: resolved.context.providerId,
+            providerName: resolved.context.providerName,
+            baseUrl: resolved.context.baseUrl,
+            model: resolved.context.model,
+            backend: backendId,
+          }), jobId);
+        },
+      },
     );
 
     if (controller.signal.aborted) throw new Error(CANCEL_MESSAGE);
@@ -673,6 +905,7 @@ export async function generateSegmentVideo(
         resolution: resolved.service.resolution,
         // 传进工作流的参考图（ComfyUI 那边是文件名，线上是 URL）
         referenceImages: result.workflow.referenceImages,
+        referenceImageIds,
         // 在工作流面板里改过的参数
         overrides: result.workflow.overrides,
         // 真正提交出去的那份工作流
@@ -692,8 +925,8 @@ export async function generateSegmentVideo(
       `INSERT INTO outputs (id, job_id, episode_id, segment_id, kind, provider, provider_task_id,
                             remote_url, local_path, duration_ms, width, height, size_bytes,
                             source_hash, is_selected, created_at,
-                            workflow_id, workflow_name, workflow_snapshot)
-       VALUES (?, ?, ?, ?, 'video', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                            workflow_id, workflow_name, workflow_snapshot, reference_image_ids_json)
+       VALUES (?, ?, ?, ?, 'video', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       outputId,
       jobId,
@@ -713,6 +946,7 @@ export async function generateSegmentVideo(
       result.workflow?.id ?? null,
       result.workflow?.name ?? null,
       snapshotPath,
+      JSON.stringify(referenceImageIds),
     );
 
     db.prepare(`UPDATE jobs SET status = 'succeeded', progress = 100, output_json = ?, finished_at = ? WHERE id = ?`).run(
@@ -722,7 +956,9 @@ export async function generateSegmentVideo(
         model: resolved.context.model,
         resolution: resolved.service.resolution,
         aspectRatio: resolved.ratio,
-        backend: resolved.context.params.videoBackend ?? 'api',
+        backend: backendId,
+        providerTaskId: result.taskId,
+        phase: 'completed',
       }),
       Date.now(),
       jobId,
@@ -741,6 +977,65 @@ export async function generateSegmentVideo(
   report('download', 100);
   // 回到生成它的那一套：一档可能有好几套分镜，别跳去默认那套
   return getCanvasBoard(segment.episode_id, segment.duration_target, setOfSegment(segment.id));
+}
+
+function objectOf(raw: string | null): Record<string, unknown> {
+  if (!raw) return {};
+  try {
+    const value: unknown = JSON.parse(raw);
+    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
+}
+
+/** 继续轮询已经提交的线上任务；绝不再次调用生成 POST。 */
+export async function recoverVideoJob(jobId: string): Promise<CanvasBoard> {
+  const db = getDatabase();
+  const row = db.prepare(`SELECT id, status, target_id, input_json, output_json
+    FROM jobs WHERE id = ? AND kind = 'video_gen'`).get(jobId) as {
+      id: string;
+      status: string;
+      target_id: string | null;
+      input_json: string | null;
+      output_json: string | null;
+    } | undefined;
+  if (!row || !row.target_id) throw new Error('这个视频任务不存在或缺少段落');
+  if (row.status === 'running' || row.status === 'queued') throw new Error('这个任务仍在运行');
+
+  const existing = db.prepare(`SELECT id FROM outputs WHERE job_id = ? AND kind = 'video' LIMIT 1`).get(jobId) as { id: string } | undefined;
+  const segment = loadSegment(row.target_id);
+  if (!segment) throw new Error('原分镜已被删除，无法找回视频');
+  if (existing) {
+    db.prepare(`UPDATE jobs SET status = 'succeeded', progress = 100, error_message = NULL,
+      finished_at = COALESCE(finished_at, ?) WHERE id = ?`).run(Date.now(), jobId);
+    return getCanvasBoard(segment.episode_id, segment.duration_target, setOfSegment(segment.id));
+  }
+
+  const input = objectOf(row.input_json);
+  const output = objectOf(row.output_json);
+  const taskId = typeof output.providerTaskId === 'string' ? output.providerTaskId.trim() : '';
+  const backend = typeof input.backend === 'string' ? input.backend : typeof output.backend === 'string' ? output.backend : '';
+  if (!taskId || backend !== 'api') throw new Error('这个任务没有可找回的远端任务号');
+  const stored: StoredVideoJobInput = {
+    providerId: typeof input.providerId === 'string' ? input.providerId : '',
+    provider: typeof input.provider === 'string' ? input.provider : '',
+    baseUrl: typeof input.baseUrl === 'string' ? input.baseUrl : '',
+    model: typeof input.model === 'string' ? input.model : '',
+    prompt: typeof input.prompt === 'string' ? input.prompt : '',
+    duration: Number(input.duration),
+    resolution: typeof input.resolution === 'string' ? input.resolution : '',
+    aspectRatio: typeof input.aspectRatio === 'string' ? input.aspectRatio : '',
+    backend,
+    referenceImageIds: Array.isArray(input.referenceImageIds)
+      ? input.referenceImageIds.filter((id): id is string => typeof id === 'string')
+      : [],
+    sourceHash: typeof input.sourceHash === 'string' ? input.sourceHash : '',
+  };
+  if (!stored.providerId || !stored.baseUrl || !stored.model || !stored.prompt || !stored.resolution || !stored.aspectRatio || !stored.sourceHash) {
+    throw new Error('远端任务记录不完整，无法安全找回');
+  }
+  return generateSegmentVideo(row.target_id, { resume: { jobId, taskId, input: stored } });
 }
 
 export function cancelSegmentVideo(segmentId: string): void {

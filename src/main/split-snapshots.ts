@@ -12,6 +12,7 @@ import { SEMANTIC_REVIEW_SYSTEM, SEMANTIC_REVIEW_VERSION } from '../shared/split
 import { assertSplitSourceFresh, markFactEdits, validateFactPlan } from '../shared/split-provenance.mjs';
 
 export interface SplitRunSnapshot {
+  analysis?: { status: 'running' | 'completed' | 'failed' | 'cancelled'; startedAt: number; finishedAt?: number; error?: string };
   schemaVersion: 1 | 2 | 3 | 4;
   priorContext?: SplitSnapshotView['priorContext'];
   grouping?: SplitSnapshotView['grouping'];
@@ -50,10 +51,11 @@ export function captureSplitSnapshot(plan: SplitPlan, input: StartSplitJobInput)
   const assets = db.prepare(`SELECT a.id, a.name, a.asset_type AS type, COALESCE(av.description, a.description) AS description,
       av.id AS versionId, av.content_hash AS versionHash FROM assets a
       LEFT JOIN asset_versions av ON av.id = a.active_version_id WHERE a.project_id = ? ORDER BY a.asset_type, a.name`).all(episode.project_id) as SplitSnapshotAsset[];
-  const resolved = resolveLlm('shot-split');
+  const resolved = resolveLlm('shot-split', input.llm);
   // apiKey 不进入磁盘或发给渲染进程。
   const { apiKey: _key, ...llm } = resolved;
   const snapshot: SplitRunSnapshot = {
+    analysis: { status: 'running', startedAt: Date.now() },
     schemaVersion: 4, priorContext: collectPreviousContext(plan.episodeId, plan.durationTarget, input.inheritPrevious !== false), reviewPolicy: { version: SEMANTIC_REVIEW_VERSION, system: SEMANTIC_REVIEW_SYSTEM }, id: 'spl_' + randomUUID(), episodeId: plan.episodeId, episodeSeq: plan.episodeSeq,
     episodeTitle: plan.episodeTitle, projectId: episode.project_id, source: plan.source, sourceText,
     sourceHash: hashText(sourceText), aspect: episode.aspect_ratio, spans, blocks: [],
@@ -80,9 +82,19 @@ function snapshotHash(snapshot: SplitRunSnapshot): string {
   return hashFields(fields);
 }
 
+/** 失败原因与取消状态留在未封存快照中，避免只能看到一个空规划。 */
+export function recordSplitAnalysisFailure(id: string, cause: unknown, cancelled: boolean): void {
+  const row = getDatabase().prepare('SELECT snapshot_json FROM split_snapshots WHERE id = ? AND sealed = 0').get(id) as { snapshot_json: string } | undefined;
+  if (!row) return;
+  const snapshot = JSON.parse(row.snapshot_json) as SplitRunSnapshot;
+  snapshot.analysis = { status: cancelled ? 'cancelled' : 'failed', startedAt: snapshot.analysis?.startedAt ?? Date.now(), finishedAt: Date.now(), error: (cause instanceof Error ? cause.message : String(cause)).slice(0, 1200) };
+  getDatabase().prepare('UPDATE split_snapshots SET snapshot_json = ? WHERE id = ? AND sealed = 0').run(JSON.stringify(snapshot), id);
+}
+
 export function saveSplitAnalysis(snapshot: SplitRunSnapshot): void {
   const errors = validateFactPlan(snapshot.facts, snapshot.blocks, snapshot.spans, snapshot.assets, snapshot.priorContext);
   if (errors.length) throw new Error('剧情规划需要重新分析：' + errors.slice(0, 5).join('；'));
+  snapshot.analysis = { status: 'completed', startedAt: snapshot.analysis?.startedAt ?? Date.now(), finishedAt: Date.now() };
   const result = getDatabase().prepare('UPDATE split_snapshots SET snapshot_json = ? WHERE id = ? AND sealed = 0').run(JSON.stringify(snapshot), snapshot.id);
   if (!result.changes) throw new Error('这份规划已被使用，请重新分析');
 }
@@ -146,6 +158,7 @@ export function splitSnapshotView(snapshot: SplitRunSnapshot): SplitSnapshotView
     reviewRequired: Boolean(snapshot.reviewPolicy),
     id: snapshot.id, episodeId: snapshot.episodeId, source: snapshot.source, sourceHash: snapshot.sourceHash,
     sourceText: snapshot.sourceText, spans: snapshot.spans, blocks: snapshot.blocks, facts: snapshot.facts, assets: snapshot.assets,
+    llm: { providerId: snapshot.llm.providerId, model: snapshot.llm.model },
     modelLabel: snapshot.llm.providerName + ' · ' + snapshot.llm.model, skillLabel: snapshot.skill.manifest.label,
     sealed: snapshot.confirmedAt !== null,
     warnings: [...(snapshot.grouping?.warnings ?? []), ...(missing.length ? ['缺少资产参考：' + missing.join('、') + '。仍按原文拍摄，不以其他资产顶替。'] : []), ...(unknown.length ? [unknown.length + ' 个场景地点待确定；生成时不得补写具体地名。'] : [])],

@@ -68,7 +68,7 @@ export function segmentHash(segment, shots, bindings = []) {
     shots: shots
       .slice()
       .sort((a, b) => a.seq - b.seq)
-      .map((s) => [s.seq, s.duration_ms, s.shot_size, s.camera, s.action, s.dialogue, s.sfx]),
+      .map((s) => [s.seq, s.duration_ms, s.shot_size, s.camera, s.lighting ?? null, s.mood ?? null, s.action, s.dialogue, s.sfx]),
     bindings: bindings
       .slice()
       .sort(

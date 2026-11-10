@@ -70,7 +70,8 @@ function imageInput(versionId: string, characterMode: CharacterImageMode) {
 
   const style = getProjectAssetStyle(row.project_id);
   if (!style.configured) throw new Error('请先在「项目全局风格」中确定画风，再预览生成');
-  const mode = characterMode === 'portrait' ? 'portrait' : 'sheet';
+  const requested = characterMode === 'portrait' ? 'portrait' : characterMode === 'group' ? 'group' : 'sheet';
+  const mode = row.asset_type === 'character' ? requested : 'sheet';
   const prompt = buildAssetImagePrompt(row.asset_type, row.name, row.description, row.gen_prompt, mode, style.profile);
   const aspectRatio = assetImageAspectRatio(row.asset_type, mode);
   const imageRole = assetImageRole(row.asset_type, mode);

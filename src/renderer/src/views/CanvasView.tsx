@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import type { CanvasBoard, CanvasOutputView, CanvasProgress, CanvasReferencePreview, CanvasSegmentView, CanvasWorkflowSnapshot } from '../../../shared/contract';
 import { PERFORMANCE_LABEL } from '../../../shared/modes.mjs';
+import { TARGETS } from '../../../shared/split.mjs';
 import { messageOf } from '../lib/errors';
 
 function bytesText(size: number | null): string {
@@ -17,6 +18,7 @@ function timeText(at: number): string {
 }
 
 const REFERENCE_ROLE_LABEL: Record<string, string> = { subject: '角色', scene: '场景', prop: '道具' };
+const OUTPUT_ASSET_TYPE_LABEL: Record<string, string> = { character: '角色', scene: '场景', prop: '道具' };
 
 function chipOf(segment: CanvasSegmentView, running: boolean): { text: string; tone: string } {
   if (running) return { text: '生成中', tone: 'run' };
@@ -80,6 +82,7 @@ export function CanvasView({
   /** 打开着哪条片子的工作流快照 */
   const [snapshot, setSnapshot] = useState<CanvasWorkflowSnapshot | null>(null);
   const [snapshotOpen, setSnapshotOpen] = useState(false);
+  const [referenceOutput, setReferenceOutput] = useState<CanvasOutputView | null>(null);
   const [queue, setQueue] = useState<{ done: number; total: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -288,10 +291,16 @@ export function CanvasView({
     setConfirmGenerate(true);
   };
 
-  const confirmAndGenerate = (): void => {
+  const confirmAndGenerate = async (): Promise<void> => {
     if (!active || !referencePreview || referencePreview.segmentId !== active.id) return;
-    setConfirmGenerate(false);
-    void runOne(active.id, referencePreview.selectedImageIds);
+    try {
+      const saved = await window.starmix.saveSegmentReferenceSelection(active.id, referencePreview.selectedImageIds);
+      setReferencePreview(saved);
+      setConfirmGenerate(false);
+      await runOne(active.id, saved.selectedImageIds);
+    } catch (cause) {
+      fail(cause);
+    }
   };
 
   const chooseReferenceImage = (assetVersionId: string, imageId: string | null): void => {
@@ -311,6 +320,7 @@ export function CanvasView({
         ...current,
         groups,
         selectedImageIds,
+        selectionConfirmed: false,
       };
     });
   };
@@ -325,7 +335,7 @@ export function CanvasView({
         images: group.images.map((image) => ({ ...image, selected: defaults.has(image.id) })),
       }));
       referenceSelectionsRef.current[activeId] = [...current.defaultImageIds];
-      return { ...current, groups, selectedImageIds: [...current.defaultImageIds] };
+      return { ...current, groups, selectedImageIds: [...current.defaultImageIds], selectionConfirmed: false };
     });
   };
 
@@ -467,7 +477,7 @@ export function CanvasView({
       {board && (
         <div className="view__tabs">
           <div className="segdur">
-            {[15, 20, 30].map((value) => {
+            {TARGETS.map((value) => {
               const set = board.durationSets.find((item) => item.durationTarget === value);
               const active = board.durationTarget === value;
               return (
@@ -608,7 +618,7 @@ export function CanvasView({
                         {referencesLoading
                           ? '读取中…'
                           : referencePreview
-                            ? '已选 ' + referencePreview.selectedImageIds.length + ' 张 · ' + referencePreview.groups.length + ' 个资产版本'
+                             ? (referencePreview.selectionConfirmed ? '已确认 · ' : '') + referencePreview.selectedImageIds.length + ' 张 · ' + referencePreview.groups.length + ' 个资产版本'
                             : '尚未读取'}
                       </span>
                     </div>
@@ -619,7 +629,7 @@ export function CanvasView({
                     )}
                   </div>
                   <p className="canvas__references-note">
-                    默认使用每个资产版本的主图。可切换备选图，或选择“不带入”；下面的选择会原样用于实际生成。
+                    默认使用每个资产版本的主图。可切换备选图，或选择“不带入”；点击生成并确认后会固定本次选择。
                   </p>
                   {referenceError ? (
                     <div className="canvas__references-empty canvas__references-empty--error">{referenceError}</div>
@@ -742,6 +752,7 @@ export function CanvasView({
                         <span className="canvas__take-name">第 {takeIndex(output.id)} 版</span>
                         <span className="canvas__meta">{timeText(output.createdAt)}</span>
                         <span className="canvas__meta">{bytesText(output.sizeBytes)}</span>
+                        {output.references.length > 0 && <span className="canvas__meta">参考图 {output.references.length} 张</span>}
                         {output.stale && (
                           <span className="state state--warn">{active.stale ? '分镜已旧' : '已过期'}</span>
                         )}
@@ -766,6 +777,15 @@ export function CanvasView({
                               onClick={() => void openWorkflow(output)}
                             >
                               工作流
+                            </button>
+                          )}
+                          {output.references.length > 0 && (
+                            <button
+                              type="button"
+                              className="btn btn--small btn--ghost"
+                              onClick={() => setReferenceOutput(output)}
+                            >
+                              参考图
                             </button>
                           )}
                           <button
@@ -901,7 +921,7 @@ export function CanvasView({
               <button type="button" className="btn btn--ghost" onClick={() => setConfirmGenerate(false)}>
                 继续调整
               </button>
-              <button type="button" className="btn btn--primary" onClick={confirmAndGenerate}>
+              <button type="button" className="btn btn--primary" onClick={() => void confirmAndGenerate()}>
                 确认并生成
               </button>
             </footer>
@@ -1002,6 +1022,39 @@ export function CanvasView({
                   </details>
                 </>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {referenceOutput && (
+        <div className="overlay" role="dialog" aria-modal="true" aria-label="本条成片使用的参考图">
+          <div className="dialog dialog--wide">
+            <header className="dialog__head">
+              <div>
+                <div className="view__eyebrow">这条片子实际带入的资产</div>
+                <h2 className="dialog__title">参考图 · {timeText(referenceOutput.createdAt)}</h2>
+              </div>
+              <button type="button" className="btn btn--ghost" onClick={() => setReferenceOutput(null)}>
+                关闭
+              </button>
+            </header>
+            <div className="dialog__body">
+              <p className="dialog__note">以下记录来自生成确认时保存的候选图选择，不会随资产主图变化而改写。</p>
+              <div className="canvas__output-references">
+                {referenceOutput.references.map((reference) => (
+                  <figure key={reference.id} className="canvas__output-reference">
+                    <div className="canvas__output-reference-art">
+                      {reference.url ? <img src={reference.url} alt={`${reference.assetName}参考图`} /> : <span>文件缺失</span>}
+                    </div>
+                    <figcaption>
+                      <strong>{reference.assetName}</strong>
+                      <span>{OUTPUT_ASSET_TYPE_LABEL[reference.assetType] ?? reference.assetType} · {reference.versionLabel}</span>
+                      <span>{REFERENCE_ROLE_LABEL[reference.role] ?? reference.role}{reference.stale ? ' · 文字已变' : ''}</span>
+                    </figcaption>
+                  </figure>
+                ))}
+              </div>
             </div>
           </div>
         </div>

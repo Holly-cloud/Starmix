@@ -24,7 +24,7 @@ const assert = (value, message) => {
 };
 
 const SHOTS = [
-  { durationMs: 3500, shotSize: '中景', camera: '固定', action: '二虎半蹲在陆景行身侧，压着嗓子说话。', dialogue: null, sfx: null },
+  { durationMs: 3500, shotSize: '中景', camera: '固定', lighting: '灯笼暖光从画面左侧照来', mood: '克制、警觉', action: '二虎半蹲在陆景行身侧，压着嗓子说话。', dialogue: null, sfx: null },
   { durationMs: 2500, shotSize: '特写', camera: '固定', action: '二虎的眼睛占满画面，瞳孔里有光。', dialogue: '别出声。', sfx: '远处犬吠' },
   { durationMs: 3000, shotSize: '近景', camera: '缓推', action: '陆景行眉头皱起，目光移向前方。', dialogue: null, sfx: null },
 ];
@@ -36,12 +36,32 @@ const INPUT = {
   aspectRatio: '16:9',
   carryIn: '上一段结束时灯笼刚刚熄灭。',
   carryOut: '两人贴着墙根往巷子深处走。',
+  stylePrompt: '画风：二维动画。统一线条与赛璐璐色块。',
+  styleMedium: 'anime',
   shots: SHOTS,
   assets: [
     { name: '陆景行', role: 'subject', description: '青灰长衫，束发，二十出头' },
     { name: '二虎', role: 'subject' },
     { name: '祠堂', role: 'scene', description: '青石板，檐角挂灯' },
     { name: '灯笼', role: 'prop' },
+  ],
+};
+
+
+const VIDEO_REFERENCES = [
+  { index: 1, name: '陆景行', role: 'subject', description: '青灰长衫，束发，二十出头' },
+  { index: 2, name: '二虎', role: 'subject', description: '短褐，眉骨有旧疤' },
+  { index: 3, name: '祠堂', role: 'scene', description: '青石板，檐角挂灯' },
+  { index: 4, name: '灯笼', role: 'prop', description: '旧纸灯笼，提绳磨损' },
+];
+
+const REFERENCE_INPUT = {
+  ...INPUT,
+  references: VIDEO_REFERENCES,
+  shots: [
+    { ...SHOTS[0], references: [VIDEO_REFERENCES[0], VIDEO_REFERENCES[2]] },
+    { ...SHOTS[1], references: [VIDEO_REFERENCES[1], VIDEO_REFERENCES[3]] },
+    { ...SHOTS[2], references: [VIDEO_REFERENCES[0], VIDEO_REFERENCES[2]] },
   ],
 };
 
@@ -97,6 +117,10 @@ check('其他厂商原样传比例串', () => {
 
 console.log('\n[3] 整段提示词');
 const prompt = buildSegmentPrompt(INPUT);
+check('镜头光线与情绪进入普通视频提示词', () => {
+  assert(prompt.includes('光线：灯笼暖光从画面左侧照来'), '应保留镜头光线');
+  assert(prompt.includes('情绪：克制、警觉'), '应保留镜头情绪');
+});
 check('每一镜都写出了起止秒', () => {
   assert(prompt.includes('1. 0–3.5 秒'), '第一镜起止');
   assert(prompt.includes('2. 3.5–6 秒'), '第二镜起止');
@@ -121,9 +145,26 @@ check('普通视频提示词说明已带入资产参考图', () => {
   assert(text.includes('【参考图】本段已带入 4 张资产参考图'), '应写明参考图数量');
   assert(text.includes('角色、场景和道具的外观以参考图为准'), '应要求按参考图保持一致');
 });
+check('显式参考图按资产编号分工，并在每镜再次引用', () => {
+  const text = buildSegmentPrompt(REFERENCE_INPUT);
+  assert(text.includes('【参考图分工】'), '应有参考图分工区');
+  assert(text.includes('@图片1（陆景行，角色）'), '角色参考图编号');
+  assert(text.includes('@图片3（祠堂，场景）'), '场景参考图编号');
+  assert(text.includes('@图片4（灯笼，道具）'), '道具参考图编号');
+  assert(text.includes('参考图：@图片1（陆景行）、@图片3（祠堂）'), '第一镜引用角色和场景');
+  assert(text.includes('参考图：@图片2（二虎）、@图片4（灯笼）'), '第二镜引用角色和道具');
+  assert(text.includes('本镜按这些参考保持角色、场景和道具连续'), '每镜应有一致性约束');
+});
+
 check('明确要求一致性、禁字幕', () => {
   assert(prompt.includes('【一致性】'), '一致性');
   assert(prompt.includes('不要出现字幕'), '禁字幕');
+});
+check('项目画风原样进入提示词，不再硬编码写实电影', () => {
+  assert(prompt.includes('画风：二维动画'), '应带入项目画风');
+  assert(!prompt.includes('写实电影短剧'), '不能覆盖项目画风');
+  const neutral = buildSegmentPrompt({ ...INPUT, stylePrompt: null, styleMedium: 'unset' });
+  assert(neutral.includes('不擅自指定写实、电影、动画'), '未配置画风时应保持中性');
 });
 
 console.log('\n[3b] 表演风格尾（COCO-30）');
@@ -135,7 +176,7 @@ check('正常版不加风格尾', () => {
 check('Q版头面：风格尾在最后一行，且不整体卡通化', () => {
   const chibi = buildSegmentPrompt({ ...INPUT, performanceMode: 'chibi' });
   assert(chibi.includes('【表演风格】Q 版头面'), '应有 Q 版风格尾');
-  assert(chibi.includes('身体保持写实'), '身体仍写实');
+  assert(chibi.includes('继续遵循项目统一画风'), '身体与材质仍跟随项目画风');
   assert(chibi.trimEnd().split('\n').at(-1).includes('【表演风格】'), '风格尾应是最后一行');
 });
 check('橡皮管：写夸张形变', () => {
@@ -170,10 +211,10 @@ check('没有资产也不留下空标题', () => {
   assert(!noCast.includes('【场景】'), '不应出现空场景行');
   assert(!noCast.includes('【道具】'), '不应出现空道具行');
 });
-check('超长按行截断并写明', () => {
-  const long = trimPrompt(`${'x'.repeat(100)}\n`.repeat(100));
-  assert(long.length <= PROMPT_LIMIT + 40, '长度应收敛');
-  assert(long.endsWith('（分镜描述过长，后半段已省略）'), '应标注截断');
+check('超长提示词拒绝提交，不截断后继续', () => {
+  let error = null;
+  try { trimPrompt(`${'x'.repeat(100)}\n`.repeat(100)); } catch (cause) { error = cause; }
+  assert(error instanceof Error && error.message.includes(String(PROMPT_LIMIT)), '应明确报告长度上限');
 });
 check('镜头内容是剧本里的原文，不做转义替换', () => {
   const raw = buildSegmentPrompt({
@@ -192,6 +233,8 @@ const H3_INPUT = {
   durationTarget: 8,
   aspectRatio: '16:9',
   referenceCount: 2,
+  stylePrompt: '画风：二维动画。统一线条与赛璐璐色块。',
+  styleMedium: 'anime',
   soundscape: 'Rain taps on wet concrete while a low wind moves through the alley.',
   music: 'A single sustained low string note at a slow tempo.',
   shots: [
@@ -199,6 +242,8 @@ const H3_INPUT = {
       durationMs: 3500,
       shotSize: '中景',
       camera: 'The camera pushes in with small amplitude at slow speed.',
+      lighting: 'Warm side light from the doorway falls across the wet coat.',
+      mood: 'Restrained and alert.',
       action: '林深 stands before the rusted gate, water sheeting off his coat.',
       dialogue: null,
       sfx: 'rain hiss → a rusted groan',
@@ -214,10 +259,50 @@ const H3_INPUT = {
   ],
 };
 
+const H3_REFERENCE_INPUT = {
+  ...H3_INPUT,
+  references: [
+    { index: 1, name: '林深', role: 'subject', description: 'dark coat', subjectLabel: '<Subject 1>', pictureLabel: '<Picture 1>' },
+    { index: 2, name: '铁门', role: 'scene', description: 'rusted gate', subjectLabel: '<Subject 2>', pictureLabel: '<Picture 2>' },
+  ],
+  shots: [
+    { ...H3_INPUT.shots[0], references: [
+      { index: 1, name: '林深', role: 'subject', subjectLabel: '<Subject 1>', pictureLabel: '<Picture 1>' },
+      { index: 2, name: '铁门', role: 'scene', subjectLabel: '<Subject 2>', pictureLabel: '<Picture 2>' },
+    ] },
+    { ...H3_INPUT.shots[1], references: [
+      { index: 1, name: '林深', role: 'subject', subjectLabel: '<Subject 1>', pictureLabel: '<Picture 1>' },
+    ] },
+  ],
+};
+
+check('H3 full-reference：建立 Subject / Picture 对应关系', () => {
+  const text = buildH3Prompt(H3_REFERENCE_INPUT);
+  assert(text.includes('subject_definitions:'), '应有主体定义字段');
+  assert(text.includes('summary:\n[reference generation]'), 'summary 应声明 reference generation');
+  assert(text.includes('retention_analysis:'), '应有保留分析字段');
+  assert(text.includes('detailed_description:'), '应有详细描述字段');
+  assert(text.includes('<Subject 1> is the character named 林深'), 'Subject 1 应映射到角色');
+  assert(text.includes('defined by <Picture 1>'), 'Subject 1 应映射到 Picture 1');
+  assert(text.includes('Visual details to preserve: dark coat.'), '应保留资产的视觉描述');
+  assert(text.includes('[Shot 1]'), '应保留第一镜');
+  assert(text.includes('Use <Subject 1> (林深, from <Picture 1>) and <Subject 2> (铁门, from <Picture 2>)'), '第一镜应引用两张对应参考图');
+  assert(text.includes('Use <Subject 1> (林深, from <Picture 1>) as the visual reference for this shot.'), '第二镜应引用角色参考图');
+  assert(!text.includes('integrated_multimodal_description:'), 'full-reference 不应退回旧主体字段');
+  assert(text.includes('overall_soundscape:'), '应保留整段音景');
+  assert(text.includes('non_diegetic_music:'), '应保留画外配乐');
+});
+
 check('H3：参考图指令在第一行', () => {
   const text = buildH3Prompt(H3_INPUT);
   assert(text.startsWith('The reference images define'), '开头应为参考图指令');
   assert(text.split('\n')[1] === '', '指令与正文之间应留空行');
+});
+
+check('H3：镜头光线与情绪进入英文时间轴', () => {
+  const text = buildH3Prompt(H3_INPUT);
+  assert(text.includes('Lighting: Warm side light from the doorway falls across the wet coat.'), '应带镜头光线');
+  assert(text.includes('Emotional tone: Restrained and alert.'), '应带镜头情绪');
 });
 
 check('参考图按资产版本去重且主图优先', () => {
@@ -238,7 +323,8 @@ check('线上 API 参考图转 data URL', () => {
 
 check('H3：首镜无时间戳，后续镜写 At MM:SS.mmm', () => {
   const text = buildH3Prompt(H3_INPUT);
-  assert(/\[Shot 1\] Live-action, cinematic,/.test(text), '首镜应以风格声明开头');
+  assert(/\[Shot 1\] 2D animated visual direction/.test(text), '首镜应使用项目画风声明');
+  assert(!text.includes('Live-action, cinematic'), '不能硬编码真人电影风格');
   assert(!/\[Shot 1\] At /.test(text), '首镜不该带时间戳');
   assert(text.includes('[Shot 2] At 00:03.500, the camera cuts to an extreme close-up.'),
     '第二镜应写成切镜加英文景别');

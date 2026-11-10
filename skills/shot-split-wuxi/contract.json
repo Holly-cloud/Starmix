@@ -63,6 +63,14 @@
             "type": "string",
             "maxLength": 120
           },
+          "lighting": {
+            "type": ["string", "null"],
+            "maxLength": 300
+          },
+          "mood": {
+            "type": ["string", "null"],
+            "maxLength": 200
+          },
           "action": {
             "type": "string",
             "maxLength": 600

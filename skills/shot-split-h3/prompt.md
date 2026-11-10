@@ -164,6 +164,8 @@ H3 是音视频一体的模型，声音不是附属品。除了每镜的声音�
       "durationMs": 3000,
       "shotSize": "中景",
       "camera": "Describe the camera movement, amplitude and speed for this shot in English.",
+      "lighting": "Describe visible light sources, direction, color temperature and contrast in English, without changing story time or weather.",
+      "mood": "Describe the visible performance and image tone in concise English, without inventing inner thoughts.",
       "action": "Describe this shot in English using the setting, characters and visible actions established by this segment. Keep asset names unchanged.",
       "dialogue": null,
       "sfx": null,
@@ -176,6 +178,7 @@ H3 是音视频一体的模型，声音不是附属品。除了每镜的声音�
 字段要求：
 
 - `shots` 的长度必须等于 {{shots}}，顺序就是镜号顺序。
+- `lighting`、`mood` 用简洁英文；没有可靠内容写 `null`，不要重复 action。
 - `soundscape` 和 `music` 每段都要写。没配乐写 `N/A`，不要写 null、不要留空。
 - 没有对白或音效时写 `null`，不要写空字符串。
 - `cast` 写这一镜画面里出现的资产名，**逐字照抄【可用资产】**；没有就写 `[]`，上限 6 个。
@@ -187,6 +190,7 @@ H3 是音视频一体的模型，声音不是附属品。除了每镜的声音�
 
 - 每一镜的 `action` 是英文吗？除了资产名（「林深」），还有没有混进别中文？
 - `camera` 用的是词表里的英文运动类型吗？有没有写「缓推」「跟拍」？
+- `lighting` 是否只描述可见光源与方向，`mood` 是否只约束表演和画面基调？
 - 只改距离或轻微角度的那一镜，是用运镜解决的，还是切了镜？
 - 每个新镜都带来了新信息吗，还是只是换个机位重拍同一件事？
 - `soundscape` 写了 1–4 句吗？有没有把台词或配乐写进去？

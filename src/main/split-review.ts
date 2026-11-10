@@ -5,6 +5,7 @@ import type { SplitItemInput, SplitSemanticReview, SplitSourceSpan } from '../sh
 import { normalizeSemanticReport, semanticReviewAllowsSave, semanticReviewBlocker, splitReviewContent } from '../shared/split-review.mjs';
 import { validatePlannedDraft } from '../shared/split-provenance.mjs';
 import { runChecks } from '../shared/checks.mjs';
+import { expectedShots } from '../shared/split.mjs';
 import type { CheckRule } from '../shared/checks.mjs';
 import { hashFields } from '../../db/lib/hash.mjs';
 import { getDatabase } from './db';
@@ -34,7 +35,7 @@ function reviewContext(snapshot: SplitRunSnapshot, index: number): {
 function deterministicErrors(snapshot: SplitRunSnapshot, candidate: SplitItemInput): string[] {
   const { facts, block } = reviewContext(snapshot, candidate.sourceIndex!);
   const errors = validatePlannedDraft(candidate, facts, { ...block, sourceSpanIds: block.sourceSpanIds! }, snapshot.facts, snapshot.assets);
-  const expected = snapshot.durationTarget === 15 ? 5 : snapshot.durationTarget === 20 ? 7 : 10;
+  const expected = expectedShots(snapshot.durationTarget);
   if (candidate.durationTarget !== snapshot.durationTarget || candidate.performanceMode !== snapshot.performanceMode || candidate.dialogueMode !== snapshot.dialogueMode || candidate.combat !== snapshot.combat) errors.push('分镜模式与确认规划不同');
   if (candidate.shots.length !== expected || candidate.shots.some(shot => !shot.action.trim() || !Number.isInteger(shot.durationMs) || shot.durationMs < 2000 || shot.durationMs > 4000) || candidate.shots.reduce((n, shot) => n + shot.durationMs, 0) !== snapshot.durationTarget * 1000) errors.push('镜数、镜头内容或时长不符合交付要求');
   const checks = runChecks(snapshot.skill.checks as CheckRule[] | null, { title: candidate.title, shots: candidate.shots.map((shot, i) => ({ ...shot, seq: i + 1 })) }, {
@@ -79,7 +80,9 @@ export async function reviewSplitCandidate(snapshot: SplitRunSnapshot, candidate
     };
     const raw = await chatJson({ task: 'shot-split', system: snapshot.reviewPolicy.system, user: JSON.stringify(request), temperature: 0,
       maxTokens: Math.min(snapshot.llm.maxTokens ?? 6000, 6000), timeoutMs: snapshot.llm.timeoutMs,
-    }, { target: snapshot.llm, signal });
+    }, { target: snapshot.llm, signal,
+      monitor: { label: '剧情审阅', detail: `第 ${snapshot.episodeSeq} 集 · 第 ${candidate.sourceIndex ?? '?'} 段` },
+      onProgress: () => {} });
     if (signal?.aborted) throw new Error('已取消剧情审阅，镜头草稿已保留，可只重审');
     Object.assign(review, normalizeSemanticReport(raw, content, [...context.source, ...context.supportingSource]));
   } catch (cause) {
@@ -133,7 +136,9 @@ function savedCandidate(segmentId: string): { snapshot: SplitRunSnapshot; candid
     const expectedIds = new Set(snapshot.facts.entities.filter(entity => source.entityIds?.includes(entity.id)).map(entity => entity.assetId));
     if (assets.some(asset => !snapshot.assets.some(expected => expectedIds.has(expected.id) && expected.id === asset.id && expected.versionId === asset.version_id && expected.versionHash === asset.version_hash
       && asset.role === (expected.type === 'character' ? 'subject' : expected.type === 'scene' ? 'scene' : 'prop')))) bindingErrors.push('第 ' + shot.seq + ' 镜绑定的资产身份、版本或用途与已确认映射不同，请恢复绑定或重新分析规划');
-    return { ...source, durationMs: Number(shot.duration_ms), shotSize: shot.shot_size as string | null, camera: shot.camera as string | null, action: String(shot.action), dialogue: shot.dialogue as string | null,
+    return { ...source, durationMs: Number(shot.duration_ms), shotSize: shot.shot_size as string | null, camera: shot.camera as string | null,
+      lighting: shot.lighting as string | null, mood: shot.mood as string | null,
+      action: String(shot.action), dialogue: shot.dialogue as string | null,
       sfx: shot.sfx as string | null, prompt: shot.prompt as string | null, cast: assets.map(asset => asset.name) };
   });
   return { snapshot, bindingErrors, reviewId: row.semantic_review_id as string | null, reviewHash: row.semantic_review_hash as string | null,

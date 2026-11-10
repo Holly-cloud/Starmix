@@ -115,7 +115,7 @@ check('标题结尾不丢', () => {
 
 console.log('\n[4] 时长修正');
 check('镜数匹配时总能修到整段长', () => {
-  for (const target of [15, 20, 30]) {
+  for (const target of [8, 10, 12, 15, 20, 30]) {
     const shots = expectedShots(target);
     for (let round = 0; round < 200; round += 1) {
       const values = Array.from({ length: shots }, () => 1000 + Math.floor(Math.random() * 5000));

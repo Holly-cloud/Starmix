@@ -95,6 +95,21 @@ export function TasksView({
     }
   };
 
+  const recover = async (task: TaskRow): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    try {
+      await window.starmix.recoverVideoJob(task.id);
+      setToast(`已找回：${task.title}`);
+      await load();
+    } catch (cause) {
+      setError(messageOf(cause));
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const open = (task: TaskRow): void => {
     if (task.kind === 'shot_split') {
       setReview(task);
@@ -159,6 +174,11 @@ export function TasksView({
                 </div>
 
                 <div className="taskcard__actions">
+                  {task.canRecover && (
+                    <button type="button" className="btn btn--small" disabled={busy} onClick={() => void recover(task)}>
+                      找回原任务
+                    </button>
+                  )}
                   {task.canCancel && (
                     <button type="button" className="btn btn--small btn--ghost" onClick={() => void cancel(task)}>
                       取消
