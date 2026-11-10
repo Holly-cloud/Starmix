@@ -243,4 +243,4 @@ Cocoa 的所有画面都从图里长出来：能量、材质、锚点、对手�
 
 ## 十一、待批条目
 
-见 `starmix-borrowed-ideas.md` 的 COCO-38…42。批准哪条做哪条，未批的不进代码。
+见 `borrowed-ideas.md` 的 COCO-38…42。批准哪条做哪条，未批的不进代码。

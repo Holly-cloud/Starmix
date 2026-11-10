@@ -44,7 +44,7 @@ C:\Users\Holly\AppData\Local\Programs\characterarc\resources\app.asar
 
 ## 别把这里当成运行时的技能
 
-`skills/` 下的目录才是应用真正加载的技能，各有 `skill.json`。本目录是「资料库」，给人看、给编译用的，应用不会读它。要落地成技能，见 `starmix-wuxi-skill-plan.md`。
+`skills/` 下的目录才是应用真正加载的技能，各有 `skill.json`。本目录是「资料库」，给人看、给编译用的，应用不会读它。要落地成技能，见 `../../docs/plans/wuxi-skill.md`。
 
 ## 为什么不能直接整包塞给模型
 

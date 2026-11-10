@@ -362,7 +362,7 @@ GGUF 模型（在子图里用的，不在 object_info 的枚举里，需从工�
    ```
 2. **隧道由 Starmix 管理**：主进程检测 `baseUrl` 不通时，尝试拉起 `ssh -N -L ...` 子进程。
    密钥读 `~/.ssh/id_ed25519`，不要把私钥内容写进配置文件。
-3. **不抢队列**（沿用 `starmix-canvas-selection.md` 结论）：Starmix 只做
+3. **不抢队列**（沿用 `canvas-selection.md` 结论）：Starmix 只做
    「提交 → 监听 → 取回产物 → 落 `outputs` 表」，调度仍在 Starmix 队列。
 4. **工作流模板存 API 格式**（不是 UI 格式），因为模板要直接提交。
    UI→API 转换器只在「用户导入 UI 工作流」时用一次。
