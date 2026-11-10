@@ -17,7 +17,7 @@
     "test:llm": "node scripts/test/test-llm.mjs",
     "test:novel": "node scripts/test/test-novel.mjs",
     "test:import-electron": "node scripts/qa/qa-import-electron.mjs",
-    "test:split": "node scripts/test/test-split.mjs && node scripts/test/test-split-provenance.mjs && node scripts/test/test-story-grouping.mjs && node scripts/test/test-split-context.mjs && node scripts/test/test-split-review.mjs && node scripts/test/test-split-workflow.mjs",
+    "test:split": "node scripts/test/test-split.mjs && node scripts/test/test-split-provenance.mjs && node scripts/test/test-story-grouping.mjs && node scripts/test/test-split-context.mjs && node scripts/test/test-split-workflow.mjs",
     "test:split-electron": "node scripts/qa/qa-split-electron.mjs",
     "test:split-ui": "node scripts/qa/qa-split-planning.mjs",
     "test:video": "node scripts/test/test-video.mjs",

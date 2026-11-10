@@ -9,7 +9,6 @@ import type {
   ShotView,
 } from '../../../shared/contract';
 import { AssetBindDialog } from '../components/AssetBindDialog';
-import { SplitReview } from '../components/SplitReview';
 import { SplitDialog } from '../components/SplitDialog';
 import { isDefaultModes, modeSummary } from '../../../shared/modes.mjs';
 import { expectedShots, TARGETS } from '../../../shared/split.mjs';
@@ -256,24 +255,6 @@ export function ShotsView({
     } finally {
       setBusy(false);
     }
-  };
-
-  const reviewCurrent = async (reviewId?: string, note?: string): Promise<void> => {
-    if (!activeId || dirty) return;
-    const before = reviewEditor.current;
-    setBusy(true);
-    try {
-      const next = reviewId ? await window.starmix.acceptSegmentReview(activeId, reviewId, note ?? '') : await window.starmix.reviewSegment(activeId);
-      if (reviewEditor.current.activeId !== before.activeId) return;
-      if (reviewEditor.current.draft !== before.draft) {
-        setDetail(next);
-        setToast('审阅已完成；你还有新的未保存修改，保存后请重新审阅。');
-        return;
-      }
-      applyDetail(next);
-      setToast(next.provenance?.review?.summary ?? '剧情审阅完成');
-    } catch (cause) { fail(cause); }
-    finally { setBusy(false); }
   };
 
   const addSegment = async (): Promise<void> => {
@@ -560,7 +541,7 @@ export function ShotsView({
 
                 {detail.provenance && (
                   <details className="splitfacts__review">
-                    <summary>本段原文依据 · {detail.provenance.locations.join(' → ')}{detail.provenance.modified ? ' · 已编辑，请重新核对' : ''}</summary>
+                    <summary>本段原文依据 · {detail.provenance.locations.join(' → ')}</summary>
                     <section className="splitfacts">
                       <p>出场对象：{detail.provenance.entities.join('、') || '按原文'}</p>
                       <blockquote>{detail.provenance.sourceText}</blockquote>
@@ -569,11 +550,6 @@ export function ShotsView({
                     </section>
                   </details>
                 )}
-
-                {detail.provenance?.reviewRequired && <SplitReview key={detail.provenance.review?.id ?? detail.id}
-                  review={detail.provenance.review} sources={detail.provenance.reviewSources} priorContext={detail.provenance.priorContext} stale={dirty || detail.provenance.reviewStale}
-                  busy={busy} disabled={dirty || Boolean(detail.provenance.sourceIssue)} onRetry={() => void reviewCurrent()}
-                  onAccept={(reviewId, note) => reviewCurrent(reviewId, note)} />}
 
                 {!isDefaultModes(detail) && (
                   <div className="shots__modes">模式 {modeSummary(detail)}</div>

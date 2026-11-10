@@ -19,7 +19,7 @@
 | [plans/canvas-selection.md](plans/canvas-selection.md) | 画布选型：React Flow + 自建注入层 | 已决策 |
 | [plans/config-center.md](plans/config-center.md) | 配置中心 v1（服务、模型、密钥） | 已实现 |
 | [plans/comfyui-integration.md](plans/comfyui-integration.md) | ComfyUI 接入规格与实测报告 | 通道已打通 |
-| [plans/shot-splitting-mechanism.md](plans/shot-splitting-mechanism.md) | 拆镜机制改造计划：来源快照、事实规划、语义审阅、分组建段 | 执行中 |
+| [plans/shot-splitting-mechanism.md](plans/shot-splitting-mechanism.md) | 拆镜机制改造计划：来源快照、事实规划、分组建段（语义审阅已于 2026-11-10 移除） | 执行中 |
 | [plans/wuxi-skill.md](plans/wuxi-skill.md) | 武戏技能落地规划（原始资料在 `design/wuxi-src/`） | 已落地，见 `skills/shot-split-wuxi/` |
 | [plans/asset-global-style.md](plans/asset-global-style.md) | 项目全局资产风格 | 已实现，0.1.3 |
 | [plans/asset-prompt-detail.md](plans/asset-prompt-detail.md) | 资产视觉细节与差异化、美术补全草稿 | 已实现，0.1.3 |

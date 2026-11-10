@@ -23,8 +23,6 @@ import { capacityOf, SHOT_LINE_BUDGET, TARGETS } from '../../../shared/split.mjs
 import { capsOf, comfyCapsOf } from '../../../shared/video.mjs';
 import { messageOf } from '../lib/errors';
 import { validateFactPlan } from '../../../shared/split-provenance.mjs';
-import { semanticReviewAllowsSave } from '../../../shared/split-review.mjs';
-import { SplitReview } from './SplitReview';
 import { SplitFactEditor } from './SplitFactEditor';
 
 interface Row {
@@ -86,7 +84,7 @@ function pad(value: number): string {
 export function SplitDialog({
   episodeId,
   defaultDuration,
-  reviewJobId = null,
+  resumeJobId = null,
   onClose,
   onApplied,
   onBackground,
@@ -95,14 +93,14 @@ export function SplitDialog({
   episodeId: string;
   defaultDuration: number;
   /** 从任务页打开：直接看这次后台拆镜的结果，不再重新生成 */
-  reviewJobId?: string | null;
+  resumeJobId?: string | null;
   onClose: () => void;
   onApplied: (result: SplitApplyResult) => void;
   /** 已转后台：调用方关掉对话框并提示去「任务」看 */
   onBackground?: (jobId: string) => void;
   onOpenSettings: () => void;
 }): JSX.Element {
-  const [phase, setPhase] = useState<Phase>(reviewJobId ? 'review' : 'plan');
+  const [phase, setPhase] = useState<Phase>(resumeJobId ? 'review' : 'plan');
   const [target, setTarget] = useState(TARGETS.includes(defaultDuration) ? defaultDuration : 30);
   const [inheritPrevious, setInheritPrevious] = useState(true);
   const [count, setCount] = useState<number | null>(null);
@@ -133,7 +131,7 @@ export function SplitDialog({
   const factErrors = useMemo(() => snapshot ? validateFactPlan(snapshot.facts, snapshot.blocks, snapshot.spans, snapshot.assets, snapshot.priorContext) : [], [snapshot]);
   const errorInfo = error ? splitErrorInfo(error) : null;
   useEffect(() => {
-    if (reviewJobId) return;
+    if (resumeJobId) return;
     if (analysisRequest.current) {
       const id = analysisRequest.current;
       analysisRequest.current = null;
@@ -143,7 +141,7 @@ export function SplitDialog({
     setSnapshot(null);
     setConfirmed(false);
     setAnalysisProgress(null);
-  }, [episodeId, target, count, performance, dialogue, combat, extraPrompt, inheritPrevious, providerId, modelName, reviewJobId]);
+  }, [episodeId, target, count, performance, dialogue, combat, extraPrompt, inheritPrevious, providerId, modelName, resumeJobId]);
   useEffect(() => () => {
     if (analysisRequest.current) void window.starmix.cancelSplitSnapshot(analysisRequest.current);
   }, []);
@@ -187,10 +185,10 @@ export function SplitDialog({
     return { providerName: provider.name, maxSeconds: caps.maxSeconds };
   }, [config]);
   useEffect(() => {
-    if (reviewJobId || snapshot || !videoCapability || target <= videoCapability.maxSeconds) return;
+    if (resumeJobId || snapshot || !videoCapability || target <= videoCapability.maxSeconds) return;
     const supported = TARGETS.filter((value) => value <= videoCapability.maxSeconds).at(-1);
     if (supported) setTarget(supported);
-  }, [reviewJobId, snapshot, target, videoCapability]);
+  }, [resumeJobId, snapshot, target, videoCapability]);
   const primaryActionLabel = busy
     ? '分析剧情中…'
     : loading || !plan
@@ -217,7 +215,7 @@ export function SplitDialog({
   }, []);
 
   useEffect(() => {
-    if (reviewJobId) return;
+    if (resumeJobId) return;
     let cancelled = false;
     setLoading(true);
     setError(null);
@@ -237,7 +235,7 @@ export function SplitDialog({
     return () => {
       cancelled = true;
     };
-  }, [episodeId, target, count, reviewJobId, refreshKey]);
+  }, [episodeId, target, count, resumeJobId, refreshKey]);
 
   // 武戏开关跟着技能走：技能没声明 combat，开关点了也不会有规则拼进去（COCO-38）
   useEffect(() => {
@@ -257,11 +255,11 @@ export function SplitDialog({
 
   // 任务页打开结果：草稿与失败段都在 job.output_json 里，不再重新调模型
   useEffect(() => {
-    if (!reviewJobId) return;
+    if (!resumeJobId) return;
     let cancelled = false;
     setLoading(true);
     window.starmix
-      .getSplitJob(reviewJobId)
+      .getSplitJob(resumeJobId)
       .then((job) => {
         if (cancelled) return;
         setJobDetail(job);
@@ -297,7 +295,7 @@ export function SplitDialog({
     return () => {
       cancelled = true;
     };
-  }, [reviewJobId, refreshKey]);
+  }, [resumeJobId, refreshKey]);
 
   // 写入目标取当前套数；镜头和来源仍取任务冻结的规划，不重新切分任务。
   useEffect(() => {
@@ -367,7 +365,7 @@ export function SplitDialog({
   };
 
   const retry = async (index: number): Promise<void> => {
-    const jobId = jobDetail?.id ?? reviewJobId;
+    const jobId = jobDetail?.id ?? resumeJobId;
     if (!jobId || !snapshot || jobDetail?.sourceIssue) return;
     patch(index, { status: 'running', error: null });
     setBusy(true);
@@ -386,28 +384,7 @@ export function SplitDialog({
     } finally { setBusy(false); }
   };
 
-  const reviewDraft = async (index: number, reviewId?: string, note?: string): Promise<void> => {
-    const id = jobDetail?.id ?? reviewJobId;
-    if (!id) return;
-    setBusy(true); setError(null);
-    try {
-      const next = reviewId ? await window.starmix.acceptSplitReview(id, rows[index].block.index, reviewId, note ?? '')
-        : await window.starmix.retrySplitReview(id, rows[index].block.index);
-      setJobDetail(next);
-      setRows(next.blocks.map(block => {
-        const draft = next.drafts.find(item => item.seq === block.index) ?? null;
-        const failure = next.errors.find(item => item.seq === block.index);
-        return { key: `job${block.index}`, block, draft, status: draft ? 'done' : failure ? 'error' : 'pending', error: failure?.message ?? null };
-      }));
-      const failure = next.errors.find(item => item.seq === rows[index].block.index);
-      if (failure) setError(failure.message);
-    } catch (cause) { setError(message(cause)); }
-    finally { setBusy(false); }
-  };
-
   const writable = rows.filter((row) => row.status === 'done' && row.draft && !row.draft.problem && !row.draft.issues?.some((issue) => issue.level === 'must'));
-  const reviewed = writable.filter((row) => !snapshot?.reviewRequired || semanticReviewAllowsSave(row.draft?.review));
-  const unreviewed = writable.length - reviewed.length;
   const skipped = rows.length - writable.length;
   const fullCoverage = rows.length > 0 && skipped === 0;
   const canApply = writable.length > 0 && Boolean(snapshot) && !jobDetail?.sourceIssue;
@@ -426,12 +403,10 @@ export function SplitDialog({
         setId: useReplace ? (plan?.activeSetId ?? null) : null,
         label: fullCoverage ? null : `草稿（${writable.length}/${rows.length} 段）`,
         allowPartial: !fullCoverage,
-        allowUnreviewed: unreviewed > 0,
         items: writable.map((row) => {
           const draft = row.draft as SplitSegmentDraft;
           return {
             snapshotId: draft.snapshotId,
-            reviewId: semanticReviewAllowsSave(draft.review) ? draft.review?.id ?? null : null,
             sourceIndex: draft.sourceIndex,
             title: draft.title,
             durationTarget: draft.durationTarget,
@@ -739,7 +714,7 @@ export function SplitDialog({
                   </div>
                 </div>
 
-                <p className="splitplan__count">生成后可审阅全部镜头，再选择另存一套或覆盖已有分镜。</p>
+                <p className="splitplan__count">生成后可逐段打开镜头核对，再选择另存一套或覆盖已有分镜。</p>
 
                 <div className="splitplan__row splitplan__row--top">
                   <label className="splitplan__label" htmlFor="split-provider">模型</label>
@@ -759,7 +734,7 @@ export function SplitDialog({
                       <span className={model.ready ? 'splitplan__count' : 'splitplan__model splitplan__model--bad'}>{model.label}</span>
                       <button type="button" className="btn btn--small btn--ghost" onClick={onOpenSettings} disabled={busy}>管理模型</button>
                     </div>
-                    <span className="splitplan__count">本次分析、生成与审阅使用此模型。切换后需重新分析剧情。</span>
+                    <span className="splitplan__count">本次分析与生成使用此模型。切换后需重新分析剧情。</span>
                   </div>
                 </div>
               </div>
@@ -789,7 +764,6 @@ export function SplitDialog({
               <label className="splitfacts__confirm"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />已核对原文、场景、完整事件、分段及资产参考；按 {snapshot.blocks.length} 段生成，待确定项保持未指定。</label>
             </>
           )}
-          {phase === 'plan' && snapshot?.reviewRequired && <p className="notice">生成阶段只产出镜头草稿，不再为每段自动追加一次模型调用。草稿可先保存；需要生成视频的段落仍须通过独立剧情审阅。</p>}
           {phase === 'review' && plan && (
                 <div className="splitplan__row">
                   <span className="splitplan__label">写入</span>
@@ -826,11 +800,11 @@ export function SplitDialog({
           {phase === 'review' && jobDetail?.sourceIssue && <div className="notice notice--error">{jobDetail.sourceIssue}</div>}
           {phase === 'review' && snapshot && <details className="splitfacts__review"><summary>查看本次固定的剧情规划与原文</summary><SplitFactEditor snapshot={snapshot} /></details>}
 
-          {reviewJobId && !jobDetail && loading && (
+          {resumeJobId && !jobDetail && loading && (
             <div className="placeholder">读取任务结果…</div>
           )}
 
-          {phase === 'review' && (!reviewJobId || jobDetail) && (
+          {phase === 'review' && (!resumeJobId || jobDetail) && (
             <div className="splitrows splitrows--review">
               {rows.length === 0 && <div className="placeholder">没有生成任何段落</div>}
               {rows.map((row, index) => {
@@ -901,10 +875,6 @@ export function SplitDialog({
                         {draft.issues.length > 3 ? `；还有 ${draft.issues.length - 3} 条` : ''}
                       </div>
                     )}
-
-                    {draft && snapshot?.reviewRequired && <SplitReview key={draft.review?.id ?? row.key} review={draft.review} sources={snapshot.spans} priorContext={snapshot.priorContext} busy={busy}
-                      disabled={Boolean(jobDetail?.sourceIssue) || Boolean(draft.problem)} onRetry={() => void reviewDraft(index)}
-                      onAccept={(reviewId, note) => reviewDraft(index, reviewId, note)} />}
 
                     {open && draft && (
                       <div className="splitcard__body">
@@ -989,7 +959,7 @@ export function SplitDialog({
 
         <footer className="dialog__foot">
           <span className="shotcount">
-            {reviewJobId && !jobDetail
+            {resumeJobId && !jobDetail
               ? '读取中…'
               : phase === 'plan'
                 ? plan
@@ -998,7 +968,6 @@ export function SplitDialog({
                 : (
                     <>
                       {writable.length} 段可保存
-                      {unreviewed > 0 && <span className="shotcount__skip"> · {unreviewed} 段未审阅，仅作为草稿</span>}
                       {skipped > 0 && <span className="shotcount__skip"> · {skipped} 段待处理，可先保存其余草稿</span>}
                     </>
                   )}
@@ -1026,7 +995,7 @@ export function SplitDialog({
 
             {phase === 'review' && (
               <>
-                {!reviewJobId && (
+                {!resumeJobId && (
                   <button
                     type="button"
                     className="btn btn--ghost"
@@ -1048,7 +1017,7 @@ export function SplitDialog({
                 >
                   {busy
                     ? '保存中…'
-                    : !fullCoverage || unreviewed > 0
+                    : !fullCoverage
                       ? `保存草稿（${writable.length} 段）`
                     : replaceMode
                       ? `覆盖${plan?.activeSetLabel ?? '当前这套'}（${writable.length} 段）`

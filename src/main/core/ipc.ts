@@ -109,8 +109,7 @@ import {
 import { activateSkill, listSkills, readSkill, resetSkillFile, saveSkillFile, skillsOverrideDir } from '../render/skills';
 import { cancelTask, listTasks } from '../render/tasks';
 import { listLlmStreams, onLlmStreamEvent } from '../render/llm-streams';
-import { reviewSavedSegment, acceptSavedSegmentReview } from '../split/split-review';
-import { getSplitJob, markSplitJobApplied, retrySplitJob, retrySplitReview, acceptSplitReview, startSplitJob } from '../split/splitjob';
+import { getSplitJob, markSplitJobApplied, retrySplitJob, startSplitJob } from '../split/splitjob';
 import { cancelSplitSnapshot, prepareSplitSnapshot } from '../split/splitplan';
 import type { StartSplitJobInput } from '../../shared/contract';
 import type { AssetType } from '../../shared/contract';
@@ -476,19 +475,6 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC.splitSnapshotCancel, (_event, requestId: unknown) => cancelSplitSnapshot(asString(requestId, 'requestId')));
   ipcMain.handle(IPC.splitJobRetry, (_event, jobId: unknown, seq: unknown) => retrySplitJob(asString(jobId, 'jobId'), asNumber(seq, 'seq')));
 
-  ipcMain.handle(IPC.splitReviewRetry, (_event, jobId: unknown, seq: unknown) => retrySplitReview(asString(jobId, 'jobId'), asNumber(seq, 'seq')));
-  ipcMain.handle(IPC.splitReviewAccept, (_event, jobId: unknown, seq: unknown, reviewId: unknown, note: unknown) => acceptSplitReview(asString(jobId, 'jobId'), asNumber(seq, 'seq'), asString(reviewId, 'reviewId'), asString(note, 'note')));
-  ipcMain.handle(IPC.segmentReview, async (_event, segmentId: unknown) => {
-    const id = asString(segmentId, 'segmentId');
-    await reviewSavedSegment(id);
-    return getSegmentDetail(id);
-  });
-  ipcMain.handle(IPC.segmentReviewAccept, (_event, segmentId: unknown, reviewId: unknown, note: unknown) => {
-    const id = asString(segmentId, 'segmentId');
-    acceptSavedSegmentReview(id, asString(reviewId, 'reviewId'), asString(note, 'note'));
-    return getSegmentDetail(id);
-  });
-
   ipcMain.handle(IPC.splitSegment, (_event, input: unknown) => {
     const payload = (input ?? {}) as Record<string, unknown>;
     return splitSegment({
@@ -519,7 +505,6 @@ export function registerIpcHandlers(): void {
       setId: payload.setId == null ? null : asString(payload.setId, 'setId'),
       label: payload.label == null ? null : asString(payload.label, 'label'),
       allowPartial: payload.allowPartial === true,
-      allowUnreviewed: payload.allowUnreviewed === true,
       episodeId: asString(payload.episodeId, 'episodeId'),
       durationTarget: asNumber(payload.durationTarget, 'durationTarget'),
       items: payload.items as SplitItemInput[],

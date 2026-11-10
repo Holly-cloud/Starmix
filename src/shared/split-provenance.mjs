@@ -201,7 +201,7 @@ export function validateSplitCoverage(items, blocks, snapshotId, options = {}) {
   }
 }
 
-/** 标识检查是确定性防线；不宣称它能代替自由文本的语义审阅。 */
+/** 标识检查是确定性防线；不宣称它能代替人对自由文本的判断。 */
 export function validatePlannedDraft(draft, facts, block, plan, assets) {
   const errors = [];
   if (!Array.isArray(draft.shots) || !draft.shots.length) return ['这一段缺少镜头'];

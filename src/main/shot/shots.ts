@@ -1,4 +1,4 @@
-import { priorEvidence, selectedPriorContext } from '../../shared/split-context.mjs';
+import { selectedPriorContext } from '../../shared/split-context.mjs';
 // 「镜」：段落与镜头。
 //
 // 两条底线：
@@ -40,8 +40,7 @@ import {
   TARGETS,
 } from '../../shared/split.mjs';
 import { hashFields, segmentHash } from '../../../db/lib/hash.mjs';
-import { assertSnapshotCurrent, loadSplitSnapshot, segmentReviewHash, snapshotIssue, splitSourceStaleness } from '../split/split-snapshots';
-import { assertCandidateReviewed, segmentSemanticReview } from '../split/split-review';
+import { assertSnapshotCurrent, loadSplitSnapshot, snapshotIssue, splitSourceStaleness } from '../split/split-snapshots';
 import { validatePlannedDraft, validateSplitCoverage } from '../../shared/split-provenance.mjs';
 import { runChecks } from '../../shared/checks.mjs';
 import type { CheckRule } from '../../shared/checks.mjs';
@@ -480,13 +479,12 @@ export function getSegmentDetail(segmentId: string): SegmentDetail | null {
     const index = Number(row['source_index']);
     const block = snapshot.blocks.find((item) => item.index === index);
     const facts = snapshot.facts.blocks.find((item) => item.index === index);
-    const semantic = segmentSemanticReview(segmentId);
     const priorContext = selectedPriorContext(snapshot.priorContext, snapshot.facts, snapshot.facts.blocks.find(item => item.index === index));
-    provenance = { priorContext, reviewSources: [...snapshot.spans, ...priorEvidence(priorContext)].filter(span => block?.sourceSpanIds?.includes(span.id) || semantic.review?.findings.some(finding => finding.sourceSpanIds.includes(span.id))), reviewRequired: semantic.required, review: semantic.review, reviewStale: semantic.stale, snapshotId: snapshot.id, sourceIndex: index,
+    provenance = { priorContext, snapshotId: snapshot.id, sourceIndex: index,
       sourceText: snapshot.spans.filter((span) => block?.sourceSpanIds?.includes(span.id)).map((span) => span.text.trim()).join('\n'),
       locations: snapshot.facts.scenes.filter((scene) => facts?.sceneIds.includes(scene.id)).map((scene) => scene.location ?? '地点待确定'),
       entities: snapshot.facts.entities.filter((entity) => facts?.entityIds.includes(entity.id)).map((entity) => entity.name),
-      sourceIssue: snapshotIssue(snapshot), modified: row['review_hash'] !== segmentReviewHash(segmentId),
+      sourceIssue: snapshotIssue(snapshot),
     };
   }
   return {
@@ -751,10 +749,9 @@ export function deleteSegment(segmentId: string): void {
 function validateSnapshotItems(
   snapshot: ReturnType<typeof loadSplitSnapshot>,
   items: SplitItemInput[],
-  options: { allowPartial: boolean; allowUnreviewed: boolean },
-): Set<number> {
+  options: { allowPartial: boolean },
+): void {
   validateSplitCoverage(items, snapshot.blocks, snapshot.id, { allowPartial: options.allowPartial });
-  const reviewed = new Set<number>();
   for (const item of items) {
     const block = snapshot.blocks.find((entry) => entry.index === item.sourceIndex)!;
     const facts = snapshot.facts.blocks.find((entry) => entry.index === item.sourceIndex)!;
@@ -768,14 +765,7 @@ function validateSnapshotItems(
     errors.push(...issues.filter((issue) => issue.level === 'must').map((issue) => issue.message));
     if (item.shots.length !== expectedShots(snapshot.durationTarget) || item.shots.reduce((sum, shot) => sum + shot.durationMs, 0) !== snapshot.durationTarget * 1000) errors.push('镜数或总时长不符合交付要求');
     if (errors.length) throw new Error('第 ' + item.sourceIndex + ' 段尚未通过核验：' + errors.slice(0, 4).join('；'));
-    try {
-      assertCandidateReviewed(snapshot, item, item.reviewId);
-      reviewed.add(item.sourceIndex!);
-    } catch (cause) {
-      if (!options.allowUnreviewed) throw cause;
-    }
   }
-  return reviewed;
 }
 
 /**
@@ -804,9 +794,8 @@ export function applySplit(input: SplitApplyInput): SplitApplyResult {
   if (snapshot.episodeId !== input.episodeId || snapshot.durationTarget !== input.durationTarget) throw new Error('这份规划不属于当前集或段长');
   assertSnapshotCurrent(snapshot);
   const allowPartial = input.allowPartial === true;
-  const allowUnreviewed = input.allowUnreviewed === true;
   if (allowPartial && input.mode === 'replace') throw new Error('部分草稿只能另存一套，不能覆盖已有分镜');
-  const reviewedSources = validateSnapshotItems(snapshot, input.items, { allowPartial, allowUnreviewed });
+  validateSnapshotItems(snapshot, input.items, { allowPartial });
 
   const prepared = input.items.map((item, index) => {
     const title = String(item.title ?? '').trim();
@@ -826,7 +815,6 @@ export function applySplit(input: SplitApplyInput): SplitApplyResult {
     if (shots.length === 0) throw new Error(`第 ${index + 1} 段没有镜头`);
 
     return {
-      reviewId: snapshot.reviewPolicy && reviewedSources.has(item.sourceIndex!) ? item.reviewId ?? null : null,
       sourceIndex: item.sourceIndex!,
       provenance: item.shots.map((shot) => ({ sceneId: shot.sceneId, entityIds: shot.entityIds, sourceSpanIds: shot.sourceSpanIds, beatIds: shot.beatIds })),
       title,
@@ -931,8 +919,6 @@ export function applySplit(input: SplitApplyInput): SplitApplyResult {
       db.prepare('UPDATE segments SET split_snapshot_id = ?, source_index = ? WHERE id = ?').run(snapshot.id, item.sourceIndex, segmentId);
       // 必须在绑定之后再算指纹：绑定关系进 segments.content_hash，换过造型的旧视频才标黄
       recomputeSegmentHash(db, segmentId);
-      const reviewedHash = segmentReviewHash(segmentId);
-      db.prepare('UPDATE segments SET review_hash = ?, semantic_review_id = ?, semantic_review_hash = ? WHERE id = ?').run(reviewedHash, item.reviewId, item.reviewId ? reviewedHash : null, segmentId);
     });
 
     db.prepare('UPDATE episodes SET updated_at = ? WHERE id = ?').run(now, input.episodeId);

@@ -1,19 +1,18 @@
-// 只从相邻前集的默认、完整、已审阅方案取结尾事实；不采纳生成的 carryOut。
+// 只从相邻前集的默认、完整、已保存方案取结尾事实；不采纳生成的 carryOut。
 import type { SplitPriorContext, SplitPriorFact, SplitStoryScene } from '../../shared/contract';
 import type { SplitRunSnapshot, SplitSourceCheck } from './split-snapshots';
 import { getDatabase } from '../core/db';
 import { assertSnapshotCurrent, loadSplitSnapshot, segmentReviewHash } from './split-snapshots';
-import { assertSegmentReviewContentCurrent } from './split-review';
 import { usedPriorFactIds, exactFactEvidence } from '../../shared/split-context.mjs';
 
 type Episode = { id: string; seq: number; title: string };
-type Segment = { id: string; split_snapshot_id: string | null; source_index: number; semantic_review_id: string | null };
+type Segment = { id: string; split_snapshot_id: string | null; source_index: number };
 function previousEpisode(episodeId: string): Episode | undefined {
   return getDatabase().prepare(`SELECT p.id, p.seq, p.title FROM episodes p JOIN episodes e ON e.project_id = p.project_id
     WHERE e.id = ? AND p.seq < e.seq ORDER BY p.seq DESC LIMIT 1`).get(episodeId) as Episode | undefined;
 }
 function segmentsOf(setId: string): Segment[] {
-  return getDatabase().prepare('SELECT id, split_snapshot_id, source_index, semantic_review_id FROM segments WHERE set_id = ? ORDER BY seq').all(setId) as Segment[];
+  return getDatabase().prepare('SELECT id, split_snapshot_id, source_index FROM segments WHERE set_id = ? ORDER BY seq').all(setId) as Segment[];
 }
 function originalFact(snapshot: SplitRunSnapshot, scene: SplitStoryScene, kind: SplitPriorFact['kind']): SplitPriorFact | null {
   const value = scene[kind];
@@ -42,10 +41,9 @@ export function collectPreviousContext(episodeId: string, target: number, enable
     const rows = segmentsOf(selected.id), id = rows[0]?.split_snapshot_id;
     if (!id) throw new Error('默认方案尚无已确认剧情依据');
     const snapshot = loadSplitSnapshot(id, true);
-    if (!snapshot.facts.beats || !snapshot.reviewPolicy) throw new Error('默认方案缺少完整事件或独立审阅依据');
+    if (!snapshot.facts.beats) throw new Error('默认方案缺少完整事件');
     if (snapshot.episodeId !== previous.id || rows.length !== snapshot.blocks.length || rows.some((row, index) => row.split_snapshot_id !== id || row.source_index !== snapshot.blocks[index].index)) throw new Error('默认方案未完整保存同一份剧情规划');
     assertSnapshotCurrent(snapshot);
-    for (const row of rows) if (!assertSegmentReviewContentCurrent(row.id)) throw new Error('默认方案尚未全部审阅');
     if (!['action', 'dialogue'].includes(snapshot.facts.beats.at(-1)?.kind ?? '')) throw new Error('结尾为回忆、内心或背景叙事，尚不能确认当前现实场景');
     const last = snapshot.facts.blocks.at(-1)!;
     if (last.sceneIds.length !== 1) throw new Error('结尾场景存在歧义');
@@ -54,7 +52,7 @@ export function collectPreviousContext(episodeId: string, target: number, enable
     if (!facts.length) return empty(`第${previous.seq}集结尾没有可直接追溯原文的地点或时间；本次不自动继承。`);
     return { enabled, note: `候选依据来自第${previous.seq}集「${previous.title}」的${selected.label}。只在本集开头确实延续时引用，本集明确交代或转场优先。`, facts,
       dependency: { episodeId: previous.id, episodeSeq: previous.seq, episodeTitle: previous.title, setId: selected.id, setLabel: selected.label, snapshotId: snapshot.id,
-        segments: rows.map(row => ({ id: row.id, sourceIndex: row.source_index, hash: segmentReviewHash(row.id), reviewId: row.semantic_review_id! })) } };
+        segments: rows.map(row => ({ id: row.id, sourceIndex: row.source_index, hash: segmentReviewHash(row.id) })) } };
   } catch (cause) {
     return empty(`第${previous.seq}集的前文依据暂不可用：${cause instanceof Error ? cause.message : String(cause)}。本次不自动继承。`);
   }
@@ -77,8 +75,7 @@ export function assertPreviousContextCurrent(snapshot: SplitRunSnapshot, state: 
     if (rows.length !== dependency.segments.length) throw new Error('前集分镜数量已变化');
     rows.forEach((row, index) => {
       const frozen = dependency.segments[index];
-      if (row.id !== frozen.id || row.source_index !== frozen.sourceIndex || row.split_snapshot_id !== dependency.snapshotId || row.semantic_review_id !== frozen.reviewId || segmentReviewHash(row.id) !== frozen.hash) throw new Error('前集已保存分镜或审阅版本已变化');
-      assertSegmentReviewContentCurrent(row.id);
+      if (row.id !== frozen.id || row.source_index !== frozen.sourceIndex || row.split_snapshot_id !== dependency.snapshotId || segmentReviewHash(row.id) !== frozen.hash) throw new Error('前集已保存分镜已变化');
     });
   } catch (cause) {
     throw new Error(`前集承接依据已失效（第${dependency.episodeSeq}集）：${cause instanceof Error ? cause.message : String(cause)}；请重新分析本集剧情规划。`);

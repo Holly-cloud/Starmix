@@ -380,7 +380,7 @@ export async function runWuxiQa(): Promise<void> {
     mode: 'replace',
     items: [
       {
-        snapshotId: draft.snapshotId, sourceIndex: draft.sourceIndex, reviewId: draft.review?.id,
+        snapshotId: draft.snapshotId, sourceIndex: draft.sourceIndex,
         title: draft.title,
         durationTarget: 30,
         carryIn: draft.carryIn,
@@ -1219,11 +1219,6 @@ export async function runSplitQa(
       if (!retried) break;
       await waitFor(window, `![...document.querySelectorAll('.splitcard button')].some((button) => button.textContent.includes('生成中'))`, 10000);
     }
-    if (job) {
-      const rechecked = await window.webContents.executeJavaScript(`window.starmix.retrySplitReview(${JSON.stringify(job.id)}, 1)`);
-      if (rechecked.drafts[0]?.review?.status !== 'passed' || rechecked.drafts.length !== actualCount) throw new Error('自检失败：真实IPC单独重审未保留完整草稿');
-      console.log('[qa] 真实IPC只重审剧情 → passed');
-    }
     // 选「覆盖当前这套」再点主按钮：主按钮文案里也带「覆盖」，
     // 用 clickByText 会先撞上计划页那个切换按钮
     await window.webContents.executeJavaScript(`(() => {
@@ -1263,13 +1258,6 @@ export async function runSplitQa(
     };
     console.log('[qa] 覆盖后', JSON.stringify(counts));
     if (counts.segments !== actualCount || counts.shots !== actualCount * 10 || counts.videos !== 0) throw new Error('自检失败：完整分镜未实际覆盖保存');
-    const semantic = getDatabase().prepare('SELECT COUNT(*) AS n FROM segments WHERE episode_id = ? AND duration_target = 30 AND semantic_review_id IS NOT NULL').get(episode.id) as { n: number };
-    if (semantic.n !== counts.segments) throw new Error('自检失败：落库分镜缺少独立剧情审阅记录');
-
-    const savedSegment = getDatabase().prepare('SELECT id FROM segments WHERE episode_id = ? AND duration_target = 30 ORDER BY seq LIMIT 1').get(episode.id) as { id: string };
-    const recheckedSegment = await window.webContents.executeJavaScript(`window.starmix.reviewSegment(${JSON.stringify(savedSegment.id)})`);
-    if (recheckedSegment.provenance?.review?.status !== 'passed' || recheckedSegment.provenance.reviewStale) throw new Error('自检失败：真实IPC保存后重新审阅失败');
-    console.log('[qa] 真实IPC已保存分镜重审 → passed');
 
     // 写入后再回任务页：这一份结果应标「已写入」，不该还是「查看结果」等着的状态
     const nav = (await window.webContents.executeJavaScript(
@@ -1452,7 +1440,7 @@ export async function runSplitModesQa(): Promise<void> {
     mode: 'replace',
     items: [
       {
-        snapshotId: on.snapshotId, sourceIndex: on.sourceIndex, reviewId: on.review?.id,
+        snapshotId: on.snapshotId, sourceIndex: on.sourceIndex,
         title: on.title,
         durationTarget: on.durationTarget,
         carryIn: on.carryIn,
@@ -1666,12 +1654,6 @@ function screenplayServer(options: MockOptions = {}): ReturnType<typeof createSe
     req.on('end', () => {
       const body = Buffer.concat(chunks).toString('utf8');
       const request = JSON.parse(body) as { messages?: Array<{ role: string; content: string }> };
-      if (request.messages?.[0]?.content.includes('独立剧情审阅员')) {
-        const checks = ['location', 'character', 'event', 'dialogue', 'continuity', 'narrative'].map(category => ({ category, result: 'pass', detail: '本地自检模拟核对通过' }));
-        res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ summary: '本地模拟审阅通过', checks, findings: [] }) } }] }));
-        return;
-      }
       if (request.messages?.[0]?.content.includes('剧本事实规划员')) {
         const input = JSON.parse(request.messages.find((message) => message.role === 'user')!.content) as {
           source: Array<{ id: string; text: string; kind: string }>;
@@ -2489,12 +2471,12 @@ function mockVideoServer(options: { stallAtPoll?: number } = {}): ReturnType<typ
   });
 }
 
-/** 准备页把写入选择留到完整审阅后；生成前先分析与确认剧情。 */
+/** 准备页把写入选择留到生成之后；生成前先分析与确认剧情。 */
 export async function runSplitWriteQa(window: BrowserWindow): Promise<void> {
   if (!await waitFor(window, 'Boolean(document.querySelector(".view__actions"))', 8000)) return;
   await clickByText(window, '自动拆分');
   if (!await waitFor(window, 'Boolean(document.querySelector(".splitplan"))', 8000)) return;
-  console.log('[qa] 准备页', await window.webContents.executeJavaScript(`JSON.stringify({ analyze: [...document.querySelectorAll('button')].some((button) => button.textContent.includes('分析剧情并预览')), deferred: document.body.innerText.includes('生成后可审阅全部镜头'), immediateWrite: Boolean(document.querySelector('.writemode')) })`));
+  console.log('[qa] 准备页', await window.webContents.executeJavaScript(`JSON.stringify({ analyze: [...document.querySelectorAll('button')].some((button) => button.textContent.includes('分析剧情并预览')), deferred: document.body.innerText.includes('生成后可逐段打开镜头核对'), immediateWrite: Boolean(document.querySelector('.writemode')) })`));
   await writeFile(path.join(qaArtifactDir(), 'qa-split-write.png'), (await window.webContents.capturePage()).toPNG());
   await clickByText(window, '取消');
 }
@@ -2930,7 +2912,7 @@ export async function runSplitSetsQa(window: BrowserWindow): Promise<void> {
   let created: ReturnType<typeof applySplit>;
   try {
     const draft = await qaSplitSegment({ episodeId: episode.id, seq: 1, text: '', durationTarget: target, carryIn: null, performanceMode: 'normal', dialogueMode: 'locked', combat: false, extraPrompt: null });
-    created = applySplit({ episodeId: episode.id, durationTarget: target, mode: 'new', label: '自检第 2 套', snapshotId: draft.snapshotId, items: [{ ...draft, reviewId: draft.review?.id }] });
+    created = applySplit({ episodeId: episode.id, durationTarget: target, mode: 'new', label: '自检第 2 套', snapshotId: draft.snapshotId, items: [{ ...draft }] });
   } finally { server.close(); }
   console.log('[qa] 新建套 =', created.setLabel, '· id =', created.setId, '· 段数 =', created.created);
 

@@ -17,7 +17,6 @@ import type {
 import { isDialogueMode, isPerformanceMode } from '../../shared/modes.mjs';
 import { getDatabase } from '../core/db';
 import { splitSegment } from './split';
-import { reviewSplitCandidate, acceptSemanticReview } from './split-review';
 import { assertSnapshotCurrent, loadSplitSnapshot, sealSplitSnapshot, snapshotIssue, splitSnapshotView } from './split-snapshots';
 
 const running = new Map<string, AbortController>();
@@ -153,7 +152,7 @@ async function runJob(
             combat: input.combat,
             extraPrompt: input.extraPrompt,
           },
-          { signal, review: false },
+          { signal },
         );
         drafts.push(draft);
       } catch (cause) {
@@ -285,7 +284,7 @@ export async function retrySplitJob(jobId: string, seq: number): Promise<SplitJo
   try {
     const draft = await splitSegment({ snapshotId: snapshot.id, episodeId: snapshot.episodeId, seq, text: block.text,
       durationTarget: snapshot.durationTarget, carryIn: null, performanceMode: snapshot.performanceMode, dialogueMode: snapshot.dialogueMode, combat: snapshot.combat, extraPrompt: snapshot.extraPrompt,
-    }, { signal: controller.signal, review: false });
+    }, { signal: controller.signal });
     output.drafts!.push(draft);
     output.drafts!.sort((a, b) => a.seq - b.seq);
   } catch (cause) {
@@ -296,45 +295,6 @@ export async function retrySplitJob(jobId: string, seq: number): Promise<SplitJo
     db.prepare('UPDATE jobs SET status = ?, progress = ?, output_json = ?, finished_at = ? WHERE id = ?').run(status, Math.round(output.done / snapshot.blocks.length * 100), JSON.stringify(output), Date.now(), jobId);
     running.delete(jobId);
   }
-  return getSplitJob(jobId);
-}
-
-/** 复用主进程保存的草稿，只调用审阅；失败或取消也不丢失镜头。 */
-export async function retrySplitReview(jobId: string, seq: number): Promise<SplitJobDetail> {
-  const job = getSplitJob(jobId);
-  if (running.has(jobId) || ['running', 'queued'].includes(job.status)) throw new Error('任务仍在运行，请完成或取消后再审阅');
-  if (!job.snapshot || job.sourceIssue) throw new Error(job.sourceIssue ?? '请重新分析剧情');
-  const snapshot = loadSplitSnapshot(job.snapshot.id, true);
-  assertSnapshotCurrent(snapshot);
-  const draft = job.drafts.find(item => item.seq === seq);
-  if (!draft) throw new Error('没有可审阅的镜头草稿，请先生成');
-  const controller = new AbortController();
-  running.set(jobId, controller);
-  const output: JobOutput = { drafts: job.drafts, errors: job.errors, total: job.blocks.length, done: job.drafts.length + job.errors.length, applied: false };
-  const db = getDatabase();
-  db.prepare("UPDATE jobs SET status = 'running', error_message = NULL, finished_at = NULL WHERE id = ?").run(jobId);
-  try {
-    draft.review = await reviewSplitCandidate(snapshot, draft, controller.signal);
-    output.errors = job.errors.filter(item => item.seq !== seq);
-  } catch (cause) {
-    output.errors = [...job.errors.filter(item => item.seq !== seq), { seq, message: errorText(cause).slice(0, 500) }];
-  } finally {
-    db.prepare('UPDATE jobs SET status = ?, output_json = ?, finished_at = ? WHERE id = ?').run(controller.signal.aborted ? 'cancelled' : 'succeeded', JSON.stringify(output), Date.now(), jobId);
-    running.delete(jobId);
-  }
-  return getSplitJob(jobId);
-}
-
-export function acceptSplitReview(jobId: string, seq: number, reviewId: string, note: string): SplitJobDetail {
-  const job = getSplitJob(jobId);
-  if (running.has(jobId) || ['running', 'queued'].includes(job.status)) throw new Error('任务仍在运行，请等待完成');
-  if (!job.snapshot || job.sourceIssue) throw new Error(job.sourceIssue ?? '请重新分析剧情');
-  const draft = job.drafts.find(item => item.seq === seq);
-  if (!draft || draft.review?.id !== reviewId) throw new Error('审阅记录已改变，请重新核对');
-  draft.review = acceptSemanticReview(loadSplitSnapshot(job.snapshot.id, true), draft, reviewId, note);
-  const db = getDatabase();
-  const raw = db.prepare('SELECT output_json FROM jobs WHERE id = ?').get(jobId) as { output_json: string };
-  db.prepare('UPDATE jobs SET output_json = ? WHERE id = ?').run(JSON.stringify({ ...readOutput(raw.output_json), drafts: job.drafts }), jobId);
   return getSplitJob(jobId);
 }
 

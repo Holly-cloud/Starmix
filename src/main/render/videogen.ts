@@ -31,7 +31,6 @@ import { loadConfig } from '../config/config';
 import type { Provider } from '../config/config';
 import { getDatabase } from '../core/db';
 import { getProjectAssetStyle } from '../asset/asset-style';
-import { assertSegmentReviewed } from '../split/split-review';
 import { assertSegmentSnapshotCurrent, loadSplitSnapshot, splitSourceStaleness } from '../split/split-snapshots';
 import { loadSecrets } from '../config/secrets';
 import { skillForTask } from './skills';
@@ -714,7 +713,6 @@ export function previewSegmentReferences(segmentId: string): CanvasReferencePrev
 
 export function previewSegmentPrompt(segmentId: string, selectedImageIds?: string[]): string {
   assertSegmentSnapshotCurrent(segmentId);
-  assertSegmentReviewed(segmentId);
   const segment = loadSegment(segmentId);
   if (!segment) throw new Error('这个段落不存在');
   return segmentPromptOf(segment, selectedReferenceRowsOf(segmentId, selectedImageIds)).prompt;
@@ -745,7 +743,6 @@ export async function generateSegmentVideo(
   hooks: { selectedImageIds?: string[]; onProgress?: (progress: CanvasProgress) => void; resume?: ResumeVideoState } = {},
 ): Promise<CanvasBoard> {
   assertSegmentSnapshotCurrent(segmentId);
-  assertSegmentReviewed(segmentId);
   const segment = loadSegment(segmentId);
   if (!segment) throw new Error('这个段落不存在');
   if (running.has(segmentId)) throw new Error('这一段正在生成，等它结束或先取消');

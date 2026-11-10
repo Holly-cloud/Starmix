@@ -202,7 +202,7 @@ export function TasksView({
         <SplitDialog
           episodeId={review.episodeId}
           defaultDuration={review.durationTarget ?? 30}
-          reviewJobId={review.id}
+          resumeJobId={review.id}
           onClose={() => setReview(null)}
           onApplied={(result) => {
             const episodeId = review.episodeId as string;

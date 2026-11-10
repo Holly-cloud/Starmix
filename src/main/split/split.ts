@@ -32,7 +32,6 @@ import { assertSnapshotCurrent, loadSplitSnapshot } from './split-snapshots';
 import { runChecks } from '../../shared/checks.mjs';
 import type { CheckRule } from '../../shared/checks.mjs';
 import { getDatabase } from '../core/db';
-import { reviewSplitCandidate } from './split-review';
 import { chatJson } from '../render/llm';
 import { pickSet, segmentSetsOf } from '../shot/shots';
 import { renderPrompt } from '../render/skills';
@@ -353,7 +352,7 @@ function normalizeSegment(
 
 export async function splitSegment(
   input: SplitSegmentInput,
-  options: { signal?: AbortSignal; review?: boolean } = {},
+  options: { signal?: AbortSignal } = {},
 ): Promise<SplitSegmentDraft> {
   if (!input.snapshotId) throw new Error('这份旧任务没有固定的剧情依据，请先重新分析剧情');
   const snapshot = loadSplitSnapshot(input.snapshotId, true);
@@ -419,9 +418,6 @@ export async function splitSegment(
   for (const shot of draft.shots) {
     const assetIds = new Set(entities.filter(entity => shot.entityIds?.includes(entity.id)).map(entity => entity.assetId));
     shot.cast = snapshot.assets.filter(asset => assetIds.has(asset.id) && asset.versionId && asset.versionHash).map(asset => asset.name);
-  }
-  if (options.review !== false && snapshot.reviewPolicy && !draft.problem) {
-    draft.review = await reviewSplitCandidate(snapshot, draft, options.signal);
   }
   return draft;
 }

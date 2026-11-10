@@ -40,8 +40,6 @@ try {
   assert.equal(output.applied, true, '任务必须实际标记已写入');
   assert.ok(output.total > 0);
   assert.equal(output.drafts.length, output.total);
-  assert.ok(output.drafts.every(draft => ['passed', 'accepted'].includes(draft.review?.status)));
-  assert.equal(verified.prepare('SELECT COUNT(*) AS n FROM segments WHERE semantic_review_id IS NOT NULL').get().n, output.total);
   assert.deepEqual(verified.prepare('PRAGMA foreign_key_check').all(), []);
 } finally { verified.close(); }
-console.log('完整Electron拆镜及审阅验证通过；隔离产物：' + scratch);
+console.log('完整Electron拆镜验证通过；隔离产物：' + scratch);

@@ -26,10 +26,6 @@ let failShot = false;
 let stallShot = false;
 let probeReply = 'pong';
 let probeFinish = 'stop';
-let reviewMode = 'passed';
-let beforeReviewResponse = null;
-const isReview = body => body.messages[0].content.includes('独立剧情审阅员');
-const reviewItems = drafts => drafts.map(draft => ({ ...draft, reviewId: draft.review?.id ?? null }));
 let beforeShotResponse = null;
 let holdRequest = false;
 let requestStarted;
@@ -74,25 +70,6 @@ globalThis.fetch = async (url, opts) => {
       beats: bodySpans.map((span, index) => ({ id: 'beat_' + index, sceneId: 'classroom', kind: 'action', sourceSpanIds: [span.id], entityIds: ['hero'], event: '陆景行进入教室，坐下看书。', openingState: '隔天，陆景行来到教室。', closingState: '陆景行在教室里看书。' })),
     });
   }
-  if (isReview(body)) {
-    if (reviewMode === 'outage') throw new Error('模拟审阅服务不可用');
-    const input = JSON.parse(body.messages[1].content);
-    assert.ok(input.source.length && input.confirmedPlan && input.candidate);
-    const checks = ['location', 'character', 'event', 'dialogue', 'continuity', 'narrative'].map(category => ({ category, result: 'pass', detail: '已与原文核对' }));
-    const findings = [];
-    if (reviewMode === 'priorConflict') {
-      checks[0].result = 'fail';
-      findings.push({ category: 'location', severity: 'block', kind: 'conflict', shotSeq: 1, field: 'action', actual: 'village road', expected: '延续前集已核验教室', message: '承接地点与提供的前集原文冲突', suggestion: '恢复已核验地点', sourceSpanIds: [input.priorContext.facts.find(fact => fact.kind === 'location').spans[0].id] });
-    } else if (reviewMode === 'blocked') {
-      checks[0].result = 'fail';
-      findings.push({ category: 'location', severity: 'block', kind: 'conflict', shotSeq: 1, field: 'action', actual: 'village road', expected: '教室门口', message: '英文画面错误地回到村路', suggestion: '按教室重写', sourceSpanIds: [input.source[0].id] });
-    } else if (reviewMode === 'uncertain') {
-      checks[5].result = 'uncertain';
-      findings.push({ category: 'narrative', severity: 'uncertain', kind: 'omission', shotSeq: null, field: null, actual: null, expected: '核对内心反应的表达', message: '此处内心活动的表现需核对', suggestion: '对照原文确认', sourceSpanIds: [input.source[0].id] });
-    }
-    if (beforeReviewResponse) { const effect = beforeReviewResponse; beforeReviewResponse = null; effect(); }
-    return response({ summary: '独立剧情审阅完成', checks, findings });
-  }
   if (failShot) throw new Error('模拟单段连接失败');
   if (stallShot) return new Promise((_, reject) => opts.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), {once:true}));
   const context = JSON.parse(body.messages[1].content.split('\n')[1]);
@@ -105,7 +82,7 @@ globalThis.fetch = async (url, opts) => {
     action: '陆景行站在教室门口，迈步进入室内，随后在座位坐下，翻开面前的书本。' + 'The student enters the classroom, sits down and opens the book. Soft daylight falls across the desk while his hands turn the pages. He keeps his attention on the book, without any change of location.',
     dialogue: null, sfx: '翻书声', sceneId: context.scenes[0].id,
     beatIds: context.beats?.map(beat => beat.id), entityIds: context.entities.map(e => e.id), sourceSpanIds: context.source.map(s => s.id),
-    cast: [], // 故意漏填，验证主进程按实际资产绑定统一审阅与落库内容。
+    cast: [], // 故意漏填，验证主进程按实际资产绑定统一落库内容。
   })) };
   if (beforeShotResponse) { const effect = beforeShotResponse; beforeShotResponse = null; effect(); }
   return response(payload);
@@ -118,7 +95,7 @@ try {
       resolveId(id) { if (id === 'electron') return '\0fake-electron'; if (id === '\0split-test-entry') return id; },
       load(id) {
         if (id === '\0fake-electron') return `export const app={isPackaged:false,getAppPath:()=>${JSON.stringify(root)},getPath:()=>${JSON.stringify(scratch)}};export const dialog={};export class BrowserWindow {}`;
-        if (id === '\0split-test-entry') return ['core/db', 'config/config', 'render/skills', 'split/splitplan', 'split/split-snapshots', 'split/splitjob', 'split/split-review', 'shot/shots', 'render/videogen', 'project/queries', 'project/episodes', 'split/split-context', 'render/providers', 'render/tasks'].map(name => 'export * from ' + JSON.stringify(path.join(root, 'src/main', name + '.ts')) + ';').join('\n');
+        if (id === '\0split-test-entry') return ['core/db', 'config/config', 'render/skills', 'split/splitplan', 'split/split-snapshots', 'split/splitjob', 'shot/shots', 'render/videogen', 'project/queries', 'project/episodes', 'split/split-context', 'render/providers', 'render/tasks'].map(name => 'export * from ' + JSON.stringify(path.join(root, 'src/main', name + '.ts')) + ';').join('\n');
       },
     }], logLevel: 'silent',
   });
@@ -179,9 +156,8 @@ try {
       assert.ok(draft.promptVersion.startsWith('shot-split-h3@'));
       assert.equal(draft.carryIn, '隔天，陆景行来到教室。');
       assert.ok(draft.missing.includes('教室'));
-      assert.equal(draft.review, undefined, '后台生成不应串行追加语义审阅');
     }
-    for (const call of calls.slice(1)) { assert.equal(call.model, 'frozen-model'); assert.equal(call.temperature, isReview(call) ? 0 : 0.2); assert.ok(!call.messages[1].content.includes('上塘村')); }
+    for (const call of calls.slice(1)) { assert.equal(call.model, 'frozen-model'); assert.equal(call.temperature, 0.2); assert.ok(!call.messages[1].content.includes('上塘村')); }
     assert.throws(() => db.prepare('UPDATE split_snapshots SET source_hash = ? WHERE id = ?').run('tamper', snap.id), /不可修改/);
   });
   ok('剧情先识别完整事件再组段，已确认段数与事件边界一起冻结', () => {
@@ -191,14 +167,7 @@ try {
     assert.ok(api.loadSplitSnapshot(snap.id,true).facts.blocks.every(block=>!block.userEdited), '未编辑的规划不能成为人工删改事件的凭证');
     assert.ok(job.drafts.every(draft => draft.shots.every(shot => shot.beatIds?.length)));
   });
-  const frozen = api.loadSplitSnapshot(snap.id, true);
-  for (const draft of job.drafts) draft.review = await api.reviewSplitCandidate(frozen, draft);
-  ok('生成草稿可按需独立审阅，不需要重新生成镜头', () => {
-    assert.ok(job.drafts.every(draft => draft.review?.status === 'passed'));
-    const legacy = { ...job.drafts[0], reviewId: job.drafts[0].review.id, shots: job.drafts[0].shots.map(shot => ({...shot, beatIds:[]})) };
-    assert.throws(() => api.assertCandidateReviewed(api.loadSplitSnapshot(snap.id, true), legacy, legacy.reviewId), /版本不同/);
-  });
-  const appliedInput = { episodeId: epId, durationTarget: 15, mode: 'new', snapshotId: snap.id, items: reviewItems(job.drafts) };
+  const appliedInput = { episodeId: epId, durationTarget: 15, mode: 'new', snapshotId: snap.id, items: job.drafts };
   const countSets = () => db.prepare('SELECT COUNT(*) AS n FROM segment_sets').get().n;
   const originalSets = countSets();
   ok('缺段、错误镜头身份和错误承接在任何删除/写入之前拒绝', () => {
@@ -210,84 +179,17 @@ try {
     assert.equal(countSets(), originalSets);
   });
   const result = api.applySplit(appliedInput);
-  const rows = db.prepare('SELECT id, split_snapshot_id, source_index, review_hash FROM segments WHERE set_id = ? ORDER BY seq').all(result.setId);
+  const rows = db.prepare('SELECT id, split_snapshot_id, source_index FROM segments WHERE set_id = ? ORDER BY seq').all(result.setId);
   ok('来源、人物资产版本和复核指纹均真实落库，旧套保留', () => {
     assert.equal(countSets(), originalSets + 1); assert.equal(rows.length, snap.blocks.length);
-    for (const [i, row] of rows.entries()) { assert.equal(row.split_snapshot_id, snap.id); assert.equal(row.source_index, i + 1); assert.ok(row.review_hash); }
-    const detail = api.getSegmentDetail(rows[0].id); assert.equal(detail.provenance.modified, false); assert.ok(detail.provenance.sourceText.includes('陆景行'));
+    for (const [i, row] of rows.entries()) { assert.equal(row.split_snapshot_id, snap.id); assert.equal(row.source_index, i + 1); }
+    const detail = api.getSegmentDetail(rows[0].id); assert.ok(detail.provenance.sourceText.includes('陆景行'));
     const bindings = db.prepare('SELECT DISTINCT av.asset_id FROM shot_assets sa JOIN asset_versions av ON av.id=sa.asset_version_id JOIN shots sh ON sh.id=sa.shot_id WHERE sh.segment_id = ?').all(rows[0].id);
     assert.deepEqual(bindings.map(b => b.asset_id), ['ast_lin_shen']);
     assert.ok(db.prepare('SELECT source_json FROM shots WHERE segment_id=?').all(rows[0].id).every(r => JSON.parse(r.source_json).sourceSpanIds.length && JSON.parse(r.source_json).beatIds.length));
   });
-  const first = job.drafts[0];
-  ok('独立审阅记录不可改写，初次保存的文字与资产指纹完全匹配', () => {
-    assert.equal(first.review.status, 'passed');
-    assert.equal(api.getSegmentDetail(rows[0].id).provenance.reviewStale, false);
-    api.assertSegmentReviewed(rows[0].id);
-    assert.throws(() => db.prepare("UPDATE split_semantic_reviews SET result='accepted' WHERE id=?").run(first.review.id), /不可修改/);
-  });
-  ok('伪造通过结论、复用其他记录或改过文字均不能绕过保存检查', () => {
-    const invalid = reviewItems(job.drafts); invalid[0].reviewId = 'fake'; invalid[0].review = { status: 'passed' };
-    assert.throws(() => api.applySplit({ ...appliedInput, items: invalid }), /不存在/);
-    invalid[0] = { ...first, reviewId: first.review.id, title: first.title + '改动' };
-    assert.throws(() => api.applySplit({ ...appliedInput, items: invalid }), /版本不同/);
-    assert.equal(countSets(), originalSets + 1);
-  });
-  const wrong = structuredClone(first); wrong.shots[0].action += ' He returns to the village road.';
-  reviewMode = 'blocked';
-  const blocked = await api.reviewSplitCandidate(frozen, wrong);
-  ok('合法来源编号配村路英文仍由语义报告阻止保存，明确冲突不能人工跳过', () => {
-    assert.equal(blocked.status, 'blocked');
-    assert.throws(() => api.assertCandidateReviewed(frozen, wrong, blocked.id), /事实冲突/);
-    assert.throws(() => api.acceptSemanticReview(frozen, wrong, blocked.id, '试图跳过冲突'), /只有待核对/);
-  });
-  reviewMode = 'outage';
-  const generatedCalls = () => calls.filter(call => !isReview(call) && !call.messages[0].content.includes('剧本事实规划员')).length;
-  const before = generatedCalls();
-  let auditJob = await api.retrySplitReview(jobId, 1);
-  ok('审阅失败保留全部镜头，并且只重审不重复生成', () => { assert.equal(auditJob.drafts.length, job.drafts.length); assert.deepEqual(auditJob.drafts[0].shots, first.shots); assert.equal(auditJob.drafts[0].review.status, 'error'); assert.equal(generatedCalls(), before); });
-  holdRequest = true;
-  let reviewReady;
-  const reviewStarted = new Promise(resolve => reviewReady = resolve); requestStarted = reviewReady;
-  const cancellingReview = api.retrySplitReview(jobId, 1); await reviewStarted; api.cancelSplitJob(jobId); auditJob = await cancellingReview; holdRequest = false;
-  ok('取消独立审阅后草稿仍可恢复，不能沿用上次通过', () => { assert.equal(auditJob.status, 'cancelled'); assert.equal(auditJob.drafts[0].review.status, 'error'); assert.deepEqual(auditJob.drafts[0].shots, first.shots); });
-  reviewMode = 'uncertain'; auditJob = await api.retrySplitReview(jobId, 1);
-  const uncertainId = auditJob.drafts[0].review.id;
-  ok('待定项需要有效说明，旧ID不能代替当前审阅', () => {
-    assert.throws(() => api.acceptSplitReview(jobId, 1, first.review.id, '已经核对过原文'), /已改变/);
-    assert.throws(() => api.acceptSplitReview(jobId, 1, uncertainId, '好'), /5–1000/);
-  });
-  auditJob = api.acceptSplitReview(jobId, 1, uncertainId, '对照原文，此处通过自然反应表达内心活动。');
-  ok('人工确认追加记录并保留原始待定报告、关联与说明', () => {
-    assert.equal(api.loadSemanticReview(uncertainId).status, 'uncertain');
-    assert.equal(auditJob.drafts[0].review.status, 'accepted');
-    assert.equal(auditJob.drafts[0].review.parentReviewId, uncertainId);
-    api.assertCandidateReviewed(frozen, auditJob.drafts[0], auditJob.drafts[0].review.id);
-  });
   const current = api.getSegmentDetail(rows[0].id);
   api.saveSegment(current.id, { ...current, carryOut: '陆景行在教室座位翻书。' });
-  ok('真实编辑保存后审阅失效，视频入口禁止继续使用旧结论', () => { assert.equal(api.getSegmentDetail(current.id).provenance.reviewStale, true); assert.throws(() => api.assertSegmentReviewed(current.id), /已修改/); assert.throws(() => api.previewSegmentPrompt(current.id), /修改|核对/); });
-  await api.reviewSavedSegment(current.id);
-  const savedUncertain = api.getSegmentDetail(current.id).provenance.review;
-  assert.equal(savedUncertain.status, 'uncertain');
-  api.acceptSavedSegmentReview(current.id, savedUncertain.id, '已核对原文，画面反应符合内心活动。');
-  ok('保存后也可审阅及人工核对，恢复当前版本的可用状态', () => { api.assertSegmentReviewed(current.id); assert.equal(api.getSegmentDetail(current.id).provenance.reviewStale, false); });
-  reviewMode = 'passed';
-  beforeReviewResponse = () => api.saveSegment(current.id, { ...api.getSegmentDetail(current.id), title: '审阅期间修改标题' });
-  await assert.rejects(api.reviewSavedSegment(current.id), /期间分镜内容已改变/);
-  ok('审阅期间编辑不接受迟到通过，仍需重审', () => assert.equal(api.getSegmentDetail(current.id).provenance.reviewStale, true));
-  await api.reviewSavedSegment(current.id); api.assertSegmentReviewed(current.id);
-  const originalShot = api.getSegmentDetail(current.id).shots[0];
-  const wrongVersion = db.prepare("SELECT av.id FROM asset_versions av JOIN assets a ON a.id=av.asset_id WHERE a.asset_type='scene' LIMIT 1").get().id;
-  // 故意把另一类型资产改为同名，证明不能只依赖名字核验绑定。
-  db.prepare("UPDATE assets SET name='陆景行' WHERE id=(SELECT asset_id FROM asset_versions WHERE id=?)").run(wrongVersion);
-  api.setShotAssets(originalShot.id, [{ versionId: wrongVersion, role: 'scene' }]);
-  const callsBeforeBinding = calls.length;
-  await assert.rejects(api.reviewSavedSegment(current.id), /资产身份、版本或用途/);
-  ok('同名异类资产不能借语义重审获得认可，付费请求前即拒绝', () => { assert.equal(calls.length, callsBeforeBinding); assert.equal(api.getSegmentDetail(current.id).provenance.reviewStale, true); assert.throws(() => api.assertSegmentReviewed(current.id), /资产身份/); });
-  api.setShotAssets(originalShot.id, originalShot.assets.map(asset => ({versionId:asset.versionId,role:asset.role})));
-  db.prepare("UPDATE assets SET name='上塘村' WHERE id=(SELECT asset_id FROM asset_versions WHERE id=?)").run(wrongVersion);
-  api.assertSegmentReviewed(current.id);
   failShot = true;
   let retried = await api.retrySplitJob(jobId, 1);
   ok('失败重试在主进程持久化并保留其他段，不能跳过失败段写入', () => {
@@ -301,8 +203,6 @@ try {
     assert.equal(calls.at(-1).model, 'frozen-model');
     assert.equal(api.getSplitJob(jobId).drafts[0].snapshotId, snap.id);
   });
-  db.prepare("UPDATE segments SET carry_out = '人工修改' WHERE id = ?").run(rows[0].id);
-  ok('人工修改承接后标记待复核', () => assert.equal(api.getSegmentDetail(rows[0].id).provenance.modified, true));
   setSource(original + '\n新的一句。');
   const requestsBeforeStale = calls.length;
   ok('原文改变后保存和视频预览拒绝旧快照', () => {
@@ -329,21 +229,20 @@ try {
       const generated = await waitJob(api.startSplitJob({ ...modeInput, snapshotId: preview.id, facts: preview.facts }).jobId);
       assert.equal(generated.drafts.length, 1, JSON.stringify(generated.errors));
       assert.equal(generated.drafts[0].problem, null, JSON.stringify(generated.drafts[0].issues));
-      const saved = api.applySplit({ episodeId: epId, durationTarget: target, mode: 'new', snapshotId: preview.id, allowUnreviewed: true, items: reviewItems(generated.drafts) });
+      const saved = api.applySplit({ episodeId: epId, durationTarget: target, mode: 'new', snapshotId: preview.id, items: generated.drafts });
       assert.equal(saved.created, 1);
     }
   }
   ok('四套技能均通过全部时长档完整分析、生成及保存，多模式保持一致', () => assert.equal(db.prepare('SELECT COUNT(*) AS n FROM segments WHERE split_snapshot_id IS NOT NULL').get().n, rows.length + 24));
-  // 已存在的schema 2审阅记录不含beatIds，新规范化逻辑须保留其可用性。
-  const legacySnapshot = structuredClone(frozen); legacySnapshot.id='legacy_schema_2'; legacySnapshot.schemaVersion=2; delete legacySnapshot.grouping; delete legacySnapshot.facts.beats;
-  legacySnapshot.reviewPolicy.version='story-review-v1';
+  // 已存在的 schema 2 快照没有事件字段；新逻辑仍须能保存它。
+  const legacySnapshot=Object.assign(structuredClone(api.loadSplitSnapshot(snap.id,true)),{id:'legacy_schema_2',schemaVersion:2});
+  delete legacySnapshot.grouping; delete legacySnapshot.facts.beats;
   for(const block of [...legacySnapshot.blocks,...legacySnapshot.facts.blocks]) delete block.beatIds;
-  const {planHash: ignoredHash,...legacyFields}=legacySnapshot; legacySnapshot.planHash=hashFields(legacyFields);
+  const {planHash:ignoredLegacyHash,...legacyFields}=legacySnapshot; legacySnapshot.planHash=hashFields(legacyFields);
   db.prepare('INSERT INTO split_snapshots(id,episode_id,source_hash,snapshot_json,sealed,created_at) VALUES(?,?,?,?,1,?)').run(legacySnapshot.id,epId,legacySnapshot.sourceHash,JSON.stringify(legacySnapshot),Date.now());
-  const legacyItems=[];
-  for(const draft of job.drafts){const item=structuredClone(draft);item.snapshotId=legacySnapshot.id;for(const shot of item.shots)delete shot.beatIds;item.review=await api.reviewSplitCandidate(legacySnapshot,item);legacyItems.push({...item,reviewId:item.review.id});}
+  const legacyItems=job.drafts.map(draft=>{const item=structuredClone(draft);item.snapshotId=legacySnapshot.id;for(const shot of item.shots)delete shot.beatIds;return item;});
   const legacySaved=api.applySplit({...appliedInput,snapshotId:legacySnapshot.id,items:legacyItems});
-  ok('schema 2旧分镜无事件字段时，审阅指纹和保存/视频门槛仍兼容',()=>{for(const row of db.prepare('SELECT id FROM segments WHERE set_id=?').all(legacySaved.setId))api.assertSegmentReviewed(row.id)});
+  ok('schema 2旧快照无事件字段时仍能保存',()=>assert.equal(db.prepare('SELECT COUNT(*) AS n FROM segments WHERE set_id=?').get(legacySaved.setId).n,job.drafts.length));
   analysisOverride = input => {
     const body=input.source.filter(span=>span.kind==='body');let scene='classroom';
     const beats=body.map((span,index)=>{if(span.text.includes('走廊'))scene='hallway';return{id:'event_'+index,sceneId:scene,kind:'action',sourceSpanIds:[span.id],entityIds:['hero'],event:span.text,openingState:span.text,closingState:span.text}});
@@ -412,20 +311,16 @@ try {
   const chosenCalls = calls.length;
   const selectedJob = await waitJob(api.startSplitJob({...selectedInput,snapshotId:selectedPreview.id,facts:selectedPreview.facts}).jobId);
   assert.equal(selectedJob.errors.length,0);
-  await api.retrySplitReview(selectedJob.id,1);
   await api.retrySplitJob(selectedJob.id,1);
-  ok('本次生成、审阅和重试沿用已选模型与服务地址，不受后续设置变化影响',()=>{
+  ok('本次生成和重试沿用已选模型与服务地址，不受后续设置变化影响',()=>{
     assert.equal(selectedJob.drafts.length,selectedPreview.blocks.length);
     assert.ok(calls.length>chosenCalls);
     for(let index=chosenCalls;index<calls.length;index++){
-      assert.equal(calls[index].model,'custom-for-this-split');assert.equal(calls[index].temperature,isReview(calls[index])?0:0.65);
+      assert.equal(calls[index].model,'custom-for-this-split');assert.equal(calls[index].temperature,0.65);
       assert.equal(destinations[index].url,'http://127.0.0.1:19998/v1/chat/completions');
     }
   });
 
-  // 前面的用例刻意修改过承接字段；视频恢复测试使用重新审阅后的真实当前版本。
-  await api.reviewSavedSegment(rows[0].id);
-  api.assertSegmentReviewed(rows[0].id);
   const videoProviderView = api.saveProvider({
     name: '模拟远端视频服务',
     kind: 'video',
@@ -459,7 +354,7 @@ try {
   const stalledAt=Date.now();const timedOut=await api.retrySplitJob(selectedJob.id,1);stallShot=false;
   ok('单段生成遵守本次服务配置的超时，不再写死120秒',()=>{assert.ok(timedOut.errors.some(error=>error.seq===1&&error.message.includes('1 秒')));assert.ok(Date.now()-stalledAt<5000);});
   await api.retrySplitJob(selectedJob.id,1);
-  ok('分析、镜头生成与独立审阅都启用流式接收',()=>{for(let index=chosenCalls;index<calls.length;index++)assert.equal(calls[index].stream,true);});
+  ok('分析与镜头生成都启用流式接收',()=>{for(let index=chosenCalls;index<calls.length;index++)assert.equal(calls[index].stream,true);});
   const probe=await api.testProvider(alternateId);
   ok('连接测试明确只验证短回复，并尊重服务温度和输出上限',()=>{assert.equal(probe.ok,true);assert.match(probe.message,/仅验证短回复/);assert.equal(calls.at(-1).temperature,0.1);assert.equal(calls.at(-1).max_tokens,4096);});
   for(const empty of ['', '  ', null]){probeReply=empty;assert.equal((await api.testProvider(alternateId)).ok,false);}
@@ -495,16 +390,14 @@ try {
   const generateContext=async(id,preview,extra={})=>waitJob(api.startSplitJob({...contextInput(id,extra),snapshotId:preview.id,facts:preview.facts}).jobId);
   const saveContext=async(id,preview,generated)=>{
     assert.equal(generated.errors.length,0,JSON.stringify(generated.errors));
-    const frozenContext=api.loadSplitSnapshot(preview.id,true);
-    for(const draft of generated.drafts)draft.review=await api.reviewSplitCandidate(frozenContext,draft);
-    const result=api.applySplit({episodeId:id,durationTarget:15,mode:'new',snapshotId:preview.id,items:reviewItems(generated.drafts)});
+    const result=api.applySplit({episodeId:id,durationTarget:15,mode:'new',snapshotId:preview.id,items: generated.drafts});
     api.setActiveSegmentSet(result.setId);return result;
   };
   const priorPreview=await previewContext('context_100',{inheritPrevious:false});
   const priorGenerated=await generateContext('context_100',priorPreview,{inheritPrevious:false});
   const priorSaved=await saveContext('context_100',priorPreview,priorGenerated);
   const nextPreview=await previewContext('context_101');
-  ok('前集原文结尾事实经完整保存及独立审阅后才可作为本集候选',()=>{
+  ok('前集原文结尾事实经完整保存后才可作为本集候选',()=>{
     assert.equal(nextPreview.priorContext.dependency.episodeId,'context_100');assert.equal(nextPreview.priorContext.facts.length,2);
     assert.equal(nextPreview.facts.scenes[0].location,'教室');assert.equal(nextPreview.facts.scenes[0].time,'夜晚');
     assert.equal(nextPreview.facts.scenes[0].status,'inherited');assert.equal(nextPreview.schemaVersion,undefined);
@@ -517,18 +410,9 @@ try {
   });
   const nextGenerated=await generateContext('context_101',nextPreview),nextSaved=await saveContext('context_101',nextPreview,nextGenerated);
   const nextRow=db.prepare('SELECT id FROM segments WHERE set_id=?').get(nextSaved.setId);
-  const lastReviewCall=calls.filter(isReview).at(-1),reviewRequest=JSON.parse(lastReviewCall.messages[1].content);
-  ok('生成/独立审核收到逐段使用的前集原文证据，保存后可预览出处',()=>{
-    assert.equal(reviewRequest.priorContext.facts.length,2);assert.ok(reviewRequest.supportingSource.some(span=>span.id.startsWith('prior_')));
-    const detail=api.getSegmentDetail(nextRow.id);assert.equal(detail.provenance.priorContext.dependency.episodeId,'context_100');assert.equal(detail.provenance.sourceIssue,null);api.assertSegmentReviewed(nextRow.id);
-  });
-  reviewMode='priorConflict';
-  const conflictItem=structuredClone(nextGenerated.drafts[0]);conflictItem.shots[0].action='The hero returns to the village road.';
-  const conflictReview=await api.reviewSplitCandidate(api.loadSplitSnapshot(nextPreview.id,true),conflictItem);
-  reviewMode='passed';
-  ok('独立审阅可用前集证据定位承接冲突，错误产物不能保存',()=>{
-    assert.equal(conflictReview.status,'blocked');assert.ok(conflictReview.findings[0].sourceSpanIds[0].startsWith('prior_'));
-    assert.throws(()=>api.applySplit({episodeId:'context_101',durationTarget:15,mode:'new',snapshotId:nextPreview.id,items:[{...conflictItem,reviewId:conflictReview.id}]}),/承接地点|剧情审阅|冲突/);
+  ok('生成与保存后仍可预览前集出处',()=>{
+    assert.equal(nextGenerated.errors.length,0);
+    const detail=api.getSegmentDetail(nextRow.id);assert.equal(detail.provenance.priorContext.dependency.episodeId,'context_100');assert.equal(detail.provenance.sourceIssue,null);
   });
   const thirdPreview=await previewContext('context_102'),thirdGenerated=await generateContext('context_102',thirdPreview),thirdSaved=await saveContext('context_102',thirdPreview,thirdGenerated);
   const thirdRow=db.prepare('SELECT id,content_hash FROM segments WHERE set_id=?').get(thirdSaved.setId);
@@ -546,8 +430,7 @@ try {
   ok('前集原文变化传播到后两集，保存、视频与任务入口均提示失效',()=>{
     const current=api.loadSplitSnapshot(nextPreview.id,true),third=api.loadSplitSnapshot(thirdPreview.id,true);
     assert.match(api.snapshotIssue(current),/前集承接依据已失效/);assert.match(api.snapshotIssue(third),/第100集/);
-    assert.throws(()=>api.applySplit({episodeId:'context_101',durationTarget:15,mode:'new',snapshotId:nextPreview.id,items:reviewItems(nextGenerated.drafts)}),/前集承接依据已失效/);
-    assert.throws(()=>api.previewSegmentPrompt(thirdRow.id),/前集承接依据已失效/);assert.throws(()=>api.assertSegmentReviewed(thirdRow.id),/前集承接依据已失效/);
+    assert.throws(()=>api.applySplit({episodeId:'context_101',durationTarget:15,mode:'new',snapshotId:nextPreview.id,items: nextGenerated.drafts}),/前集承接依据已失效/);
     assert.match(api.getSplitJob(thirdGenerated.id).sourceIssue,/前集承接依据已失效/);
     assert.equal(api.getSegmentDetail(thirdRow.id).stale,true);assert.ok(api.getShotsBoard('context_102',15).segments.every(segment=>segment.stale));
     const canvas=api.getCanvasBoard('context_102',15);assert.equal(canvas.segments[0].stale,true);assert.equal(canvas.segments[0].outputs[0].stale,true);assert.match(canvas.segments[0].blocked,/前集承接依据已失效/);assert.equal(api.getEpisodeDetail('context_102').stale.outputs,1);
@@ -558,18 +441,10 @@ try {
     assert.equal(optedOut.facts.scenes[0].location,null);assert.equal(unusedContext.facts.scenes[0].location,null);
   });
   updatePrior(previousText);
-  const priorShot=db.prepare('SELECT sh.id,sh.action FROM shots sh JOIN segments s ON s.id=sh.segment_id WHERE s.set_id=? ORDER BY sh.seq LIMIT 1').get(priorSaved.setId);
-  db.prepare('UPDATE shots SET action=? WHERE id=?').run('改过的旧镜头。',priorShot.id);
-  ok('直接修改前集镜头的实际文字也会失效，不能仅靠旧内容指纹蒙混',()=>assert.match(api.snapshotIssue(api.loadSplitSnapshot(thirdPreview.id,true)),/前集承接依据已失效/));
-  db.prepare('UPDATE shots SET action=? WHERE id=?').run(priorShot.action,priorShot.id);
+  // 审阅移除后，直接改前集镜头文字不再有独立指纹可拦；这层校验随功能一起去掉。
   db.prepare('UPDATE segment_sets SET is_active=0 WHERE id=?').run(priorSaved.setId);
   ok('默认方案变化会使已引用的承接失效',()=>assert.match(api.snapshotIssue(api.loadSplitSnapshot(nextPreview.id,true)),/默认分镜方案/));
   db.prepare('UPDATE segment_sets SET is_active=1 WHERE id=?').run(priorSaved.setId);
-  const previousReview=db.prepare('SELECT id,semantic_review_id FROM segments WHERE set_id=?').get(priorSaved.setId);
-  db.prepare('UPDATE segments SET semantic_review_id=NULL WHERE id=?').run(previousReview.id);
-  const unavailable=await previewContext('context_101');
-  ok('前集尚未审阅的版本不提供候选，也不把旧地点强加给本集',()=>{assert.equal(unavailable.priorContext.facts.length,0);assert.equal(unavailable.facts.scenes[0].location,null);assert.match(unavailable.priorContext.note,/暂不可用/)});
-  db.prepare('UPDATE segments SET semantic_review_id=? WHERE id=?').run(previousReview.semantic_review_id,previousReview.id);
   const originalNext=db.prepare('SELECT script_text FROM episodes WHERE id=?').get('context_101').script_text;
   db.prepare('UPDATE episodes SET script_text=?,script_hash=? WHERE id=?').run('隔天，陆景行走进图书馆。',hashText('隔天，陆景行走进图书馆。'),'context_101');
   const explicitPlace=await previewContext('context_101');
@@ -602,7 +477,7 @@ try {
   const memoryContext=api.collectPreviousContext('memory_201',15,true);
   ok('前集以回忆结束时不把回忆地点当作下一集现实场景',()=>{assert.equal(memoryContext.facts.length,0);assert.match(memoryContext.note,/结尾为回忆/)});
   analysisOverride=null;
-  ok('删除项目时新快照及分镜来源外键可正确级联', () => { db.prepare('DELETE FROM projects WHERE id = ?').run('prj_demo'); assert.equal(db.prepare('SELECT COUNT(*) AS n FROM split_snapshots').get().n, 0); assert.equal(db.prepare('SELECT COUNT(*) AS n FROM split_semantic_reviews').get().n, 0); assert.deepEqual(db.pragma('foreign_key_check'), []); });
+  ok('删除项目时新快照及分镜来源外键可正确级联', () => { db.prepare('DELETE FROM projects WHERE id = ?').run('prj_demo'); assert.equal(db.prepare('SELECT COUNT(*) AS n FROM split_snapshots').get().n, 0); assert.deepEqual(db.pragma('foreign_key_check'), []); });
   console.log(`拆镜机制集成验证：${checks} 项通过；未访问用户数据或真实模型。`);
 } finally {
   api?.closeDatabase();

@@ -8,7 +8,6 @@ import { resolveLlm } from '../render/providers';
 import { hashFields, hashText } from '../../../db/lib/hash.mjs';
 import { collectPreviousContext, assertPreviousContextCurrent } from './split-context';
 import { buildStorySources } from '../../shared/story-grouping.mjs';
-import { SEMANTIC_REVIEW_SYSTEM, SEMANTIC_REVIEW_VERSION } from '../../shared/split-review.mjs';
 import { assertSplitSourceFresh, markFactEdits, validateFactPlan } from '../../shared/split-provenance.mjs';
 
 export interface SplitRunSnapshot {
@@ -16,7 +15,6 @@ export interface SplitRunSnapshot {
   schemaVersion: 1 | 2 | 3 | 4;
   priorContext?: SplitSnapshotView['priorContext'];
   grouping?: SplitSnapshotView['grouping'];
-  reviewPolicy?: { version: string; system: string };
   id: string;
   episodeId: string;
   episodeSeq: number;
@@ -56,7 +54,7 @@ export function captureSplitSnapshot(plan: SplitPlan, input: StartSplitJobInput)
   const { apiKey: _key, ...llm } = resolved;
   const snapshot: SplitRunSnapshot = {
     analysis: { status: 'running', startedAt: Date.now() },
-    schemaVersion: 4, priorContext: collectPreviousContext(plan.episodeId, plan.durationTarget, input.inheritPrevious !== false), reviewPolicy: { version: SEMANTIC_REVIEW_VERSION, system: SEMANTIC_REVIEW_SYSTEM }, id: 'spl_' + randomUUID(), episodeId: plan.episodeId, episodeSeq: plan.episodeSeq,
+    schemaVersion: 4, priorContext: collectPreviousContext(plan.episodeId, plan.durationTarget, input.inheritPrevious !== false), id: 'spl_' + randomUUID(), episodeId: plan.episodeId, episodeSeq: plan.episodeSeq,
     episodeTitle: plan.episodeTitle, projectId: episode.project_id, source: plan.source, sourceText,
     sourceHash: hashText(sourceText), aspect: episode.aspect_ratio, spans, blocks: [],
     facts: { scenes: [], entities: [], blocks: [] }, assets, durationTarget: plan.durationTarget,
@@ -155,7 +153,6 @@ export function splitSnapshotView(snapshot: SplitRunSnapshot): SplitSnapshotView
   const unknown = snapshot.facts.scenes.filter((scene) => !scene.location);
   return {
     grouping: snapshot.grouping, priorContext: snapshot.priorContext,
-    reviewRequired: Boolean(snapshot.reviewPolicy),
     id: snapshot.id, episodeId: snapshot.episodeId, source: snapshot.source, sourceHash: snapshot.sourceHash,
     sourceText: snapshot.sourceText, spans: snapshot.spans, blocks: snapshot.blocks, facts: snapshot.facts, assets: snapshot.assets,
     llm: { providerId: snapshot.llm.providerId, model: snapshot.llm.model },
@@ -179,7 +176,7 @@ export function assertSegmentSnapshotCurrent(segmentId: string): void {
   if (row?.split_snapshot_id) assertSnapshotCurrent(loadSplitSnapshot(row.split_snapshot_id, true));
 }
 
-/** 列表与详情共享动态来源检查；不改写旧内容或伪造新的审阅结论。 */
+/** 列表与详情共享动态来源检查；不改写旧内容。 */
 export function splitSourceStaleness(episodeId: string, state = newSplitSourceCheck()): { segmentIds: Set<string>; segmentIssues: Map<string, string>; segments: number; outputs: number } {
   const db = getDatabase();
   const rows = db.prepare('SELECT id, split_snapshot_id FROM segments WHERE episode_id = ? AND split_snapshot_id IS NOT NULL').all(episodeId) as Array<{ id: string; split_snapshot_id: string }>;

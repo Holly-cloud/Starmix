@@ -65,10 +65,6 @@ export const IPC = {
   splitSnapshotCancel: 'shots:split-snapshot-cancel',
   splitSnapshotProgress: 'shots:split-snapshot-progress',
   splitJobRetry: 'tasks:split-retry',
-  splitReviewRetry: 'tasks:split-review-retry',
-  splitReviewAccept: 'tasks:split-review-accept',
-  segmentReview: 'shots:semantic-review',
-  segmentReviewAccept: 'shots:semantic-review-accept',
   splitSegment: 'shots:split-segment',
   splitApply: 'shots:split-apply',
   segmentSetActivate: 'shots:set-activate',
@@ -547,12 +543,7 @@ export interface SegmentDetail extends SegmentSummary {
     locations: string[];
     entities: string[];
     sourceIssue: string | null;
-    modified: boolean;
     priorContext?: SplitPriorContext;
-    reviewSources?: SplitSourceSpan[];
-    reviewRequired?: boolean;
-    review?: SplitSemanticReview | null;
-    reviewStale?: boolean;
   } | null;
   episodeId: string;
   carryIn: string | null;
@@ -666,7 +657,7 @@ export interface SplitPriorContext {
   enabled: boolean; note: string; facts: SplitPriorFact[];
   dependency?: {
     episodeId: string; episodeSeq: number; episodeTitle: string; setId: string; setLabel: string; snapshotId: string;
-    segments: Array<{ id: string; sourceIndex: number; hash: string; reviewId: string }>;
+    segments: Array<{ id: string; sourceIndex: number; hash: string }>;
   };
 }
 
@@ -727,24 +718,6 @@ export interface SplitSnapshotAsset {
   versionHash: string | null;
 }
 
-export type SemanticCategory = 'location' | 'character' | 'event' | 'dialogue' | 'continuity' | 'narrative';
-export interface SplitSemanticFinding {
-  id: string; category: SemanticCategory; severity: 'block' | 'uncertain' | 'warn'; kind: 'conflict' | 'omission';
-  shotSeq: number | null; field: string | null; actual: string | null; expected: string; message: string; suggestion: string; sourceSpanIds: string[];
-}
-export interface SplitSemanticReport {
-  summary: string; status: 'passed' | 'blocked' | 'uncertain';
-  checks: Array<{ category: SemanticCategory; result: 'pass' | 'fail' | 'uncertain'; detail: string }>;
-  findings: SplitSemanticFinding[];
-}
-export interface SplitSemanticReview {
-  id: string; snapshotId: string; sourceIndex: number; contentHash: string; version: string;
-  status: SplitSemanticReport['status'] | 'error' | 'accepted';
-  summary: string; checks: SplitSemanticReport['checks']; findings: SplitSemanticFinding[];
-  modelLabel: string; createdAt: number; elapsedMs: number;
-  parentReviewId?: string | null; acceptanceNote?: string | null;
-}
-
 /** 本次拆镜使用的服务及模型，不修改全局用途绑定。 */
 export interface SplitAnalysisProgress {
   requestId: string;
@@ -761,7 +734,6 @@ export interface SplitSnapshotView {
   llm?: SplitLlmSelection;
   priorContext?: SplitPriorContext;
   grouping?: SplitGrouping;
-  reviewRequired?: boolean;
   id: string;
   episodeId: string;
   source: ScriptSource;
@@ -865,7 +837,6 @@ export interface SplitIssue {
 }
 
 export interface SplitSegmentDraft {
-  review?: SplitSemanticReview | null;
   snapshotId?: string;
   sourceIndex?: number;
   seq: number;
@@ -881,7 +852,7 @@ export interface SplitSegmentDraft {
   totalMs: number;
   /** 模型给的时长被修正过（加起来不等于段长） */
   repaired: boolean;
-  /** 格式或来源问题；语义审阅另由 review 表示，未审阅草稿可写入但不能生成视频 */
+  /** 格式或来源问题；有问题就不能写入 */
   problem: string | null;
   promptVersion: string;
   /** 这一段要用、但资产库里没有的名字；提示补建，不写进任何镜头 */
@@ -898,7 +869,6 @@ export interface SplitSegmentDraft {
 }
 
 export interface SplitItemInput {
-  reviewId?: string | null;
   snapshotId?: string;
   sourceIndex?: number;
   title: string;
@@ -934,8 +904,6 @@ export interface SplitApplyInput {
   label?: string | null;
   /** 明确允许只保存已成功生成的来源段；部分草稿不能覆盖已有套。 */
   allowPartial?: boolean;
-  /** 明确允许保存尚未通过语义审阅的草稿；视频生成仍会单独拦截。 */
-  allowUnreviewed?: boolean;
   items: SplitItemInput[];
 }
 
@@ -1658,10 +1626,6 @@ export interface StarmixApi {
   cancelSplitSnapshot(requestId: string): Promise<void>;
   onSplitSnapshotProgress(handler: (progress: SplitAnalysisProgress) => void): () => void;
   retrySplitJob(jobId: string, seq: number): Promise<SplitJobDetail>;
-  retrySplitReview(jobId: string, seq: number): Promise<SplitJobDetail>;
-  acceptSplitReview(jobId: string, seq: number, reviewId: string, note: string): Promise<SplitJobDetail>;
-  reviewSegment(segmentId: string): Promise<SegmentDetail>;
-  acceptSegmentReview(segmentId: string, reviewId: string, note: string): Promise<SegmentDetail>;
   splitSegment(input: SplitSegmentInput): Promise<SplitSegmentDraft>;
   applySplit(input: SplitApplyInput): Promise<SplitApplyResult>;
   /** 把这一套设为这一档默认打开的 */

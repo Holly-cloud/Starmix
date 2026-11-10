@@ -78,22 +78,20 @@ function detailOf(row: JobRow, output: Record<string, unknown>): string | null {
   if (row.kind === 'shot_split') {
     const drafts = (Array.isArray(output.drafts) ? output.drafts : []) as Array<{
       problem?: string | null;
-      review?: { status: string } | null;
       shots?: unknown[];
     }>;
     const errors = Array.isArray(output.errors) ? output.errors.length : 0;
     const total = Number(output.total ?? 0);
     if (row.status === 'succeeded') {
-      // 合法草稿可以先保存；问题段、失败段与未审阅段分别留在任务摘要里，避免用户误以为整批都丢了
-      const writable = drafts.filter((draft) => !draft.problem && (!draft.review || ['passed', 'accepted'].includes(draft.review.status)));
+      // 合法草稿可以先保存；问题段与失败段分别留在任务摘要里，避免用户误以为整批都丢了
+      const writable = drafts.filter((draft) => !draft.problem);
       const shots = writable.reduce(
         (sum, draft) => sum + (Array.isArray(draft.shots) ? draft.shots.length : 0),
         0,
       );
       const skipped = drafts.length - writable.length + errors;
       const applied = output.applied === true;
-      const unreviewed = drafts.filter((draft) => !draft.problem && !draft.review).length;
-      return `${writable.length} 段 · ${shots} 镜${unreviewed > 0 ? ` · ${unreviewed} 段未审阅` : ''}${skipped > 0 ? ` · ${skipped} 段待处理` : ''}${
+      return `${writable.length} 段 · ${shots} 镜${skipped > 0 ? ` · ${skipped} 段待处理` : ''}${
         applied ? ' · 已写入' : ''
       }`;
     }
