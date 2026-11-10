@@ -96,10 +96,18 @@ export async function ensureTunnel(sshTarget: string, remotePort = COMFY_REMOTE_
     String(parsed.port),
     '-o',
     'ExitOnForwardFailure=yes',
+    // 连不上的主机必须快点失败：没有超时的话 ssh 会一直卡在 TCP 连接阶段、
+    // 进程不退出，调用方只能等到自己的截止时间，再把「连不上主机」误判成「端口没通」。
+    '-o',
+    'ConnectTimeout=8',
     '-o',
     'ServerAliveInterval=30',
     '-o',
     'BatchMode=yes',
+    // 主机名/IP 换了就是一台「新主机」，首次连接自动接受；密钥变了仍然拒绝。
+    // 不加这一项，换网段后必须先在终端手动 ssh 一次，否则应用只会报主机密钥失败。
+    '-o',
+    'StrictHostKeyChecking=accept-new',
     '-i',
     keyPath,
     target,
@@ -126,8 +134,36 @@ export async function ensureTunnel(sshTarget: string, remotePort = COMFY_REMOTE_
     await new Promise((resolve) => setTimeout(resolve, 400));
   }
 
+  // 到这里 ssh 还活着：可能是「网络卡住、连不上主机」，也可能是「隧道通了、远端端口没开」。
+  // 用本地转发口是否已被 ssh 绑上来区分，别再把前者报成后者。
+  const forwarded = await localPortBusy();
   stopActive();
-  throw new Error(`SSH 隧道连上了但端口没通（${target}），确认远端的 ComfyUI 还在跑`);
+  if (!forwarded) {
+    throw new Error(unreachableMessage(target, stderr));
+  }
+  throw new Error(
+    `SSH 隧道已建立，但远端 ${remotePort} 端口没有回应（${target}）。` +
+      `确认远端的 ComfyUI 正在运行，并在该机器上监听 127.0.0.1:${remotePort}。`,
+  );
+}
+
+/** 本地转发口没被绑上：说明 ssh 根本没走到端口转发这一步 */
+function unreachableMessage(target: string, stderr: string): string {
+  const text = stderr.trim();
+  if (/Host key verification failed/i.test(text)) {
+    return `这台机器的 SSH 主机密钥变了或不认识（${target}）。先在终端执行 ssh ${target} 核对指纹后再试。`;
+  }
+  if (/Permission denied/i.test(text)) {
+    return `SSH 密钥没被接受（${target}）。确认 ~/.ssh/id_ed25519 已加入对方的 authorized_keys。`;
+  }
+  if (/Could not resolve hostname/i.test(text)) {
+    return `连不上 ${target}：主机名解析不了。`;
+  }
+  if (/timed out|No route to host|Network is unreachable/i.test(text)) {
+    return `连不上 ${target}：网络不通或对方没有响应。确认这台机器在线、SSH 端口已放行。`;
+  }
+  const detail = text ? `\n${text.slice(0, 300)}` : '';
+  return `SSH 隧道没能建立（${target}），本地 ${TUNNEL_LOCAL_PORT} 端口没有监听。检查地址是否还能访问、SSH 服务是否在跑。${detail}`;
 }
 
 /** 把 ssh 的原始报错翻译成能看懂的话 */
@@ -135,6 +171,9 @@ function sshFailureMessage(target: string, stderr: string, exitCode: number | nu
   const text = stderr.trim();
   if (/Address already in use/i.test(text)) {
     return `本机端口 ${TUNNEL_LOCAL_PORT} 已被占用。关掉占用它的程序再试，或改一下隧道端口。`;
+  }
+  if (/Host key verification failed/i.test(text)) {
+    return `这台机器的 SSH 主机密钥变了或不认识（${target}）。先在终端执行 ssh ${target} 核对指纹后再试。`;
   }
   if (/Permission denied/i.test(text)) {
     return `SSH 密钥没被接受（${target}）。确认 ~/.ssh/id_ed25519 是这台机器的私钥，且已加入对方的 authorized_keys。`;

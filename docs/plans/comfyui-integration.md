@@ -87,7 +87,7 @@ ComfyUI 只听 `127.0.0.1:8188`，且宿主 Windows 侧能通过 WSL 转发访�
 **因此走 SSH 隧道，无需开放任何 ComfyUI 入站端口。**
 
 ```
-本机 172.20.134.96  ──ssh -L 18188:127.0.0.1:8188──▶  宿主 172.20.128.1 ──▶ WSL 127.0.0.1:8188
+本机 172.24.155.178  ──ssh -L 18188:127.0.0.1:8188──▶  宿主 1-11（172.24.144.1）──▶ WSL 127.0.0.1:8188
 ```
 
 隧道命令（**不要用 8188 端口**，避免与 ComfyUI 默认端口混淆；Starmix 配置里用 18188）：
@@ -95,7 +95,7 @@ ComfyUI 只听 `127.0.0.1:8188`，且宿主 Windows 侧能通过 WSL 转发访�
 ```bash
 ssh -N -L 18188:127.0.0.1:8188 \
     -o ServerAliveInterval=30 \
-    holly@172.20.128.1
+    holly@1-11
 ```
 
 验证：
@@ -110,7 +110,7 @@ curl --noproxy '*' http://127.0.0.1:18188/system_stats
 ### 凭据
 
 - 密钥：`~/.ssh/id_ed25519`（ed25519，已加入 `known_hosts`）
-- 账号：`holly@172.20.128.1`
+- 账号：`holly@1-11`（**写主机名，不要写 IP**，见下）
 - 宿主默认 shell 是 **cmd.exe**，远程命令要用 cmd 语法（`dir`、`type`、用 `&` 串联），不是 bash
 
 ---
@@ -121,11 +121,22 @@ curl --noproxy '*' http://127.0.0.1:18188/system_stats
 
 | 写法 | 行为 | 什么时候用 |
 |---|---|---|
-| `holly@172.20.128.1` | 起 SSH 隧道，本机连 `127.0.0.1:18188` | ComfyUI 只听 `127.0.0.1:8188`，外部连不上（**本机情况**） |
-| `holly@172.20.128.1:2222` | 同上，但 SSH 走非标准端口 | 同上 |
+| `holly@1-11` | 起 SSH 隧道，本机连 `127.0.0.1:18188` | ComfyUI 只听 `127.0.0.1:8188`，外部连不上（**本机情况**） |
+| `holly@1-11:2222` | 同上，但 SSH 走非标准端口 | 同上 |
 | `http://127.0.0.1:8188` | 直连，不起隧道 | ComfyUI 跑在本机，或已经用端口转发暴露出来 |
 
 隧道端口固定用 18188（不用 8188），免得和「ComfyUI 就跑在本机」的情况混淆。
+
+### 地址写主机名，不要写 IP
+
+Hyper-V 的虚拟交换机会随宿主的网络环境重新分配网段，宿主 IP 会变（实测从 `172.20.128.1` 变成 `172.24.144.1`），
+但 Hyper-V 给宿主的**主机名不变**，它由虚拟交换机的 DNS 代理解析（`1-11` 与全名 `1-11.mshome.net` 等价，写短名即可）。
+
+所以「SSH 地址」填 `holly@1-11`。写 IP 的后果：网段一变就连不上，而且旧版报错会误报成「SSH 隧道连上了但端口没通」，
+把排查方向引到远端的 ComfyUI 上——实际是主机根本不可达。
+
+换主机名/换主机后第一次连接，新版会自动接受新的主机密钥（`StrictHostKeyChecking=accept-new`）；
+若对方密钥真的变了（换机或重装），仍会拒绝并提示先在终端核对指纹。
 
 ## 三、API 契约
 
@@ -358,7 +369,7 @@ GGUF 模型（在子图里用的，不在 object_info 的枚举里，需从工�
    { "id": "prv_xxx", "kind": "comfy", "name": "本地 ComfyUI",
      "baseUrl": "http://127.0.0.1:18188",     // 隧道本地端口
      "model": "image_qwen_image_2_1_t2i",      // 工作流模板 id
-     "params": { "sshHost": "holly@172.20.128.1", "sshPort": 22 } }
+     "params": { "sshHost": "holly@1-11", "sshPort": 22 } }
    ```
 2. **隧道由 Starmix 管理**：主进程检测 `baseUrl` 不通时，尝试拉起 `ssh -N -L ...` 子进程。
    密钥读 `~/.ssh/id_ed25519`，不要把私钥内容写进配置文件。
@@ -472,15 +483,15 @@ UI 格式只在导入时转换一次，转换完就存 API 格式。
 
 ```bash
 # 隧道
-ssh -N -L 18188:127.0.0.1:8188 holly@172.20.128.1
+ssh -N -L 18188:127.0.0.1:8188 holly@1-11
 
 # 探活
 curl --noproxy '*' http://127.0.0.1:18188/system_stats
 curl --noproxy '*' http://127.0.0.1:18188/object_info -o object_info.json
 
 # 在宿主上进入 WSL
-ssh holly@172.20.128.1 "wsl.exe -d Ubuntu -- bash -lc \"ls /home/holly/ComfyUI-Shared/output\""
+ssh holly@1-11 "wsl.exe -d Ubuntu -- bash -lc \"ls /home/holly/ComfyUI-Shared/output\""
 
 # 取工作流（在宿主上打包再拉回，避免中文路径转义）
-ssh holly@172.20.128.1 "wsl.exe -d Ubuntu -- bash -lc \"cd <wf_dir> && tar cf - *.json\"" | tar xf -
+ssh holly@1-11 "wsl.exe -d Ubuntu -- bash -lc \"cd <wf_dir> && tar cf - *.json\"" | tar xf -
 ```
