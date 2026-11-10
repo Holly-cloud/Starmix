@@ -2745,7 +2745,10 @@ H3 提示词的主体定义里有 `Visual details to preserve: …`。原先这�
 
 - `src/main/asset/asset-brief.ts`：读图 → `nativeImage` 缩到最长边 1024 的 JPEG（原图 base64 会把请求撑爆）→ 走 `asset-brief` 用途的模型 → 规整文本 → 写回。
 - `src/shared/asset-brief.mjs` 只放纯逻辑（`tidyBrief` / `BRIEF_MAX_CHARS`），能直接单测；读图与调用留在主进程。
-- 新增模型用途 `asset-brief`（「参考图形象描述」），可在「设置 → 用途绑定」单独绑一个支持视觉的模型；绑错（只用纯文本模型）时把 400 翻译成「这个服务看起来不支持看图」。
+- 新增模型用途 `asset-brief`（「参考图形象描述」），可在「设置 → 用途绑定」单独绑模型。
+  **DeepSeek 的 `deepseek-flash` 本身就能看图**（老的 `deepseek-v4-flash-vision-exp` 已由它承接），默认服务即可用；
+  只有模型明确返回「does not support image」时，才把错误翻成「这个模型不支持看图」。
+  额度要给足：这类模型带推理，实测一次描述花 138 个 reasoning tokens，`maxTokens` 定 2000（300 会被思考吃光，正文断在半句）。
 - `ChatRequest.images` 走 OpenAI 兼容的 `image_url` 多段结构；不带图的请求仍发纯字符串，避免兼容服务挑剔。
 - 提示词侧：`h3ReferenceSections` 用 `ref.brief` 拼回 `Visual details to preserve: …`；中文路径的 `assetLines` 优先用 brief，没有才退回剧本描述。
 

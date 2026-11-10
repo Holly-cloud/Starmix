@@ -4238,6 +4238,24 @@ export async function runAssetBriefQa(window: BrowserWindow): Promise<void> {
     console.log('[qa] 设定与形象描述的读写往返正常');
   }
 
+  // 真实调用一次看图生成：默认关闭（要花 token），需要时设 STARMIX_QA_BRIEF_GEN=1。
+  // 不设 STARMIX_CONFIG_DIR 时用真实配置里的服务，只写隔离库。
+  if (process.env['STARMIX_QA_BRIEF_GEN'] === '1') {
+    const generated = (await window.webContents.executeJavaScript(`(async () => {
+      const project = (await window.starmix.listProjects())[0];
+      const assets = await window.starmix.listAssets(project.id);
+      const target = assets.find((item) => item.imageCount > 0);
+      const detail = await window.starmix.getAssetDetail(target.id);
+      const image = detail.images[0];
+      const text = await window.starmix.generateAssetBrief(image.id);
+      const after = await window.starmix.getAssetDetail(target.id);
+      return { text, saved: after.images.find((item) => item.id === image.id)?.brief ?? '' };
+    })()`)) as { text: string; saved: string };
+    if (!generated.text) throw new Error('看图生成的描述为空');
+    if (generated.saved !== generated.text) throw new Error('看图生成的描述没有写回数据库');
+    console.log(`[qa] 看图生成成功：${generated.text}`);
+  }
+
   // 描述块在候选图下面，滚到它再拍
   await window.webContents.executeJavaScript(`document.querySelector('.assetbrief')?.scrollIntoView({ block: 'center' })`);
   await delay(250);

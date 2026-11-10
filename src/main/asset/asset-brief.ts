@@ -7,7 +7,7 @@
 import * as electron from 'electron';
 import { existsSync } from 'node:fs';
 import { getDatabase } from '../core/db';
-import { chatText } from '../render/llm';
+import { chatText, LlmOutputTruncatedError } from '../render/llm';
 import { resolveLlm } from '../render/providers';
 import { briefSubjectOf } from './assets';
 import { BRIEF_MAX_CHARS, tidyBrief } from '../../shared/asset-brief.mjs';
@@ -76,17 +76,26 @@ export async function generateImageBrief(imageId: string, signal?: AbortSignal):
         user: lines.join('\n'),
         images: [dataUrl],
         temperature: 0.2,
-        maxTokens: 300,
+        // 看图任务要留出推理额度：实测 deepseek-flash 一次描述约 270 个 reasoning tokens，
+        // 300 会把正文挤成半句。2000 足够，且单次成本仍很低。
+        maxTokens: 2000,
         timeoutMs: 90_000,
       },
       { signal, monitor: { label: '参考图形象描述', detail: subject.assetName } },
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    // 400 且提到 image / vision，多半是绑到了不看图的模型。指错方向比报原错更糟。
-    if (/image|vision|multi-?modal|不支持|unsupported/i.test(message)) {
+    if (error instanceof LlmOutputTruncatedError) {
+      // 额度被推理吃光时会走到这里；别让用户去改服务设置，改的其实是本次请求的额度
       throw new Error(
-        `「${target.providerName}」看起来不支持看图。到「设置 → 用途绑定 → 参考图形象描述」换一个支持视觉的模型。原始错误：${message}`,
+        `「${target.providerName}」这次把输出额度用在思考上了，描述没写完。稍后重试，或换一个更快的模型。原始错误：${message}`,
+      );
+    }
+    // 只认「明确说不支持图片」的说法：早期版本用 image 泛匹配，
+    // 会把「图片过大」这类无关错误也翻成「不支持看图」，指错方向。
+    if (/does not support image|not support image|unsupported image|image (?:input )?is not supported|no vision support|vision .*not supported/i.test(message)) {
+      throw new Error(
+        `「${target.providerName}」这个模型不支持看图。到「设置 → 用途绑定 → 参考图形象描述」换一个能看图的模型。原始错误：${message}`,
       );
     }
     throw error;
