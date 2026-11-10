@@ -7,7 +7,7 @@
 //   must —— 必须改掉才能写库（镜数不对、时长对不上）
 //   warn —— 可以写库，但界面要把问题摆出来（写了「他」、特效写成一条线）
 //
-// 放在 shared 而不是 main：这样 scripts/test-checks.mjs 能不启动 Electron 就验证，
+// 放在 shared 而不是 main：这样 scripts/test/test-checks.mjs 能不启动 Electron 就验证，
 // 规则改了先跑测试，不用开应用点一遍。
 
 export const KNOWN_CHECKS = new Set([

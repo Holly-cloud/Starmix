@@ -19,9 +19,9 @@
  *    因为客户端拿不到版本号。生成逻辑在 src/shared/latest-yml.mjs，与发布脚本同一份。
  *
  * 用法：
- *   node scripts/pack.mjs             构建 + 把安装包拷进 release/，临时目录删掉
- *   node scripts/pack.mjs --trial     只构建到 .tmp/build-<时间>/，保留供测试
- *   node scripts/pack.mjs --keep      同正式包，但保留临时目录
+ *   node scripts/tools/pack.mjs             构建 + 把安装包拷进 release/，临时目录删掉
+ *   node scripts/tools/pack.mjs --trial     只构建到 .tmp/build-<时间>/，保留供测试
+ *   node scripts/tools/pack.mjs --keep      同正式包，但保留临时目录
  */
 
 import { spawnSync } from 'node:child_process';

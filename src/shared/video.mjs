@@ -1,5 +1,5 @@
 // 「画」的纯文本部分：模型档位判断、画幅映射、整段提示词拼装。
-// 不依赖 Electron 与数据库，node scripts/test-video.mjs 可以直接测。
+// 不依赖 Electron 与数据库，node scripts/test/test-video.mjs 可以直接测。
 
 import { performanceTail } from './modes.mjs';
 

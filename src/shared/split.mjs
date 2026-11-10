@@ -1,6 +1,6 @@
 // 剧本相关的纯文本逻辑：切块、台词统计、时长修正。
 //
-// 不依赖 electron 与数据库，可以直接在 node 里跑（scripts/test-split.mjs）。
+// 不依赖 electron 与数据库，可以直接在 node 里跑（scripts/test/test-split.mjs）。
 //
 // 两种素材走两条路：
 // - 小说原文：按句子切、按 4 字/秒 估时、段数默认由估时定（可指定）。

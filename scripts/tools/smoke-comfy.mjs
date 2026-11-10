@@ -4,7 +4,7 @@
 // 这里用宿主上已有的图片工作流（FireRed）跑一遍，验证协议链路通；
 // 视频工作流的产物路径不一样，那部分靠人工确认。
 //
-// 用法：node --experimental-strip-types scripts/smoke-comfy.mjs [工作流id]
+// 用法：node --experimental-strip-types scripts/tools/smoke-comfy.mjs [工作流id]
 // 需要环境变量 STARMIX_COMFY_SSH（默认 holly@172.20.128.1）
 
 import { readFileSync } from 'node:fs';

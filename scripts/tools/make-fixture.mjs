@@ -1,5 +1,5 @@
 // 生成自检用的占位人像（不依赖任何图形库：手写 PNG）。
-// 用法：node scripts/make-fixture.mjs
+// 用法：node scripts/tools/make-fixture.mjs
 // 产物：scripts/fixtures/mock-portrait.png（768×1024，渐变背景 + 剪影）
 
 import { deflateSync } from 'node:zlib';

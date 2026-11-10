@@ -98,7 +98,7 @@ console.log('\n— 构建当前提交 —');
 run('npm', ['run', 'build']);
 
 // 4. 打包
-// 交给 scripts/pack.mjs：它在 .tmp 里构建，只把安装包拷进 release/。
+// 交给 scripts/tools/pack.mjs：它在 .tmp 里构建，只把安装包拷进 release/。
 // 这里不再整目录 rm release/ —— 里面的 win-unpacked 一旦被进程占着（app.asar 被映射），
 // 整个目录就删不掉，发版会卡在一个和发布无关的错误上。
 // 只清掉同名的旧交付物：旧 exe 留在原地，更新检查会误判「已经是最新」。
@@ -111,7 +111,7 @@ if (existsSync(releaseDir)) {
     }
   }
 }
-run('node', ['scripts/pack.mjs']);
+run('node', ['scripts/tools/pack.mjs']);
 
 // 打包会备齐 NSIS 编译器；在同样的宏上验证覆盖安装与卸载时序。
 // 仅解包并启动应用无法发现旧卸载器在新文件落地之后继续删目录的问题。

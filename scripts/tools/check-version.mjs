@@ -10,8 +10,8 @@
  * 放在脚本里，发版与测试两条路都得先过这一关。
  *
  * 用法：
- *   node scripts/check-version.mjs            检查 package.json 当前的版本
- *   node scripts/check-version.mjs 0.2.0      检查指定版本（用来验证闸门本身）
+ *   node scripts/tools/check-version.mjs            检查 package.json 当前的版本
+ *   node scripts/tools/check-version.mjs 0.2.0      检查指定版本（用来验证闸门本身）
  */
 
 import { readFileSync } from 'node:fs';

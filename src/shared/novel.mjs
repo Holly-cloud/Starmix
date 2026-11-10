@@ -1,5 +1,5 @@
 // 小说解析：把整篇文本切成章节，再按「每集章节数」分组成集。
-// 这里只做纯文本处理，不碰数据库——所以它能被 Node 脚本单独测试（scripts/test-novel.mjs）。
+// 这里只做纯文本处理，不碰数据库——所以它能被 Node 脚本单独测试（scripts/test/test-novel.mjs）。
 
 import { hashText } from '../../db/lib/hash.mjs';
 
