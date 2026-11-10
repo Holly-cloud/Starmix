@@ -148,6 +148,30 @@ try {
     assert.equal(result.workflow.id, 'local_api');
   });
   await check('HTTP 导入、连接和生成全程没有启动 SSH', () => assert.equal(api.tunnelCalls.length, 0));
+  // 工作流留了两个图片位，本段只给一张：多出来的位置不能带着作者的原始文件名提交，
+  // 否则 ComfyUI 会整份拒绝（400 prompt_outputs_failed_validation）。
+  const refFile = path.join(scratch, '两位参考图.json');
+  writeFileSync(refFile, JSON.stringify({ prompt: {
+    '20': { class_type: 'LoadImage', inputs: { image: 'author_slot_a.png' }, _meta: { title: '人物参考' } },
+    '21': { class_type: 'LoadImage', inputs: { image: 'author_slot_b.png' }, _meta: { title: '场景参考' } },
+    '22': { class_type: 'MiniMaxH3ReferenceToVideo', inputs: { 'ref_images.ref_image_0': ['20', 0], 'ref_images.ref_image_1': ['21', 0] } },
+    '23': { class_type: 'SaveVideo', inputs: { filename_prefix: 'video' } },
+  } }));
+  await check('多出的参考图位置不会带着作者的文件名提交', async () => {
+    await api.importComfyWorkflowFile({ filePath: refFile, id: 'two_refs', sshHost: fake.base });
+    const context = ctx(fake.base); context.params.comfyWorkflowId = 'two_refs';
+    const portrait = path.join(root, 'scripts', 'fixtures', 'mock-portrait.png');
+    const progress = [];
+    await api.comfyVideoBackend.generate(context, { prompt: '只有一个参考图', durationSeconds: 5, aspectRatio: '16:9', resolution: '1080P', referenceImages: [portrait] }, item => progress.push(item));
+    const submitted = fake.state.submitted.prompt;
+    const payload = JSON.stringify(submitted);
+    assert.ok(!payload.includes('author_slot_b.png'), '缺失的图片位必须被摘掉，不能原样提交');
+    assert.ok(!payload.includes('author_slot_a.png'), '给了图的槽位要被真实文件名替换');
+    assert.equal(submitted['21'], undefined, '没给图的位置节点整个移除');
+    assert.equal(submitted['22'].inputs['ref_images.ref_image_1'], undefined, '指向被移除节点的连线也要断掉');
+    assert.ok(String(submitted['20'].inputs.image).endsWith('mock-portrait.png'));
+    assert.ok(progress.some(item => /已跳过这些位置/.test(item.note ?? '')), '要在进度里说明跳过了几个位置');
+  });
   await check('已有 SSH 服务保留保存与解析行为', async () => {
     const view = api.saveProvider(providerInput('旧 SSH 服务', 'user@host:2222'));
     assert.equal(view.providers.find(item => item.name === '旧 SSH 服务').params.comfySshHost, 'user@host:2222');

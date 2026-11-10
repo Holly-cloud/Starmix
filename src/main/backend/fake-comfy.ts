@@ -70,6 +70,8 @@ export async function startFakeComfy(
   const appearedAt = new Map<string, number>();
   /** promptId → 是否还要先写一条空记录 */
   const emptyPhase = new Map<string, boolean>();
+  // 传过哪些图；LoadImage 只能读到这里出现过的文件名
+  const knownInputs = new Set<string>();
 
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -140,7 +142,27 @@ export async function startFakeComfy(
       return;
     }
 
+    if (url.pathname === '/upload/image') {
+      // 记下传过哪些图：真机的 LoadImage 只认 input 目录里确实存在的文件
+      let raw = '';
+      req.on('data', (chunk) => { raw += chunk.toString('binary'); });
+      req.on('end', () => {
+        const matched = /filename="([^"]+)"/.exec(raw);
+        const name = matched ? matched[1] : 'uploaded.png';
+        knownInputs.add(name);
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ name, subfolder: '', type: 'input' }));
+      });
+      return;
+    }
+
     if (url.pathname === '/view') {
+      // input 目录里的图只在传过之后才存在；其余（产物）照旧返回字节
+      if (url.searchParams.get('type') === 'input' && !knownInputs.has(url.searchParams.get('filename') ?? '')) {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
       res.writeHead(200, { 'content-type': 'video/mp4' });
       res.end(payload);
       return;

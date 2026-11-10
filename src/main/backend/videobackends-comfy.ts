@@ -16,13 +16,13 @@
 
 import { randomUUID } from 'node:crypto';
 import type { ApiWorkflow } from '../../shared/comfyui-workflow';
-import { fetchObjectInfo, uploadComfyImage } from './comfy-client';
+import { comfyImageExists, fetchObjectInfo, uploadComfyImage } from './comfy-client';
 import { resolveComfyBase } from './comfy-connection';
 import { loadSlotBindings } from './comfy-bindings';
 import { applyParamOverrides, flattenOverrides, loadParamOverrides } from './comfy-params';
 import { workflowDisplayName } from '../../shared/comfy-outcome';
 import { comfyWorkflowsDir, listComfyWorkflows, loadComfyWorkflow } from './comfy-workflows';
-import { analyzeSlots, applySlots, SLOT_LABEL } from '../../shared/comfy-slots';
+import { analyzeSlots, applySlots, dropReferenceSlot, SLOT_LABEL } from '../../shared/comfy-slots';
 
 import { sanitize } from '../core/sanitize';
 import type {
@@ -209,6 +209,28 @@ export const comfyVideoBackend: VideoBackend = {
       const node = api[item.nodeId];
       const title = node?._meta?.title || node?.class_type || item.nodeId;
       onProgress({ percent: 5, note: `${SLOT_LABEL[item.kind]}填到「${title}」的 ${item.field}` });
+    }
+
+    // 没拿到图的参考图位置：作者留在工作流里的文件名在对方机器上通常不存在，
+    // 带着它提交会被 ComfyUI 整份拒绝（400 prompt_outputs_failed_validation）。
+    // 本段给了图的照旧；没给图、原文件又确实不在的，把这个位置摘掉，让这一段按现有的图跑。
+    const filledRefs = new Set(
+      applied.filled.filter((item) => item.kind === 'reference').map((item) => item.nodeId),
+    );
+    const skippedRefs: string[] = [];
+    for (const slot of analysis.candidates.reference) {
+      if (filledRefs.has(slot.nodeId)) continue;
+      const current = api[slot.nodeId]?.inputs?.[slot.field];
+      if (typeof current !== 'string' || !current.trim()) continue;
+      if (await comfyImageExists(base, current)) continue;
+      dropReferenceSlot(api, slot.nodeId);
+      skippedRefs.push(current);
+    }
+    if (skippedRefs.length) {
+      onProgress({
+        percent: 5,
+        note: `工作流留了 ${skippedRefs.length} 个参考图位置本段没有图（原图 ${skippedRefs[0]} 不在对方机器上），已跳过这些位置`,
+      });
     }
 
     const clientId = randomUUID();

@@ -44,6 +44,26 @@ export async function fetchComfyVersion(base: string): Promise<string | null> {
   }
 }
 
+/**
+ * 这张图在不在 ComfyUI 的 input 目录里。
+ *
+ * 工作流里常带着作者机器上的文件名，直接提交会让 ComfyUI 整份拒绝
+ * （400 prompt_outputs_failed_validation）。提交前问一声，缺的就别带上。
+ * 探测本身失败时按「在」处理：宁可保留原样，也不要因为网络抖动删掉用户的工作流结构。
+ */
+export async function comfyImageExists(base: string, name: string): Promise<boolean> {
+  try {
+    const response = await fetch(
+      `${base}/view?filename=${encodeURIComponent(name)}&type=input`,
+      { signal: AbortSignal.timeout(8_000) },
+    );
+    await response.body?.cancel();
+    return response.status !== 404;
+  } catch {
+    return true;
+  }
+}
+
 
 /**
  * 把一张图传到 ComfyUI。
