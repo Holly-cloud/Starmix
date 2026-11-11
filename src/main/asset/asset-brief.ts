@@ -95,7 +95,7 @@ export async function generateImageBrief(imageId: string, signal?: AbortSignal):
     // 会把「图片过大」这类无关错误也翻成「不支持看图」，指错方向。
     if (/does not support image|not support image|unsupported image|image (?:input )?is not supported|no vision support|vision .*not supported/i.test(message)) {
       throw new Error(
-        `「${target.providerName}」这个模型不支持看图。到「设置 → 用途绑定 → 参考图形象描述」换一个能看图的模型。原始错误：${message}`,
+        `「${target.providerName}」这个模型不支持看图。到「设置 → 模型服务 → 用途绑定 → 参考图形象描述」换一个能看图的模型。原始错误：${message}`,
       );
     }
     throw error;

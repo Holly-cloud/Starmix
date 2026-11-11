@@ -4,8 +4,11 @@ import type {
   BindingView,
   ConfigView,
   LlmTask,
+  ComfyWorkflowView,
+  ProviderKind,
   ProviderTestResult,
   ProviderView,
+  AppInfo,
   RevealTarget,
   UpdateCacheInfo,
 } from '../../../shared/contract';
@@ -15,14 +18,30 @@ import { UpdatePane } from './UpdatePane';
 import { messageOf } from '../lib/errors';
 import { comfyConnectionMode } from '../../../shared/comfy-connection';
 
-type Tab = 'providers' | 'bindings' | 'workflows' | 'updates' | 'general';
+/** 设置首页 + 四个子页：用途绑定已经并进「模型服务」，不再是独立标签 */
+type Page = 'home' | 'providers' | 'workflows' | 'general' | 'about';
 
-const TABS: Array<{ key: Tab; label: string }> = [
-  { key: 'providers', label: '模型服务' },
-  { key: 'bindings', label: '用途绑定' },
-  { key: 'workflows', label: '工作流' },
-  { key: 'updates', label: '更新' },
-  { key: 'general', label: '通用' },
+const PAGE_LABEL: Record<Page, string> = {
+  home: '设置',
+  providers: '模型服务',
+  workflows: '工作流文件',
+  general: '通用',
+  about: '关于',
+};
+
+/** 模型服务按类型分开摆，每种一组；组内空着也给一行提示，不留大片空白 */
+const KIND_GROUPS: Array<{ kind: ProviderKind; title: string; empty: string }> = [
+  { kind: 'llm', title: '语言模型', empty: '还没有语言模型' },
+  { kind: 'image', title: '图像模型', empty: '还没有图像模型' },
+  { kind: 'video', title: '视频模型', empty: '还没有视频模型' },
+];
+
+/** 首页四张入口卡；meta 里只放数量与版本，不放解释句 */
+const HOME_CARDS: Array<{ page: Exclude<Page, 'home'>; title: string }> = [
+  { page: 'providers', title: '模型服务' },
+  { page: 'workflows', title: '工作流文件' },
+  { page: 'general', title: '通用' },
+  { page: 'about', title: '关于' },
 ];
 
 const KIND_LABEL: Record<ProviderView['kind'], string> = { llm: 'LLM', image: '图像', video: '视频' };
@@ -47,11 +66,20 @@ function buildDrafts(config: ConfigView): Record<string, BindingDraft> {
 
 export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
   const [config, setConfig] = useState<ConfigView | null>(null);
-  const [tab, setTab] = useState<Tab>('providers');
+  const [tab, setTab] = useState<Page>('home');
+  /** 添加服务时预选的类型：从哪个分组点的「添加」，弹窗就落在那一种 */
+  const [addingKind, setAddingKind] = useState<ProviderKind>('llm');
+  const [info, setInfo] = useState<AppInfo | null>(null);
+  const [workflows, setWorkflows] = useState<ComfyWorkflowView[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const [editing, setEditing] = useState<{ provider: ProviderView | null } | null>(null);
+
+  const openAdd = (kind: ProviderKind): void => {
+    setAddingKind(kind);
+    setEditing({ provider: null });
+  };
   const [tests, setTests] = useState<Record<string, ProviderTestResult>>({});
   const [testing, setTesting] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
@@ -156,6 +184,29 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
     void window.starmix.revealPath(target).catch(fail);
   };
 
+  // 首页卡片要显示数量与版本，进页面时拉一次；失败就留空，不该因为统计挡住设置页
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all([window.starmix.listComfyWorkflows(), window.starmix.getAppInfo()])
+      .then(([list, app]) => {
+        if (cancelled) return;
+        setWorkflows(list);
+        setInfo(app);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  /** 首页卡片右上的数字：只放数量与版本，不放解释 */
+  const cardMeta = (page: Exclude<Page, 'home'>): string => {
+    if (page === 'providers') return `${config?.providers.length ?? 0} 个服务`;
+    if (page === 'workflows') return workflows.length > 0 ? `${workflows.length} 套` : '';
+    if (page === 'about') return info ? `v${info.appVersion}` : '';
+    return '';
+  };
+
   // 通用页才显示缓存大小：每次进来重新算，别拿旧数字骗人
   useEffect(() => {
     if (tab !== 'general') return;
@@ -201,7 +252,7 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
       <header className="view__head">
         <div className="view__title">
           <div className="view__eyebrow">设置</div>
-          <h2>配置中心</h2>
+          <h2>{tab === 'home' ? '配置中心' : PAGE_LABEL[tab]}</h2>
         </div>
         <div className="view__actions">
           <button type="button" className="btn btn--ghost" onClick={onBack}>
@@ -210,20 +261,11 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
         </div>
       </header>
 
-      <div className="settings__tabs" role="tablist">
-        {TABS.map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            role="tab"
-            aria-selected={tab === item.key}
-            className={`settings__tab${tab === item.key ? ' settings__tab--active' : ''}`}
-            onClick={() => setTab(item.key)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+      {tab !== 'home' && (
+        <button type="button" className="settings__crumb" onClick={() => setTab('home')}>
+          ← 设置
+        </button>
+      )}
 
       {error && (
         <div className="alert">
@@ -243,51 +285,56 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
             </div>
           )}
 
+          {tab === 'home' && (
+            <section className="settings__home">
+              {HOME_CARDS.map((card) => (
+                <button key={card.page} type="button" className="homecard" onClick={() => setTab(card.page)}>
+                  <span className="homecard__title">{card.title}</span>
+                  <span className="homecard__meta">{cardMeta(card.page)}</span>
+                </button>
+              ))}
+            </section>
+          )}
+
           {tab === 'providers' && (
             <section className="settings__pane">
-              <div className="settings__panehead">
-                <div>
-                  <h3>模型服务</h3>
-                </div>
-                <button type="button" className="btn btn--primary" onClick={() => setEditing({ provider: null })}>
-                  添加服务
-                </button>
-              </div>
+              {KIND_GROUPS.map((group) => {
+                const list = config.providers.filter((provider) => provider.kind === group.kind);
+                return (
+                  <div className="providergroup" key={group.kind}>
+                    <div className="providergroup__head">
+                      <div className="providergroup__title">
+                        <span>{group.title}</span>
+                        <span className="providergroup__count">{list.length}</span>
+                      </div>
+                      <button type="button" className="btn btn--small btn--ghost" onClick={() => openAdd(group.kind)}>
+                        + 添加
+                      </button>
+                    </div>
 
-              {config.providers.length === 0 ? (
-                <div className="empty empty--inline">
-                  <div className="empty__title">还没有模型服务</div>
-                  <p className="empty__text">
-                    资产抽取需要一个大模型。填接口地址、模型名和 API Key 就能用；任何兼容 OpenAI Chat Completions
-                    的服务都行。
-                  </p>
-                  <button type="button" className="btn btn--primary" onClick={() => setEditing({ provider: null })}>
-                    添加第一个服务
-                  </button>
-                </div>
-              ) : (
-                <div className="providers">
-                  {videoProviders.length > 0 && (
-                    <label className="formrow formrow--compact">
-                      <span>当前视频服务</span>
-                      <select
-                        value={config.videoProviderId ?? ''}
-                        onChange={(event) => void pickVideoProvider(event.target.value || null)}
-                      >
-                        {videoProviders.map((provider) => (
-                          <option key={provider.id} value={provider.id}>
-                            {provider.name}
-                            {provider.params.videoBackend === 'comfy' ? '（ComfyUI）' : ''}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                  {config.providers.map((provider) => {
-                    const test = tests[provider.id];
-                    const isComfy = provider.kind === 'video' && provider.params.videoBackend === 'comfy';
-                    return (
-                      <article
+                    {group.kind === 'video' && videoProviders.length > 0 && (
+                      <label className="formrow formrow--compact">
+                        <span>当前视频服务</span>
+                        <select value={config.videoProviderId ?? ''} onChange={(event) => void pickVideoProvider(event.target.value || null)}>
+                          {videoProviders.map((provider) => (
+                            <option key={provider.id} value={provider.id}>
+                              {provider.name}
+                              {provider.params.videoBackend === 'comfy' ? '（ComfyUI）' : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+
+                    {list.length === 0 ? (
+                      <div className="providergroup__empty">{group.empty}</div>
+                    ) : (
+                      <div className="providers">
+                        {list.map((provider) => {
+                          const test = tests[provider.id];
+                          const isComfy = provider.kind === 'video' && provider.params.videoBackend === 'comfy';
+                          return (
+                            <article
                         className={`provider${config.videoProviderId === provider.id ? ' provider--active' : ''}`}
                         key={provider.id}
                       >
@@ -352,22 +399,19 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
                             </button>
                           )}
                         </div>
-                      </article>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-          )}
+                            </article>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
 
-          {tab === 'bindings' && (
-            <section className="settings__pane">
-              <div className="settings__panehead">
-                <div>
-                  <h3>用途绑定</h3>
+              <div className="settings__section">
+                <div className="settings__sectionhead">
+                  <h4>用途绑定</h4>
                 </div>
-              </div>
-
               <div className="bindings">
                 {config.bindings.map((binding) => {
                   const draft = drafts[binding.task] ?? { providerId: '', model: '', temperature: '' };
@@ -456,6 +500,8 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
               {config.providers.filter((provider) => provider.kind === 'llm').length === 0 && (
                 <p className="warnline">还没有 LLM 服务，先去「模型服务」添加一个。</p>
               )}
+
+              </div>
             </section>
           )}
 
@@ -463,18 +509,19 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
             <ComfyWorkflowPane providers={config.providers} videoProviderId={config.videoProviderId} />
           )}
 
-          {tab === 'updates' && (
-            <UpdatePane />
+          {tab === 'about' && (
+            <section className="settings__pane">
+              <div className="aboutbox">
+                <div className="aboutbox__name">织星 Starmix</div>
+                <div className="aboutbox__meta">版本 {info?.appVersion ?? '读取中…'}</div>
+              </div>
+
+              <UpdatePane showVersion={false} />
+            </section>
           )}
 
           {tab === 'general' && (
             <section className="settings__pane">
-              <div className="settings__panehead">
-                <div>
-                  <h3>通用</h3>
-                </div>
-              </div>
-
               <div className="paths">
                 <div className="pathrow">
                   <span className="pathrow__label">配置文件</span>
@@ -572,6 +619,7 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
       {editing && (
         <ProviderDialog
           provider={editing.provider}
+          initialKind={addingKind}
           onClose={() => setEditing(null)}
           onSaved={(next, message) => {
             setConfig(next);

@@ -648,10 +648,20 @@ export async function runRailAnimQa(window: BrowserWindow): Promise<void> {
   console.log('[qa] 通过：无半截字，无跳帧');
 }
 
-/** 只切到指定标签页，用于截图核对布局 */
+/**
+ * 进设置的某个子页，用于截图核对布局。
+ *
+ * 设置已改成「首页 + 子页」：先等首页出来，再按标题点进目标页。
+ * label 传「设置」就停在首页。
+ */
 export async function runSettingsTabQa(window: BrowserWindow, label: string): Promise<void> {
-  await waitFor(window, `Boolean(document.querySelector('.settings__tabs'))`, 8000);
-  await clickByText(window, label);
+  if (!(await waitFor(window, `Boolean(document.querySelector('.settings__home'))`, 8000))) {
+    throw new Error('设置首页没有渲染出来');
+  }
+  if (label && label !== '设置') {
+    const opened = await clickByText(window, label);
+    if (!opened) throw new Error(`设置首页没有「${label}」入口`);
+  }
   await delay(600);
   // 可选：切完标签再按选择器点几下，用来截弹层、错误态这类二级界面
   // （图标按钮没有文字，clickByText 找不到它）。多个选择器用逗号分隔，按顺序点。

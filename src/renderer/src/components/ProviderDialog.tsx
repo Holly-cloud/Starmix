@@ -25,14 +25,17 @@ const VIDEO_BACKENDS: Array<{ value: VideoBackend; label: string; hint: string }
 
 export function ProviderDialog({
   provider,
+  initialKind,
   onClose,
   onSaved,
 }: {
   provider: ProviderView | null;
+  /** 从哪个分组点的「添加」——弹窗里类型就预选哪一种 */
+  initialKind?: ProviderKind;
   onClose: () => void;
   onSaved: (config: ConfigView, message: string) => void;
 }): JSX.Element {
-  const [kind, setKind] = useState<ProviderKind>(provider?.kind ?? 'llm');
+  const [kind, setKind] = useState<ProviderKind>(provider?.kind ?? initialKind ?? 'llm');
   const [name, setName] = useState(provider?.name ?? '');
   const [baseUrl, setBaseUrl] = useState(provider?.baseUrl ?? '');
   const [model, setModel] = useState(provider?.model ?? '');

@@ -36,7 +36,7 @@ export function resolveLlm(task: LlmTask, selection?: SplitLlmSelection | null):
 
   const provider = config.providers.find((item) => item.id === effectiveId);
   if (!provider) {
-    throw new Error('这个用途指向的服务已被删除，去「设置 → 用途绑定」重新选一个');
+    throw new Error('这个用途指向的服务已被删除，去「设置 → 模型服务 → 用途绑定」重新选一个');
   }
   if (provider.kind !== 'llm') throw new Error(`「${provider.name}」不是 LLM 服务`);
 

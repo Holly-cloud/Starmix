@@ -44,7 +44,8 @@ function AntennaIcon(): JSX.Element {
  * 「本地更新」= 之前叫「这台机器从局域网更新」，「远端更新」= 互联网线路，
  * 还没实现，只留一个不可编辑的占位。
  */
-export function UpdatePane(): JSX.Element {
+/** showVersion=false：嵌在「关于」页时，版本由上面的信息块显示，这里不重复 */
+export function UpdatePane({ showVersion = true }: { showVersion?: boolean } = {}): JSX.Element {
   const [state, setState] = useState<UpdateState | null>(null);
   const [view, setView] = useState<UpdateView>('remote');
   const [publishing, setPublishing] = useState(false);
@@ -290,7 +291,7 @@ export function UpdatePane(): JSX.Element {
         <div>
           <h3>更新</h3>
         </div>
-        <span className="settings__version">当前版本 {state.currentVersion}</span>
+        {showVersion && <span className="settings__version">当前版本 {state.currentVersion}</span>}
       </div>
 
       <div className="upchoose">
