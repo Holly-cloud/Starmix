@@ -142,6 +142,7 @@ const api: StarmixApi = {
   updateTestSource: (url: string) => ipcRenderer.invoke(IPC.updateTestSource, url),
   updateCache: () => ipcRenderer.invoke(IPC.updateCache),
   updateCacheClear: () => ipcRenderer.invoke(IPC.updateCacheClear),
+  resetAppData: (confirm: string) => ipcRenderer.invoke(IPC.appReset, confirm),
   onUpdateState: (handler: (state: UpdateState) => void) => {
     const listener = (_event: IpcRendererEvent, state: UpdateState): void => handler(state);
     ipcRenderer.on(IPC.updateState, listener);

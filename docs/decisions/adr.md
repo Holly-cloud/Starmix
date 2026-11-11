@@ -2757,3 +2757,55 @@ H3 提示词的主体定义里有 `Visual details to preserve: …`。原先这�
 SQL 里的列名 tsc 看不见。这次把 `ai.visual_brief` 写成 `i.visual_brief`，typecheck 与单测全绿，
 界面上直接炸成 `SqliteError: no such column`。
 所以把这段查询提到 `db/lib/canvas-queries.mjs`，由 `db:verify` 真跑一次（新增第 43 项检查）。
+
+## 五十一、应用内「重置本机数据」：删到跟刚装完一样（2026-11-11）
+
+### 需求
+
+用户要一个重置按钮：按下后本机 Starmix 的所有数据清空，状态与首次安装一致。
+不是卸载，也不动安装目录——只把「用过之后产生的东西」清掉。
+
+### 清什么
+
+| 项 | 位置 |
+|---|---|
+| 数据库 | `resolveDatabasePath()` 及其 `-wal` / `-shm` |
+| 素材与视频 | `mediaRoot()` |
+| 配置 | `userData/config.json` |
+| 密钥 | `userData/secrets.json` |
+| 技能覆盖 | `userData/skills` |
+| 导入的工作流 | `userData/comfy-workflows` |
+| 提示词目录（历史遗留） | `userData/prompts` |
+| 更新缓存 | `updaterCacheDir()`（在 LOCALAPPDATA，不在 userData） |
+| 渲染层状态 | `session.clearStorageData()` + `clearCache()` |
+
+`-wal` / `-shm` 必须一起删：只删主文件，重启后会读到上一次的日志，出现「库是空的但还报有数据」。
+
+### 为什么逐项列清单、不整目录删
+
+`userData` 里混着 Chromium 的缓存与运行时文件（Cache、GPUCache、Network、Dictionaries…）。
+整目录删在 Windows 上常因占用失败，而且会删到一半停下——**删一半比不删更糟**，
+用户会以为干净了，其实库还在。所以按项删，删不掉的如实回报，界面上说清是哪几项失败并中止重启。
+
+### 两次踩到的细节
+
+1. **先关库再删**。数据库连接不关，Windows 会拒绝删除（句柄被占）。
+   `closeDatabase()` → `stopTunnel()` → `shutdownUpdater()` 之后才动文件。
+2. **删完要立刻重启，不能延迟**。第一版等了 200ms 让界面收到结果，结果中间渲染层还在轮询，
+   控制台刷出一片 `episodes:list 数据库尚未打开`。改成删完直接 `relaunch + exit`：
+   窗口马上就没了，不需要把结果回给界面。
+
+### 防误删
+
+- 确认词「重置」由主进程校验（`shared/reset.mjs` 的 `RESET_WORD`），界面输入不对按钮就是灰的；
+- 清单里每个路径都必须落在 `resetRoots()` 之内，写错路径会被记为失败并跳过，不会伤到别处；
+- 自检 `STARMIX_QA=app-reset` 先检查四个环境变量（DB / 配置 / 素材 / 更新缓存）都指向临时目录，
+  少一个直接中止——宁可自检失败，也不碰真实数据；
+- 另加 `STARMIX_UPDATER_CACHE_DIR` 覆盖，否则自检会把真实的下载缓存删掉。
+
+### 验证
+
+- `test:reset` 8 项：清单覆盖、删干净、清单外不动、重建空目录、幂等、越界拒绝、`insideRoot` 边界、确认词
+- 端到端两阶段（隔离目录）：
+  1. `STARMIX_QA=app-reset` → 清 6 项，库/配置/密钥/媒体/缓存全没
+  2. `STARMIX_QA=app-reset-check` → 重启后按 20 个迁移重建空库，0 项目、0 模型服务

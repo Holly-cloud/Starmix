@@ -14,6 +14,7 @@ import type { SplitSegmentInput, SplitSnapshotView, StartSplitJobInput } from '.
 import { prepareSplitSnapshot } from '../split/splitplan';
 import { sealSplitSnapshot, splitSnapshotView } from '../split/split-snapshots';
 import { applyExtraction, createAsset, extractAssets, mediaRoot, toMediaUrl } from '../asset/assets';
+import { resetAppData, resetTargets } from '../core/reset';
 import { regenerateAssetPrompt } from '../asset/assetprompt';
 import { deleteProvider, getConfigView, loadConfig, saveProvider, setBinding, setVideoProvider, writeConfig } from '../config/config';
 import { testProvider } from '../render/providers';
@@ -4297,4 +4298,44 @@ export async function runCanvasBriefQa(window: BrowserWindow): Promise<void> {
   const shot = await window.webContents.capturePage();
   await writeFile(path.join(qaArtifactDir(), 'qa-canvas-brief.png'), shot.toPNG()).catch(() => undefined);
   console.log(`[qa] 画布参考图描述入口自检通过（${picked} · 按钮「${act}」）`);
+}
+
+/**
+ * 重置本机数据自检：只在隔离环境跑。
+ *
+ * 这是会删文件的动作，所以第一件事就是确认四个目录都被指到了临时目录：
+ * 少一个都直接中止，宁可自检失败，也不碰真实数据。
+ */
+export async function runResetQa(window: BrowserWindow): Promise<void> {
+  const needed = ['STARMIX_DB', 'STARMIX_CONFIG_DIR', 'STARMIX_MEDIA_DIR', 'STARMIX_UPDATER_CACHE_DIR'];
+  const missing = needed.filter((key) => !process.env[key]);
+  if (missing.length) {
+    throw new Error(`重置自检必须在隔离环境运行，缺少：${missing.join('、')}`);
+  }
+
+  const projects = (await window.webContents.executeJavaScript('window.starmix.listProjects()')) as unknown[];
+  if (!projects.length) throw new Error('隔离库里没有数据，重置前后无从对比');
+
+  const existed = resetTargets().filter((item) => existsSync(item.path));
+  if (!existed.length) throw new Error('清单里一项都不存在，重置没有意义');
+
+  const report = await resetAppData();
+  if (report.failed.length) {
+    throw new Error(`重置有 ${report.failed.length} 项失败：${report.failed.map((item) => `${item.label}：${item.reason}`).join('；')}`);
+  }
+
+  // 素材目录是刻意重建的空目录，其余都不该再存在
+  const leftover = resetTargets().filter((item) => item.path !== mediaRoot() && existsSync(item.path));
+  if (leftover.length) throw new Error(`重置后仍有残留：${leftover.map((item) => item.label).join('、')}`);
+
+  console.log(`[qa] 重置完成：清除 ${report.removed.length} 项，数据库、配置、密钥都不在了`);
+}
+
+/** 重置后重启的检查：库要按迁移重新建出来，且是空的 */
+export async function runResetCheckQa(window: BrowserWindow): Promise<void> {
+  const projects = (await window.webContents.executeJavaScript('window.starmix.listProjects()')) as unknown[];
+  if (projects.length) throw new Error(`重置后重启仍有 ${projects.length} 个项目`);
+  const config = (await window.webContents.executeJavaScript('window.starmix.getConfig()')) as { providers?: unknown[] };
+  if ((config.providers ?? []).length) throw new Error('重置后仍残留模型服务配置');
+  console.log('[qa] 重启后是全新状态：0 个项目、0 个模型服务');
 }

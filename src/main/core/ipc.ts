@@ -55,6 +55,7 @@ import {
 } from '../asset/assets';
 import { generateImageBrief } from '../asset/asset-brief';
 import { userDataRoot } from './app-paths';
+import { RESET_WORD, relaunchAfterReset, resetAppData } from './reset';
 import { deleteProvider, getConfigView, saveProvider, saveUpdateSettings, setBinding, setVideoProvider } from '../config/config';
 import {
   comfyWorkflowDetail,
@@ -688,6 +689,22 @@ export function registerIpcHandlers(): void {
     const current = updateState();
     if (current.phase === 'downloading') throw new Error('正在下载，等它下完再清');
     return clearUpdaterCache();
+  });
+
+  // 重置本机数据：确认词必须原样对上，删完再重启。
+  ipcMain.handle(IPC.appReset, async (_event, confirm: unknown): Promise<{ removed: number }> => {
+    if (asString(confirm, 'confirm').trim() !== RESET_WORD) {
+      throw new Error('确认词不正确，没有删除任何数据');
+    }
+    const report = await resetAppData();
+    if (report.failed.length) {
+      const labels = [...new Set(report.failed.map((item) => item.label))].join('、');
+      throw new Error(`有 ${report.failed.length} 项没能删除：${labels}。关闭占用这些文件的程序后重试`);
+    }
+    // 删完立刻重启：库已经关了，界面再拉数据只会刷出一片「数据库尚未打开」。
+    // 成功时不需要把结果回给界面——窗口马上就没了。
+    relaunchAfterReset();
+    return { removed: report.removed.length };
   });
 
   ipcMain.handle(IPC.updatePickDir, async (): Promise<string | null> => {

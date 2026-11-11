@@ -6564,3 +6564,17 @@ button {
   line-height: 1.7;
   color: var(--ink-2);
 }
+
+/* 危险操作：重置本机数据 */
+.notice--danger {
+  border-color: var(--danger, #c0392b);
+  background: rgba(192, 57, 43, 0.04);
+}
+
+.notice--danger h4 { color: var(--danger, #c0392b); }
+
+.notice--danger .btn { margin-top: 8px; }
+
+.dialog--reset { width: min(520px, 94vw); }
+
+.dialog--reset .dialog__body { display: flex; flex-direction: column; gap: 12px; }

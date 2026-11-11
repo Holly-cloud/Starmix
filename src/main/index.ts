@@ -8,7 +8,7 @@ import { closeDatabase, openDatabase } from './core/db';
 import { stopTunnel } from './backend/comfy-tunnel';
 import { registerIpcHandlers } from './core/ipc';
 import { initUpdater, setUpdaterWindow, shutdownUpdater } from './updater/updater';
-import { runComfyQa, runComfyRealQa, runComfyDetailQa, runH3SkillQa, runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runStudioQa, runWuxiQa, runProjectQa, runRailAnimQa, runSettingsAddQa, runSettingsTabQa, runShotsBindQa, runShotsExportQa, runSplitSetsQa, runSplitWriteQa, runVideoPlayQa, runVideoDiagQa, runVideoFramesQa, runVideoStallQa, dropQaProviders, runCanvasEmptyQa, runCanvasBriefQa, runCanvasQa, runHomeCanvasQa, runImageGenQa, runAssetBriefQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from './qa/qa';
+import { runComfyQa, runComfyRealQa, runComfyDetailQa, runH3SkillQa, runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runStudioQa, runWuxiQa, runProjectQa, runRailAnimQa, runSettingsAddQa, runSettingsTabQa, runResetQa, runResetCheckQa, runShotsBindQa, runShotsExportQa, runSplitSetsQa, runSplitWriteQa, runVideoPlayQa, runVideoDiagQa, runVideoFramesQa, runVideoStallQa, dropQaProviders, runCanvasEmptyQa, runCanvasBriefQa, runCanvasQa, runHomeCanvasQa, runImageGenQa, runAssetBriefQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from './qa/qa';
 import { mediaRoot } from './asset/assets';
 
 function createWindow(): BrowserWindow {
@@ -47,7 +47,7 @@ function createWindow(): BrowserWindow {
   });
 
   const qaFlow = process.env['STARMIX_QA'];
-  const initialView = process.env['STARMIX_VIEW'] ?? (qaFlow === 'tasks-running' ? 'tasks' : qaFlow === 'import' || qaFlow === 'import-apply' ? 'import' : qaFlow === 'script-save' ? 'script' : qaFlow === 'extract-apply' || qaFlow === 'asset-gen' || qaFlow === 'asset-brief' ? 'assets' : qaFlow === 'config-test' || qaFlow === 'prompt-edit' || qaFlow === 'settings-tab' || qaFlow === 'settings-add' || qaFlow === 'update-check' || qaFlow === 'comfy-detail' ? 'settings' : qaFlow?.startsWith('screenplay') ? 'script' : qaFlow === 'shots-save' || qaFlow === 'shots-sets' || qaFlow === 'shots-write' || qaFlow === 'shots-bind' || qaFlow === 'shots-export' || qaFlow === 'shots-split' || qaFlow === 'shots-split-apply' || qaFlow === 'shots-split-empty' || qaFlow === 'shots-split-screenplay' || qaFlow === 'shots-split-modes' || qaFlow === 'shots-split-modes-ui' || qaFlow === 'shots-split-badjson' || qaFlow === 'shots-split-custom' ? 'shots' : qaFlow === 'canvas' || qaFlow === 'canvas-cancel' || qaFlow === 'canvas-brief' || qaFlow === 'canvas-empty' || qaFlow === 'video-play' || qaFlow === 'video-diag' || qaFlow === 'video-frames' || qaFlow === 'video-stall' ? 'canvas' : undefined);
+  const initialView = process.env['STARMIX_VIEW'] ?? (qaFlow === 'tasks-running' ? 'tasks' : qaFlow === 'import' || qaFlow === 'import-apply' ? 'import' : qaFlow === 'script-save' ? 'script' : qaFlow === 'extract-apply' || qaFlow === 'asset-gen' || qaFlow === 'asset-brief' ? 'assets' : qaFlow === 'config-test' || qaFlow === 'prompt-edit' || qaFlow === 'settings-tab' || qaFlow === 'settings-add' || qaFlow === 'update-check' || qaFlow === 'comfy-detail' || qaFlow === 'app-reset' || qaFlow === 'app-reset-check' ? 'settings' : qaFlow?.startsWith('screenplay') ? 'script' : qaFlow === 'shots-save' || qaFlow === 'shots-sets' || qaFlow === 'shots-write' || qaFlow === 'shots-bind' || qaFlow === 'shots-export' || qaFlow === 'shots-split' || qaFlow === 'shots-split-apply' || qaFlow === 'shots-split-empty' || qaFlow === 'shots-split-screenplay' || qaFlow === 'shots-split-modes' || qaFlow === 'shots-split-modes-ui' || qaFlow === 'shots-split-badjson' || qaFlow === 'shots-split-custom' ? 'shots' : qaFlow === 'canvas' || qaFlow === 'canvas-cancel' || qaFlow === 'canvas-brief' || qaFlow === 'canvas-empty' || qaFlow === 'video-play' || qaFlow === 'video-diag' || qaFlow === 'video-frames' || qaFlow === 'video-stall' ? 'canvas' : undefined);
   const query = initialView ? `?view=${encodeURIComponent(initialView)}` : '';
 
   // 视觉自检：设置 STARMIX_SHOT=<png 路径> 时截图后自动退出（开发用）
@@ -102,6 +102,10 @@ function createWindow(): BrowserWindow {
             await runProjectQa(window);
           } else if (qaFlow === 'settings-tab') {
             await runSettingsTabQa(window, process.env['STARMIX_SETTINGS_TAB'] ?? '模型服务');
+          } else if (qaFlow === 'app-reset') {
+            await runResetQa(window);
+          } else if (qaFlow === 'app-reset-check') {
+            await runResetCheckQa(window);
           } else if (qaFlow === 'settings-add') {
             await runSettingsAddQa(window);
           } else if (qaFlow === 'shots-save') {

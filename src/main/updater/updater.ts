@@ -469,6 +469,9 @@ export function quitAndInstall(): void {
  * 这里手写一遍是为了在界面上能显示「它占了多少地方」——那是唯一会偷偷长到 100MB+ 的残留。
  */
 export function updaterCacheDir(): string {
+  // 自检要能把缓存指到临时目录，否则「重置」会删掉真实的下载缓存
+  const override = process.env['STARMIX_UPDATER_CACHE_DIR'];
+  if (override && override.trim()) return path.resolve(override.trim());
   const home = app.getPath('home');
   const base =
     process.platform === 'win32'

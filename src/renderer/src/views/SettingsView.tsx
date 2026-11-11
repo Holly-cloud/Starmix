@@ -55,6 +55,11 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
   const [tests, setTests] = useState<Record<string, ProviderTestResult>>({});
   const [testing, setTesting] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  /** 重置本机数据：确认词要与主进程 core/reset.ts 的 RESET_WORD 一致 */
+  const RESET_WORD = '重置';
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetWord, setResetWord] = useState('');
+  const [resetting, setResetting] = useState(false);
 
   const [drafts, setDrafts] = useState<Record<string, BindingDraft>>({});
   const [savingBinding, setSavingBinding] = useState<string | null>(null);
@@ -156,6 +161,20 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
     if (tab !== 'general') return;
     void window.starmix.updateCache().then(setCache).catch(fail);
   }, [tab, fail]);
+
+  const doReset = async (): Promise<void> => {
+    if (resetting) return;
+    setResetting(true);
+    setError(null);
+    try {
+      await window.starmix.resetAppData(resetWord.trim());
+      setToast('已清空，正在重启…');
+      // 主进程会在 200ms 后重启应用，这里不恢复按钮状态，避免用户以为还能再点
+    } catch (cause) {
+      setError(messageOf(cause));
+      setResetting(false);
+    }
+  };
 
   const clearCache = async (): Promise<void> => {
     try {
@@ -526,6 +545,25 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
                   任何能读取你用户目录的程序都能拿到它。要换成系统加密存储，只需替换这一层，服务与绑定不受影响。
                 </p>
               </div>
+
+              <div className="notice notice--danger">
+                <h4>重置本机数据</h4>
+                <p>
+                  清空全部项目与分镜、素材与生成的视频、模型服务与密钥、技能覆盖、导入的工作流和更新缓存。
+                  清完自动重启，状态与首次安装一致。<strong>无法撤销。</strong>
+                </p>
+                <button
+                  type="button"
+                  className="btn btn--danger btn--small"
+                  onClick={() => {
+                    setResetWord('');
+                    setError(null);
+                    setResetOpen(true);
+                  }}
+                >
+                  重置本机数据
+                </button>
+              </div>
             </section>
           )}
         </div>
@@ -542,6 +580,51 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
             setToast(message);
           }}
         />
+      )}
+
+      {resetOpen && (
+        <div className="overlay" role="presentation">
+          <section className="dialog dialog--reset" role="dialog" aria-modal="true" aria-label="重置本机数据">
+            <div className="dialog__head">
+              <h3 className="dialog__title">重置本机数据</h3>
+            </div>
+            <div className="dialog__body">
+              <p className="dialog__note">
+                将删除：项目与分镜、素材与生成的视频、模型服务与密钥、技能覆盖、导入的工作流、更新缓存。
+                删完应用会自动重启，回到刚装好的状态，<strong>无法撤销</strong>。
+              </p>
+              <label className="formrow">
+                <span>输入「{RESET_WORD}」确认</span>
+                <input
+                  value={resetWord}
+                  onChange={(event) => setResetWord(event.target.value)}
+                  placeholder={RESET_WORD}
+                  autoFocus
+                  spellCheck={false}
+                />
+              </label>
+              {error && (
+                <div className="alert">
+                  <strong>重置失败</strong>
+                  <span>{error}</span>
+                </div>
+              )}
+            </div>
+            <div className="dialog__foot">
+              <button type="button" className="btn" disabled={resetting} onClick={() => setResetOpen(false)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="btn btn--danger"
+                disabled={resetWord.trim() !== RESET_WORD || resetting}
+                onClick={() => void doReset()}
+              >
+                {resetting ? '正在清空…' : '清空并重启'}
+              </button>
+            </div>
+          </section>
+        </div>
       )}
 
       {toast && <div className="toast">{toast}</div>}

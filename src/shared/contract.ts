@@ -7,6 +7,7 @@ import type { DialogueMode, PerformanceMode } from './modes.mjs';
 
 export const IPC = {
   appInfo: 'app:info',
+  appReset: 'app:reset',
   updateState: 'update:state',
   updateCheck: 'update:check',
   updateDownload: 'update:download',
@@ -1704,6 +1705,8 @@ export interface StarmixApi {
   /** 更新缓存占了多少地方（下载下来的安装包会留在这里） */
   updateCache(): Promise<UpdateCacheInfo>;
   updateCacheClear(): Promise<UpdateCacheInfo>;
+  /** 清空本机全部数据并重启；confirm 必须与界面提示的确认词一致 */
+  resetAppData(confirm: string): Promise<{ removed: number }>;
   /** 主进程推送的状态变化（检查中 / 有新版 / 下载进度 / 可安装） */
   onUpdateState(handler: (state: UpdateState) => void): () => void;
   getConfig(): Promise<ConfigView>;
