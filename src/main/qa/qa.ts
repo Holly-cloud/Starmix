@@ -43,6 +43,7 @@ import { importComfyWorkflow, listComfyWorkflows, loadComfyWorkflow } from '../b
 import { analyzeSlots, applySlots } from '../../shared/comfy-slots';
 import { uiToApi } from '../../shared/comfyui-workflow';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import { createServer as createNetServer } from 'node:net';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -4338,4 +4339,49 @@ export async function runResetCheckQa(window: BrowserWindow): Promise<void> {
   const config = (await window.webContents.executeJavaScript('window.starmix.getConfig()')) as { providers?: unknown[] };
   if ((config.providers ?? []).length) throw new Error('重置后仍残留模型服务配置');
   console.log('[qa] 重启后是全新状态：0 个项目、0 个模型服务');
+}
+
+/**
+ * 复现「重置 → 自动重启 → 白屏」。
+ *
+ * 第一次启动走真实 IPC（会 relaunch + 退出），第二次启动检查渲染层到底哪一步断了：
+ * preload 有没有挂上 window.starmix、#root 里有没有内容、控制台报了什么都写进日志。
+ */
+export async function runResetLiveQa(window: BrowserWindow): Promise<void> {
+  const marker = path.join(os.tmpdir(), 'starmix-reset-live.marker');
+  const log = path.join(qaArtifactDir(), 'reset-live.log');
+
+  if (!existsSync(marker)) {
+    writeFileSync(marker, 'first');
+    await window.webContents.executeJavaScript(`window.starmix.resetAppData('重置')`);
+    // 主进程会 relaunch 并退出；这里等它把进程换掉
+    await delay(6000);
+    return;
+  }
+
+  rmSync(marker, { force: true });
+  const lines: string[] = [];
+  lines.push('第二次启动：检查渲染层');
+  await delay(2500);
+
+  const probe = (await window.webContents.executeJavaScript(`(() => {
+    const root = document.getElementById('root');
+    return {
+      hasBridge: typeof window.starmix === "object",
+      bridgeKeys: window.starmix ? Object.keys(window.starmix).length : 0,
+      hasRoot: Boolean(root),
+      rootHtml: root ? root.innerHTML.length : -1,
+      bodyText: (document.body.innerText || '').slice(0, 120),
+      url: location.href,
+      scripts: [...document.querySelectorAll("script")].map((s) => s.src || "inline"),
+    };
+  })()`)) as Record<string, unknown>;
+  lines.push(JSON.stringify(probe, null, 2));
+
+  // 把渲染进程的控制台错误也抓一份：白屏时这里通常是空的，正好用来区分
+  const errors = (await window.webContents.executeJavaScript(`(window.__qaErrors || []).slice(0, 10)`)) as unknown[];
+  lines.push(`捕获到的错误：${JSON.stringify(errors)}`);
+
+  writeFileSync(log, lines.join('\n'));
+  console.log(`[qa] 重启后检查结果：${JSON.stringify(probe)}`);
 }

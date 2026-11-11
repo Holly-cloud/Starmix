@@ -2809,3 +2809,24 @@ SQL 里的列名 tsc 看不见。这次把 `ai.visual_brief` 写成 `i.visual_br
 - 端到端两阶段（隔离目录）：
   1. `STARMIX_QA=app-reset` → 清 6 项，库/配置/密钥/媒体/缓存全没
   2. `STARMIX_QA=app-reset-check` → 重启后按 20 个迁移重建空库，0 项目、0 模型服务
+
+### 事故：重置后自动重启变成白屏（2026-11-11 当天修）
+
+用户点完重置，应用自动重启后窗口只剩标题栏，内容一片空白。
+
+**根因**：第一版的重启是 `app.relaunch()` + `app.exit(0)`。`exit` 立刻杀掉主进程，
+但 GPU / 渲染子进程不会同步退出，它们还占着 `userData` 里 Chromium 存储的锁
+（日志里能看到 `Unable to move the cache: 拒绝访问`，目录里留下 `Session Storage__tmp_for_rebuild`）。
+新实例随即启动，渲染层抢不到锁，页面就白屏了。结束卡住的进程再启动，界面立刻恢复——
+说明数据没坏，纯粹是「两个实例重叠」。
+
+**修法**：
+
+1. `app.exit(0)` 换成「写标记 → 销毁窗口 → `app.quit()`」，让 Chromium 正常收尾；
+2. 重置时写下 `userData/.reset-pending`，新实例启动看到它就等 1200ms 再开库建窗，两边不重叠；
+3. 去掉重置里的 `clearCache()`：磁盘缓存不是「数据」，删它只会让下次启动重建 Cache 目录，
+   而重建期正是抢锁最凶的时候。`clearStorageData()` 保留（localStorage 属于状态）。
+
+**复现自检**：`STARMIX_QA=reset-live`。第一次启动走真实 IPC 触发重置并重启，
+第二次启动检查 `window.starmix` 是否挂上、`#root` 是否有内容、控制台有没有报错，
+结果写进 `.tmp/qa/reset-live.log`。修复后：`hasBridge true`、`rootHtml 6816`、错误为空。
