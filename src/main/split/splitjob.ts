@@ -3,11 +3,14 @@
 // 这样做的唯一理由：拆 6–11 段要好几分钟，人不能一直被一个弹窗按在椅子上。
 // 任务状态写 jobs 表，进度与草稿写 output_json；对话框关掉、切页、去干别的都不影响。
 //
-// 不在这里做「写入」：草稿要人看过再覆盖，写入仍是 applySplit 的事。
+// 全部段落生成并校验通过后，这里直接落库（新建一套，旧套保留），
+// 用户不用再去任务里点「写入分镜」；有缺段或不合格段落时仍保留确认页手动补写。
 
 import { randomUUID } from 'node:crypto';
 import type {
+  SplitApplyResult,
   SplitBlock,
+  SplitCheckResult,
   SplitJobDetail,
   SplitSegmentDraft,
   SplitShotDraft,
@@ -15,7 +18,9 @@ import type {
   TaskStatus,
 } from '../../shared/contract';
 import { isDialogueMode, isPerformanceMode } from '../../shared/modes.mjs';
+import { isDraftWritable } from '../../shared/split.mjs';
 import { getDatabase } from '../core/db';
+import { applySplitChecked } from './split-check';
 import { splitSegment } from './split';
 import { assertSnapshotCurrent, loadSplitSnapshot, sealSplitSnapshot, snapshotIssue, splitSnapshotView } from './split-snapshots';
 
@@ -38,6 +43,8 @@ interface JobOutput {
   total?: number;
   done?: number;
   applied?: boolean;
+  applyResult?: SplitApplyResult | null;
+  applyError?: string | null;
 }
 
 function errorText(cause: unknown): string {
@@ -178,11 +185,32 @@ async function runJob(
       return;
     }
     save(total, 100);
+    // 全部段落都齐且都通过校验才自动落库：缺段或不合格的留在任务里等人补。
+    // 落库失败不回滚生成结果——草稿仍是完整的，确认页还能手动写入。
+    let applyResult: SplitApplyResult | null = null;
+    let applyError: string | null = null;
+    if (drafts.length === total && drafts.every(isDraftWritable)) {
+      try {
+        applyResult = await applySplitChecked({
+          snapshotId: input.snapshotId,
+          episodeId,
+          durationTarget: input.durationTarget,
+          mode: 'new',
+          allowPartial: false,
+          items: [...drafts].sort((a, b) => a.seq - b.seq),
+          signal,
+        });
+      } catch (cause) {
+        // 取消要按「任务被取消」收尾，不能记成「生成成功、落库失败」
+        if (signal.aborted) throw cause;
+        applyError = errorText(cause).slice(0, 300);
+      }
+    }
     db.prepare(
       `UPDATE jobs SET status = 'succeeded', progress = 100, finished_at = ?, output_json = ? WHERE id = ?`,
     ).run(
       now,
-      JSON.stringify({ drafts, errors, total, done: total, applied: false }),
+      JSON.stringify({ drafts, errors, total, done: total, applied: applyResult !== null, applyResult, applyError }),
       jobId,
     );
   } catch (cause) {
@@ -264,6 +292,47 @@ export function getSplitJob(jobId: string): SplitJobDetail {
     combat: Boolean(input.combat),
     extraPrompt: input.extraPrompt ?? null,
     applied: output.applied === true,
+    applyResult: readApplyResult(output.applyResult),
+    applyError: typeof output.applyError === 'string' ? output.applyError : null,
+  };
+}
+
+/** 老任务的 output 里没有 applyResult；只有形状完整才交给界面 */
+function readApplyResult(raw: unknown): SplitApplyResult | null {
+  const item = (raw ?? {}) as Partial<SplitApplyResult>;
+  if (typeof item.setId !== 'string' || typeof item.setLabel !== 'string') return null;
+  return {
+    durationTarget: Number(item.durationTarget ?? 0),
+    created: Number(item.created ?? 0),
+    setId: item.setId,
+    setLabel: item.setLabel,
+    setSeq: Number(item.setSeq ?? 0),
+    deleted: Number(item.deleted ?? 0),
+    deletedVideos: Number(item.deletedVideos ?? 0),
+    check: readCheckResult(item.check),
+  };
+}
+
+/** 老任务的 output 里没有 check；缺字段按「没有待判名字」处理 */
+function readCheckResult(raw: unknown): SplitCheckResult {
+  const empty: SplitCheckResult = { status: 'skipped', matched: [], unresolved: [], warning: null };
+  if (!raw || typeof raw !== 'object') return empty;
+  const item = raw as Partial<SplitCheckResult>;
+  return {
+    status: item.status === 'ok' || item.status === 'failed' ? item.status : 'skipped',
+    matched: Array.isArray(item.matched)
+      ? item.matched.filter(
+          (match) =>
+            match &&
+            typeof match.name === 'string' &&
+            typeof match.assetId === 'string' &&
+            typeof match.assetName === 'string',
+        )
+      : [],
+    unresolved: Array.isArray(item.unresolved)
+      ? item.unresolved.filter((name): name is string => typeof name === 'string')
+      : [],
+    warning: typeof item.warning === 'string' ? item.warning : null,
   };
 }
 

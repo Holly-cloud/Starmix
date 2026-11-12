@@ -99,8 +99,17 @@ export function repairFactEvidence(plan, spans) {
     if (!matches.length) return current;
     return [...new Set([...current, ...matches])].sort((left, right) => (order.get(left) ?? Number.MAX_SAFE_INTEGER) - (order.get(right) ?? Number.MAX_SAFE_INTEGER));
   };
+  // 剧本稿的地点与时间通常只写在【场景N】标题里，标题不进事件，但要作为场景依据。
+  const withSceneHeadings = (ids) => {
+    const sorted = [...ids].filter((id) => order.has(id)).sort((left, right) => order.get(left) - order.get(right));
+    if (!sorted.length) return ids;
+    const extra = [];
+    for (let index = order.get(sorted[0]) - 1; index >= 0 && spans[index]?.kind === 'heading'; index -= 1) extra.push(spans[index].id);
+    return extra.length ? new Set([...ids, ...extra]) : ids;
+  };
   for (const scene of plan.scenes) {
-    const candidates = sceneCandidates.get(scene.id);
+    const base = sceneCandidates.get(scene.id);
+    const candidates = base ? withSceneHeadings(base) : undefined;
     for (const field of ['location', 'time']) {
       if (!scene.inheritedFrom?.[field]) scene.sourceSpanIds = appendExact(scene.sourceSpanIds, scene[field], candidates);
     }

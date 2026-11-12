@@ -25,8 +25,11 @@ import type {
   UpdateMode,
   SplitItemInput,
   ExtractionResult,
+  BackupExportResult,
+  BackupPickResult,
 } from '../../shared/contract';
-import { IPC } from '../../shared/contract';
+import { BACKUP_RESTORE_WORD, IPC } from '../../shared/contract';
+import { exportBackup, inspectBackup, restoreBackup } from './backup';
 import { resolveDatabasePath } from './db';
 import { listEpisodes, listProjects, schemaStats } from '../project/queries';
 import { createProject, deleteProject, renameProject, updateProjectDefaults } from '../project/projects';
@@ -53,9 +56,10 @@ import {
   setPrimaryAssetImage,
   updateAssetVersion,
 } from '../asset/assets';
+import { addAssetAlias, removeAssetAlias } from '../asset/asset-alias';
 import { generateImageBrief } from '../asset/asset-brief';
 import { userDataRoot } from './app-paths';
-import { RESET_WORD, relaunchAfterReset, resetAppData } from './reset';
+import { RESET_WORD, relaunchApp, resetAppData } from './reset';
 import { deleteProvider, getConfigView, saveProvider, saveUpdateSettings, setBinding, setVideoProvider } from '../config/config';
 import {
   comfyWorkflowDetail,
@@ -81,7 +85,6 @@ import {
 } from '../updater/updater';
 import { testProvider } from '../render/providers';
 import {
-  applySplit,
   buildShotsMarkdown,
   createSegment,
   deleteSegment,
@@ -93,6 +96,7 @@ import {
   setActiveSegmentSet,
   setShotAssets,
 } from '../shot/shots';
+import { applySplitChecked } from '../split/split-check';
 import { prepareSplit, splitSegment } from '../split/split';
 import { convertScreenplay, getScreenplay, saveScreenplay } from '../project/screenplay';
 import { regenerateAssetPrompt, prepareAssetPromptDraft } from '../asset/assetprompt';
@@ -107,6 +111,7 @@ import {
   previewSegmentReferences,
   recoverVideoJob,
   saveSegmentReferenceSelection,
+  setSegmentReferenceSkip,
   readOutputWorkflow,
   selectCanvasOutput,
 } from '../render/videogen';
@@ -295,6 +300,14 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC.assetRename, (_event, assetId: unknown, name: unknown): void => {
     renameAsset(asString(assetId, 'assetId'), asString(name, 'name'));
+  });
+
+  ipcMain.handle(IPC.assetAliasAdd, (_event, assetId: unknown, alias: unknown): void => {
+    addAssetAlias(asString(assetId, 'assetId'), asString(alias, 'alias'));
+  });
+
+  ipcMain.handle(IPC.assetAliasRemove, (_event, assetId: unknown, alias: unknown): void => {
+    removeAssetAlias(asString(assetId, 'assetId'), asString(alias, 'alias'));
   });
 
   ipcMain.handle(IPC.assetDelete, (_event, assetId: unknown): void => {
@@ -512,11 +525,12 @@ export function registerIpcHandlers(): void {
     });
   });
 
-  ipcMain.handle(IPC.splitApply, (_event, input: unknown) => {
+  ipcMain.handle(IPC.splitApply, async (_event, input: unknown) => {
     const payload = (input ?? {}) as Record<string, unknown>;
     if (!Array.isArray(payload.items)) throw new Error('段落列表不合法');
     if (payload.mode !== undefined && payload.mode !== 'new' && payload.mode !== 'replace') throw new Error('写入方式不合法');
-    return applySplit({
+    // 检查层在落库前跑一次；aliasAssignments / check 只由主进程生成，不接收渲染层传值
+    return applySplitChecked({
       snapshotId: payload.snapshotId == null ? undefined : asString(payload.snapshotId, 'snapshotId'),
       mode: payload.mode as 'new' | 'replace' | undefined,
       setId: payload.setId == null ? null : asString(payload.setId, 'setId'),
@@ -634,6 +648,18 @@ export function registerIpcHandlers(): void {
     return saveSegmentReferenceSelection(asString(segmentId, 'segmentId'), selectedImageIds);
   });
 
+  ipcMain.handle(
+    IPC.canvasReferenceSkip,
+    (_event, segmentId: unknown, assetVersionId: unknown, skipped: unknown) => {
+      if (typeof skipped !== 'boolean') throw new Error('skipped 必须是布尔值');
+      return setSegmentReferenceSkip(
+        asString(segmentId, 'segmentId'),
+        asString(assetVersionId, 'assetVersionId'),
+        skipped,
+      );
+    },
+  );
+
   ipcMain.handle(IPC.canvasCancel, (_event, segmentId: unknown) => {
     cancelSegmentVideo(asString(segmentId, 'segmentId'));
   });
@@ -703,9 +729,53 @@ export function registerIpcHandlers(): void {
     }
     // 删完立刻重启：库已经关了，界面再拉数据只会刷出一片「数据库尚未打开」。
     // 成功时不需要把结果回给界面——窗口马上就没了。
-    relaunchAfterReset();
+    relaunchApp();
     return { removed: report.removed.length };
   });
+
+  ipcMain.handle(IPC.backupExport, async (): Promise<BackupExportResult | null> => {
+    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+    const now = new Date();
+    const pad = (value: number): string => String(value).padStart(2, '0');
+    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
+    const picked = await dialog.showSaveDialog(parent, {
+      title: '导出软件数据',
+      defaultPath: path.join(app.getPath('documents'), `starmix-backup-${stamp}.starmix`),
+      filters: [{ name: 'Starmix 备份', extensions: ['starmix'] }],
+    });
+    if (picked.canceled || !picked.filePath) return null;
+    const filePath = picked.filePath.toLowerCase().endsWith('.starmix')
+      ? picked.filePath
+      : `${picked.filePath}.starmix`;
+    const summary = await exportBackup(filePath);
+    return { filePath, summary };
+  });
+
+  ipcMain.handle(IPC.backupPick, async (): Promise<BackupPickResult | null> => {
+    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+    const picked = await dialog.showOpenDialog(parent, {
+      title: '选择 Starmix 备份',
+      filters: [{ name: 'Starmix 备份', extensions: ['starmix'] }],
+      properties: ['openFile'],
+    });
+    if (picked.canceled || picked.filePaths.length === 0) return null;
+    const filePath = picked.filePaths[0];
+    return { filePath, summary: inspectBackup(filePath) };
+  });
+
+  // 导入覆盖本机全部数据：先校验确认词，再恢复并重启。
+  ipcMain.handle(
+    IPC.backupImport,
+    async (_event, filePath: unknown, confirm: unknown): Promise<{ restored: true }> => {
+      if (asString(confirm, 'confirm').trim() !== BACKUP_RESTORE_WORD) {
+        throw new Error('确认词不正确，没有导入任何数据');
+      }
+      const file = asString(filePath, 'filePath');
+      if (!path.isAbsolute(file)) throw new Error('备份路径不合法');
+      await restoreBackup(file);
+      return { restored: true };
+    },
+  );
 
   ipcMain.handle(IPC.updatePickDir, async (): Promise<string | null> => {
     const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];

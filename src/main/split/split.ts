@@ -284,6 +284,9 @@ function normalizeSegment(
     const ms = toMillis(item.durationMs ?? item.duration ?? item.ms);
     const picked = normalizeCast(item.cast ?? item.assets, ctx.assetNames);
     unknown.push(...picked.unknown);
+    // 每镜点名保留下来：检查层命中别名后，能准确绑回这一镜，而不是整段乱绑。
+    // 只收「资产库当时没有的名字」，已能绑定的交给 entityIds，避免重复。
+    const wanted = [...new Set(picked.unknown)];
     return {
       sceneId: typeof item.sceneId === 'string' ? item.sceneId : undefined,
       ...(item.beatIds === undefined ? {} : { beatIds: Array.isArray(item.beatIds) ? item.beatIds.filter((id): id is string => typeof id === 'string') : [] }),
@@ -298,6 +301,7 @@ function normalizeSegment(
       dialogue: clip(item.dialogue, 500),
       sfx: clip(item.sfx ?? item.sound, 300),
       cast: picked.cast,
+      ...(wanted.length ? { wanted } : {}),
     };
   });
 

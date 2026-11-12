@@ -24,10 +24,18 @@ import type {
   ShotView,
   SplitApplyInput,
   SplitApplyResult,
+  SplitCheckResult,
   SplitItemInput,
 } from '../../shared/contract';
 import { getDatabase } from '../core/db';
 import { mediaRoot } from '../asset/assets';
+import {
+  appendAliasInTransaction,
+  buildAliasIndex,
+  hasAliasHit,
+  listAliasAssets,
+  resolveAlias,
+} from '../asset/asset-alias';
 import { effectiveScriptHash } from '../project/screenplay';
 import { isDefaultModes, isDialogueMode, isPerformanceMode, modeSummary } from '../../shared/modes.mjs';
 import {
@@ -557,6 +565,8 @@ interface NormalizedShot {
   prompt: string | null;
   /** 这一镜画面里的资产名；写库时按名字绑到 shot_assets */
   cast: string[];
+  /** 模型点名但当时资产库没有的名字；检查层命中别名后按它精确补绑定 */
+  wanted: string[];
 }
 
 /** 手动保存与自动写入共用一套镜头校验：两处各写一份迟早会走偏 */
@@ -584,6 +594,7 @@ function normalizeShots(list: unknown): NormalizedShot[] {
       sfx: textOrNull(shot.sfx, 300, '音效'),
       prompt: textOrNull(shot.prompt, 3000, '提示词'),
       cast: asNameList(shot.cast, MAX_CAST_PER_SHOT),
+      wanted: asNameList(shot.wanted, MAX_MISSING_PER_SEGMENT),
     };
   });
 }
@@ -781,9 +792,9 @@ function validateSnapshotItems(
 export function applySplit(input: SplitApplyInput): SplitApplyResult {
   const db = getDatabase();
   const episode = db
-    .prepare('SELECT id, script_hash, screenplay_hash FROM episodes WHERE id = ?')
+    .prepare('SELECT id, project_id, script_hash, screenplay_hash FROM episodes WHERE id = ?')
     .get(input.episodeId) as
-    | { id: string; script_hash: string | null; screenplay_hash: string | null }
+    | { id: string; project_id: string; script_hash: string | null; screenplay_hash: string | null }
     | undefined;
   if (!episode) throw new Error('这一集不存在');
   if (!TARGETS.includes(input.durationTarget)) throw new Error('段长只能是 8 / 10 / 12 / 15 / 20 / 30 秒');
@@ -796,6 +807,17 @@ export function applySplit(input: SplitApplyInput): SplitApplyResult {
   const allowPartial = input.allowPartial === true;
   if (allowPartial && input.mode === 'replace') throw new Error('部分草稿只能另存一套，不能覆盖已有分镜');
   validateSnapshotItems(snapshot, input.items, { allowPartial });
+  // 检查层传来的别名：冲突与泛称已由检查层校验，这里只做形状与数量兜底
+  const aliasAssignments = (Array.isArray(input.aliasAssignments) ? input.aliasAssignments : [])
+    .filter(
+      (item) =>
+        typeof item?.assetId === 'string' &&
+        typeof item?.alias === 'string' &&
+        Boolean(item.alias.trim()) &&
+        item.alias.trim().length <= 30,
+    )
+    .slice(0, 20);
+  const emptyCheck: SplitCheckResult = { status: 'skipped', matched: [], unresolved: [], warning: null };
 
   const prepared = input.items.map((item, index) => {
     const title = String(item.title ?? '').trim();
@@ -860,6 +882,38 @@ export function applySplit(input: SplitApplyInput): SplitApplyResult {
   db.exec('BEGIN');
   try {
     assertSnapshotCurrent(snapshot);
+    // 别名与分镜同事务：任意一步失败都不留下「别名写了、分镜没写」的半截状态
+    for (const assignment of aliasAssignments) {
+      appendAliasInTransaction(db, assignment.assetId, assignment.alias.trim(), now);
+    }
+    // 事务内的最新别名视图；命中别名时仍要确认造型版本与快照一致
+    const aliasIndex = buildAliasIndex(listAliasAssets(episode.project_id));
+    const live = new Map(
+      (
+        db
+          .prepare(
+            `SELECT a.id, a.active_version_id AS versionId, v.content_hash AS hash
+               FROM assets a LEFT JOIN asset_versions v ON v.id = a.active_version_id
+              WHERE a.project_id = ?`,
+          )
+          .all(episode.project_id) as Array<{ id: string; versionId: string | null; hash: string | null }>
+      ).map((row) => [row.id, row]),
+    );
+    const bindableAsset = (assetId: string) => {
+      const asset = snapshot.assets.find((entry) => entry.id === assetId);
+      const current = live.get(assetId);
+      return asset && asset.versionId && asset.versionHash && current?.versionId === asset.versionId && current?.hash === asset.versionHash
+        ? asset
+        : null;
+    };
+    const entityAssetId = (entityId: string): string | null => {
+      const entity = snapshot.facts.entities.find((entry) => entry.id === entityId);
+      if (!entity) return null;
+      // 快照里已绑定的直接用；没绑定的按名字/别名在运行期解析，绝不回写快照
+      const assetId = entity.assetId ?? resolveAlias(aliasIndex, entity.name, entity.type)?.assetId ?? null;
+      return assetId && bindableAsset(assetId) ? assetId : null;
+    };
+
     if (target) {
       setRef = { id: target.id, seq: target.seq, label: target.label };
       db.prepare('DELETE FROM segments WHERE set_id = ?').run(target.id);
@@ -898,7 +952,8 @@ export function applySplit(input: SplitApplyInput): SplitApplyResult {
         item.performanceMode,
         item.dialogueMode,
         item.combat ? 1 : 0,
-        JSON.stringify(item.missing),
+        // 已经被资产名/别名认领的名字不再算缺失，避免分镜页反复提示
+        JSON.stringify(item.missing.filter((name) => !hasAliasHit(aliasIndex, name))),
         item.combatBible,
         item.soundscape,
         item.music,
@@ -910,7 +965,17 @@ export function applySplit(input: SplitApplyInput): SplitApplyResult {
         const shotId = insertShot(db, segmentId, shot, now);
         const provenance = item.provenance[shotIndex];
         const entityIds = new Set(provenance.entityIds ?? []);
-        const assetIds = new Set(snapshot.facts.entities.filter((entity) => entityIds.has(entity.id)).map((entity) => entity.assetId));
+        const assetIds = new Set<string>();
+        for (const entityId of entityIds) {
+          const assetId = entityAssetId(entityId);
+          if (assetId) assetIds.add(assetId);
+        }
+        // 每镜点名的名字命中别名时补绑定。这类资产没有 entity 依据，
+        // 是本需求的有意扩展：让「同一事物的不同叫法」也能挂上造型。
+        for (const name of shot.wanted) {
+          const hit = resolveAlias(aliasIndex, name);
+          if (hit && bindableAsset(hit.assetId)) assetIds.add(hit.assetId);
+        }
         for (const asset of snapshot.assets.filter((entry) => assetIds.has(entry.id) && entry.versionId && entry.versionHash)) {
           db.prepare('INSERT OR IGNORE INTO shot_assets (shot_id, asset_version_id, role, asset_version_hash, created_at) VALUES (?, ?, ?, ?, ?)').run(shotId, asset.versionId, asset.type === 'character' ? 'subject' : asset.type === 'scene' ? 'scene' : 'prop', asset.versionHash, now);
         }
@@ -946,6 +1011,7 @@ export function applySplit(input: SplitApplyInput): SplitApplyResult {
     setSeq: setRef.seq,
     deleted: existing.n,
     deletedVideos: oldVideos.length,
+    check: input.check ?? emptyCheck,
   };
 }
 

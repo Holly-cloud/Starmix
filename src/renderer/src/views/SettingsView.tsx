@@ -9,9 +9,12 @@ import type {
   ProviderTestResult,
   ProviderView,
   AppInfo,
+  BackupExportResult,
+  BackupPickResult,
   RevealTarget,
   UpdateCacheInfo,
 } from '../../../shared/contract';
+import { BACKUP_RESTORE_WORD } from '../../../shared/contract';
 import { ProviderDialog } from '../components/ProviderDialog';
 import { ComfyWorkflowPane } from './ComfyWorkflowPane';
 import { UpdatePane } from './UpdatePane';
@@ -88,6 +91,12 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
   const [resetOpen, setResetOpen] = useState(false);
   const [resetWord, setResetWord] = useState('');
   const [resetting, setResetting] = useState(false);
+
+  /** 备份导出 / 导入：导入会覆盖本机全部数据，必须和重置一样手输确认词 */
+  const [backupBusy, setBackupBusy] = useState<'export' | 'pick' | 'import' | null>(null);
+  const [lastExport, setLastExport] = useState<BackupExportResult | null>(null);
+  const [restore, setRestore] = useState<BackupPickResult | null>(null);
+  const [restoreWord, setRestoreWord] = useState('');
 
   const [drafts, setDrafts] = useState<Record<string, BindingDraft>>({});
   const [savingBinding, setSavingBinding] = useState<string | null>(null);
@@ -224,6 +233,54 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
     } catch (cause) {
       setError(messageOf(cause));
       setResetting(false);
+    }
+  };
+
+  const doExportBackup = async (): Promise<void> => {
+    if (backupBusy) return;
+    setBackupBusy('export');
+    setError(null);
+    try {
+      const result = await window.starmix.exportBackup();
+      if (result) {
+        setLastExport(result);
+        setToast('备份已导出');
+      }
+    } catch (cause) {
+      fail(cause);
+    } finally {
+      setBackupBusy(null);
+    }
+  };
+
+  const pickBackup = async (): Promise<void> => {
+    if (backupBusy) return;
+    setBackupBusy('pick');
+    setError(null);
+    try {
+      const picked = await window.starmix.pickBackup();
+      if (picked) {
+        setRestore(picked);
+        setRestoreWord('');
+      }
+    } catch (cause) {
+      fail(cause);
+    } finally {
+      setBackupBusy(null);
+    }
+  };
+
+  const doImportBackup = async (): Promise<void> => {
+    if (!restore || backupBusy) return;
+    setBackupBusy('import');
+    setError(null);
+    try {
+      await window.starmix.importBackup(restore.filePath, restoreWord.trim());
+      setToast('已恢复，正在重启…');
+      // 主进程恢复完会重启应用，这里不恢复按钮状态
+    } catch (cause) {
+      setError(messageOf(cause));
+      setBackupBusy(null);
     }
   };
 
@@ -593,6 +650,38 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
                 </p>
               </div>
 
+              <div className="notice">
+                <h4>备份与恢复</h4>
+                <p>
+                  把项目与素材、模型服务与密钥、技能覆盖、导入的工作流打包成一个 <code>.starmix</code> 文件。
+                  密钥是明文，备份文件请自己保管好；导入会抹除并替换本机现有全部数据，完成后自动重启。
+                </p>
+                <div className="backup-actions">
+                  <button
+                    type="button"
+                    className="btn btn--small"
+                    disabled={backupBusy !== null}
+                    onClick={() => void doExportBackup()}
+                  >
+                    {backupBusy === 'export' ? '正在导出…' : '导出备份'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--small"
+                    disabled={backupBusy !== null}
+                    onClick={() => void pickBackup()}
+                  >
+                    {backupBusy === 'pick' ? '读取中…' : '导入备份…'}
+                  </button>
+                </div>
+                {lastExport && (
+                  <p className="backup-last">
+                    上次导出：{new Date(lastExport.summary.createdAt).toLocaleString()} ·{' '}
+                    {formatBytes(lastExport.summary.fileSize)} · {lastExport.filePath}
+                  </p>
+                )}
+              </div>
+
               <div className="notice notice--danger">
                 <h4>重置本机数据</h4>
                 <p>
@@ -669,6 +758,96 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
                 onClick={() => void doReset()}
               >
                 {resetting ? '正在清空…' : '清空并重启'}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {restore && (
+        <div className="overlay" role="presentation">
+          <section className="dialog dialog--reset" role="dialog" aria-modal="true" aria-label="导入备份">
+            <div className="dialog__head">
+              <h3 className="dialog__title">导入备份</h3>
+            </div>
+            <div className="dialog__body">
+              <p className="dialog__note">
+                将用这份备份<strong>抹除并替换</strong>本机全部数据：项目与素材、模型服务与密钥、技能覆盖、
+                导入的工作流。完成后应用会自动重启，<strong>无法撤销</strong>。
+              </p>
+              <dl className="backup-summary">
+                <div>
+                  <dt>备份时间</dt>
+                  <dd>{new Date(restore.summary.createdAt).toLocaleString()}</dd>
+                </div>
+                <div>
+                  <dt>应用版本</dt>
+                  <dd>{restore.summary.appVersion}</dd>
+                </div>
+                <div>
+                  <dt>项目数据</dt>
+                  <dd>
+                    {restore.summary.stats.projects} 个项目 · {restore.summary.stats.episodes} 集 ·{' '}
+                    {restore.summary.stats.assets} 个资产 · {restore.summary.stats.mediaFiles} 个素材（
+                    {formatBytes(restore.summary.stats.mediaBytes)}）
+                  </dd>
+                </div>
+                <div>
+                  <dt>模型服务</dt>
+                  <dd>
+                    {restore.summary.stats.providers} 个
+                    {restore.summary.contents.secrets ? '（含明文 API 密钥）' : '（不含密钥）'}
+                  </dd>
+                </div>
+                <div>
+                  <dt>技能 / 工作流</dt>
+                  <dd>
+                    {restore.summary.stats.skills} 个技能覆盖 · {restore.summary.stats.workflows} 个工作流
+                  </dd>
+                </div>
+                <div>
+                  <dt>备份文件</dt>
+                  <dd>
+                    {formatBytes(restore.summary.fileSize)} · {restore.filePath}
+                  </dd>
+                </div>
+              </dl>
+              <label className="formrow">
+                <span>输入「{BACKUP_RESTORE_WORD}」确认</span>
+                <input
+                  value={restoreWord}
+                  onChange={(event) => setRestoreWord(event.target.value)}
+                  placeholder={BACKUP_RESTORE_WORD}
+                  autoFocus
+                  spellCheck={false}
+                />
+              </label>
+              {error && (
+                <div className="alert">
+                  <strong>导入失败</strong>
+                  <span>{error}</span>
+                </div>
+              )}
+            </div>
+            <div className="dialog__foot">
+              <button
+                type="button"
+                className="btn"
+                disabled={backupBusy === 'import'}
+                onClick={() => {
+                  setRestore(null);
+                  setError(null);
+                }}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="btn btn--danger"
+                disabled={restoreWord.trim() !== BACKUP_RESTORE_WORD || backupBusy === 'import'}
+                onClick={() => void doImportBackup()}
+              >
+                {backupBusy === 'import' ? '正在恢复…' : '抹除本机数据并导入'}
               </button>
             </div>
           </section>

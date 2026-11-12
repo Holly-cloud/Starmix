@@ -551,6 +551,18 @@ export function normalizeCast(raw, allowed) {
 }
 
 /**
+ * 一段草稿能不能落库：生成没报错、格式没坏、检查没有 must 级问题。
+ * 后台自动写入与确认页的「可保存段数」必须用同一把尺子。
+ *
+ * @param {{ problem?: string | null, issues?: Array<{ level: string }> }} draft
+ * @returns {boolean}
+ */
+export function isDraftWritable(draft) {
+  if (!draft || draft.problem) return false;
+  return !(draft.issues ?? []).some((issue) => issue && issue.level === 'must');
+}
+
+/**
  * 段级缺失名单：模型自己声明的 missing，加上白名单拦下来的名字，合并去重。
  * 前者是「剧本要用、库里没有」，后者是「模型写错了名字」，对人都是一件事：去补建。
  *

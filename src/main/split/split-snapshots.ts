@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { SplitBlock, SplitFactPlan, SplitPlan, SplitSnapshotAsset, SplitSnapshotView, StartSplitJobInput } from '../../shared/contract';
 import type { ResolvedLlm } from '../render/providers';
 import { getDatabase } from '../core/db';
+import { parseAliases } from '../asset/asset-alias';
 import { skillForTask } from '../render/skills';
 import { resolveLlm } from '../render/providers';
 import { hashFields, hashText } from '../../../db/lib/hash.mjs';
@@ -46,9 +47,13 @@ export function captureSplitSnapshot(plan: SplitPlan, input: StartSplitJobInput)
   const sourceText = plan.source === 'screenplay' ? episode.screenplay_text : episode.script_text;
   if (sourceText.length > 60000) throw new Error('本集正文超过六万字符，请先调整分集范围再规划');
   const spans = buildStorySources(sourceText);
-  const assets = db.prepare(`SELECT a.id, a.name, a.asset_type AS type, COALESCE(av.description, a.description) AS description,
+  const assetRows = db.prepare(`SELECT a.id, a.name, a.asset_type AS type, a.aliases, COALESCE(av.description, a.description) AS description,
       av.id AS versionId, av.content_hash AS versionHash FROM assets a
-      LEFT JOIN asset_versions av ON av.id = a.active_version_id WHERE a.project_id = ? ORDER BY a.asset_type, a.name`).all(episode.project_id) as SplitSnapshotAsset[];
+      LEFT JOIN asset_versions av ON av.id = a.active_version_id WHERE a.project_id = ? ORDER BY a.asset_type, a.name`).all(episode.project_id) as Array<
+    Omit<SplitSnapshotAsset, 'aliases'> & { aliases: string }
+  >;
+  // 别名在规划时一并冻结：之后再加的别名只影响新的分析，不会悄悄改变旧快照的绑定依据。
+  const assets: SplitSnapshotAsset[] = assetRows.map(({ aliases, ...rest }) => ({ ...rest, aliases: parseAliases(aliases) }));
   const resolved = resolveLlm('shot-split', input.llm);
   // apiKey 不进入磁盘或发给渲染进程。
   const { apiKey: _key, ...llm } = resolved;
@@ -80,13 +85,9 @@ function snapshotHash(snapshot: SplitRunSnapshot): string {
   return hashFields(fields);
 }
 
-/** 失败原因与取消状态留在未封存快照中，避免只能看到一个空规划。 */
-export function recordSplitAnalysisFailure(id: string, cause: unknown, cancelled: boolean): void {
-  const row = getDatabase().prepare('SELECT snapshot_json FROM split_snapshots WHERE id = ? AND sealed = 0').get(id) as { snapshot_json: string } | undefined;
-  if (!row) return;
-  const snapshot = JSON.parse(row.snapshot_json) as SplitRunSnapshot;
-  snapshot.analysis = { status: cancelled ? 'cancelled' : 'failed', startedAt: snapshot.analysis?.startedAt ?? Date.now(), finishedAt: Date.now(), error: (cause instanceof Error ? cause.message : String(cause)).slice(0, 1200) };
-  getDatabase().prepare('UPDATE split_snapshots SET snapshot_json = ? WHERE id = ? AND sealed = 0').run(JSON.stringify(snapshot), id);
+/** 规划核对页已移除；失败或取消的分析不再保留为无入口的草稿。 */
+export function discardSplitAnalysis(id: string): void {
+  getDatabase().prepare('DELETE FROM split_snapshots WHERE id = ? AND sealed = 0').run(id);
 }
 
 export function saveSplitAnalysis(snapshot: SplitRunSnapshot): void {

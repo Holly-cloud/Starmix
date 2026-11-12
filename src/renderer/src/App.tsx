@@ -335,6 +335,7 @@ export default function App(): JSX.Element {
               focusDuration={focusDuration}
               onBack={() => setRoute('home')}
               onOpenSettings={() => setRoute('settings')}
+              onOpenAssets={() => setRoute('assets')}
               onChanged={() => setTick((value) => value + 1)}
             />
           ) : route === 'tasks' ? (

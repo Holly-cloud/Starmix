@@ -212,7 +212,7 @@ export function TasksView({
               episodeId,
               `已${result.deleted > 0 ? '覆盖' : '存为'}${result.setLabel}：${result.created} 段${
                 result.deleted > 0 ? `，删掉旧段 ${result.deleted} 段` : ''
-              }`,
+              }${result.check.matched.length > 0 ? `，资产名归并 ${result.check.matched.length} 项` : ''}`,
             );
           }}
           onOpenSettings={onOpenSettings}

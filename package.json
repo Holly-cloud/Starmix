@@ -1,6 +1,6 @@
 {
   "name": "starmix",
-  "version": "0.1.4-0.hotfix.5",
+  "version": "0.1.4-0.hotfix.6",
   "private": true,
   "description": "织星 Starmix · AI 短剧生产工作台",
   "main": "./out/main/index.js",
@@ -12,17 +12,17 @@
     "db:migrate": "node --experimental-sqlite db/migrate.mjs",
     "db:seed": "node --experimental-sqlite db/seed.mjs",
     "db:verify": "node --experimental-sqlite db/verify.mjs",
-    "test": "npm run version:check && npm run test:version && npm run test:novel && npm run test:split && npm run test:video && npm run test:brief && npm run test:reset && npm run test:comfy && npm run test:llm && npm run test:asset-image && npm run test:modes && npm run test:checks && npm run test:paths && npm run db:verify",
+    "test": "npm run version:check && npm run test:version && npm run test:novel && npm run test:split && npm run test:video && npm run test:brief && npm run test:reset && npm run test:backup && npm run test:comfy && npm run test:llm && npm run test:asset-image && npm run test:modes && npm run test:checks && npm run test:paths && npm run db:verify",
     "version:check": "node scripts/tools/check-version.mjs",
     "test:llm": "node scripts/test/test-llm.mjs",
     "test:novel": "node scripts/test/test-novel.mjs",
     "test:import-electron": "node scripts/qa/qa-import-electron.mjs",
     "test:split": "node scripts/test/test-split.mjs && node scripts/test/test-split-provenance.mjs && node scripts/test/test-story-grouping.mjs && node scripts/test/test-split-context.mjs && node scripts/test/test-split-workflow.mjs",
     "test:split-electron": "node scripts/qa/qa-split-electron.mjs",
-    "test:split-ui": "node scripts/qa/qa-split-planning.mjs",
     "test:video": "node scripts/test/test-video.mjs",
     "test:brief": "node scripts/test/test-asset-brief.mjs",
     "test:reset": "node scripts/test/test-reset.mjs",
+    "test:backup": "node scripts/test/test-backup.mjs",
     "test:comfy": "node scripts/test/test-comfy.mjs",
     "test:comfy-electron": "node scripts/qa/qa-comfy-electron.mjs",
     "test:asset-image": "node scripts/test/test-asset-image.mjs && node scripts/test/test-asset-prompt.mjs && node scripts/test/test-asset-style-workflow.mjs",
@@ -61,5 +61,5 @@
     "vite": "^8.3.5"
   },
   "author": "织星 Starmix",
-  "releaseVersion": "0.1.3.5"
+  "releaseVersion": "0.1.3.6"
 }

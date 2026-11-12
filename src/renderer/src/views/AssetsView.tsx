@@ -20,7 +20,14 @@ import { messageOf } from '../lib/errors';
 
 const TYPE_LABEL: Record<AssetType, string> = { character: '角色', prop: '道具', scene: '场景' };
 const TYPE_ORDER: AssetType[] = ['character', 'scene', 'prop'];
-type AssetFilter = 'all' | 'new' | AssetType;
+const ROLE_LABEL: Record<string, string> = {
+  sheet: '设定板',
+  front: '单人像',
+  group: '群像',
+  prop: '道具',
+  scene: '场景',
+};
+type DetailPanel = 'text' | 'note' | 'alias' | 'brief' | 'source';
 
 function formatTime(ms: number): string {
   const date = new Date(ms);
@@ -53,6 +60,7 @@ export function AssetsView({
   const [labelDraft, setLabelDraft] = useState('');
   const [descDraft, setDescDraft] = useState('');
   const [settingNoteDraft, setSettingNoteDraft] = useState('');
+  const [aliasDraft, setAliasDraft] = useState('');
   /** 正在编辑形象描述的那张图 */
   const [briefTarget, setBriefTarget] = useState<string | null>(null);
   const [briefDraft, setBriefDraft] = useState('');
@@ -63,6 +71,7 @@ export function AssetsView({
   const [newDesc, setNewDesc] = useState('');
   const [newIsGroup, setNewIsGroup] = useState(false);
   const [broken, setBroken] = useState<string[]>([]);
+  const [brokenCovers, setBrokenCovers] = useState<string[]>([]);
   // 点缩略图看大图：记下标，关掉时置 null
   const [lightbox, setLightbox] = useState<number | null>(null);
   const [styleState, setStyleState] = useState<ProjectAssetStyle | null>(null);
@@ -72,8 +81,12 @@ export function AssetsView({
   const [promptPreparation, setPromptPreparation] = useState<AssetPromptDraft | null>(null);
   const [allowDesignDetails, setAllowDesignDetails] = useState(false);
   const [promptSourceFingerprint, setPromptSourceFingerprint] = useState<string | null>(null);
-  const [assetFilter, setAssetFilter] = useState<AssetFilter>('all');
   const [showAllCandidates, setShowAllCandidates] = useState(true);
+  /** 中间大图当前展示的候选图 */
+  const [stageImageId, setStageImageId] = useState('');
+  /** 右侧折叠面板：同时只展开一个，避免详情页出现上下滚动 */
+  const [openPanel, setOpenPanel] = useState<DetailPanel | null>(null);
+  const [missingOpen, setMissingOpen] = useState(false);
   const editorState = useRef({ projectId, versionId, labelDraft, descDraft, promptDraft });
   editorState.current = { projectId, versionId, labelDraft, descDraft, promptDraft };
   const styleDirty = Boolean(styleState) && JSON.stringify(styleDraft) !== JSON.stringify(styleState?.profile);
@@ -195,16 +208,17 @@ export function AssetsView({
     [detail, versionId],
   );
   const images = showAllCandidates ? (detail?.images ?? []) : versionImages;
-  const filteredAssets = useMemo(
-    () => assets.filter((item) => assetFilter === 'all' || (assetFilter === 'new' ? item.originEpisodeId === episodeId : item.type === assetFilter)),
-    [assetFilter, assets, episodeId],
+  // 主图优先：当前选中的候选图 → 主图 → 第一张
+  const stageImage = useMemo(
+    () => images.find((image) => image.id === stageImageId) ?? images.find((image) => image.isPrimary) ?? images[0] ?? null,
+    [images, stageImageId],
   );
-  const newAssetCount = useMemo(() => assets.filter((item) => item.originEpisodeId === episodeId).length, [assets, episodeId]);
   const pendingImageCount = useMemo(() => assets.filter((item) => item.imageCount === 0).length, [assets]);
 
   const select = async (assetId: string): Promise<void> => {
     setSelectedId(assetId);
     setCreating(false);
+    setOpenPanel(null);
     try {
       await loadDetail(assetId);
       setError(null);
@@ -292,6 +306,30 @@ export function AssetsView({
     } catch (cause) {
       fail(cause);
       setSettingNoteDraft(detail.settingNote);
+    }
+  };
+
+  const addAlias = async (): Promise<void> => {
+    const alias = aliasDraft.trim();
+    if (!detail || !alias || busy !== null) return;
+    try {
+      await window.starmix.addAssetAlias(detail.id, alias);
+      setAliasDraft('');
+      await refresh(detail.id);
+      setToast('别名已添加');
+    } catch (cause) {
+      fail(cause);
+    }
+  };
+
+  const removeAlias = async (alias: string): Promise<void> => {
+    if (!detail || busy !== null) return;
+    try {
+      await window.starmix.removeAssetAlias(detail.id, alias);
+      await refresh(detail.id);
+      setToast('别名已删除');
+    } catch (cause) {
+      fail(cause);
     }
   };
 
@@ -525,14 +563,22 @@ export function AssetsView({
     }
   };
 
+  const openBrief = (imageId: string): void => {
+    setBriefTarget(imageId);
+    setOpenPanel('brief');
+  };
+
+  const togglePanel = (panel: DetailPanel): void => {
+    setOpenPanel((value) => (value === panel ? null : panel));
+  };
+
   return (
-    <div className="view view--fill">
+    <div className="view view--fill assetsview">
       <div className="view__head">
         <div className="view__title">
           <div className="view__eyebrow">图 · 资产</div>
           <h2>{assets.length > 0 ? `${assets.length} 个资产` : '还没有资产'}</h2>
           <div className="assetstats" aria-label="资产统计">
-            <span>本次新增 {newAssetCount}</span>
             <span>待生图 {pendingImageCount}</span>
           </div>
         </div>
@@ -564,124 +610,127 @@ export function AssetsView({
         </div>
       )}
 
-      <div className="assetstyle">
-        <button type="button" className="assetstyle__toggle" aria-expanded={styleOpen} onClick={() => setStyleOpen(value => !value)}>
-          <strong>项目全局风格</strong>
-          <span>{styleState ? ASSET_STYLE_PRESETS.find(item => item.id === styleState.profile.medium)?.label : '读取中…'} · 角色 / 道具 / 场景共用{styleDirty ? ' · 有未保存修改' : ''}</span>
-          <span>{styleOpen ? '收起' : '编辑'}</span>
-        </button>
-        {styleOpen && styleState && <div className="assetstyle__body">
-          <p className="muted">依据剧情设定统一画风。资产文字中明确的身份、服装、材质和空间事实优先；风格改动后，已有参考图需重新核对。</p>
-          <AssetStyleEditor value={styleDraft} onChange={setStyleDraft} disabled={busy !== null} />
-          <div className="assetstyle__actions">
-            <button type="button" className="btn" disabled={busy !== null} onClick={() => { setStyleDraft(styleState.profile); setError(null); }}>撤销未保存修改</button>
-            <button type="button" className="btn" disabled={busy !== null} onClick={() => {
-              void window.starmix.getProjectAssetStyle(projectId).then(async next => { setStyleState(next); setStyleDraft(next.profile); setImagePreview(null); await refresh(detail?.id); }).catch(fail);
-            }}>重新载入风格</button>
-            <button type="button" className="btn btn--primary" disabled={!styleDirty || busy !== null} onClick={() => void saveStyle()}>{busy === 'style' ? '保存中…' : '保存全局风格'}</button>
-          </div>
-        </div>}
-        {!styleState?.configured && <p className="warnline assetstyle__notice">请先确定项目画风，再生成参考图。</p>}
+      <div className="assetbars">
+        <div className="assetstyle">
+          <button type="button" className="assetstyle__toggle" aria-expanded={styleOpen} onClick={() => setStyleOpen(value => !value)}>
+            <strong>项目全局风格</strong>
+            <span>{styleState ? ASSET_STYLE_PRESETS.find(item => item.id === styleState.profile.medium)?.label : '读取中…'} · 角色 / 道具 / 场景共用{styleDirty ? ' · 有未保存修改' : ''}</span>
+            <span>{styleOpen ? '收起' : '编辑'}</span>
+          </button>
+          {styleOpen && styleState && <div className="assetstyle__body">
+            <p className="muted">依据剧情设定统一画风。资产文字中明确的身份、服装、材质和空间事实优先；风格改动后，已有参考图需重新核对。</p>
+            <AssetStyleEditor value={styleDraft} onChange={setStyleDraft} disabled={busy !== null} />
+            <div className="assetstyle__actions">
+              <button type="button" className="btn" disabled={busy !== null} onClick={() => { setStyleDraft(styleState.profile); setError(null); }}>撤销未保存修改</button>
+              <button type="button" className="btn" disabled={busy !== null} onClick={() => {
+                void window.starmix.getProjectAssetStyle(projectId).then(async next => { setStyleState(next); setStyleDraft(next.profile); setImagePreview(null); await refresh(detail?.id); }).catch(fail);
+              }}>重新载入风格</button>
+              <button type="button" className="btn btn--primary" disabled={!styleDirty || busy !== null} onClick={() => void saveStyle()}>{busy === 'style' ? '保存中…' : '保存全局风格'}</button>
+            </div>
+          </div>}
+          {!styleState?.configured && <p className="warnline assetstyle__notice">请先确定项目画风，再生成参考图。</p>}
+        </div>
+
+        {missingAssets.length > 0 && (
+          <section className="assetmissing" aria-label="分镜缺失资产">
+            <button type="button" className="assetmissing__toggle" aria-expanded={missingOpen} onClick={() => setMissingOpen(value => !value)}>
+              <strong>分镜缺失 {missingAssets.length} 个</strong>
+              <span>点开定向补抽</span>
+              <span>{missingOpen ? '收起' : '展开'}</span>
+            </button>
+            {missingOpen && (
+              <>
+                <div className="assetmissing__head">
+                  <div>
+                    <span>勾选后只从剧本抽取这些缺失资产。</span>
+                  </div>
+                  <div className="assetmissing__actions">
+                    <button type="button" className="btn btn--ghost btn--small" disabled={busy !== null} onClick={toggleAllMissing}>
+                      {missingSelected.length === missingAssets.length ? '取消全选' : '全选'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn--primary btn--small"
+                      disabled={busy !== null || styleDirty || missingSelected.length === 0}
+                      title={styleDirty ? '请先保存全局风格' : '只从剧本抽取勾选的缺失资产'}
+                      onClick={() => void extractMissing(missingSelected)}
+                    >
+                      {busy === 'extract-missing' ? '定向抽取中…' : `定向抽取${missingSelected.length ? ` ${missingSelected.length} 个` : ''}`}
+                    </button>
+                  </div>
+                </div>
+                <div className="assetmissing__list">
+                  {missingAssets.map((name) => (
+                    <label
+                      key={name}
+                      className={`assetmissing__item${missingSelected.includes(name) ? ' assetmissing__item--active' : ''}`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={missingSelected.includes(name)}
+                        disabled={busy !== null}
+                        onChange={() => toggleMissing(name)}
+                      />
+                      <span>{name}</span>
+                    </label>
+                  ))}
+                </div>
+              </>
+            )}
+          </section>
+        )}
       </div>
 
-      {missingAssets.length > 0 && (
-        <section className="assetmissing" aria-label="分镜缺失资产">
-          <div className="assetmissing__head">
-            <div>
-              <strong>分镜缺失</strong>
-              <span>分镜直接指出 {missingAssets.length} 个资产缺失；勾选后只抽取这些资产。</span>
-            </div>
-            <div className="assetmissing__actions">
-              <button type="button" className="btn btn--ghost btn--small" disabled={busy !== null} onClick={toggleAllMissing}>
-                {missingSelected.length === missingAssets.length ? '取消全选' : '全选'}
-              </button>
-              <button
-                type="button"
-                className="btn btn--primary btn--small"
-                disabled={busy !== null || styleDirty || missingSelected.length === 0}
-                title={styleDirty ? '请先保存全局风格' : '只从剧本抽取勾选的缺失资产'}
-                onClick={() => void extractMissing(missingSelected)}
-              >
-                {busy === 'extract-missing' ? '定向抽取中…' : `定向抽取${missingSelected.length ? ` ${missingSelected.length} 个` : ''}`}
-              </button>
-            </div>
-          </div>
-          <div className="assetmissing__list">
-            {missingAssets.map((name) => (
-              <label
-                key={name}
-                className={`assetmissing__item${missingSelected.includes(name) ? ' assetmissing__item--active' : ''}`}
-              >
-                <input
-                  type="checkbox"
-                  checked={missingSelected.includes(name)}
-                  disabled={busy !== null}
-                  onChange={() => toggleMissing(name)}
-                />
-                <span>{name}</span>
-              </label>
-            ))}
-          </div>
-        </section>
-      )}
-
       <div className="assets">
-        <aside className="assetlist">
-          <div className="assetfilters" role="tablist" aria-label="资产筛选">
-            {([
-              ['all', '全部'],
-              ['new', '本次新增'],
-              ['character', '角色'],
-              ['scene', '场景'],
-              ['prop', '道具'],
-            ] as Array<[AssetFilter, string]>).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                role="tab"
-                aria-selected={assetFilter === value}
-                className={assetFilter === value ? 'assetfilter assetfilter--active' : 'assetfilter'}
-                onClick={() => setAssetFilter(value)}
-              >
-                {label}
-                <span>{value === 'all' ? assets.length : value === 'new' ? newAssetCount : assets.filter((item) => item.type === value).length}</span>
-              </button>
-            ))}
-          </div>
+        <aside className="assetlist" aria-label="资产分类">
           {loading ? (
             <div className="placeholder">读取中…</div>
-          ) : filteredAssets.length === 0 ? (
+          ) : assets.length === 0 ? (
             <div className="assetlist__empty">
-              {assets.length === 0 ? '还没有资产。' : '当前筛选没有资产。'}
+              还没有资产。
               <br />
-              {assets.length === 0 ? '点右上角「首次提取」，或手工新增。' : '切换筛选查看其他资产。'}
+              点右上角「首次提取」，或手工新增。
             </div>
           ) : (
             TYPE_ORDER.map((type) => {
-              const group = filteredAssets.filter((item) => item.type === type);
+              const group = assets.filter((item) => item.type === type);
               if (group.length === 0) return null;
               return (
-                <div className="assetgroup" key={type}>
+                <section className="assetgroup" key={type}>
                   <div className="assetgroup__label">
-                    {TYPE_LABEL[type]}
+                    <span>{TYPE_LABEL[type]}</span>
                     <span>{group.length}</span>
                   </div>
-                  {group.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={`assetitem${item.id === selectedId ? ' assetitem--active' : ''}`}
-                      onClick={() => void select(item.id)}
-                    >
-                      <span className="assetitem__name">{item.name}</span>
-                      <span className="assetitem__meta">
-                        {item.isGroup ? '群像 · ' : ''}
-                        {item.versionCount} 造型 · {item.imageCount > 0 ? `${item.imageCount} 张候选图` : '待生图'}
-                      </span>
-                      {item.stale && <span className="assetitem__dot" title="剧本已变，资产需要重抽" />}
-                    </button>
-                  ))}
-                </div>
+                  <div className="assetgroup__grid">
+                    {group.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`assetitem${item.id === selectedId ? ' assetitem--active' : ''}`}
+                        onClick={() => void select(item.id)}
+                      >
+                        <span className="assetitem__cover">
+                          {item.coverUrl && !brokenCovers.includes(item.id) ? (
+                            <img
+                              src={item.coverUrl}
+                              alt=""
+                              loading="lazy"
+                              onError={() => setBrokenCovers((prev) => (prev.includes(item.id) ? prev : [...prev, item.id]))}
+                            />
+                          ) : (
+                            <span className="assetitem__ph">{TYPE_LABEL[type].charAt(0)}</span>
+                          )}
+                          {item.isGroup && <span className="assetitem__flag">群像</span>}
+                          {item.stale && <span className="assetitem__dot" title="剧本已变，资产需要重抽" />}
+                        </span>
+                        <span className="assetitem__name">{item.name}</span>
+                        <span className="assetitem__meta">
+                          {item.versionCount} 造型 · {item.imageCount > 0 ? `${item.imageCount} 张候选图` : '待生图'}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
               );
             })
           )}
@@ -757,220 +806,371 @@ export function AssetsView({
                 </button>
               </div>
 
-              <div className="versionbar">
-                {detail.versions.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={`vchip${item.id === versionId ? ' vchip--active' : ''}`}
-                    onClick={() => setVersionId(item.id)}
-                  >
-                    {item.label}
-                    {item.isLocked && <span className="vchip__lock">锁</span>}
-                  </button>
-                ))}
-                <button type="button" className="vchip vchip--add" onClick={() => void addVersion()}>
-                  + 新造型
-                </button>
-              </div>
-
-              <label className="formrow assetnote">
-                <span>用户补充设定</span>
-                <textarea
-                  rows={2}
-                  aria-label="用户补充设定"
-                  value={settingNoteDraft}
-                  onChange={(event) => setSettingNoteDraft(event.target.value)}
-                  onBlur={() => void saveSettingNote()}
-                  placeholder="它究竟是什么，例如「身上缠的是铁链，不是蛇」"
-                />
-              </label>
-
-              {version && (
-                <div className="assetedit">
-                  <div className="fieldrow">
-                    <label className="formrow formrow--inline">
-                      <span>造型名</span>
-                      <input value={labelDraft} onChange={(event) => setLabelDraft(event.target.value)} />
-                    </label>
-                    <label className="checkline">
-                      <input type="checkbox" checked={version.isLocked} onChange={() => void toggleLock()} />
-                      锁定形象（改描述不重画图）
-                    </label>
-                    <button type="button" className="btn btn--ghost btn--small" onClick={() => void removeVersion()}>
-                      删除此造型
+              <div className="detail__body">
+                <div className="detail__main">
+                  <div className="versionbar">
+                    {detail.versions.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`vchip${item.id === versionId ? ' vchip--active' : ''}`}
+                        onClick={() => setVersionId(item.id)}
+                      >
+                        {item.label}
+                        {item.isLocked && <span className="vchip__lock">锁</span>}
+                      </button>
+                    ))}
+                    <button type="button" className="vchip vchip--add" onClick={() => void addVersion()}>
+                      + 新造型
                     </button>
                   </div>
 
-                  <label className="formrow">
-                    <span>描述</span>
-                    <textarea aria-label="资产描述" rows={5} value={descDraft} onChange={(event) => setDescDraft(event.target.value)} />
-                  </label>
-
-                  <label className="formrow">
-                    <span>生图提示词</span>
-                    <textarea
-                      rows={3}
-                      aria-label="生图提示词"
-                      value={promptDraft}
-                      onChange={(event) => setPromptDraft(event.target.value)}
-                      placeholder="写清轮廓、结构、材质与辨识点，可按视觉维度分段描述"
-                    />
-                  </label>
-
-                  <p className="muted">写清这个资产的轮廓、结构、材质和辨识点。全局画风统一追加；可结合原文和同类资产对照展开细节。</p>
-                  <label className="checkline"><input type="checkbox" aria-label="允许提出美术补全建议" disabled={busy !== null} checked={allowDesignDetails} onChange={e => setAllowDesignDetails(e.target.checked)} />允许提出美术补全建议（逐项确认后采用）</label>
-                  <div className="formrow formrow--act">
-                    <button
-                      type="button"
-                      className="btn btn--small"
-                      disabled={busy !== null || !version || dirty || styleDirty}
-                      title={dirty || styleDirty ? '请先保存修改' : '结合原文依据与同类资产展开专属视觉细节'}
-                      onClick={() => void regeneratePrompt()}
-                    >
-                      {busy === 'prompt' ? '展开中…' : '✦ 展开视觉细节'}
-                    </button>
-                    <button type="button" className="btn btn--ghost btn--small" disabled={busy !== null || promptDraft === (version.genPrompt ?? '')} onClick={() => { setPromptDraft(version.genPrompt ?? ''); setPromptSourceFingerprint(null); setError(null); }}>撤销提示词修改</button>
-                  </div>
-
-                  <div className="assetedit__foot">
-                    <span className={dirty ? 'warnline' : 'muted'}>
-                      {dirty ? '有未保存的改动' : `当前版本 ${version.contentHash}`}
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn--primary"
-                      disabled={!dirty || busy !== null}
-                      onClick={() => void saveVersion()}
-                    >
-                      {busy === 'save' ? '保存中…' : '保存'}
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              <div className="section">
-                <div className="section__head">
-                  <div>
-                    <span>候选图</span>
-                    <span className="muted">{images.length} 张{showAllCandidates ? ' · 全部造型' : ` · ${version?.label ?? '当前造型'}`}</span>
-                  </div>
-                  <button type="button" className="btn btn--ghost btn--small" onClick={() => setShowAllCandidates((value) => !value)}>
-                    {showAllCandidates ? '只看当前造型' : '查看全部候选图'}
-                  </button>
-                </div>
-                {detail.type === 'character' && (
-                  <div className="assetimage__mode" role="group" aria-label="角色生图模式">
-                    <button type="button" className={characterImageMode === 'sheet' ? 'assetimage__mode-active' : ''} aria-pressed={characterImageMode === 'sheet'} onClick={() => setCharacterImageMode('sheet')}>设定板 16:9</button>
-                    <button type="button" className={characterImageMode === 'portrait' ? 'assetimage__mode-active' : ''} aria-pressed={characterImageMode === 'portrait'} onClick={() => setCharacterImageMode('portrait')}>单人像 3:4</button>
-                    <button type="button" className={characterImageMode === 'group' ? 'assetimage__mode-active' : ''} aria-pressed={characterImageMode === 'group'} onClick={() => setCharacterImageMode('group')}>群像 16:9</button>
-                  </div>
-                )}
-                <div className="images">
-                  {images.map((image) => (
-                    <figure key={image.id} className={`thumb${image.stale ? ' thumb--stale' : ''}${image.isPrimary ? ' thumb--primary' : ''}${['sheet', 'prop', 'scene', 'group'].includes(image.role) ? ' thumb--wide' : ''}`}>
-                      {broken.includes(image.id) ? (
-                        <div className="thumb__missing">
-                          <span>文件缺失</span>
-                          <small>{image.filePath}</small>
+                  <div className="assetstage">
+                    {stageImage ? (
+                      <>
+                        {broken.includes(stageImage.id) ? (
+                          <div className="assetstage__missing">
+                            <span>文件缺失</span>
+                            <small>{stageImage.filePath}</small>
+                          </div>
+                        ) : (
+                          <img
+                            className="assetstage__img thumb__img"
+                            src={stageImage.url}
+                            alt={detail.name}
+                            onClick={() => {
+                              const index = images.findIndex((item) => item.id === stageImage.id);
+                              if (index >= 0) setLightbox(index);
+                            }}
+                            onError={() => setBroken((prev) => (prev.includes(stageImage.id) ? prev : [...prev, stageImage.id]))}
+                          />
+                        )}
+                        <div className="assetstage__badges">
+                          <span className="assetstage__tag">{ROLE_LABEL[stageImage.role] ?? '参考图'}</span>
+                          {showAllCandidates && <span className="assetstage__tag assetstage__tag--muted">{stageImage.versionLabel}</span>}
+                          {(stageImage.styleStatus === 'unverified' || stageImage.styleStatus === 'changed') && (
+                            <span className="thumb__style">{stageImage.styleStatus === 'unverified' ? '风格待核对' : '全局风格已变'}</span>
+                          )}
+                          {stageImage.brief && <span className="assetstage__tag assetstage__tag--on">已写形象描述</span>}
+                          {stageImage.stale && <span className="assetstage__tag assetstage__tag--warn">文字已变</span>}
                         </div>
-                      ) : (
-                        <img
-                          src={image.url}
-                          alt={detail.name}
-                          className="thumb__img"
-                          onClick={() => setLightbox(images.findIndex((item) => item.id === image.id))}
-                          onError={() => setBroken((prev) => (prev.includes(image.id) ? prev : [...prev, image.id]))}
-                        />
-                      )}
-                      <span className="thumb__role">{{ sheet: '设定板', front: '单人像', group: '群像', prop: '道具', scene: '场景' }[image.role] ?? '参考图'}</span>
-                      {showAllCandidates && <span className="thumb__version">{image.versionLabel}</span>}
-                      {image.brief && <span className="thumb__brief">述</span>}
-                      {(image.styleStatus === 'unverified' || image.styleStatus === 'changed') && <span className="thumb__style">{image.styleStatus === 'unverified' ? '风格待核对' : '全局风格已变'}</span>}
-                      <div className="thumb__tools">
-                        {(image.styleStatus === 'unverified' || image.styleStatus === 'changed') && <button type="button" disabled={busy !== null || styleDirty} onClick={() => void confirmImageStyle(image.id)} title="查看大图核对后，确认符合当前全局风格">确认风格</button>}
+                        <div className="assetstage__tools">
+                          {(stageImage.styleStatus === 'unverified' || stageImage.styleStatus === 'changed') && (
+                            <button type="button" disabled={busy !== null || styleDirty} onClick={() => void confirmImageStyle(stageImage.id)} title="查看大图核对后，确认符合当前全局风格">
+                              确认风格
+                            </button>
+                          )}
+                          <button type="button" className={stageImage.brief ? 'is-on' : ''} onClick={() => openBrief(stageImage.id)}>
+                            形象描述
+                          </button>
+                          {!stageImage.isPrimary && (
+                            <button type="button" onClick={() => void makePrimary(stageImage.id)}>
+                              设为主图
+                            </button>
+                          )}
+                          <button type="button" onClick={() => void removeImage(stageImage.id)}>
+                            删除
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="assetstage__empty">
+                        <strong>{showAllCandidates ? '还没有参考图' : '当前造型还没有参考图'}</strong>
+                        <span>确认造型文字与全局风格后，生成第一张定妆图。</span>
                         <button
                           type="button"
-                          className={image.brief ? 'is-on' : ''}
-                          onClick={() => setBriefTarget(image.id)}
-                          title={image.brief ? '这张图已有形象描述，可查看或重写' : '给这张图写形象描述'}
+                          className="btn btn--primary btn--small"
+                          disabled={busy !== null || dirty || styleDirty || !styleState?.configured}
+                          onClick={() => void previewImage()}
                         >
-                          述
-                        </button>
-                        <button type="button" onClick={() => void makePrimary(image.id)} title="设为主图">
-                          主
-                        </button>
-                        <button type="button" onClick={() => void removeImage(image.id)} title="删除">
-                          删
+                          {busy === 'preview' ? '准备预览…' : '✦ 生成第一张'}
                         </button>
                       </div>
-                    </figure>
-                  ))}
-                  <button
-                    type="button"
-                    className="thumb thumb--add thumb--gen"
-                    disabled={busy !== null || dirty || styleDirty || !styleState?.configured}
-                    title={dirty || styleDirty ? '请先保存修改' : '查看实际提交提示词后确认生成'}
-                    onClick={() => void previewImage()}
-                  >
-                    <span>{busy === 'gen' ? '生成中…' : busy === 'preview' ? '准备预览…' : detail.type === 'character' ? `✦ ${characterImageMode === 'sheet' ? '预览设定板' : characterImageMode === 'portrait' ? '预览单人像' : '预览群像'}` : '✦ 预览生成'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="thumb thumb--add"
-                    disabled={busy !== null}
-                    onClick={() => void addImage()}
-                  >
-                    <span>+ 上传</span>
-                  </button>
-                </div>
-                {briefImage && (
-                  <div className="assetbrief">
-                    <div className="assetbrief__head">
-                      <span>
-                        形象描述 · {briefImage.isPrimary ? '主图' : '备选图'}
-                      </span>
-                      <div className="assetbrief__act">
+                    )}
+                  </div>
+
+                  <div className="assetrail">
+                    <div className="images assetrail__strip">
+                      {images.map((image) => (
                         <button
+                          key={image.id}
                           type="button"
-                          className="btn btn--small"
-                          disabled={busy !== null}
-                          onClick={() => void generateBrief(briefImage.id)}
+                          title={`${image.versionLabel} · ${ROLE_LABEL[image.role] ?? '参考图'}`}
+                          className={`thumb assetrail__thumb${image.id === stageImage?.id ? ' assetrail__thumb--active' : ''}${image.stale ? ' thumb--stale' : ''}${image.isPrimary ? ' thumb--primary' : ''}`}
+                          onClick={() => setStageImageId(image.id)}
                         >
-                          {busy === 'brief' ? '看图生成中…' : briefImage.brief ? '✦ 重新看图生成' : '✦ 看图生成'}
+                          {broken.includes(image.id) ? (
+                            <span className="thumb__missing">
+                              <span>缺失</span>
+                            </span>
+                          ) : (
+                            <img
+                              src={image.url}
+                              alt={detail.name}
+                              className="thumb__img"
+                              onError={() => setBroken((prev) => (prev.includes(image.id) ? prev : [...prev, image.id]))}
+                            />
+                          )}
+                          {image.isPrimary && <span className="assetrail__primary">主</span>}
                         </button>
-                        {briefTarget !== (detail?.images.find((image) => image.isPrimary) ?? detail?.images[0])?.id && (
-                          <button
-                            type="button"
-                            className="btn btn--small btn--ghost"
-                            onClick={() => setBriefTarget((detail?.images.find((image) => image.isPrimary) ?? detail?.images[0])?.id ?? null)}
-                          >
-                            回到主图
-                          </button>
+                      ))}
+                      <button
+                        type="button"
+                        className="thumb thumb--add thumb--gen"
+                        disabled={busy !== null || dirty || styleDirty || !styleState?.configured}
+                        title={dirty || styleDirty ? '请先保存修改' : '查看实际提交提示词后确认生成'}
+                        onClick={() => void previewImage()}
+                      >
+                        <span>{busy === 'gen' ? '生成中…' : busy === 'preview' ? '准备预览…' : detail.type === 'character' ? `✦ ${characterImageMode === 'sheet' ? '预览设定板' : characterImageMode === 'portrait' ? '预览单人像' : '预览群像'}` : '✦ 预览生成'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="thumb thumb--add"
+                        disabled={busy !== null}
+                        onClick={() => void addImage()}
+                      >
+                        <span>+ 上传</span>
+                      </button>
+                    </div>
+                    <div className="assetrailbar">
+                      <span className="muted">
+                        {images.length} 张 · {showAllCandidates ? '全部造型' : `当前造型 ${version?.label ?? ''}`}
+                      </span>
+                      <button type="button" className="btn btn--ghost btn--small" onClick={() => setShowAllCandidates((value) => !value)}>
+                        {showAllCandidates ? '只看当前造型' : '查看全部候选图'}
+                      </button>
+                      {detail.type === 'character' && (
+                        <div className="assetimage__mode" role="group" aria-label="角色生图模式">
+                          <button type="button" className={characterImageMode === 'sheet' ? 'assetimage__mode-active' : ''} aria-pressed={characterImageMode === 'sheet'} onClick={() => setCharacterImageMode('sheet')}>设定板 16:9</button>
+                          <button type="button" className={characterImageMode === 'portrait' ? 'assetimage__mode-active' : ''} aria-pressed={characterImageMode === 'portrait'} onClick={() => setCharacterImageMode('portrait')}>单人像 3:4</button>
+                          <button type="button" className={characterImageMode === 'group' ? 'assetimage__mode-active' : ''} aria-pressed={characterImageMode === 'group'} onClick={() => setCharacterImageMode('group')}>群像 16:9</button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <aside className="detail__side">
+                  <section className={`assetpanel${openPanel === 'text' ? ' assetpanel--open' : ''}`}>
+                    <button type="button" className="assetpanel__head" aria-expanded={openPanel === 'text'} onClick={() => togglePanel('text')}>
+                      <span className="assetpanel__title">造型与文字</span>
+                      <span className="assetpanel__meta">
+                        {version?.label ?? '—'}
+                        {dirty && <em className="assetpanel__dirty">有未保存的改动</em>}
+                      </span>
+                      <span className="assetpanel__chev">{openPanel === 'text' ? '收起' : '展开'}</span>
+                    </button>
+                    <div className="assetpanel__body">
+                      {version && (
+                        <div className="assetedit">
+                          <div className="fieldrow">
+                            <label className="formrow formrow--inline">
+                              <span>造型名</span>
+                              <input value={labelDraft} onChange={(event) => setLabelDraft(event.target.value)} />
+                            </label>
+                            <label className="checkline" title="改描述不重画图">
+                              <input type="checkbox" checked={version.isLocked} onChange={() => void toggleLock()} />
+                              锁定
+                            </label>
+                            <button type="button" className="btn btn--ghost btn--small" title="删除此造型" onClick={() => void removeVersion()}>
+                              删
+                            </button>
+                          </div>
+
+                          <label className="formrow">
+                            <span>描述</span>
+                            <textarea aria-label="资产描述" rows={3} value={descDraft} onChange={(event) => setDescDraft(event.target.value)} />
+                          </label>
+
+                          <label className="formrow">
+                            <span>生图提示词</span>
+                            <textarea
+                              rows={2}
+                              aria-label="生图提示词"
+                              value={promptDraft}
+                              onChange={(event) => setPromptDraft(event.target.value)}
+                              placeholder="写清轮廓、结构、材质与辨识点，可按视觉维度分段描述"
+                            />
+                          </label>
+
+                          <div className="formrow formrow--act assetedit__act">
+                            <label className="checkline" title="模型可提出美术补全建议，逐项确认后采用">
+                              <input type="checkbox" aria-label="允许提出美术补全建议" disabled={busy !== null} checked={allowDesignDetails} onChange={e => setAllowDesignDetails(e.target.checked)} />
+                              允许美术补全
+                            </label>
+                            <button
+                              type="button"
+                              className="btn btn--small"
+                              disabled={busy !== null || !version || dirty || styleDirty}
+                              title={dirty || styleDirty ? '请先保存修改' : '结合原文依据与同类资产展开专属视觉细节'}
+                              onClick={() => void regeneratePrompt()}
+                            >
+                              {busy === 'prompt' ? '展开中…' : '✦ 展开视觉细节'}
+                            </button>
+                          </div>
+
+                          <div className="assetedit__foot">
+                            <span className={dirty ? 'warnline' : 'muted'}>
+                              {dirty ? '有未保存的改动' : `当前版本 ${version.contentHash}`}
+                            </span>
+                            <div className="assetedit__footact">
+                              <button type="button" className="btn btn--ghost btn--small" disabled={busy !== null || promptDraft === (version.genPrompt ?? '')} onClick={() => { setPromptDraft(version.genPrompt ?? ''); setPromptSourceFingerprint(null); setError(null); }}>撤销提示词修改</button>
+                              <button
+                                type="button"
+                                className="btn btn--primary btn--small"
+                                disabled={!dirty || busy !== null}
+                                onClick={() => void saveVersion()}
+                              >
+                                {busy === 'save' ? '保存中…' : '保存'}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </section>
+
+                  <section className={`assetpanel${openPanel === 'note' ? ' assetpanel--open' : ''}`}>
+                    <button type="button" className="assetpanel__head" aria-expanded={openPanel === 'note'} onClick={() => togglePanel('note')}>
+                      <span className="assetpanel__title">用户补充设定</span>
+                      <span className="assetpanel__meta">{detail.settingNote ? '已填写' : '空'}</span>
+                      <span className="assetpanel__chev">{openPanel === 'note' ? '收起' : '展开'}</span>
+                    </button>
+                    <div className="assetpanel__body">
+                      <label className="formrow assetnote">
+                        <span>它究竟是什么</span>
+                        <textarea
+                          rows={3}
+                          aria-label="用户补充设定"
+                          value={settingNoteDraft}
+                          onChange={(event) => setSettingNoteDraft(event.target.value)}
+                          onBlur={() => void saveSettingNote()}
+                          placeholder="例如「身上缠的是铁链，不是蛇」"
+                        />
+                      </label>
+                    </div>
+                  </section>
+
+                  <section className={`assetpanel${openPanel === 'alias' ? ' assetpanel--open' : ''}`}>
+                    <button type="button" className="assetpanel__head" aria-expanded={openPanel === 'alias'} onClick={() => togglePanel('alias')}>
+                      <span className="assetpanel__title">别名</span>
+                      <span className="assetpanel__meta">{detail.aliases.length ? `${detail.aliases.length} 个` : '空'}</span>
+                      <span className="assetpanel__chev">{openPanel === 'alias' ? '收起' : '展开'}</span>
+                    </button>
+                    <div className="assetpanel__body">
+                      <div className="aliaslist">
+                        {detail.aliases.length === 0 && (
+                          <span className="muted">还没有别名。拆镜检查层命中后会按需补充。</span>
                         )}
+                        {detail.aliases.map((alias) => (
+                          <span className="aliaschip" key={alias}>
+                            {alias}
+                            <button
+                              type="button"
+                              aria-label={`删除别名 ${alias}`}
+                              title="删除这个别名"
+                              disabled={busy !== null}
+                              onClick={() => void removeAlias(alias)}
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                      <label className="formrow">
+                        <span>新增别名</span>
+                        <input
+                          value={aliasDraft}
+                          maxLength={30}
+                          aria-label="新增别名"
+                          placeholder="同一事物的另一个叫法"
+                          onChange={(event) => setAliasDraft(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') {
+                              event.preventDefault();
+                              void addAlias();
+                            }
+                          }}
+                        />
+                      </label>
+                      <div className="formrow formrow--act assetedit__act">
+                        <span className="muted">别名只用于按名字绑定资产，不改造型，也不会让旧视频标黄。</span>
+                        <button type="button" className="btn btn--small" disabled={busy !== null || !aliasDraft.trim()} onClick={() => void addAlias()}>
+                          添加
+                        </button>
                       </div>
                     </div>
-                    <textarea
-                      rows={2}
-                      aria-label="形象描述"
-                      value={briefDraft}
-                      onChange={(event) => setBriefDraft(event.target.value)}
-                      onBlur={() => void saveBrief()}
-                      placeholder="一句话说清这张图里长什么样；生成视频时随参考图一起交给模型"
-                    />
-                  </div>
-                )}
-                {version && version.staleImages > 0 && (
-                  <p className="warnline">{version.staleImages} 张图的文字或风格需要复核，复用前请查看大图确认。</p>
-                )}
-              </div>
+                  </section>
 
-              <div className="provenance">
-                {detail.sourceQuote && <blockquote>“{detail.sourceQuote}”</blockquote>}
-                <div className="muted">
-                  {detail.promptVersion ? `抽取自 ${detail.promptVersion}` : '手工创建'} · 更新于{' '}
-                  {formatTime(detail.updatedAt)}
-                </div>
+                  <section className={`assetpanel${openPanel === 'brief' ? ' assetpanel--open' : ''}`}>
+                    <button type="button" className="assetpanel__head" aria-expanded={openPanel === 'brief'} onClick={() => togglePanel('brief')}>
+                      <span className="assetpanel__title">参考图形象描述</span>
+                      <span className="assetpanel__meta">{briefImage?.brief ? '已生成' : '未生成'}</span>
+                      <span className="assetpanel__chev">{openPanel === 'brief' ? '收起' : '展开'}</span>
+                    </button>
+                    <div className="assetpanel__body">
+                      {briefImage ? (
+                        <div className="assetbrief">
+                          <div className="assetbrief__head">
+                            <span>
+                              形象描述 · {briefImage.isPrimary ? '主图' : '备选图'}
+                            </span>
+                            <div className="assetbrief__act">
+                              <button
+                                type="button"
+                                className="btn btn--small"
+                                disabled={busy !== null}
+                                onClick={() => void generateBrief(briefImage.id)}
+                              >
+                                {busy === 'brief' ? '看图生成中…' : briefImage.brief ? '✦ 重新看图生成' : '✦ 看图生成'}
+                              </button>
+                              {briefTarget !== (detail.images.find((image) => image.isPrimary) ?? detail.images[0])?.id && (
+                                <button
+                                  type="button"
+                                  className="btn btn--small btn--ghost"
+                                  onClick={() => setBriefTarget((detail.images.find((image) => image.isPrimary) ?? detail.images[0])?.id ?? null)}
+                                >
+                                  回到主图
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          <textarea
+                            rows={3}
+                            aria-label="形象描述"
+                            value={briefDraft}
+                            onChange={(event) => setBriefDraft(event.target.value)}
+                            onBlur={() => void saveBrief()}
+                            placeholder="一句话说清这张图里长什么样；生成视频时随参考图一起交给模型"
+                          />
+                        </div>
+                      ) : (
+                        <p className="muted">先在下方候选图里选一张，再让模型看图写描述。</p>
+                      )}
+                    </div>
+                  </section>
+
+                  <section className={`assetpanel${openPanel === 'source' ? ' assetpanel--open' : ''}`}>
+                    <button type="button" className="assetpanel__head" aria-expanded={openPanel === 'source'} onClick={() => togglePanel('source')}>
+                      <span className="assetpanel__title">来源与状态</span>
+                      <span className="assetpanel__meta">{detail.promptVersion ? '剧本抽取' : '手工创建'}</span>
+                      <span className="assetpanel__chev">{openPanel === 'source' ? '收起' : '展开'}</span>
+                    </button>
+                    <div className="assetpanel__body">
+                      <div className="provenance">
+                        {detail.sourceQuote && <blockquote>“{detail.sourceQuote}”</blockquote>}
+                        <div className="muted">
+                          {detail.promptVersion ? `抽取自 ${detail.promptVersion}` : '手工创建'} · 更新于{' '}
+                          {formatTime(detail.updatedAt)}
+                        </div>
+                      </div>
+                      {version && version.staleImages > 0 && (
+                        <p className="warnline">{version.staleImages} 张图的文字或风格需要复核，复用前请查看大图确认。</p>
+                      )}
+                      <p className="assetpanel__hint">点大图可查看原图；全局风格在页面顶部统一维护。</p>
+                    </div>
+                  </section>
+                </aside>
               </div>
             </>
           )}

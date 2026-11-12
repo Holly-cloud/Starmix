@@ -28,6 +28,7 @@ import type {
 
 import { assertAssetPromptContext } from './asset-prompt-context';
 import { getProjectAssetStyle } from './asset-style';
+import { parseAliases } from './asset-alias';
 
 const TYPES: AssetType[] = ['character', 'prop', 'scene'];
 
@@ -54,22 +55,29 @@ interface AssetRow {
   id: string;
   asset_type: AssetType;
   name: string;
+  aliases: string;
   description: string;
   is_group: number;
   origin_episode_id: string | null;
   active_version_id: string | null;
   version_count: number;
   image_count: number;
+  cover_path: string | null;
   is_locked: number | null;
   stale: number;
 }
 
 const LIST_SQL = `
-  SELECT a.id, a.asset_type, a.name, a.description, a.is_group, a.origin_episode_id, a.active_version_id,
+  SELECT a.id, a.asset_type, a.name, a.aliases, a.description, a.is_group, a.origin_episode_id, a.active_version_id,
          (SELECT COUNT(*) FROM asset_versions v WHERE v.asset_id = a.id) AS version_count,
          (SELECT COUNT(*) FROM asset_images i
             JOIN asset_versions v ON v.id = i.asset_version_id
            WHERE v.asset_id = a.id) AS image_count,
+         (SELECT i.file_path FROM asset_images i
+            JOIN asset_versions v ON v.id = i.asset_version_id
+           WHERE v.asset_id = a.id
+           ORDER BY (v.id = a.active_version_id) DESC, i.is_primary DESC, i.created_at DESC
+           LIMIT 1) AS cover_path,
          (SELECT v.is_locked FROM asset_versions v WHERE v.id = a.active_version_id) AS is_locked,
          EXISTS(SELECT 1 FROM v_stale_assets s WHERE s.asset_id = a.id) AS stale
   FROM assets a
@@ -80,6 +88,7 @@ function mapListRow(row: AssetRow): AssetListItem {
     id: row.id,
     type: row.asset_type,
     name: row.name,
+    aliases: parseAliases(row.aliases),
     description: row.description,
     isGroup: row.is_group === 1,
     versionCount: row.version_count,
@@ -87,6 +96,7 @@ function mapListRow(row: AssetRow): AssetListItem {
     isLocked: row.is_locked === 1,
     stale: row.stale === 1,
     originEpisodeId: row.origin_episode_id,
+    coverUrl: row.cover_path ? toMediaUrl(row.cover_path) : null,
   };
 }
 
@@ -124,9 +134,12 @@ export function listMissingAssets(episodeId: string): string[] {
   if (!episode) throw new Error('这一集不存在');
 
   const existing = new Set(
-    (db.prepare('SELECT name FROM assets WHERE project_id = ?').all(episode.project_id) as Array<{ name: string }>).map(
-      (item) => canonicalKey(item.name),
-    ),
+    (
+      db.prepare('SELECT name, aliases FROM assets WHERE project_id = ?').all(episode.project_id) as Array<{
+        name: string;
+        aliases: string;
+      }>
+    ).flatMap((item) => [canonicalKey(item.name), ...parseAliases(item.aliases).map((alias) => canonicalKey(alias))]),
   );
   const rows = db
     .prepare(
@@ -702,11 +715,19 @@ export function applyExtraction(
         continue;
       }
 
-      const exists = db
-        .prepare('SELECT id FROM assets WHERE project_id = ? AND asset_type = ? AND canonical_key = ?')
-        .get(episode.project_id, candidate.type, key) as { id: string } | undefined;
+      // 同名或命中已有别名都算「这个资产已经在库里」，不再建第二份
+      const sameType = db
+        .prepare('SELECT id, name, aliases FROM assets WHERE project_id = ? AND asset_type = ?')
+        .all(episode.project_id, candidate.type) as Array<{ id: string; name: string; aliases: string }>;
+      const exists = sameType.find(
+        (row) =>
+          canonicalKey(row.name) === key || parseAliases(row.aliases).some((alias) => canonicalKey(alias) === key),
+      );
       if (exists) {
-        skipped.push({ name: candidate.name, reason: '项目里已有同名资产' });
+        skipped.push({
+          name: candidate.name,
+          reason: canonicalKey(exists.name) === key ? '项目里已有同名资产' : `项目里已有资产「${exists.name}」使用这个别名`,
+        });
         continue;
       }
 

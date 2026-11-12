@@ -74,3 +74,5 @@ export function normalizeCast(
   allowed: Iterable<string> | null | undefined,
 ): { cast: string[]; unknown: string[] };
 export function mergeMissing(explicit: unknown, unknown: unknown): string[];
+/** 一段草稿能不能落库：没有 problem、没有 must 级检查问题 */
+export function isDraftWritable(draft: { problem?: string | null; issues?: Array<{ level: string }> }): boolean;

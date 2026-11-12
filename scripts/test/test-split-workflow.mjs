@@ -22,6 +22,7 @@ const ok = (name, fn) => { fn(); checks++; console.log('  ok   ' + name); };
 const calls = [];
 const destinations = [];
 let analysisOverride = null;
+let checkMatches = null;
 let failShot = false;
 let stallShot = false;
 let probeReply = 'pong';
@@ -70,6 +71,13 @@ globalThis.fetch = async (url, opts) => {
       beats: bodySpans.map((span, index) => ({ id: 'beat_' + index, sceneId: 'classroom', kind: 'action', sourceSpanIds: [span.id], entityIds: ['hero'], event: '陆景行进入教室，坐下看书。', openingState: '隔天，陆景行来到教室。', closingState: '陆景行在教室里看书。' })),
     });
   }
+  if (body.messages[0].content.includes('短剧资产名判定员')) {
+    const input = JSON.parse(body.messages[1].content);
+    const reply = checkMatches
+      ? checkMatches(input)
+      : { matches: (input.names ?? []).map((item) => ({ name: item.name, assetId: null })) };
+    return response(reply);
+  }
   if (failShot) throw new Error('模拟单段连接失败');
   if (stallShot) return new Promise((_, reject) => opts.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), {once:true}));
   const context = JSON.parse(body.messages[1].content.split('\n')[1]);
@@ -95,7 +103,7 @@ try {
       resolveId(id) { if (id === 'electron') return '\0fake-electron'; if (id === '\0split-test-entry') return id; },
       load(id) {
         if (id === '\0fake-electron') return `export const app={isPackaged:false,getAppPath:()=>${JSON.stringify(root)},getPath:()=>${JSON.stringify(scratch)}};export const dialog={};export class BrowserWindow {}`;
-        if (id === '\0split-test-entry') return ['core/db', 'config/config', 'render/skills', 'split/splitplan', 'split/split-snapshots', 'split/splitjob', 'shot/shots', 'render/videogen', 'project/queries', 'project/episodes', 'split/split-context', 'render/providers', 'render/tasks'].map(name => 'export * from ' + JSON.stringify(path.join(root, 'src/main', name + '.ts')) + ';').join('\n');
+        if (id === '\0split-test-entry') return ['core/db', 'config/config', 'render/skills', 'split/splitplan', 'split/split-snapshots', 'split/splitjob', 'split/split-check', 'shot/shots', 'render/videogen', 'project/queries', 'project/episodes', 'split/split-context', 'render/providers', 'render/tasks', 'asset/asset-alias'].map(name => 'export * from ' + JSON.stringify(path.join(root, 'src/main', name + '.ts')) + ';').join('\n');
       },
     }], logLevel: 'silent',
   });
@@ -157,7 +165,10 @@ try {
       assert.equal(draft.carryIn, '隔天，陆景行来到教室。');
       assert.ok(draft.missing.includes('教室'));
     }
-    for (const call of calls.slice(1)) { assert.equal(call.model, 'frozen-model'); assert.equal(call.temperature, 0.2); assert.ok(!call.messages[1].content.includes('上塘村')); }
+    // 资产名判定会合法地收到资产库描述；这里只校验分镜生成请求不带旧资产库
+    const shotCalls = calls.slice(1).filter((call) => !call.messages[0].content.includes('短剧资产名判定员'));
+    assert.ok(shotCalls.length >= job.drafts.length);
+    for (const call of shotCalls) { assert.equal(call.model, 'frozen-model'); assert.equal(call.temperature, 0.2); assert.ok(!call.messages[1].content.includes('上塘村')); }
     assert.throws(() => db.prepare('UPDATE split_snapshots SET source_hash = ? WHERE id = ?').run('tamper', snap.id), /不可修改/);
   });
   ok('剧情先识别完整事件再组段，已确认段数与事件边界一起冻结', () => {
@@ -166,6 +177,59 @@ try {
     assert.deepEqual(snap.blocks.map(block => block.text).join(''), original);
     assert.ok(api.loadSplitSnapshot(snap.id,true).facts.blocks.every(block=>!block.userEdited), '未编辑的规划不能成为人工删改事件的凭证');
     assert.ok(job.drafts.every(draft => draft.shots.every(shot => shot.beatIds?.length)));
+  });
+  ok('生成完成即自动落库为新的一套，任务标记已写入', () => {
+    assert.equal(job.applied, true);
+    assert.equal(job.applyError, null);
+    assert.ok(job.applyResult, '任务应带回写入结果');
+    assert.equal(job.applyResult.created, snap.blocks.length);
+    const set = db.prepare('SELECT is_active FROM segment_sets WHERE id = ?').get(job.applyResult.setId);
+    assert.equal(set.is_active, 1);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM segments WHERE set_id = ?').get(job.applyResult.setId).n, snap.blocks.length);
+  });
+  // 检查层：用资产描述把「资产库里没有的名字」判成已有资产的别名，并绑定到点名它的镜头
+  const sceneAsset = snap.assets.find((asset) => asset.type === 'scene' && asset.versionId && asset.versionHash);
+  checkMatches = (payload) => ({
+    matches: payload.names.map((item) => ({ name: item.name, assetId: item.name === '教室' ? sceneAsset.id : null })),
+  });
+  const checked = await api.applySplitChecked({ episodeId: epId, durationTarget: 15, mode: 'new', snapshotId: snap.id, items: job.drafts });
+  ok('检查层命中别名后写回资产、绑定镜头并清掉缺失提醒', () => {
+    assert.equal(checked.check.status, 'ok');
+    assert.deepEqual(checked.check.matched.map((item) => item.name), ['教室']);
+    const aliases = JSON.parse(db.prepare('SELECT aliases FROM assets WHERE id = ?').get(sceneAsset.id).aliases);
+    assert.ok(aliases.includes('教室'));
+    const segments = db.prepare('SELECT id, missing_assets FROM segments WHERE set_id = ? ORDER BY seq').all(checked.setId);
+    assert.ok(segments.every((segment) => !JSON.parse(segment.missing_assets).includes('教室')));
+    const bound = db.prepare(
+      `SELECT COUNT(*) AS n FROM shot_assets sa JOIN shots sh ON sh.id = sa.shot_id WHERE sh.segment_id = ? AND sa.asset_version_id = ?`,
+    ).get(segments[0].id, sceneAsset.versionId).n;
+    assert.ok(bound > 0, '命中别名的资产应挂到点名它的镜头上');
+  });
+  api.removeAssetAlias(sceneAsset.id, '教室');
+  checkMatches = null;
+  ok('删除别名后资产库不再认这个名字', () => {
+    assert.equal(JSON.parse(db.prepare('SELECT aliases FROM assets WHERE id = ?').get(sceneAsset.id).aliases).includes('教室'), false);
+    assert.equal(api.isGenericName('他'), true);
+    assert.equal(api.isGenericName('陆景行'), false);
+  });
+  const characterAsset = snap.assets.find((asset) => asset.type === 'character' && asset.versionId && asset.versionHash);
+  checkMatches = (payload) => ({
+    matches: payload.names.map((item) => ({ name: item.name, assetId: characterAsset.id })),
+  });
+  const mismatched = await api.applySplitChecked({ episodeId: epId, durationTarget: 15, mode: 'new', snapshotId: snap.id, items: job.drafts });
+  ok('类型不一致的命中不会写别名', () => {
+    assert.equal(mismatched.check.matched.length, 0);
+    assert.ok(mismatched.check.unresolved.includes('教室'));
+    assert.equal(JSON.parse(db.prepare('SELECT aliases FROM assets WHERE id = ?').get(characterAsset.id).aliases).includes('教室'), false);
+  });
+  checkMatches = () => { throw new Error('模拟判定失败'); };
+  const degraded = await api.applySplitChecked({ episodeId: epId, durationTarget: 15, mode: 'new', snapshotId: snap.id, items: job.drafts });
+  checkMatches = null;
+  ok('判定失败不阻塞落库，缺失保留并带回 warning', () => {
+    assert.equal(degraded.check.status, 'failed');
+    assert.match(degraded.check.warning, /模拟判定失败/);
+    const segments = db.prepare('SELECT missing_assets FROM segments WHERE set_id = ?').all(degraded.setId);
+    assert.ok(segments.some((segment) => JSON.parse(segment.missing_assets).includes('教室')));
   });
   const appliedInput = { episodeId: epId, durationTarget: 15, mode: 'new', snapshotId: snap.id, items: job.drafts };
   const countSets = () => db.prepare('SELECT COUNT(*) AS n FROM segment_sets').get().n;
@@ -221,6 +285,7 @@ try {
   const midJob = await waitJob(api.startSplitJob({ ...input, snapshotId: midSnap.id, facts: midSnap.facts }).jobId);
   ok('生成途中改原文，迟到响应不进入可写入草稿', () => { assert.equal(midJob.drafts.length, 0); assert.ok(midJob.errors.every(e => e.message.includes('过期'))); });
   setSource(original);
+  const segmentsBeforeModes = db.prepare('SELECT COUNT(*) AS n FROM segments WHERE split_snapshot_id IS NOT NULL').get().n;
   for (const skill of ['shot-split', 'shot-split-doc', 'shot-split-wuxi', 'shot-split-h3']) {
     api.activateSkill('shot-split', skill);
     for (const target of [8, 10, 12, 15, 20, 30]) {
@@ -229,11 +294,10 @@ try {
       const generated = await waitJob(api.startSplitJob({ ...modeInput, snapshotId: preview.id, facts: preview.facts }).jobId);
       assert.equal(generated.drafts.length, 1, JSON.stringify(generated.errors));
       assert.equal(generated.drafts[0].problem, null, JSON.stringify(generated.drafts[0].issues));
-      const saved = api.applySplit({ episodeId: epId, durationTarget: target, mode: 'new', snapshotId: preview.id, items: generated.drafts });
-      assert.equal(saved.created, 1);
+      assert.equal(generated.applyResult?.created, 1, JSON.stringify(generated.applyError));
     }
   }
-  ok('四套技能均通过全部时长档完整分析、生成及保存，多模式保持一致', () => assert.equal(db.prepare('SELECT COUNT(*) AS n FROM segments WHERE split_snapshot_id IS NOT NULL').get().n, rows.length + 24));
+  ok('四套技能均通过全部时长档完整分析、生成及保存，多模式保持一致', () => assert.equal(db.prepare('SELECT COUNT(*) AS n FROM segments WHERE split_snapshot_id IS NOT NULL').get().n, segmentsBeforeModes + 24));
   // 已存在的 schema 2 快照没有事件字段；新逻辑仍须能保存它。
   const legacySnapshot=Object.assign(structuredClone(api.loadSplitSnapshot(snap.id,true)),{id:'legacy_schema_2',schemaVersion:2});
   delete legacySnapshot.grouping; delete legacySnapshot.facts.beats;
@@ -273,10 +337,10 @@ try {
     assert.ok(foodSpan);assert.ok(scene.sourceSpanIds.includes(foodSpan.id));assert.ok(place.sourceSpanIds.includes(foodSpan.id));
   });
   analysisOverride=()=>({scenes:[],entities:[],beats:[]});
+  const draftsBeforeFailure=db.prepare('SELECT COUNT(*) AS n FROM split_snapshots WHERE sealed = 0').get().n;
   await assert.rejects(api.prepareSplitSnapshot({...input,requestId:crypto.randomUUID()}),/剧情分析|剧情分段/);
-  ok('分析失败保存阶段、时间和原因，不再只留下无法诊断的空快照',()=>{
-    const failed=JSON.parse(db.prepare('SELECT snapshot_json FROM split_snapshots ORDER BY rowid DESC LIMIT 1').get().snapshot_json);
-    assert.equal(failed.analysis.status,'failed');assert.match(failed.analysis.error,/剧情分析|剧情分段/);assert.ok(failed.analysis.finishedAt>=failed.analysis.startedAt);assert.equal(failed.facts.scenes.length,0);
+  ok('分析失败不再保留没有入口的规划草稿',()=>{
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM split_snapshots WHERE sealed = 0').get().n, draftsBeforeFailure);
   });
   analysisOverride=null;setSource(original);
   const selectedConfig = api.saveProvider({ name: '本次备用模型', kind: 'llm', baseUrl: 'http://127.0.0.1:19998/v1', model: 'provider-default', apiKey: 'alternate-test-key', params: { temperature: 0.65, maxTokens: 4096, timeoutMs: 1000 } });
@@ -364,10 +428,11 @@ try {
   holdRequest = true;
   const ready = new Promise(resolve => requestStarted = resolve);
   const cancelId = crypto.randomUUID();
+  const draftsBeforeCancel=db.prepare('SELECT COUNT(*) AS n FROM split_snapshots WHERE sealed = 0').get().n;
   const pending = api.prepareSplitSnapshot({ ...input, requestId: cancelId });
   await ready; api.cancelSplitSnapshot(cancelId); await assert.rejects(pending, /取消/);
   holdRequest = false;
-  ok('剧情分析可取消且不会创建生成任务', () => {assert.equal(db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status='running'").get().n,0);assert.equal(JSON.parse(db.prepare('SELECT snapshot_json FROM split_snapshots ORDER BY rowid DESC LIMIT 1').get().snapshot_json).analysis.status,'cancelled');});
+  ok('剧情分析可取消、草稿被清理且不会创建生成任务', () => {assert.equal(db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status='running'").get().n,0);assert.equal(db.prepare('SELECT COUNT(*) AS n FROM split_snapshots WHERE sealed = 0').get().n, draftsBeforeCancel);});
   // 相邻三集链路：引用的是原文事实，绝不读取旧分镜的 carryOut 当故事来源。
   const createEpisode = (id, seq, text) => db.prepare(`INSERT INTO episodes(id,project_id,seq,title,chapter_from,chapter_to,script_text,script_hash,created_at,updated_at)
     VALUES(?,'prj_demo',?,?,1,1,?,?,?,?)`).run(id,seq,'承接测试'+seq,text,hashText(text),Date.now(),Date.now());
@@ -390,8 +455,9 @@ try {
   const generateContext=async(id,preview,extra={})=>waitJob(api.startSplitJob({...contextInput(id,extra),snapshotId:preview.id,facts:preview.facts}).jobId);
   const saveContext=async(id,preview,generated)=>{
     assert.equal(generated.errors.length,0,JSON.stringify(generated.errors));
-    const result=api.applySplit({episodeId:id,durationTarget:15,mode:'new',snapshotId:preview.id,items: generated.drafts});
-    api.setActiveSegmentSet(result.setId);return result;
+    assert.ok(generated.applyResult, '生成完成后应自动落库');
+    assert.equal(generated.applyResult.created, generated.drafts.length);
+    api.setActiveSegmentSet(generated.applyResult.setId);return generated.applyResult;
   };
   const priorPreview=await previewContext('context_100',{inheritPrevious:false});
   const priorGenerated=await generateContext('context_100',priorPreview,{inheritPrevious:false});

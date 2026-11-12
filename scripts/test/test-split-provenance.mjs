@@ -47,6 +47,32 @@ test('剧本场景标题在跨段重复时不会被当作新增正文', () => {
   assert.equal(result.spans.filter(s => s.kind === 'heading').length, 2);
 });
 
+test('剧本地点与时间只写在场景标题里时，自动把标题补进场景依据', () => {
+  const raw = '【场景1】苏家大宅苏柚卧室 · 日 · 内\n苏柚坐在床边。\n【场景2】B大女生宿舍 · 次日晨 · 内\n苏柚戴上耳机。';
+  const spans = buildStorySources(raw);
+  const body = spans.filter(span => span.kind === 'body');
+  const headings = spans.filter(span => span.kind === 'heading');
+  const beats = body.map((span, index) => ({ id: 'beat_' + (index + 1), sceneId: 'scene_' + (index + 1), kind: 'action', sourceSpanIds: [span.id], entityIds: ['place_' + (index + 1)], event: span.text, openingState: null, closingState: null }));
+  const blocks = body.map((span, index) => ({ index: index + 1, text: span.text, sourceSpanIds: [span.id], beatIds: ['beat_' + (index + 1)], chars: span.text.length, estimateMs: 3000, preview: span.text }));
+  const plan = {
+    scenes: [
+      { id: 'scene_1', entityId: 'place_1', location: '苏家大宅苏柚卧室', time: '日', sourceSpanIds: [body[0].id], status: 'source' },
+      { id: 'scene_2', entityId: 'place_2', location: 'B大女生宿舍', time: '次日晨', sourceSpanIds: [body[1].id], status: 'source' },
+    ],
+    entities: [
+      { id: 'place_1', name: '苏家大宅苏柚卧室', aliases: [], type: 'scene', sourceSpanIds: [body[0].id] },
+      { id: 'place_2', name: 'B大女生宿舍', aliases: [], type: 'scene', sourceSpanIds: [body[1].id] },
+    ],
+    beats,
+    blocks: blocks.map(block => ({ index: block.index, beatIds: block.beatIds, sceneIds: ['scene_' + block.index], entityIds: ['place_' + block.index], events: [block.text], openingState: null, closingState: null })),
+  };
+  const repaired = repairFactEvidence(plan, spans);
+  assert.deepEqual(validateFactPlan(repaired, blocks, spans), []);
+  assert.ok(repaired.scenes[0].sourceSpanIds.includes(headings[0].id));
+  assert.ok(repaired.scenes[1].sourceSpanIds.includes(headings[1].id));
+  assert.ok(!repaired.scenes[0].sourceSpanIds.includes(headings[1].id));
+});
+
 test('漏文、调序、重复及非法段序在映射时拒绝', () => {
   assert.throws(() => mapSplitSources('甲。乙。', [{ index: 1, text: '乙。甲。' }]));
   assert.throws(() => mapSplitSources('甲。乙。', [{ index: 1, text: '甲。' }]));

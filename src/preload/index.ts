@@ -38,6 +38,9 @@ const api: StarmixApi = {
   getAssetDetail: (assetId: string) => ipcRenderer.invoke(IPC.assetDetail, assetId),
   createAsset: (input) => ipcRenderer.invoke(IPC.assetCreate, input),
   renameAsset: (assetId: string, name: string) => ipcRenderer.invoke(IPC.assetRename, assetId, name),
+  addAssetAlias: (assetId: string, alias: string) => ipcRenderer.invoke(IPC.assetAliasAdd, assetId, alias),
+  removeAssetAlias: (assetId: string, alias: string) =>
+    ipcRenderer.invoke(IPC.assetAliasRemove, assetId, alias),
   deleteAsset: (assetId: string) => ipcRenderer.invoke(IPC.assetDelete, assetId),
   createAssetVersion: (assetId: string, label: string) =>
     ipcRenderer.invoke(IPC.assetVersionCreate, assetId, label),
@@ -119,6 +122,8 @@ const api: StarmixApi = {
   previewSegmentReferences: (segmentId: string) => ipcRenderer.invoke(IPC.canvasReferences, segmentId),
   saveSegmentReferenceSelection: (segmentId: string, selectedImageIds: string[]) =>
     ipcRenderer.invoke(IPC.canvasReferencesSave, segmentId, selectedImageIds),
+  setSegmentReferenceSkip: (segmentId: string, assetVersionId: string, skipped: boolean) =>
+    ipcRenderer.invoke(IPC.canvasReferenceSkip, segmentId, assetVersionId, skipped),
   generateSegmentVideo: (segmentId: string, selectedImageIds?: string[]) =>
     ipcRenderer.invoke(IPC.canvasGenerate, segmentId, selectedImageIds),
   cancelSegmentVideo: (segmentId: string) => ipcRenderer.invoke(IPC.canvasCancel, segmentId),
@@ -143,6 +148,10 @@ const api: StarmixApi = {
   updateCache: () => ipcRenderer.invoke(IPC.updateCache),
   updateCacheClear: () => ipcRenderer.invoke(IPC.updateCacheClear),
   resetAppData: (confirm: string) => ipcRenderer.invoke(IPC.appReset, confirm),
+  exportBackup: () => ipcRenderer.invoke(IPC.backupExport),
+  pickBackup: () => ipcRenderer.invoke(IPC.backupPick),
+  importBackup: (filePath: string, confirm: string) =>
+    ipcRenderer.invoke(IPC.backupImport, filePath, confirm),
   onUpdateState: (handler: (state: UpdateState) => void) => {
     const listener = (_event: IpcRendererEvent, state: UpdateState): void => handler(state);
     ipcRenderer.on(IPC.updateState, listener);

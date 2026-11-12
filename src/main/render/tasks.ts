@@ -91,9 +91,16 @@ function detailOf(row: JobRow, output: Record<string, unknown>): string | null {
       );
       const skipped = drafts.length - writable.length + errors;
       const applied = output.applied === true;
+      const saved = output.applyResult as
+        | { setLabel?: unknown; check?: { status?: unknown; matched?: unknown[] } }
+        | null
+        | undefined;
+      const setLabel = typeof saved?.setLabel === 'string' ? saved.setLabel : null;
+      const aliased = Array.isArray(saved?.check?.matched) ? saved.check.matched.length : 0;
+      const checkFailed = saved?.check?.status === 'failed';
       return `${writable.length} 段 · ${shots} 镜${skipped > 0 ? ` · ${skipped} 段待处理` : ''}${
-        applied ? ' · 已写入' : ''
-      }`;
+        applied ? ` · 已存入${setLabel ?? '分镜'}` : ''
+      }${aliased > 0 ? ` · 资产名归并 ${aliased} 项` : ''}${checkFailed ? ' · 别名判定失败' : ''}`;
     }
     return total > 0 ? `${drafts.length + errors} / ${total} 段` : '准备中';
   }

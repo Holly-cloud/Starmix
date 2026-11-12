@@ -8,6 +8,9 @@ import type { DialogueMode, PerformanceMode } from './modes.mjs';
 export const IPC = {
   appInfo: 'app:info',
   appReset: 'app:reset',
+  backupExport: 'backup:export',
+  backupPick: 'backup:pick',
+  backupImport: 'backup:import',
   updateState: 'update:state',
   updateCheck: 'update:check',
   updateDownload: 'update:download',
@@ -37,6 +40,8 @@ export const IPC = {
   assetDetail: 'assets:detail',
   assetCreate: 'assets:create',
   assetRename: 'assets:rename',
+  assetAliasAdd: 'assets:alias-add',
+  assetAliasRemove: 'assets:alias-remove',
   assetDelete: 'assets:delete',
   assetVersionCreate: 'assets:version-create',
   assetVersionUpdate: 'assets:version-update',
@@ -93,6 +98,7 @@ export const IPC = {
   canvasPrompt: 'canvas:prompt',
   canvasReferences: 'canvas:references',
   canvasReferencesSave: 'canvas:references-save',
+  canvasReferenceSkip: 'canvas:reference-skip',
   canvasSelectOutput: 'canvas:select-output',
   canvasDeleteOutput: 'canvas:delete-output',
   canvasOutputWorkflow: 'canvas:output-workflow',
@@ -362,6 +368,8 @@ export interface AssetListItem {
   id: string;
   type: AssetType;
   name: string;
+  /** 同一事物的其他叫法；拆镜按名字绑定时一并匹配 */
+  aliases: string[];
   description: string;
   /** 角色是否为群像（多人/群体资产）；非角色恒为 false */
   isGroup: boolean;
@@ -370,6 +378,8 @@ export interface AssetListItem {
   isLocked: boolean;
   stale: boolean;
   originEpisodeId: string | null;
+  /** 列表封面：优先当前造型的主图，其次最近的一张参考图 */
+  coverUrl: string | null;
 }
 
 export interface AssetVersionView {
@@ -615,6 +625,8 @@ export interface ShotInput {
   prompt: string | null;
   /** 这一镜画面里的资产名（自动拆分时由模型给出，手动保存时原样带回） */
   cast?: string[];
+  /** 模型点名但资产库当时没有的名字；检查层命中别名后补绑定 */
+  wanted?: string[];
 }
 
 export interface SegmentSaveInput {
@@ -722,6 +734,8 @@ export interface SplitSnapshotAsset {
   name: string;
   type: 'character' | 'scene' | 'prop';
   description: string;
+  /** 规划时已有的别名；旧快照没有这个字段，按空数组处理 */
+  aliases?: string[];
   versionId: string | null;
   versionHash: string | null;
 }
@@ -830,6 +844,11 @@ export interface SplitShotDraft {
   sfx: string | null;
   /** 这一镜画面里的资产名，已按资产库过滤，只可能是库里存在的名字 */
   cast: string[];
+  /**
+   * 模型在这一镜点名的原始名字（含资产库没有的）。
+   * 检查层用它把「别名命中」的资产精确绑回这一镜；旧草稿没有这个字段。
+   */
+  wanted?: string[];
 }
 
 /**
@@ -913,6 +932,21 @@ export interface SplitApplyInput {
   /** 明确允许只保存已成功生成的来源段；部分草稿不能覆盖已有套。 */
   allowPartial?: boolean;
   items: SplitItemInput[];
+  /** 检查层判定出的「名字 → 资产」别名；只能由主进程内部传入，渲染层不填 */
+  aliasAssignments?: Array<{ assetId: string; alias: string }>;
+  /** 检查层结果摘要；由 applySplitChecked 传入，applySplit 原样带回 */
+  check?: SplitCheckResult;
+}
+
+/** 落库前「检查层」的结果：只影响资产绑定，不影响分镜是否写入 */
+export interface SplitCheckResult {
+  /** ok=判定完成；skipped=没有待判名字；failed=模型失败，已降级 */
+  status: 'ok' | 'skipped' | 'failed';
+  matched: Array<{ name: string; assetId: string; assetName: string }>;
+  /** 仍然没有对应资产的名字，原样保留在缺失提醒里 */
+  unresolved: string[];
+  /** 模型失败或别名冲突时的一句话说明 */
+  warning: string | null;
 }
 
 export interface SplitApplyResult {
@@ -926,6 +960,8 @@ export interface SplitApplyResult {
   deleted: number;
   /** 随旧段落一起删掉的视频条数（文件也删了） */
   deletedVideos: number;
+  /** 检查层的别名判定结果；没有待判名字时 status=skipped */
+  check: SplitCheckResult;
 }
 
 /**
@@ -1019,6 +1055,10 @@ export interface SplitJobDetail {
   combat: boolean;
   extraPrompt: string | null;
   applied: boolean;
+  /** 生成完成后自动写进了哪一套；null 表示这次没有落库 */
+  applyResult: SplitApplyResult | null;
+  /** 自动落库失败的原因；草稿仍在，可在确认页手动写入 */
+  applyError: string | null;
 }
 
 /** 更新状态机：界面只认这几种相，不关心底层是哪个 updater */
@@ -1400,6 +1440,52 @@ export interface UpdateCacheInfo {
   bytes: number;
 }
 
+/** 备份里包含哪几类数据；导入时会整体覆盖本机同类数据 */
+export interface BackupContents {
+  database: boolean;
+  media: boolean;
+  providers: boolean;
+  secrets: boolean;
+  skills: boolean;
+  workflows: boolean;
+}
+
+export interface BackupStats {
+  projects: number;
+  episodes: number;
+  segments: number;
+  assets: number;
+  outputs: number;
+  providers: number;
+  mediaFiles: number;
+  mediaBytes: number;
+  skills: number;
+  workflows: number;
+}
+
+export interface BackupSummary {
+  appVersion: string;
+  createdAt: number;
+  /** 备份库已应用到哪一版迁移；比本机新时不允许导入 */
+  schemaVersion: string;
+  contents: BackupContents;
+  stats: BackupStats;
+  fileSize: number;
+}
+
+export interface BackupExportResult {
+  filePath: string;
+  summary: BackupSummary;
+}
+
+export interface BackupPickResult {
+  filePath: string;
+  summary: BackupSummary;
+}
+
+/** 导入会覆盖本机全部数据，和重置一样要求手输确认词 */
+export const BACKUP_RESTORE_WORD = '导入';
+
 /** preload 暴露给渲染进程的白名单接口 */
 
 // ---------------- 「画」：段落视频 ----------------
@@ -1497,6 +1583,15 @@ export interface CanvasReferenceGroupView {
   images: CanvasReferenceImageView[];
 }
 
+/** 已绑定到本段、但该资产版本一张图都还没有 */
+export interface CanvasMissingAssetVersionView {
+  assetVersionId: string;
+  assetName: string;
+  versionLabel: string;
+  role: ShotAssetRole;
+  firstShot: number;
+}
+
 export interface CanvasReferencePreview {
   segmentId: string;
   groups: CanvasReferenceGroupView[];
@@ -1504,6 +1599,10 @@ export interface CanvasReferencePreview {
   selectedImageIds: string[];
   /** true = 当前段落已有用户确认的候选图选择；false = 使用主图默认值 */
   selectionConfirmed: boolean;
+  /** 已绑定但还没生成图、且还没被设为暂不绑定的资产版本 */
+  missingVersions: CanvasMissingAssetVersionView[];
+  /** 用户点过「暂不绑定」的缺失资产版本；补齐图后会自动不再提醒 */
+  skippedVersions: CanvasMissingAssetVersionView[];
 }
 
 export interface CanvasSegmentView {
@@ -1592,6 +1691,9 @@ export interface StarmixApi {
     isGroup?: boolean;
   }): Promise<string>;
   renameAsset(assetId: string, name: string): Promise<void>;
+  /** 给资产加一个别名；与其他资产在本项目同类型下重名时报错 */
+  addAssetAlias(assetId: string, alias: string): Promise<void>;
+  removeAssetAlias(assetId: string, alias: string): Promise<void>;
   deleteAsset(assetId: string): Promise<void>;
   createAssetVersion(assetId: string, label: string): Promise<string>;
   updateAssetVersion(
@@ -1680,6 +1782,12 @@ export interface StarmixApi {
   previewSegmentReferences(segmentId: string): Promise<CanvasReferencePreview>;
   /** 保存本段生成前确认的候选图；每个资产版本最多一张。 */
   saveSegmentReferenceSelection(segmentId: string, selectedImageIds: string[]): Promise<CanvasReferencePreview>;
+  /** 把「已绑定但没生成图」的资产版本设为暂不绑定（true）或恢复提醒（false） */
+  setSegmentReferenceSkip(
+    segmentId: string,
+    assetVersionId: string,
+    skipped: boolean,
+  ): Promise<CanvasReferencePreview>;
   /** 生成一段视频；完成后返回最新看板 */
   generateSegmentVideo(segmentId: string, selectedImageIds?: string[]): Promise<CanvasBoard>;
   /** 中断正在跑的生成；已经下载的文件不会入账 */
@@ -1707,6 +1815,12 @@ export interface StarmixApi {
   updateCacheClear(): Promise<UpdateCacheInfo>;
   /** 清空本机全部数据并重启；confirm 必须与界面提示的确认词一致 */
   resetAppData(confirm: string): Promise<{ removed: number }>;
+  /** 把项目、素材、模型服务与密钥、技能和工作流导出成一个 .starmix 备份文件 */
+  exportBackup(): Promise<BackupExportResult | null>;
+  /** 选择备份文件并读出清单；不修改任何数据 */
+  pickBackup(): Promise<BackupPickResult | null>;
+  /** 用备份覆盖本机全部数据并重启；confirm 必须等于 BACKUP_RESTORE_WORD */
+  importBackup(filePath: string, confirm: string): Promise<{ restored: true }>;
   /** 主进程推送的状态变化（检查中 / 有新版 / 下载进度 / 可安装） */
   onUpdateState(handler: (state: UpdateState) => void): () => void;
   getConfig(): Promise<ConfigView>;

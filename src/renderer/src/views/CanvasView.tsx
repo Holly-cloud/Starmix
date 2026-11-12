@@ -56,6 +56,7 @@ export function CanvasView({
   focusDuration = null,
   onBack,
   onOpenSettings,
+  onOpenAssets,
   onChanged,
 }: {
   episodeId: string;
@@ -65,6 +66,7 @@ export function CanvasView({
   focusDuration?: number | null;
   onBack: () => void;
   onOpenSettings: () => void;
+  onOpenAssets: () => void;
   onChanged: () => void;
 }): JSX.Element {
   const [board, setBoard] = useState<CanvasBoard | null>(null);
@@ -80,6 +82,8 @@ export function CanvasView({
   /** 描述变了就重排提示词预览（选中图没变也要刷） */
   const [briefTick, setBriefTick] = useState(0);
   const [referenceError, setReferenceError] = useState<string | null>(null);
+  /** 正在设为暂不绑定 / 恢复提醒的资产版本 */
+  const [skipBusy, setSkipBusy] = useState<string | null>(null);
   const referenceSelectionsRef = useRef<Record<string, string[]>>({});
   const [confirmGenerate, setConfirmGenerate] = useState(false);
   const [progress, setProgress] = useState<CanvasProgress | null>(null);
@@ -354,6 +358,24 @@ export function CanvasView({
         selectionConfirmed: false,
       };
     });
+  };
+
+  /** 已绑定但没生成图的资产：暂不提醒，或恢复提醒 */
+  const setReferenceSkip = async (assetVersionId: string, skipped: boolean): Promise<void> => {
+    if (skipBusy !== null || !referencePreview || referencePreview.segmentId !== activeId) return;
+    setSkipBusy(assetVersionId);
+    setError(null);
+    try {
+      const next = await window.starmix.setSegmentReferenceSkip(activeId, assetVersionId, skipped);
+      // 跳过的是零图版本，不动已选图；但要保留本地还没保存的确认状态
+      const merged = applyReferenceSelection(next, referencePreview.selectedImageIds);
+      setReferencePreview({ ...merged, selectionConfirmed: referencePreview.selectionConfirmed });
+      setToast(skipped ? '已暂不绑定，本次不再提醒' : '已恢复提醒');
+    } catch (cause) {
+      fail(cause);
+    } finally {
+      setSkipBusy(null);
+    }
   };
 
   const resetReferenceImages = (): void => {
@@ -660,12 +682,65 @@ export function CanvasView({
                       </button>
                     )}
                   </div>
+                  {referencePreview && referencePreview.missingVersions.length > 0 && (
+                    <div className="canvas__asset-gaps" role="status">
+                      <div className="canvas__asset-gaps-head">
+                        <strong>有 {referencePreview.missingVersions.length} 个已绑定资产还没有生成图</strong>
+                        <span className="canvas__meta">这些资产这次不会带入；补齐后才会成为参考图。</span>
+                      </div>
+                      <ul className="canvas__asset-gaps-list">
+                        {referencePreview.missingVersions.map((version) => (
+                          <li key={version.assetVersionId}>
+                            <span>
+                              {version.assetName} · {version.versionLabel}
+                              <span className="canvas__meta"> · {REFERENCE_ROLE_LABEL[version.role] ?? version.role}</span>
+                            </span>
+                            <span className="canvas__asset-gaps-actions">
+                              <button type="button" className="btn btn--small btn--ghost" onClick={onOpenAssets}>
+                                去图里补建
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn--small btn--ghost"
+                                disabled={skipBusy !== null}
+                                onClick={() => void setReferenceSkip(version.assetVersionId, true)}
+                              >
+                                {skipBusy === version.assetVersionId ? '处理中…' : '暂不绑定'}
+                              </button>
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {referencePreview && referencePreview.skippedVersions.length > 0 && (
+                    <div className="canvas__asset-skipped">
+                      <span className="canvas__meta">已暂不绑定：</span>
+                      {referencePreview.skippedVersions.map((version) => (
+                        <span key={version.assetVersionId} className="canvas__asset-skipped-item">
+                          {version.assetName} · {version.versionLabel}
+                          <button
+                            type="button"
+                            className="btn btn--small btn--ghost"
+                            disabled={skipBusy !== null}
+                            onClick={() => void setReferenceSkip(version.assetVersionId, false)}
+                          >
+                            {skipBusy === version.assetVersionId ? '处理中…' : '恢复提醒'}
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   {referenceError ? (
                     <div className="canvas__references-empty canvas__references-empty--error">{referenceError}</div>
                   ) : referencesLoading ? (
                     <div className="canvas__references-empty">正在读取本段所需资产…</div>
                   ) : !referencePreview || referencePreview.groups.length === 0 ? (
-                    <div className="canvas__references-empty">本段没有绑定可用的资产参考图，将按文字提示生成。</div>
+                    <div className="canvas__references-empty">
+                      {referencePreview && (referencePreview.missingVersions.length > 0 || referencePreview.skippedVersions.length > 0)
+                        ? '本段绑定的资产都还没有可用的图，将只按文字提示生成。'
+                        : '本段没有绑定可用的资产参考图，将按文字提示生成。'}
+                    </div>
                   ) : (
                     <div className="canvas__reference-groups">
                       {referencePreview.groups.map((group) => {
@@ -965,6 +1040,14 @@ export function CanvasView({
                       {preview.selectedImageIds.length < preview.groups.length && (
                         <span className="canvas__references-warning">有 {preview.groups.length - preview.selectedImageIds.length} 个资产版本未带入</span>
                       )}
+                      {preview.missingVersions.length > 0 && (
+                        <span className="canvas__references-warning">
+                          有 {preview.missingVersions.length} 个已绑定资产还没生成图
+                        </span>
+                      )}
+                      {preview.skippedVersions.length > 0 && (
+                        <span className="canvas__meta">已暂不绑定 {preview.skippedVersions.length} 个</span>
+                      )}
                     </div>
                   );
                 })}
@@ -1011,6 +1094,13 @@ export function CanvasView({
               {referencePreview.selectedImageIds.length < referencePreview.groups.length && (
                 <div className="dialog__note--warn">
                   有 {referencePreview.groups.length - referencePreview.selectedImageIds.length} 个资产版本未带入。确认后才会开始调用视频服务。
+                </div>
+              )}
+              {referencePreview.missingVersions.length > 0 && (
+                <div className="dialog__note--warn">
+                  还有 {referencePreview.missingVersions.length} 个已绑定资产没有生成图
+                  （{referencePreview.missingVersions.map((version) => version.assetName).join('、')}）。
+                  本次会先按文字提示生成；建议回「图」里补齐，或把它设为暂不绑定。
                 </div>
               )}
               <details className="splitpeek" open>

@@ -67,7 +67,7 @@ export async function resetAppData(): Promise<ResetReport> {
 export const RESET_MARKER = '.reset-pending';
 
 /**
- * 删完重启：让主进程重新建库、生成默认配置。
+ * 数据被换掉之后重启：让主进程重新建库、重新读配置。
  *
  * 这里踩过一个坑：早先写的是 relaunch + app.exit(0)。exit 会立刻杀掉主进程，
  * 但 GPU / 渲染子进程不会同步退出，它们还占着 userData 里 Chromium 存储的锁；
@@ -75,7 +75,7 @@ export const RESET_MARKER = '.reset-pending';
  * 一个 __tmp_for_rebuild 的中间目录）。改成就绪后先写标记、销毁窗口、正常 quit，
  * 新实例再按标记等一会儿——两边不重叠，问题消失。
  */
-export function relaunchAfterReset(): void {
+export function relaunchApp(): void {
   try {
     writeFileSync(path.join(userDataRoot(), RESET_MARKER), String(Date.now()));
   } catch {

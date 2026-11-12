@@ -1089,12 +1089,9 @@ export async function runSplitQa(
   }
 
   const startedAt = Date.now();
-  await clickByText(window, '分析剧情并预览');
-  await waitFor(window, 'Boolean(document.querySelector(".splitfacts__confirm input"))', 8000);
-  await window.webContents.executeJavaScript('document.querySelector(".splitfacts__confirm input")?.click()');
-  await clickByText(window, '确认规划并生成镜头');
-  // 对话框应该立刻关掉：任务在后台跑，界面不再占着
-  const closed = await waitFor(window, `!document.querySelector('.splitplan')`, 8000);
+  await clickByText(window, '分析剧情并生成镜头');
+  // 分析完成后会直接建任务并关闭对话框：不再有规划核对与确认步骤
+  const closed = await waitFor(window, `!document.querySelector('.splitplan')`, 20_000);
   console.log('[qa] 点开始后对话框关闭 →', closed ? '是' : '否');
   await delay(400);
 
@@ -2488,7 +2485,7 @@ export async function runSplitWriteQa(window: BrowserWindow): Promise<void> {
   if (!await waitFor(window, 'Boolean(document.querySelector(".view__actions"))', 8000)) return;
   await clickByText(window, '自动拆分');
   if (!await waitFor(window, 'Boolean(document.querySelector(".splitplan"))', 8000)) return;
-  console.log('[qa] 准备页', await window.webContents.executeJavaScript(`JSON.stringify({ analyze: [...document.querySelectorAll('button')].some((button) => button.textContent.includes('分析剧情并预览')), deferred: document.body.innerText.includes('生成后可逐段打开镜头核对'), immediateWrite: Boolean(document.querySelector('.writemode')) })`));
+  console.log('[qa] 准备页', await window.webContents.executeJavaScript(`JSON.stringify({ analyze: [...document.querySelectorAll('button')].some((button) => button.textContent.includes('分析剧情并生成镜头')), deferred: document.body.innerText.includes('生成后可逐段打开镜头核对'), immediateWrite: Boolean(document.querySelector('.writemode')) })`));
   await writeFile(path.join(qaArtifactDir(), 'qa-split-write.png'), (await window.webContents.capturePage()).toPNG());
   await clickByText(window, '取消');
 }

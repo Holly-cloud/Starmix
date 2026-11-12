@@ -1,9 +1,10 @@
 import type { SplitAnalysisProgress, SplitSnapshotView, StartSplitJobInput } from '../../shared/contract';
 import { regroupStory } from '../../shared/story-grouping.mjs';
 import { normalizeFactPlan, repairFactEvidence } from '../../shared/split-provenance.mjs';
+import { canonicalKey } from '../../../db/lib/hash.mjs';
 import { chatJson } from '../render/llm';
 import { prepareSplit } from './split';
-import { assertSnapshotCurrent, captureSplitSnapshot, recordSplitAnalysisFailure, saveSplitAnalysis, splitSnapshotView } from './split-snapshots';
+import { assertSnapshotCurrent, captureSplitSnapshot, discardSplitAnalysis, saveSplitAnalysis, splitSnapshotView } from './split-snapshots';
 
 const planning = new Map<string, AbortController>();
 
@@ -70,15 +71,23 @@ export async function prepareSplitSnapshot(input: StartSplitJobInput & { request
       if (!snapshot.facts.beats) throw new Error('剧情规划未返回有原文依据的完整事件，请重新分析');
       const grouped = regroupStory(snapshot.sourceText, snapshot.spans, snapshot.facts, { durationTarget: snapshot.durationTarget, requestedCount: input.count ?? null });
       snapshot.blocks = grouped.blocks; snapshot.facts = grouped.facts; snapshot.grouping = grouped.grouping;
+      // 规划时就用别名：同一个事物在剧本里换了叫法，也能绑到已有资产。
+      // 只在「唯一命中」时绑，多个候选一律不猜，留给检查层或人工处理。
       for (const entity of snapshot.facts.entities) {
-        const matches = snapshot.assets.filter((asset) => asset.versionId && asset.type === entity.type && [entity.name, ...entity.aliases].includes(asset.name));
+        const names = new Set([entity.name, ...entity.aliases].map((name) => canonicalKey(name)).filter(Boolean));
+        const matches = snapshot.assets.filter(
+          (asset) =>
+            asset.versionId &&
+            asset.type === entity.type &&
+            [asset.name, ...(asset.aliases ?? [])].some((name) => names.has(canonicalKey(name))),
+        );
         if (matches.length === 1) entity.assetId = matches[0].id;
       }
       assertSnapshotCurrent(snapshot);
       saveSplitAnalysis(snapshot);
       return splitSnapshotView(snapshot);
     } catch (cause) {
-      recordSplitAnalysisFailure(snapshot.id, cause, controller.signal.aborted);
+      discardSplitAnalysis(snapshot.id);
       throw cause;
     }
   } finally {

@@ -6,7 +6,7 @@
 import { openDatabase, applyMigrations } from './migrate.mjs';
 import { seedDemo } from './seed.mjs';
 import { hashText, assetVersionHash, segmentHash } from './lib/hash.mjs';
-import { REFERENCE_ROWS_SQL } from './lib/canvas-queries.mjs';
+import { BOUND_ASSET_VERSIONS_SQL, REFERENCE_ROWS_SQL } from './lib/canvas-queries.mjs';
 
 const db = openDatabase(':memory:');
 applyMigrations(db);
@@ -54,12 +54,12 @@ check('迁移可重复执行（第二次无待执行项）', () => {
   eq(applyMigrations(db).length, 0, '重复执行迁移');
 });
 
-check('16 张业务表齐备', () => {
+check('17 张业务表齐备', () => {
   const tables = all(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name <> '_migrations'`)
     .map((r) => r.name)
     .sort();
   const expected = ['asset_images', 'asset_versions', 'assets', 'chapters', 'episodes', 'import_batches',
-    'jobs', 'outputs', 'projects', 'segment_reference_selections', 'segment_sets', 'segments', 'shot_assets', 'shots', 'source_documents', 'split_snapshots'];
+    'jobs', 'outputs', 'projects', 'segment_reference_selections', 'segment_reference_skips', 'segment_sets', 'segments', 'shot_assets', 'shots', 'source_documents', 'split_snapshots'];
   eq(tables.join(','), expected.join(','), '表清单');
 });
 
@@ -193,6 +193,35 @@ check('画布参考图查询能跑通，并带出形象描述', () => {
   eq(again[0].visual_brief, '深色短打，袖口卷到小臂', '形象描述要能读出来');
   run('UPDATE asset_images SET visual_brief = ? WHERE id = ?', '', rows[0].id);
 });
+check('已绑定但还没生成图的资产版本查得到', () => {
+  const shot = one('SELECT id, segment_id FROM shots ORDER BY id LIMIT 1');
+  assert(shot, '演示数据里应有镜头');
+  run(
+    `INSERT INTO asset_versions (id, asset_id, label, seq, description, gen_prompt, content_hash, created_at, updated_at)
+     VALUES ('av_nofig_tmp', 'ast_lin_shen', '无图测试', 999, '', NULL, 'sha256-nofig', 0, 0)`,
+  );
+  run(
+    `INSERT INTO shot_assets (shot_id, asset_version_id, role, asset_version_hash, created_at)
+     VALUES (?, 'av_nofig_tmp', 'subject', 'sha256-nofig', 0)`,
+    shot.id,
+  );
+  const rows = all(BOUND_ASSET_VERSIONS_SQL, shot.segment_id);
+  const row = rows.find((item) => item.asset_version_id === 'av_nofig_tmp');
+  assert(row, '零图版本也要出现在绑定资产里');
+  eq(Number(row.image_count), 0, '零图版本计数');
+  run(`DELETE FROM shot_assets WHERE asset_version_id = 'av_nofig_tmp'`);
+  run(`DELETE FROM asset_versions WHERE id = 'av_nofig_tmp'`);
+});
+
+check('资产别名：可写入且默认为空数组', () => {
+  const column = all('PRAGMA table_info(assets)').find((item) => item.name === 'aliases');
+  assert(column, 'assets 应有 aliases 列');
+  eq(one("SELECT aliases FROM assets WHERE id = 'ast_lin_shen'").aliases, '[]', '别名默认空数组');
+  run("UPDATE assets SET aliases = '[\"林深\"]' WHERE id = 'ast_lin_shen'");
+  eq(one("SELECT aliases FROM assets WHERE id = 'ast_lin_shen'").aliases, '["林深"]', '别名能写入');
+  run("UPDATE assets SET aliases = '[]' WHERE id = 'ast_lin_shen'");
+});
+
 check('群像角色：资产可标记，群像图角色可写入', () => {
   const column = all('PRAGMA table_info(assets)').find((item) => item.name === 'is_group');
   assert(column, 'assets 应有 is_group 列');
@@ -354,6 +383,22 @@ check('分镜候选图确认可持久化并随段落级联', () => {
   eq(one(`SELECT selection_json FROM segment_reference_selections WHERE segment_id = 'seg_ref_tmp'`).selection_json, '["img_lin_front"]', '保存确认选择');
   run(`DELETE FROM segment_sets WHERE id = 'set_ref_tmp'`);
   eq(one(`SELECT COUNT(*) n FROM segment_reference_selections WHERE segment_id = 'seg_ref_tmp'`).n, 0, '段落删除后确认选择应清理');
+});
+
+check('暂不绑定记录可写入，并随段落级联清理', () => {
+  run(
+    `INSERT INTO segment_sets (id, episode_id, duration_target, seq, label, is_active, created_at)
+     VALUES ('set_skip_tmp', 'ep_demo_01', 15, 98, '暂不绑定测试', 0, 0)`,
+  );
+  run(
+    `INSERT INTO segments (id, set_id, episode_id, seq, title, duration_target, source_script_hash, created_at, updated_at)
+     VALUES ('seg_skip_tmp', 'set_skip_tmp', 'ep_demo_01', 1, '暂不绑定测试段', 15, 'sha256-demo-script', 0, 0)`,
+  );
+  run(`INSERT INTO segment_reference_skips (segment_id, asset_version_id, created_at)
+       VALUES ('seg_skip_tmp', 'av_lin_shen_01', 0)`);
+  eq(one(`SELECT COUNT(*) n FROM segment_reference_skips WHERE segment_id = 'seg_skip_tmp'`).n, 1, '保存暂不绑定');
+  run(`DELETE FROM segment_sets WHERE id = 'set_skip_tmp'`);
+  eq(one(`SELECT COUNT(*) n FROM segment_reference_skips WHERE segment_id = 'seg_skip_tmp'`).n, 0, '段落删除后暂不绑定应清理');
 });
 
 // ------------------------------------------------------------

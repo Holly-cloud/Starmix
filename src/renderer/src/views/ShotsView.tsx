@@ -856,7 +856,7 @@ export function ShotsView({
           onClose={() => setSplitOpen(false)}
           onBackground={() => {
             setSplitOpen(false);
-            setToast('已转入后台，进度去「任务」里看');
+            setToast('已转入后台，生成完成后自动存入分镜；进度去「任务」里看');
           }}
           onOpenSettings={() => {
             setSplitOpen(false);
@@ -869,7 +869,7 @@ export function ShotsView({
                 result.created
               } 段${result.deleted > 0 ? `，删掉旧段 ${result.deleted} 段` : ''}${
                 result.deletedVideos > 0 ? `、视频 ${result.deletedVideos} 条` : ''
-              }`,
+              }${result.check.matched.length > 0 ? `，资产名归并 ${result.check.matched.length} 项` : ''}`,
             );
             // 写进哪一套就打开哪一套，别让用户自己再找一次
             void loadBoard('', result.durationTarget, result.setId).catch(fail);

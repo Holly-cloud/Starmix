@@ -18,6 +18,7 @@ import type {
   CanvasOutputReferenceView,
   CanvasProgress,
   CanvasReferenceGroupView,
+  CanvasMissingAssetVersionView,
   CanvasReferenceImageView,
   CanvasReferencePreview,
   CanvasSegmentView,
@@ -38,7 +39,7 @@ import { durationSetsOf, pickDuration, pickSet, segmentSetsOf } from '../shot/sh
 import { videoBackendOf } from '../backend/videobackend-registry';
 import type { VideoBackendContext, VideoRequest } from '../backend/videobackends';
 import { chooseReferenceRows } from '../../shared/video-references.mjs';
-import { REFERENCE_ROWS_SQL } from '../../../db/lib/canvas-queries.mjs';
+import { BOUND_ASSET_VERSIONS_SQL, REFERENCE_ROWS_SQL } from '../../../db/lib/canvas-queries.mjs';
 
 const CANCEL_MESSAGE = '已取消生成，没有写入任何文件';
 
@@ -412,6 +413,48 @@ interface ReferenceDbRow {
 
 const REFERENCE_ROLES: ShotAssetRole[] = ['subject', 'scene', 'prop'];
 
+interface BoundAssetVersionDbRow {
+  asset_version_id: string;
+  asset_name: string;
+  version_label: string;
+  role_rank: number;
+  first_shot: number;
+  image_count: number;
+}
+
+function skippedAssetVersionIdsOf(segmentId: string): Set<string> {
+  const rows = getDatabase()
+    .prepare('SELECT asset_version_id FROM segment_reference_skips WHERE segment_id = ?')
+    .all(segmentId) as { asset_version_id: string }[];
+  return new Set(rows.map((row) => row.asset_version_id));
+}
+
+/** 绑定了、但该资产版本一张图都没有的造型；按是否被设为暂不绑定分成两组 */
+function ungeneratedAssetVersionsOf(segmentId: string): {
+  missing: CanvasMissingAssetVersionView[];
+  skipped: CanvasMissingAssetVersionView[];
+} {
+  const rows = getDatabase()
+    .prepare(BOUND_ASSET_VERSIONS_SQL)
+    .all(segmentId) as BoundAssetVersionDbRow[];
+  const skippedIds = skippedAssetVersionIdsOf(segmentId);
+  const missing: CanvasMissingAssetVersionView[] = [];
+  const skipped: CanvasMissingAssetVersionView[] = [];
+  for (const row of rows) {
+    if (Number(row.image_count) > 0) continue;
+    const roleRank = Math.max(0, Math.min(2, Number(row.role_rank)));
+    const view: CanvasMissingAssetVersionView = {
+      assetVersionId: row.asset_version_id,
+      assetName: row.asset_name,
+      versionLabel: row.version_label,
+      role: REFERENCE_ROLES[roleRank],
+      firstShot: Number(row.first_shot ?? 0),
+    };
+    (skippedIds.has(view.assetVersionId) ? skipped : missing).push(view);
+  }
+  return { missing, skipped };
+}
+
 function confirmedReferenceSelectionOf(segmentId: string): string[] | null {
   const row = getDatabase()
     .prepare('SELECT selection_json FROM segment_reference_selections WHERE segment_id = ?')
@@ -520,12 +563,16 @@ function referencePreviewOf(segmentId: string): CanvasReferencePreview {
       };
     });
 
+  const ungenerated = ungeneratedAssetVersionsOf(segmentId);
+
   return {
     segmentId,
     groups,
     defaultImageIds: defaultRows.map((row) => row.id),
     selectedImageIds: groups.flatMap((group) => (group.selectedImageId ? [group.selectedImageId] : [])),
     selectionConfirmed: confirmed !== null,
+    missingVersions: ungenerated.missing,
+    skippedVersions: ungenerated.skipped,
   };
 }
 
@@ -573,6 +620,37 @@ export function saveSegmentReferenceSelection(segmentId: string, selectedImageId
        ON CONFLICT(segment_id) DO UPDATE SET selection_json = excluded.selection_json, updated_at = excluded.updated_at`,
     )
     .run(segmentId, JSON.stringify(uniqueIds), Date.now());
+  return referencePreviewOf(segmentId);
+}
+
+export function setSegmentReferenceSkip(
+  segmentId: string,
+  assetVersionId: string,
+  skipped: boolean,
+): CanvasReferencePreview {
+  const segment = getDatabase().prepare('SELECT id FROM segments WHERE id = ?').get(segmentId);
+  if (!segment) throw new Error('这个段落不存在');
+
+  // 只有确实绑定到本段、而且一张图都没有的版本才可以跳过；
+  // 已经出过图的版本从预览里正常选图，不存在「暂不绑定」这回事。
+  const bound = getDatabase()
+    .prepare(BOUND_ASSET_VERSIONS_SQL)
+    .all(segmentId) as BoundAssetVersionDbRow[];
+  const row = bound.find((item) => item.asset_version_id === assetVersionId);
+  if (!row) throw new Error('这个资产没有绑定到当前段落');
+  if (Number(row.image_count) > 0) throw new Error('这个资产已经生成过参考图，不需要暂不绑定');
+
+  const db = getDatabase();
+  if (skipped) {
+    db.prepare(
+      `INSERT INTO segment_reference_skips (segment_id, asset_version_id, created_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(segment_id, asset_version_id) DO NOTHING`,
+    ).run(segmentId, assetVersionId, Date.now());
+  } else {
+    db.prepare('DELETE FROM segment_reference_skips WHERE segment_id = ? AND asset_version_id = ?')
+      .run(segmentId, assetVersionId);
+  }
   return referencePreviewOf(segmentId);
 }
 
