@@ -10,6 +10,7 @@ data/qa-*.png
 
 # 工具的工作数据（AI 会话记忆、自检中间产物），不属于应用本身
 .workbuddy/
+.trae/
 
 # 依赖与构建产物
 node_modules/
