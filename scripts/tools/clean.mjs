@@ -18,7 +18,7 @@
  *   npm run clean                 删上面五类
  */
 
-import { existsSync, lstatSync, readdirSync, rmSync, rmdirSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync, rmdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -80,7 +80,13 @@ function collect() {
 
 const targets = collect();
 
+/** .tmp 是长期使用的工作目录：清理只清内容，不删文件夹本身 */
+function ensureTmp() {
+  mkdirSync(path.join(ROOT, '.tmp'), { recursive: true });
+}
+
 if (!targets.length) {
+  ensureTmp();
   console.log('没有需要清理的东西。');
   process.exit(0);
 }
@@ -140,6 +146,8 @@ function removeTree(target) {
 }
 
 for (const row of rows) removeTree(row.full);
+
+ensureTmp();
 
 if (stuck.length) {
   const sample = stuck[0];
