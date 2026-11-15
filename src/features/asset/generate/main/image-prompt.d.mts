@@ -1,4 +1,7 @@
-export type CharacterImageMode = 'sheet' | 'portrait' | 'group';
+import type { AssetStyleProfile, CharacterImageMode } from '../../contract';
+
+export type { CharacterImageMode } from '../../contract';
+
 export function assetImageAspectRatio(type: string, mode?: CharacterImageMode): string;
 export function assetImageRole(type: string, mode?: CharacterImageMode): string;
 export function buildAssetImagePrompt(
@@ -7,5 +10,5 @@ export function buildAssetImagePrompt(
   description: string,
   genPrompt: string | null,
   mode?: CharacterImageMode,
-  projectStyle?: import('./asset-style-core.mjs').AssetStyleProfile,
+  projectStyle?: AssetStyleProfile,
 ): string;

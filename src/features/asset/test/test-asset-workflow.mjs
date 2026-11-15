@@ -4,17 +4,20 @@ import { rolldown } from 'rolldown';
 import { mkdtempSync, mkdirSync, rmSync, existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { seedDemo } from '../../db/seed.mjs';
-import { compileAssetPromptDraft } from '../../src/features/asset/main/asset-prompt.mjs';
-import { assetVersionHash } from '../../db/lib/hash.mjs';
+import { seedDemo } from '../../../../db/seed.mjs';
+import { compileAssetPromptDraft } from '../generate/main/prompt-core.mjs';
+import { assetVersionHash } from '../../../../db/lib/hash.mjs';
 
 const root = process.cwd();
 const modPath = (name) => {
+  if (name === 'asset') return path.join(root, 'src/features/asset/index.ts');
+  if (name === 'canvas/asset-usage') return path.join(root, 'src/features/canvas/main/asset-usage.ts');
+  if (name === 'split/read') return path.join(root, 'src/features/split/read.ts');
   if (name.startsWith('split/')) return path.join(root, 'src/features/split/main', name.slice(6) + '.ts');
   if (name === 'render/videogen') return path.join(root, 'src/features/canvas/main/videogen.ts');
   if (name === 'project/screenplay') return path.join(root, 'src/features/script/main/screenplay.ts');
   const [head, ...rest] = name.split('/');
-  const bases = { core: 'src/platform/core', config: 'src/platform/config', updater: 'src/platform/updater', backend: 'src/platform/comfy', qa: 'src/platform/qa', render: 'src/platform/render', asset: 'src/features/asset/main', shot: 'src/features/canvas/main', project: 'src/features/project/main' };
+  const bases = { core: 'src/platform/core', config: 'src/platform/config', updater: 'src/platform/updater', backend: 'src/platform/comfy', qa: 'src/platform/qa', render: 'src/platform/render', shot: 'src/features/canvas/main', project: 'src/features/project/main' };
   return path.join(root, bases[head], rest.join('/') + '.ts');
 };
 
@@ -70,7 +73,7 @@ try {
       resolveId(id) { if (id === 'electron') return '\0electron-stub'; if (id === '\0asset-style-test') return id; },
       load(id) {
         if (id === '\0electron-stub') return `export const app={isPackaged:false,getAppPath:()=>${JSON.stringify(root)},getPath:()=>${JSON.stringify(scratch)}}; export const dialog={};export class BrowserWindow {}`;
-        if (id === '\0asset-style-test') return ['core/db', 'config/config', 'asset/assets', 'asset/asset-style', 'asset/assetprompt', 'render/imagegen', 'project/projects', 'render/videogen'].map(name => 'export * from ' + JSON.stringify(modPath(name)) + ';').join('\n');
+        if (id === '\0asset-style-test') return ['core/db', 'config/config', 'asset', 'canvas/asset-usage', 'split/read', 'project/projects', 'render/videogen'].map(name => 'export * from ' + JSON.stringify(modPath(name)) + ';').join('\n');
       },
     }], logLevel: 'silent',
   });
@@ -274,7 +277,7 @@ try {
   ).get();
   db.prepare('UPDATE segments SET missing_assets = ? WHERE id = ?').run(JSON.stringify(['狱警甲', '雨夜小巷', '林深']), segment.id);
   check('分镜缺失名单只报当前分镜点名且库里没有的资产', () => {
-    assert.deepEqual(api.listMissingAssets('ep_demo_01'), ['狱警甲', '雨夜小巷']);
+    assert.deepEqual(api.filterMissingAssets('ep_demo_01', api.flaggedMissingNames('ep_demo_01')), ['狱警甲', '雨夜小巷']);
   });
   const targeted = api.applyExtraction('ep_demo_01', { assets: [
     { type: 'character', name: '狱警甲', description: '穿深色制服、戴低檐帽的狱警，站在走廊尽头。' },
@@ -311,7 +314,7 @@ try {
     { type: 'prop', name: '怀表', description: '重新提取后的怀表描述：黄铜表壳，表盘有裂纹。' },
     { type: 'character', name: '新角色', description: '穿灰蓝短打的新角色，腰间系深色腰带。' },
   ] }) } }] };
-  const cover = await api.previewAssetExtraction('ep_demo_01');
+  const cover = await api.previewAssetExtraction('ep_demo_01', api.createAssetUsagePort());
   check('覆盖提取预览会对比现有资产并标出同名项', () => {
     const overwriteCall = calls.filter(call => call.kind === 'llm').at(-1);
     assert.match(overwriteCall.body.messages[1].content, /本次为覆盖式重新提取，不提供已有资产清单/);
@@ -323,7 +326,7 @@ try {
     assert.equal(cover.existing.find(item => item.assetId === 'ast_warehouse').sameName, false);
     assert.equal(cover.existing.find(item => item.assetId === 'ast_warehouse').referenced, true);
   });
-  const covered = api.applyAssetExtraction(cover.token, ['ast_pocket_watch']);
+  const covered = api.applyAssetExtraction(cover.token, ['ast_pocket_watch'], api.createAssetUsagePort());
   check('二次提取清空所有未保留资产，保留项合并', () => {
     const assets = api.listAssets(projectId);
     assert.equal(covered.created, 2, '林深与新角色写入');
@@ -343,9 +346,9 @@ try {
   llmResponseOverride = { choices: [{ message: { content: JSON.stringify({ assets: [
     { type: 'character', name: '林深', description: '完全不保留时的重新提取描述：黑发，深色长风衣。' },
   ] }) } }] };
-  const wipePreview = await api.previewAssetExtraction('ep_demo_01');
+  const wipePreview = await api.previewAssetExtraction('ep_demo_01', api.createAssetUsagePort());
   const beforeIds = api.listAssets(projectId).map(item => item.id);
-  const wiped = api.applyAssetExtraction(wipePreview.token, []);
+  const wiped = api.applyAssetExtraction(wipePreview.token, [], api.createAssetUsagePort());
   check('一个都不保留时，现有资产全部清空，只写入新批次', () => {
     assert.equal(wiped.kept, 0);
     assert.equal(wiped.removed, beforeIds.length);

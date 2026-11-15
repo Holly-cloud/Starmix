@@ -1,9 +1,47 @@
 // 主进程与渲染进程之间的唯一契约。
 // 两侧都从这里取类型与通道名，避免字符串各写一份。
 
-import type { AssetStyleProfile } from '../features/asset/main/asset-style-core.mjs';
-import type { CharacterImageMode } from '../features/asset/main/asset-image.mjs';
+import type {
+  AssetDetail,
+  AssetExtractionApplyResult,
+  AssetExtractionPreview,
+  AssetImagePreview,
+  AssetListItem,
+  AssetPromptDraft,
+  AssetStyleProfile,
+  AssetType,
+  AssetVersionOption,
+  CharacterImageMode,
+  ExtractionResult,
+  ProjectAssetStyle,
+} from '../features/asset/contract';
 import type { DialogueMode, PerformanceMode } from '../features/split/contract';
+
+// 资产域的类型归 features/asset/contract；这里只做全局接口层的转发。
+export type {
+  AssetType,
+  AssetStyleMedium,
+  AssetStyleProfile,
+  CharacterImageMode,
+  ProjectAssetStyle,
+  AssetImagePreview,
+  AssetListItem,
+  AssetVersionView,
+  AssetImageView,
+  AssetDetail,
+  AssetPromptEvidence,
+  AssetPromptDetail,
+  AssetPromptDesign,
+  AssetPromptDraft,
+  ExtractionResult,
+  AssetExtractionCandidate,
+  AssetExtractionExisting,
+  AssetExtractionPreview,
+  AssetExtractionApplyResult,
+  AssetVersionOption,
+  AssetVersionFacts,
+  BriefSubject,
+} from '../features/asset/contract';
 
 export const IPC = {
   appInfo: 'app:info',
@@ -343,163 +381,12 @@ export interface ScreenplayProgress {
 }
 
 // ---------------- 「图」：资产 ----------------
-
-export interface ProjectAssetStyle {
-  profile: AssetStyleProfile;
-  hash: string;
-  configured: boolean;
-  prompt: string;
-}
-
-export interface AssetImagePreview {
-  filteredStyleHints: string[];
-  versionId: string;
-  mode: CharacterImageMode;
-  prompt: string;
-  aspectRatio: string;
-  imageRole: string;
-  style: ProjectAssetStyle;
-  fingerprint: string;
-}
-
-export type AssetType = 'character' | 'prop' | 'scene';
-
-export interface AssetListItem {
-  id: string;
-  type: AssetType;
-  name: string;
-  /** 同一事物的其他叫法；拆镜按名字绑定时一并匹配 */
-  aliases: string[];
-  description: string;
-  /** 角色是否为群像（多人/群体资产）；非角色恒为 false */
-  isGroup: boolean;
-  versionCount: number;
-  imageCount: number;
-  isLocked: boolean;
-  stale: boolean;
-  originEpisodeId: string | null;
-  /** 列表封面：优先当前造型的主图，其次最近的一张参考图 */
-  coverUrl: string | null;
-}
-
-export interface AssetVersionView {
-  id: string;
-  label: string;
-  seq: number;
-  description: string;
-  genPrompt: string | null;
-  contentHash: string;
-  isLocked: boolean;
-  promptVersion: string | null;
-  imageCount: number;
-  staleImages: number;
-}
-
-export interface AssetImageView {
-  /** 包含描述变化和全局风格复核状态。 */
-  stale: boolean;
-  /** 模型看过这张图后写的一句外形概括；空串表示还没生成 */
-  brief: string;
-  styleStatus: 'unconfigured' | 'unverified' | 'changed' | 'current';
-  id: string;
-  versionId: string;
-  versionLabel: string;
-  role: string;
-  url: string;
-  filePath: string;
-  isPrimary: boolean;
-  createdAt: number;
-}
-
-export interface AssetDetail extends AssetListItem {
-  sourceQuote: string | null;
-  /** 用户补充设定：人告诉模型这个资产到底是什么（资产级，不随造型变） */
-  settingNote: string;
-  promptVersion: string | null;
-  activeVersionId: string | null;
-  updatedAt: number;
-  versions: AssetVersionView[];
-  images: AssetImageView[];
-}
-
-export interface AssetPromptDraft {
-  versionId: string;
-  assetName: string;
-  assetType: AssetType;
-  sourceFingerprint: string;
-  promptVersion: string;
-  episodeTitle: string | null;
-  evidence: import('../features/asset/main/asset-prompt.mjs').AssetPromptEvidence[];
-  peers: Array<{ id: string; name: string; label: string; description: string; genPrompt: string | null }>;
-  details: import('../features/asset/main/asset-prompt.mjs').AssetPromptDetail[];
-  designs: import('../features/asset/main/asset-prompt.mjs').AssetPromptDesign[];
-  unresolved: string[];
-  warnings: string[];
-  prompt: string;
-}
-
-export interface ExtractionResult {
-  created: number;
-  skipped: Array<{ name: string; reason: string }>;
-  promptVersion: string;
-  /** 定向抽取时，名单里没有落库的项：原文依据不足、已存在或被模型漏掉 */
-  unmatched: string[];
-}
-
-/** 覆盖式提取里，模型给出的一条待写入资产。 */
-export interface AssetExtractionCandidate {
-  name: string;
-  type: AssetType;
-  isGroup: boolean;
-  description: string;
-  genPrompt: string | null;
-  sourceQuote: string | null;
-}
-
-/** 覆盖前用于对比的一条现有资产。 */
-export interface AssetExtractionExisting {
-  assetId: string;
-  name: string;
-  type: AssetType;
-  isGroup: boolean;
-  versionCount: number;
-  imageCount: number;
-  originEpisodeId: string | null;
-  /** 已被分镜引用：未保留时会解除镜头绑定并删除 */
-  referenced: boolean;
-  /** 本次提取里有同类型同名资产，默认会被覆盖 */
-  sameName: boolean;
-}
-
-export interface AssetExtractionPreview {
-  token: string;
-  promptVersion: string;
-  candidates: AssetExtractionCandidate[];
-  existing: AssetExtractionExisting[];
-  /** 模型输出里未通过校验的条目 */
-  skipped: Array<{ name: string; reason: string }>;
-}
-
-export interface AssetExtractionApplyResult {
-  created: number;
-  removed: number;
-  kept: number;
-  skipped: Array<{ name: string; reason: string }>;
-}
+// 资产实体、提取预览、风格与提示词草稿的类型已迁到 features/asset/contract.ts，
+// 本文件只负责把它们转发给 preload / renderer。
 
 // ---------------- 「镜」：段落与镜头 ----------------
 
 export type ShotAssetRole = 'subject' | 'prop' | 'scene';
-
-/** 绑定资产时可选的一条造型 */
-export interface AssetVersionOption {
-  assetId: string;
-  assetName: string;
-  assetType: AssetType;
-  versionId: string;
-  versionLabel: string;
-  isLocked: boolean;
-}
 
 export interface ShotAssetView {
   assetId: string;

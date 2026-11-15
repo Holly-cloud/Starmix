@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { JSX } from 'react';
-import type { AssetExtractionExisting, AssetExtractionPreview, AssetType } from '../../../platform/contract';
-import { messageOf } from '../../../renderer/src/lib/errors';
+import type { AssetExtractionExisting, AssetExtractionPreview, AssetType } from '../../../../platform/contract';
+import { messageOf } from '../../../../renderer/src/lib/errors';
 
 const TYPE_LABEL: Record<AssetType, string> = { character: '角色', prop: '道具', scene: '场景' };
 

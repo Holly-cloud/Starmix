@@ -10,11 +10,11 @@ import type {
   ProjectAssetStyle,
   AssetPromptDraft,
 } from '../../../platform/contract';
-import { normalizeAssetStyle, ASSET_STYLE_PRESETS } from '../main/asset-style-core.mjs';
-import type { CharacterImageMode } from '../main/asset-image.mjs';
-import { AssetExtractionDialog } from './AssetExtractionDialog';
-import { AssetPromptDraftDialog } from './AssetPromptDraftDialog';
-import { AssetStyleEditor } from './AssetStyleEditor';
+import { normalizeAssetStyle, ASSET_STYLE_PRESETS } from '../generate/main/style-core.mjs';
+import type { CharacterImageMode } from '../contract';
+import { AssetExtractionDialog } from '../extract/renderer/AssetExtractionDialog';
+import { AssetPromptDraftDialog } from '../generate/renderer/AssetPromptDraftDialog';
+import { AssetStyleEditor } from '../generate/renderer/AssetStyleEditor';
 import { Lightbox } from '../../../renderer/src/components/Lightbox';
 import { messageOf } from '../../../renderer/src/lib/errors';
 
@@ -35,7 +35,7 @@ function formatTime(ms: number): string {
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-export function AssetsView({
+export function AssetWorkspace({
   projectId,
   episodeId,
   onOpenSettings,

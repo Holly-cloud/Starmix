@@ -6,11 +6,10 @@
 
 import * as electron from 'electron';
 import { existsSync } from 'node:fs';
-import { getDatabase } from '../../../platform/core/db';
-import { chatText, LlmOutputTruncatedError } from '../../../platform/render/llm';
-import { resolveLlm } from '../../../platform/render/providers';
-import { briefSubjectOf } from './assets';
-import { BRIEF_MAX_CHARS, tidyBrief } from './asset-brief-core.mjs';
+import { chatText, LlmOutputTruncatedError } from '../../../../platform/render/llm';
+import { resolveLlm } from '../../../../platform/render/providers';
+import type { AssetCatalogPort } from '../../contract';
+import { BRIEF_MAX_CHARS, tidyBrief } from './brief-core.mjs';
 
 /** 送进模型的图最长边；原图可能有 2–3 MB，base64 之后会把请求撑爆 */
 const MAX_SIDE = 1024;
@@ -35,17 +34,14 @@ interface ElectronImage {
 /** 把参考图压成一张小 JPEG，再转 data URL。原图直接发会让请求体过大。 */
 export function imageDataUrl(file: string): string {
   if (!existsSync(file)) throw new Error('这张参考图的文件不在了，先重新生成或上传一张');
-  const nativeImage = (electron as unknown as { nativeImage?: { createFromPath(p: string): ElectronImage } })
-    .nativeImage;
+  const nativeImage = (electron as unknown as { nativeImage?: { createFromPath(p: string): ElectronImage } }).nativeImage;
   if (!nativeImage) throw new Error('当前环境读不了图片，无法看图');
   const image = nativeImage.createFromPath(file);
   if (image.isEmpty()) throw new Error('这张参考图读不出来，格式可能不受支持');
   const { width, height } = image.getSize();
   const scale = Math.min(1, MAX_SIDE / Math.max(width, height));
   const target =
-    scale < 1
-      ? image.resize({ width: Math.round(width * scale), height: Math.round(height * scale), quality: 'good' })
-      : image;
+    scale < 1 ? image.resize({ width: Math.round(width * scale), height: Math.round(height * scale), quality: 'good' }) : image;
   return `data:image/jpeg;base64,${target.toJPEG(82).toString('base64')}`;
 }
 
@@ -55,8 +51,12 @@ export interface GeneratedBrief {
 }
 
 /** 让模型看这张图，写一句外形描述并存回 asset_images；返回这句话 */
-export async function generateImageBrief(imageId: string, signal?: AbortSignal): Promise<GeneratedBrief> {
-  const subject = briefSubjectOf(imageId);
+export async function generateImageBrief(
+  catalog: AssetCatalogPort,
+  imageId: string,
+  signal?: AbortSignal,
+): Promise<GeneratedBrief> {
+  const subject = catalog.getImageBriefSubject(imageId);
   const target = resolveLlm('asset-brief');
   const dataUrl = imageDataUrl(subject.file);
 
@@ -93,7 +93,11 @@ export async function generateImageBrief(imageId: string, signal?: AbortSignal):
     }
     // 只认「明确说不支持图片」的说法：早期版本用 image 泛匹配，
     // 会把「图片过大」这类无关错误也翻成「不支持看图」，指错方向。
-    if (/does not support image|not support image|unsupported image|image (?:input )?is not supported|no vision support|vision .*not supported/i.test(message)) {
+    if (
+      /does not support image|not support image|unsupported image|image (?:input )?is not supported|no vision support|vision .*not supported/i.test(
+        message,
+      )
+    ) {
       throw new Error(
         `「${target.providerName}」这个模型不支持看图。到「设置 → 模型服务 → 用途绑定 → 参考图形象描述」换一个能看图的模型。原始错误：${message}`,
       );
@@ -105,9 +109,6 @@ export async function generateImageBrief(imageId: string, signal?: AbortSignal):
   if (!brief) throw new Error('模型没有给出可用的描述，请重试或换一个模型');
 
   const modelLabel = `${target.providerName} · ${target.model}`;
-  getDatabase()
-    .prepare('UPDATE asset_images SET visual_brief = ?, visual_brief_model = ?, visual_brief_at = ? WHERE id = ?')
-    .run(brief, modelLabel, Date.now(), imageId);
-
+  catalog.saveImageBrief(imageId, brief, modelLabel);
   return { brief, modelLabel };
 }

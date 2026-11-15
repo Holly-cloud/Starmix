@@ -36,18 +36,26 @@ import { createProject, deleteProject, renameProject, updateProjectDefaults } fr
 import { getEpisodeDetail, saveEpisodeScript } from '../../features/project/main/episodes';
 import { applyImport, parseDraft, planImport } from '../../features/project/main/importer';
 import {
+  addAssetAlias,
   addAssetImages,
   applyAssetExtraction,
+  confirmAssetImageStyle,
   createAsset,
   createAssetVersion,
   deleteAsset,
   deleteAssetVersion,
   extractAssets,
+  filterMissingAssets,
+  generateAssetImage,
+  generateImageBrief,
   getAssetDetail,
+  getProjectAssetStyle,
   listAssets,
-  listMissingAssets,
-  mediaRoot,
   previewAssetExtraction,
+  previewAssetImage,
+  prepareAssetPromptDraft,
+  regenerateAssetPrompt,
+  removeAssetAlias,
   removeAssetImage,
   renameAsset,
   saveAssetSettingNote,
@@ -55,10 +63,12 @@ import {
   setActiveAssetVersion,
   setPrimaryAssetImage,
   updateAssetVersion,
-} from '../../features/asset/main/assets';
-import { addAssetAlias, removeAssetAlias } from '../../features/asset/main/asset-alias';
-import { generateImageBrief } from '../../features/asset/main/asset-brief';
+  updateProjectAssetStyle,
+} from '../../features/asset';
+import { flaggedMissingNames } from '../../features/split';
+import { createAssetUsagePort } from '../../features/canvas/main/asset-usage';
 import { userDataRoot } from './app-paths';
+import { mediaRoot } from './media-paths';
 import { RESET_WORD, relaunchApp, resetAppData } from './reset';
 import { deleteProvider, getConfigView, saveProvider, saveUpdateSettings, setBinding, setVideoProvider } from '../config/config';
 import {
@@ -99,9 +109,6 @@ import {
 import { applySplitChecked } from '../../features/split';
 import { prepareSplit, splitSegment } from '../../features/split';
 import { convertScreenplay, getScreenplay, saveScreenplay } from '../../features/script/main/screenplay';
-import { regenerateAssetPrompt, prepareAssetPromptDraft } from '../../features/asset/main/assetprompt';
-import { generateAssetImage, previewAssetImage } from '../render/imagegen';
-import { getProjectAssetStyle, updateProjectAssetStyle, confirmAssetImageStyle } from '../../features/asset/main/asset-style';
 import {
   cancelSegmentVideo,
   deleteCanvasOutput,
@@ -280,9 +287,10 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC.assetsList, (_event, projectId: unknown) => listAssets(asString(projectId, 'projectId')));
 
-  ipcMain.handle(IPC.assetsMissing, (_event, episodeId: unknown) =>
-    listMissingAssets(asString(episodeId, 'episodeId')),
-  );
+  ipcMain.handle(IPC.assetsMissing, (_event, episodeId: unknown) => {
+    const id = asString(episodeId, 'episodeId');
+    return filterMissingAssets(id, flaggedMissingNames(id));
+  });
 
   ipcMain.handle(IPC.assetDetail, (_event, assetId: unknown) => getAssetDetail(asString(assetId, 'assetId')));
 
@@ -394,7 +402,7 @@ export function registerIpcHandlers(): void {
   });
 
   ipcMain.handle(IPC.assetExtractionPreview, (_event, episodeId: unknown) =>
-    previewAssetExtraction(asString(episodeId, 'episodeId')),
+    previewAssetExtraction(asString(episodeId, 'episodeId'), createAssetUsagePort()),
   );
 
   ipcMain.handle(IPC.assetExtractionApply, (_event, token: unknown, keepAssetIds: unknown) => {
@@ -402,6 +410,7 @@ export function registerIpcHandlers(): void {
     return applyAssetExtraction(
       asString(token, 'token'),
       keepAssetIds.map((value, index) => asString(value, `keepAssetIds[${index}]`)),
+      createAssetUsagePort(),
     );
   });
 

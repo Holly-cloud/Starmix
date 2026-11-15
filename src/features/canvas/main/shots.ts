@@ -24,7 +24,7 @@ import type {
   ShotView,
 } from '../../../platform/contract';
 import { getDatabase } from '../../../platform/core/db';
-import { mediaRoot } from '../../asset/main/assets';
+import { mediaRoot } from '../../../platform/core/media-paths';
 import { effectiveScriptHash } from '../../script/main/screenplay';
 import { isDefaultModes, modeSummary } from '../../split/contract';
 import {

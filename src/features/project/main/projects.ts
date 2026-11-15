@@ -11,7 +11,7 @@ import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { ProjectSummary } from '../../../platform/contract';
 import { getDatabase } from '../../../platform/core/db';
-import { mediaRoot } from '../../asset/main/assets';
+import { mediaRoot } from '../../../platform/core/media-paths';
 
 const MAX_NAME = 40;
 const DURATIONS = [15, 20, 30];

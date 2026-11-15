@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { JSX } from 'react';
-import type { AssetPromptDraft } from '../../../platform/contract';
-import { compileAssetPromptDraft } from '../main/asset-prompt.mjs';
+import type { AssetPromptDraft } from '../../../../platform/contract';
+import { compileAssetPromptDraft } from '../main/prompt-core.mjs';
 
 export function AssetPromptDraftDialog({ draft, onClose, onApply }: {
   draft: AssetPromptDraft; onClose: () => void; onApply: (prompt: string, fingerprint: string) => void;

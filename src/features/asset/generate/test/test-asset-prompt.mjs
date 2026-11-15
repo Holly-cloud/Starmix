@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { assetEvidenceExcerpts, normalizeAssetPromptResult, compileAssetPromptDraft, ASSET_PROMPT_DIMENSIONS } from '../../src/features/asset/main/asset-prompt.mjs';
-import { assetPromptContent } from '../../src/features/asset/main/asset-style-core.mjs';
-import { buildAssetImagePrompt } from '../../src/features/asset/main/asset-image.mjs';
+import { assetEvidenceExcerpts, normalizeAssetPromptResult, compileAssetPromptDraft, ASSET_PROMPT_DIMENSIONS } from '../main/prompt-core.mjs';
+import { assetPromptContent } from '../main/style-core.mjs';
+import { buildAssetImagePrompt } from '../main/image-prompt.mjs';
 
 const source = '第一章\n林深穿着深色长风衣，领口竖起，站在旧仓库门前。\n' + '无关情节。'.repeat(300) + '\n林深抬起开裂表盘的怀表，表链连到左侧衣袋。';
 const evidence = [{ id: 'description', kind: 'description', label: '当前描述', text: '深色长风衣，竖领，开裂表盘怀表。' }, ...assetEvidenceExcerpts(source, '林深')];

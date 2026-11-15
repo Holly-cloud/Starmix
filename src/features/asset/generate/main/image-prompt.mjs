@@ -1,4 +1,4 @@
-import { composeAssetStyle, assetPromptContent } from './asset-style-core.mjs';
+import { composeAssetStyle, assetPromptContent } from './style-core.mjs';
 
 export function assetImageAspectRatio(type, mode = 'sheet') {
   if (type === 'character') return mode === 'portrait' ? '3:4' : '16:9';

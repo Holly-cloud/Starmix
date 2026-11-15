@@ -27,7 +27,7 @@ import {
   listAliasAssets,
   normalizeAlias,
   resolveAlias,
-} from '../../asset/main/asset-alias';
+} from '../../asset';
 import { loadSplitSnapshot, type SplitRunSnapshot } from './split-snapshots';
 
 /** 一次最多判这么多名字；再多的留给用户手工处理，避免一次请求过大 */

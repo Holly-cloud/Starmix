@@ -6,33 +6,34 @@ AI 短剧生产工作台（Electron + React + SQLite）。一条剧本从导入�
 
 | 环节 | 做什么 | 主进程代码 | 界面 |
 |---|---|---|---|
-| **文** · 剧本 | 导入小说、拆分集、生成剧本稿 | `src/main/project/` `src/main/split/` | `views/ImportView` `views/ScriptView` |
-| **图** · 资产 | 角色 / 道具 / 场景的造型版本与参考图 | `src/main/asset/` | `views/AssetsView` |
-| **镜** · 分镜 | 段落与镜头、时长与机位、武戏 / H3 技能 | `src/main/split/` `src/main/shot/` | `views/ShotsView` |
-| **画** · 成片 | 调视频后端生成，画布挑片导出 | `src/main/render/` `src/main/backend/` | `views/CanvasView` |
+| **文** · 剧本 | 导入小说、拆分集、生成剧本稿 | `src/features/project/` `src/features/script/` `src/features/split/` | `HomeView` `ImportView` `ScriptView` |
+| **图** · 资产 | 资产提取、造型版本、全局风格、生图提示词与参考图 | `src/features/asset/extract/` `src/features/asset/generate/` | `AssetWorkspace` |
+| **镜** · 分镜 | 段落与镜头、时长与机位、武戏 / H3 技能 | `src/features/split/` `src/features/canvas/` | `ShotsView` `SplitDialog` |
+| **画** · 成片 | 调视频后端生成，画布挑片导出 | `src/features/canvas/` `src/platform/render/` `src/platform/comfy/` | `CanvasView` |
 
 ## 目录
 
 ```
 src/
-├─ main/            主进程：按流水线分 9 组
+├─ features/        业务域：每个域自带 main / renderer / skills / test
+│  ├─ asset/        资产域：contract + extract/（档案与提取）+ generate/（风格、提示词、出图）
+│  ├─ canvas/       段落镜头、视频生成、Comfy 工作流
+│  ├─ project/      项目、集、导入与查询
+│  ├─ script/       剧本稿转换
+│  └─ split/        拆镜：切块、规划、任务、上下文、审阅、来源快照
+├─ platform/        平台能力：跨域复用，不承载具体业务规则
+│  ├─ contract.ts   主进程与界面共用的 IPC 契约
 │  ├─ core/         入口、IPC 注册、路径、数据库、原子写、输入清洗
 │  ├─ config/       配置与密钥（userData/config.json、secrets.json）
-│  ├─ project/      项目、集、剧本、导入、查询
-│  ├─ asset/        资产、造型版本、参考图、提示词
-│  ├─ split/        拆镜：切块、规划、任务、上下文、审阅、来源快照
-│  ├─ shot/         段落与镜头、资产绑定、content_hash
-│  ├─ render/       视频生成、图像生成、LLM、任务队列、技能装载
-│  ├─ backend/      视频后端：线上 API / 本地 ComfyUI 适配层
+│  ├─ comfy/        视频后端：线上 API / 本地 ComfyUI 适配层
+│  ├─ render/       LLM、图像/视频任务队列、技能装载
 │  ├─ updater/      更新检查、局域网发布、地址归一
 │  └─ qa/           界面自检流程（STARMIX_QA）
 ├─ preload/         contextBridge 暴露的 IPC 面
-├─ shared/          主进程与界面共用的契约与纯逻辑（扁平，靠前缀分组）
-│                   split-* / comfy-* / asset-* / video / contract
-└─ renderer/src/    界面：App + views（页面）/ components（对话框等）/ lib
+└─ renderer/src/    界面：App + 跨域页面（设置、任务、工作台、更新）
 
 docs/              设计记录：decisions（ADR）/ plans / releases / architecture / proposals
-skills/            生成技能：一个目录一套，skill.json + system.md + prompt.md
+skills/            跨域全局技能（novel-to-screenplay）；域内技能随 features 存放
 db/                migrations（SQL）+ lib（哈希）+ migrate / seed / verify
 scripts/           test/（回归）qa/（界面自检）tools/（打包发布）support/（诊断）
 resources/         ComfyUI 工作流模板，随包发布

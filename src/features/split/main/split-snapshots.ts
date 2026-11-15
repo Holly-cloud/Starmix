@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { SplitBlock, SplitFactPlan, SplitPlan, SplitSnapshotAsset, SplitSnapshotView, StartSplitJobInput } from '../../../platform/contract';
 import type { ResolvedLlm } from '../../../platform/render/providers';
 import { getDatabase } from '../../../platform/core/db';
-import { parseAliases } from '../../asset/main/asset-alias';
+import { parseAliases } from '../../asset';
 import { skillForTask } from '../../../platform/render/skills';
 import { resolveLlm } from '../../../platform/render/providers';
 import { hashFields, hashText } from '../../../../db/lib/hash.mjs';

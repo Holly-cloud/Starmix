@@ -27,11 +27,11 @@ import type {
   ShotAssetRole,
 } from '../../../platform/contract';
 import { capsOf, comfyCapsOf, buildSegmentPrompt, buildH3Prompt, ratioOf } from './video.mjs';
-import { mediaRoot, toMediaUrl } from '../../asset/main/assets';
+import { mediaRoot, toMediaUrl } from '../../../platform/core/media-paths';
 import { loadConfig } from '../../../platform/config/config';
 import type { Provider } from '../../../platform/config/config';
 import { getDatabase } from '../../../platform/core/db';
-import { getProjectAssetStyle } from '../../asset/main/asset-style';
+import { getProjectAssetStyle } from '../../asset';
 import { assertSegmentSnapshotCurrent, loadSplitSnapshot, splitSourceStaleness } from '../../split/read';
 import { loadSecrets } from '../../../platform/config/secrets';
 import { skillForTask } from '../../../platform/render/skills';

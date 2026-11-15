@@ -12,7 +12,7 @@ import { buildSteps } from './lib/steps';
 import type { PipelineStep } from './lib/steps';
 import { HomeView } from '../../features/project/renderer/HomeView';
 import { ScriptView } from '../../features/script/renderer/ScriptView';
-import { AssetsView } from '../../features/asset/renderer/AssetsView';
+import { AssetWorkspace } from '../../features/asset/renderer/AssetWorkspace';
 import { SettingsView } from './views/SettingsView';
 import { ShotsView } from '../../features/canvas/renderer/ShotsView';
 import { ImportView } from '../../features/project/renderer/ImportView';
@@ -313,7 +313,7 @@ export default function App(): JSX.Element {
               onOpenSettings={() => setRoute('settings')}
             />
           ) : route === 'assets' && activeId && projectId ? (
-            <AssetsView
+            <AssetWorkspace
               projectId={projectId}
               episodeId={activeId}
               onOpenSettings={() => setRoute('settings')}

@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
-import { ASSET_STYLE_PRESETS } from '../main/asset-style-core.mjs';
-import type { AssetStyleProfile, AssetStyleMedium } from '../main/asset-style-core.mjs';
+import { ASSET_STYLE_PRESETS } from '../main/style-core.mjs';
+import type { AssetStyleProfile, AssetStyleMedium } from '../../contract';
 
 export function AssetStyleEditor({ value, onChange, disabled }: {
   value: AssetStyleProfile; onChange: (value: AssetStyleProfile) => void; disabled: boolean;

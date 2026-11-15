@@ -11,14 +11,14 @@ import { hashText, hashFields } from '../../../../db/lib/hash.mjs';
 
 const root = process.cwd();
 const modPath = (name) => {
+  if (name === 'asset') return path.join(root, 'src/features/asset/index.ts');
   if (name.startsWith('split/')) return path.join(root, 'src/features/split/main', name.slice(6) + '.ts');
   if (name === 'render/videogen') return path.join(root, 'src/features/canvas/main/videogen.ts');
   if (name === 'project/screenplay') return path.join(root, 'src/features/script/main/screenplay.ts');
   const [head, ...rest] = name.split('/');
-  const bases = { core: 'src/platform/core', config: 'src/platform/config', updater: 'src/platform/updater', backend: 'src/platform/comfy', qa: 'src/platform/qa', render: 'src/platform/render', asset: 'src/features/asset/main', shot: 'src/features/canvas/main', project: 'src/features/project/main' };
+  const bases = { core: 'src/platform/core', config: 'src/platform/config', updater: 'src/platform/updater', backend: 'src/platform/comfy', qa: 'src/platform/qa', render: 'src/platform/render', shot: 'src/features/canvas/main', project: 'src/features/project/main' };
   return path.join(root, bases[head], rest.join('/') + '.ts');
 };
-
 const tmpRoot = path.join(root, '.tmp'); mkdirSync(tmpRoot, { recursive: true });
 const scratch = mkdtempSync(path.join(tmpRoot, 'split-test-'));
 process.env.STARMIX_DB = path.join(scratch, 'test.db');
@@ -130,7 +130,7 @@ try {
       resolveId(id) { if (id === 'electron') return '\0fake-electron'; if (id === '\0split-test-entry') return id; },
       load(id) {
         if (id === '\0fake-electron') return `export const app={isPackaged:false,getAppPath:()=>${JSON.stringify(root)},getPath:()=>${JSON.stringify(scratch)}};export const dialog={};export class BrowserWindow {}`;
-        if (id === '\0split-test-entry') return ['core/db', 'config/config', 'render/skills', 'split/splitplan', 'split/split-snapshots', 'split/splitjob', 'split/split-check', 'split/apply', 'shot/shots', 'render/videogen', 'project/queries', 'project/episodes', 'split/prior-context', 'render/providers', 'render/tasks', 'render/llm-streams', 'asset/asset-alias'].map(name => 'export * from ' + JSON.stringify(modPath(name)) + ';').join('\n');
+        if (id === '\0split-test-entry') return ['core/db', 'config/config', 'render/skills', 'split/splitplan', 'split/split-snapshots', 'split/splitjob', 'split/split-check', 'split/apply', 'shot/shots', 'render/videogen', 'project/queries', 'project/episodes', 'split/prior-context', 'render/providers', 'render/tasks', 'render/llm-streams', 'asset'].map(name => 'export * from ' + JSON.stringify(modPath(name)) + ';').join('\n');
       },
     }], logLevel: 'silent',
   });

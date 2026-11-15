@@ -37,6 +37,11 @@ extraResources:
   # 拆镜技能随域存放，单独 dest，避免与全局 skills 合并拷贝的不确定性
   - from: src/features/split/skills
     to: split-skills
+  # 资产技能分别随提取子域与生成子域存放
+  - from: src/features/asset/extract/skills
+    to: asset-extract-skills
+  - from: src/features/asset/generate/skills
+    to: asset-generate-skills
   # ComfyUI 工作流模板：内置几份，用户目录可覆盖
   - from: resources/comfy-workflows
     to: comfy-workflows

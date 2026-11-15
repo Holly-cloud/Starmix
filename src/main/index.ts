@@ -10,7 +10,7 @@ import { stopTunnel } from '../platform/comfy/comfy-tunnel';
 import { registerIpcHandlers } from '../platform/core/ipc';
 import { initUpdater, setUpdaterWindow, shutdownUpdater } from '../platform/updater/updater';
 import { runComfyQa, runComfyRealQa, runComfyDetailQa, runH3SkillQa, runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runStudioQa, runWuxiQa, runProjectQa, runRailAnimQa, runSettingsAddQa, runSettingsTabQa, runResetQa, runResetCheckQa, runResetLiveQa, runShotsBindQa, runShotsExportQa, runSplitSetsQa, runSplitWriteQa, runVideoPlayQa, runVideoDiagQa, runVideoFramesQa, runVideoStallQa, dropQaProviders, runCanvasEmptyQa, runCanvasBriefQa, runCanvasQa, runHomeCanvasQa, runImageGenQa, runAssetBriefQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from '../platform/qa/qa';
-import { mediaRoot } from '../features/asset/main/assets';
+import { mediaRoot } from '../platform/core/media-paths';
 
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({

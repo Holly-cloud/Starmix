@@ -19,7 +19,7 @@ import { configPath, loadConfig } from '../config/config';
 import { secretsPath } from '../config/secrets';
 import { closeDatabase, getDatabase, openDatabase, resolveDatabasePath } from './db';
 import { userDataRoot } from './app-paths';
-import { mediaRoot } from '../../features/asset/main/assets';
+import { mediaRoot } from './media-paths';
 import { skillsOverrideDir } from '../render/skills';
 import { comfyWorkflowsDir } from '../comfy/comfy-workflows';
 import { stopTunnel } from '../comfy/comfy-tunnel';

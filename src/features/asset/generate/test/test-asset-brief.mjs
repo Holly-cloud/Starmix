@@ -1,7 +1,7 @@
 // 参考图形象描述的文本规整：模型爱加前缀、包引号、写超。
-// 用法：node scripts/test/test-asset-brief-core.mjs
+// 用法：node src/features/asset/generate/test/test-asset-brief.mjs
 
-import { BRIEF_MAX_CHARS, tidyBrief } from '../../src/features/asset/main/asset-brief-core.mjs';
+import { BRIEF_MAX_CHARS, tidyBrief } from '../main/brief-core.mjs';
 
 let pass = 0;
 const failures = [];

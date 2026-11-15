@@ -66,7 +66,14 @@ export interface LoadedSkill {
 /** 技能随域存放：全局 skills 与拆镜域 skills 都是内置根，用户覆盖目录优先 */
 function skillsRoots(): string[] {
   const bases = app.isPackaged ? [process.resourcesPath] : [app.getAppPath(), process.cwd()];
-  const rels = app.isPackaged ? ['skills', 'split-skills'] : ['skills', path.join('src', 'features', 'split', 'skills')];
+  const rels = app.isPackaged
+    ? ['skills', 'split-skills', 'asset-extract-skills', 'asset-generate-skills']
+    : [
+        'skills',
+        path.join('src', 'features', 'split', 'skills'),
+        path.join('src', 'features', 'asset', 'extract', 'skills'),
+        path.join('src', 'features', 'asset', 'generate', 'skills'),
+      ];
   const roots: string[] = [];
   for (const base of bases) for (const rel of rels) {
     const dir = path.join(base, rel);

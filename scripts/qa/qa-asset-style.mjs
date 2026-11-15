@@ -1,4 +1,4 @@
-// 实际 AssetsView 的 Electron 界面检查；使用内存 API，不加载真实数据库或调用模型。
+// 实际 AssetWorkspace 的 Electron 界面检查；使用内存 API，不加载真实数据库或调用模型。
 import { build } from 'vite';
 import react from '@vitejs/plugin-react';
 import electron from 'electron';
@@ -12,9 +12,9 @@ const file = name => path.join(scratch, name);
 const src = name => path.join(root, name).replaceAll('\\', '/');
 writeFileSync(file('entry.tsx'), `
 import React from 'react';import{createRoot}from'react-dom/client';
-import{AssetsView}from${JSON.stringify(src('src/renderer/src/views/AssetsView.tsx'))};
-import{normalizeAssetStyle,composeAssetStyle,isAssetStyleConfigured,assetPromptContent}from${JSON.stringify(src('src/features/asset/main/asset-style-core.mjs'))};
-import{buildAssetImagePrompt}from${JSON.stringify(src('src/features/asset/main/asset-image.mjs'))};
+import{AssetWorkspace}from${JSON.stringify(src('src/features/asset/renderer/AssetWorkspace.tsx'))};
+import{normalizeAssetStyle,composeAssetStyle,isAssetStyleConfigured,assetPromptContent}from${JSON.stringify(src('src/features/asset/generate/main/style-core.mjs'))};
+import{buildAssetImagePrompt}from${JSON.stringify(src('src/features/asset/generate/main/image-prompt.mjs'))};
 import${JSON.stringify(src('src/renderer/src/styles.css'))};
 let profile=normalizeAssetStyle(),hash='';
 const style=()=>({profile,hash,configured:isAssetStyleConfigured(profile),prompt:composeAssetStyle(profile)});
@@ -41,7 +41,7 @@ window.starmix={
  previewAssetExtraction:async()=>({token:'cover_1',promptVersion:'asset-extract@test',candidates:[{name:'陆景行',type:'character',isGroup:false,description:'当前造型的重新提取描述，保留黑发与青灰长衫。',genPrompt:null,sourceQuote:null},{name:'新角色',type:'character',isGroup:true,description:'群像角色的新描述，统一青灰制服。',genPrompt:null,sourceQuote:null}],existing:[{assetId:'hero',name:'陆景行',type:'character',isGroup:false,versionCount:1,imageCount:1,originEpisodeId:'ep8',referenced:true,sameName:true}],skipped:[]}),
  applyAssetExtraction:async(token,keep)=>{window.__cover={token,keep};return{created:1,removed:0,kept:keep.length,skipped:[]}},
 };
-createRoot(document.getElementById('root')!).render(<main style={{padding:24,height:'100vh',boxSizing:'border-box'}}><AssetsView projectId="project" episodeId="ep8" onOpenSettings={()=>{}}/></main>);
+createRoot(document.getElementById('root')!).render(<main style={{padding:24,height:'100vh',boxSizing:'border-box'}}><AssetWorkspace projectId="project" episodeId="ep8" onOpenSettings={()=>{}}/></main>);
 `);
 async function runQa(options) {
   const { app, BrowserWindow } = require('electron');

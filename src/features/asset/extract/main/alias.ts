@@ -4,9 +4,9 @@
 // 唯一性按「项目 + 资产类型」判断，与 assets 的 UNIQUE(project_id, asset_type, canonical_key) 对齐：
 // 同名不同类（角色「苏柚」和场景「苏柚」）允许并存，解析时由调用方带类型收窄。
 
-import type { AssetType } from '../../../platform/contract';
-import { canonicalKey } from '../../../../db/lib/hash.mjs';
-import { getDatabase } from '../../../platform/core/db';
+import type { AssetType } from '../../contract';
+import { canonicalKey } from '../../../../../db/lib/hash.mjs';
+import { getDatabase } from '../../../../platform/core/db';
 import type Database from 'better-sqlite3';
 
 /** 别名长度上限：名字本身限 30，别名不该更长 */

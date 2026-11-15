@@ -11,7 +11,7 @@ import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { closeDatabase, resolveDatabasePath } from './db';
 import { userDataRoot } from './app-paths';
-import { mediaRoot } from '../../features/asset/main/assets';
+import { mediaRoot } from './media-paths';
 import { updaterCacheDir, shutdownUpdater } from '../updater/updater';
 import { stopTunnel } from '../comfy/comfy-tunnel';
 import { applyPlan, planReset } from '../reset.mjs';
