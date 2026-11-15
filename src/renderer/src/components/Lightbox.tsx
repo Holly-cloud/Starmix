@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import type { JSX } from 'react';
-import type { AssetImageView } from '../../../shared/contract';
+import type { AssetImageView } from '../../../platform/contract';
 
 interface LightboxProps {
   images: AssetImageView[];

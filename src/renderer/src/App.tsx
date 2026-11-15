@@ -5,21 +5,21 @@ import type {
   ImportResult,
   ProjectCreateInput,
   ProjectSummary,
-} from '../../shared/contract';
+} from '../../platform/contract';
 import { Rail } from './components/Rail';
 import type { RailPage } from './components/Rail';
 import { buildSteps } from './lib/steps';
 import type { PipelineStep } from './lib/steps';
-import { HomeView } from './views/HomeView';
-import { ScriptView } from './views/ScriptView';
-import { AssetsView } from './views/AssetsView';
+import { HomeView } from '../../features/project/renderer/HomeView';
+import { ScriptView } from '../../features/script/renderer/ScriptView';
+import { AssetsView } from '../../features/asset/renderer/AssetsView';
 import { SettingsView } from './views/SettingsView';
-import { ShotsView } from './views/ShotsView';
-import { ImportView } from './views/ImportView';
-import { CanvasView } from './views/CanvasView';
+import { ShotsView } from '../../features/canvas/renderer/ShotsView';
+import { ImportView } from '../../features/project/renderer/ImportView';
+import { CanvasView } from '../../features/canvas/renderer/CanvasView';
 import { TasksView } from './views/TasksView';
 import { StudioView } from './views/StudioView';
-import { ProjectDialog } from './components/ProjectDialog';
+import { ProjectDialog } from '../../features/project/renderer/ProjectDialog';
 import { LlmStreamMonitor } from './components/LlmStreamMonitor';
 import { messageOf } from './lib/errors';
 

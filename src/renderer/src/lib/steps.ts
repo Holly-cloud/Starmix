@@ -1,4 +1,4 @@
-import type { EpisodeSummary } from '../../../shared/contract';
+import type { EpisodeSummary } from '../../../platform/contract';
 
 export type StepStatus = 'done' | 'active' | 'pending' | 'stale';
 

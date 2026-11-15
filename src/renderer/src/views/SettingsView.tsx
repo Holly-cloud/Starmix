@@ -13,13 +13,13 @@ import type {
   BackupPickResult,
   RevealTarget,
   UpdateCacheInfo,
-} from '../../../shared/contract';
-import { BACKUP_RESTORE_WORD } from '../../../shared/contract';
+} from '../../../platform/contract';
+import { BACKUP_RESTORE_WORD } from '../../../platform/contract';
 import { ProviderDialog } from '../components/ProviderDialog';
-import { ComfyWorkflowPane } from './ComfyWorkflowPane';
+import { ComfyWorkflowPane } from '../../../features/canvas/renderer/ComfyWorkflowPane';
 import { UpdatePane } from './UpdatePane';
 import { messageOf } from '../lib/errors';
-import { comfyConnectionMode } from '../../../shared/comfy-connection';
+import { comfyConnectionMode } from '../../../platform/comfy/comfy-connection';
 
 /** 设置首页 + 四个子页：用途绑定已经并进「模型服务」，不再是独立标签 */
 type Page = 'home' | 'providers' | 'workflows' | 'general' | 'about';

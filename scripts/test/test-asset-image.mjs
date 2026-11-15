@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { assetImageAspectRatio, assetImageRole, buildAssetImagePrompt } from '../../src/shared/asset-image.mjs';
+import { assetImageAspectRatio, assetImageRole, buildAssetImagePrompt } from '../../src/features/asset/main/asset-image.mjs';
 
 assert.equal(assetImageAspectRatio('character'), '16:9');
 assert.equal(assetImageAspectRatio('character', 'portrait'), '3:4');
@@ -38,7 +38,7 @@ assert.match(buildAssetImagePrompt('scene', '旧戏院', '空间描述', 'old th
 console.log('asset image prompt, ratio, and role tests passed');
 
 // 不允许隐藏的写实默认值；画风必须来自项目，且不能吞掉中文事实。
-const { normalizeAssetStyle, composeAssetStyle, isAssetStyleConfigured, ASSET_STYLE_PRESETS, assetPromptContent } = await import('../../src/shared/asset-style.mjs');
+const { normalizeAssetStyle, composeAssetStyle, isAssetStyleConfigured, ASSET_STYLE_PRESETS, assetPromptContent } = await import('../../src/features/asset/main/asset-style-core.mjs');
 assert.equal(isAssetStyleConfigured({}), false);
 assert.equal(isAssetStyleConfigured({ medium: 'custom', visual: '  ' }), false);
 assert.equal(isAssetStyleConfigured({ medium: 'custom', visual: '木刻版画' }), true);

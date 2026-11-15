@@ -6,10 +6,10 @@ import type {
   ProviderKind,
   ProviderView,
   VideoBackend,
-} from '../../../shared/contract';
+} from '../../../platform/contract';
 import { messageOf } from '../lib/errors';
-import { DEFAULT_COMFY_URL, comfyConnectionMode } from '../../../shared/comfy-connection';
-import type { ComfyConnectionMode } from '../../../shared/comfy-connection';
+import { DEFAULT_COMFY_URL, comfyConnectionMode } from '../../../platform/comfy/comfy-connection';
+import type { ComfyConnectionMode } from '../../../platform/comfy/comfy-connection';
 
 const KINDS: Array<{ value: ProviderKind; label: string }> = [
   { value: 'llm', label: 'LLM' },

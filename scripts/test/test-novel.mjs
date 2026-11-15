@@ -1,7 +1,7 @@
 // 章节解析的单元测试。纯文本逻辑，不依赖 Electron 与数据库。
 // 用法：node scripts/test-novel.mjs
 
-import { parseNovel, assembleScript, groupIntoEpisodes, cleanChapterTitle } from '../../src/shared/novel.mjs';
+import { parseNovel, assembleScript, groupIntoEpisodes, cleanChapterTitle } from '../../src/features/script/main/novel.mjs';
 
 let pass = 0;
 const failures = [];

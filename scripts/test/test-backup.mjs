@@ -10,7 +10,7 @@ import {
   BackupReader,
   BackupWriter,
   assertSafeArchivePath,
-} from '../../src/main/core/backup-archive.mjs';
+} from '../../src/platform/core/backup-archive.mjs';
 
 let pass = 0;
 const failures = [];

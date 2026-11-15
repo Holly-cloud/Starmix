@@ -7,6 +7,15 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const root = process.cwd();
+const modPath = (name) => {
+  if (name.startsWith('split/')) return path.join(root, 'src/features/split/main', name.slice(6) + '.ts');
+  if (name === 'render/videogen') return path.join(root, 'src/features/canvas/main/videogen.ts');
+  if (name === 'project/screenplay') return path.join(root, 'src/features/script/main/screenplay.ts');
+  const [head, ...rest] = name.split('/');
+  const bases = { core: 'src/platform/core', config: 'src/platform/config', updater: 'src/platform/updater', backend: 'src/platform/comfy', qa: 'src/platform/qa', render: 'src/platform/render', asset: 'src/features/asset/main', shot: 'src/features/canvas/main', project: 'src/features/project/main' };
+  return path.join(root, bases[head], rest.join('/') + '.ts');
+};
+
 mkdirSync(path.join(root, '.tmp'), { recursive: true });
 const scratch = mkdtempSync(path.join(root, '.tmp', 'comfy-test-'));
 process.env.STARMIX_CONFIG_DIR = path.join(scratch, 'config');
@@ -25,8 +34,8 @@ const bundle = await rolldown({ input: entry, platform: 'node', logLevel: 'silen
       if (id === '\0electron-stub') return `export const app={isPackaged:false,getAppPath:()=>${JSON.stringify(root)},getPath:()=>${JSON.stringify(scratch)}};export const dialog={};export class BrowserWindow {}`;
       if (id === '\0tunnel-stub') return 'export const COMFY_REMOTE_PORT=8188;export const tunnelCalls=[];export async function ensureTunnel(...args){tunnelCalls.push(args);return "http://127.0.0.1:18188"}';
       if (id === entry) return [
-        ...['config/config', 'backend/comfy-connection', 'backend/comfy-manager', 'backend/comfy-workflows', 'backend/videobackends-comfy', 'backend/fake-comfy'].map(name => `export * from ${JSON.stringify(path.join(root, 'src/main', name + '.ts'))};`),
-        `export * from ${JSON.stringify(path.join(root, 'src/shared/comfy-connection.ts'))};`,
+        ...['config/config', 'backend/comfy-base', 'backend/comfy-manager', 'backend/comfy-workflows', 'backend/videobackends-comfy', 'backend/fake-comfy'].map(name => `export * from ${JSON.stringify(modPath(name))};`),
+        `export * from ${JSON.stringify(path.join(root, 'src/platform/comfy/comfy-connection.ts'))};`,
         'export {tunnelCalls} from "./comfy-tunnel";',
       ].join('\n');
     },

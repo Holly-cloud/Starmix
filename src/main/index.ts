@@ -4,13 +4,13 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { closeDatabase, openDatabase } from './core/db';
-import { pendingResetDelay } from './core/reset';
-import { stopTunnel } from './backend/comfy-tunnel';
-import { registerIpcHandlers } from './core/ipc';
-import { initUpdater, setUpdaterWindow, shutdownUpdater } from './updater/updater';
-import { runComfyQa, runComfyRealQa, runComfyDetailQa, runH3SkillQa, runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runStudioQa, runWuxiQa, runProjectQa, runRailAnimQa, runSettingsAddQa, runSettingsTabQa, runResetQa, runResetCheckQa, runResetLiveQa, runShotsBindQa, runShotsExportQa, runSplitSetsQa, runSplitWriteQa, runVideoPlayQa, runVideoDiagQa, runVideoFramesQa, runVideoStallQa, dropQaProviders, runCanvasEmptyQa, runCanvasBriefQa, runCanvasQa, runHomeCanvasQa, runImageGenQa, runAssetBriefQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from './qa/qa';
-import { mediaRoot } from './asset/assets';
+import { closeDatabase, openDatabase } from '../platform/core/db';
+import { pendingResetDelay } from '../platform/core/reset';
+import { stopTunnel } from '../platform/comfy/comfy-tunnel';
+import { registerIpcHandlers } from '../platform/core/ipc';
+import { initUpdater, setUpdaterWindow, shutdownUpdater } from '../platform/updater/updater';
+import { runComfyQa, runComfyRealQa, runComfyDetailQa, runH3SkillQa, runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runStudioQa, runWuxiQa, runProjectQa, runRailAnimQa, runSettingsAddQa, runSettingsTabQa, runResetQa, runResetCheckQa, runResetLiveQa, runShotsBindQa, runShotsExportQa, runSplitSetsQa, runSplitWriteQa, runVideoPlayQa, runVideoDiagQa, runVideoFramesQa, runVideoStallQa, dropQaProviders, runCanvasEmptyQa, runCanvasBriefQa, runCanvasQa, runHomeCanvasQa, runImageGenQa, runAssetBriefQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from '../platform/qa/qa';
+import { mediaRoot } from '../features/asset/main/assets';
 
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({

@@ -13,8 +13,8 @@ const src = name => path.join(root, name).replaceAll('\\', '/');
 writeFileSync(file('entry.tsx'), `
 import React from 'react';import{createRoot}from'react-dom/client';
 import{AssetsView}from${JSON.stringify(src('src/renderer/src/views/AssetsView.tsx'))};
-import{normalizeAssetStyle,composeAssetStyle,isAssetStyleConfigured,assetPromptContent}from${JSON.stringify(src('src/shared/asset-style.mjs'))};
-import{buildAssetImagePrompt}from${JSON.stringify(src('src/shared/asset-image.mjs'))};
+import{normalizeAssetStyle,composeAssetStyle,isAssetStyleConfigured,assetPromptContent}from${JSON.stringify(src('src/features/asset/main/asset-style-core.mjs'))};
+import{buildAssetImagePrompt}from${JSON.stringify(src('src/features/asset/main/asset-image.mjs'))};
 import${JSON.stringify(src('src/renderer/src/styles.css'))};
 let profile=normalizeAssetStyle(),hash='';
 const style=()=>({profile,hash,configured:isAssetStyleConfigured(profile),prompt:composeAssetStyle(profile)});

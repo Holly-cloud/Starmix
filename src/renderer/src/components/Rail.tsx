@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import type { ProjectSummary } from '../../../shared/contract';
+import type { ProjectSummary } from '../../../platform/contract';
 
 export type RailPage = 'home' | 'script' | 'assets' | 'shots' | 'canvas' | 'tasks' | 'studio' | 'settings';
 

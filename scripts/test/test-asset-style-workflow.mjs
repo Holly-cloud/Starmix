@@ -5,10 +5,19 @@ import { mkdtempSync, mkdirSync, rmSync, existsSync, writeFileSync } from 'node:
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { seedDemo } from '../../db/seed.mjs';
-import { compileAssetPromptDraft } from '../../src/shared/asset-prompt.mjs';
+import { compileAssetPromptDraft } from '../../src/features/asset/main/asset-prompt.mjs';
 import { assetVersionHash } from '../../db/lib/hash.mjs';
 
 const root = process.cwd();
+const modPath = (name) => {
+  if (name.startsWith('split/')) return path.join(root, 'src/features/split/main', name.slice(6) + '.ts');
+  if (name === 'render/videogen') return path.join(root, 'src/features/canvas/main/videogen.ts');
+  if (name === 'project/screenplay') return path.join(root, 'src/features/script/main/screenplay.ts');
+  const [head, ...rest] = name.split('/');
+  const bases = { core: 'src/platform/core', config: 'src/platform/config', updater: 'src/platform/updater', backend: 'src/platform/comfy', qa: 'src/platform/qa', render: 'src/platform/render', asset: 'src/features/asset/main', shot: 'src/features/canvas/main', project: 'src/features/project/main' };
+  return path.join(root, bases[head], rest.join('/') + '.ts');
+};
+
 const tmpRoot = path.join(root, '.tmp');
 mkdirSync(tmpRoot, { recursive: true });
 const scratch = mkdtempSync(path.join(tmpRoot, 'asset-style-test-'));
@@ -61,7 +70,7 @@ try {
       resolveId(id) { if (id === 'electron') return '\0electron-stub'; if (id === '\0asset-style-test') return id; },
       load(id) {
         if (id === '\0electron-stub') return `export const app={isPackaged:false,getAppPath:()=>${JSON.stringify(root)},getPath:()=>${JSON.stringify(scratch)}}; export const dialog={};export class BrowserWindow {}`;
-        if (id === '\0asset-style-test') return ['core/db', 'config/config', 'asset/assets', 'asset/asset-style', 'asset/assetprompt', 'render/imagegen', 'project/projects', 'render/videogen'].map(name => 'export * from ' + JSON.stringify(path.join(root, 'src/main', name + '.ts')) + ';').join('\n');
+        if (id === '\0asset-style-test') return ['core/db', 'config/config', 'asset/assets', 'asset/asset-style', 'asset/assetprompt', 'render/imagegen', 'project/projects', 'render/videogen'].map(name => 'export * from ' + JSON.stringify(modPath(name)) + ';').join('\n');
       },
     }], logLevel: 'silent',
   });

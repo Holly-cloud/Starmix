@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
-import type { LlmStreamEvent, LlmStreamSession, LlmStreamStatus, LlmStreamView } from '../../../shared/contract';
+import type { LlmStreamEvent, LlmStreamSession, LlmStreamStatus, LlmStreamView } from '../../../platform/contract';
 import { messageOf } from '../lib/errors';
 
 const STATUS_LABEL: Record<LlmStreamStatus, string> = {
@@ -33,6 +33,8 @@ export function LlmStreamMonitor(): JSX.Element {
   const [sessions, setSessions] = useState<Record<string, LlmStreamView>>({});
   const [selectedId, setSelectedId] = useState('');
   const [error, setError] = useState<string | null>(null);
+  /** null = 自动：还没正文就先看思考，避免思考期界面一片空白 */
+  const [channelOverride, setChannelOverride] = useState<'content' | 'reasoning' | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const outputRef = useRef<HTMLPreElement>(null);
   const stickToBottom = useRef(true);
@@ -45,14 +47,18 @@ export function LlmStreamMonitor(): JSX.Element {
     const apply = (event: LlmStreamEvent): void => {
       setSessions((prev) => {
         const current = prev[event.session.id];
-        // 列表快照与增量可能重叠：只接收当前字数之后的那一段。
+        // 列表快照与增量可能重叠：只接收当前字数之后的那一段。两个通道各自计数，不能混算。
         const piece = Array.from(event.append);
-        const skip = Math.max(0, Math.min((current?.chars ?? 0) - event.fromChars, piece.length));
+        const isReasoning = event.channel === 'reasoning';
+        const known = isReasoning ? (current?.reasoningChars ?? 0) : (current?.chars ?? 0);
+        const skip = Math.max(0, Math.min(known - event.fromChars, piece.length));
+        const append = piece.slice(skip).join('');
         return {
           ...prev,
           [event.session.id]: {
             ...event.session,
-            text: appendText(current?.text ?? '', piece.slice(skip).join('')),
+            text: isReasoning ? (current?.text ?? '') : appendText(current?.text ?? '', append),
+            reasoning: isReasoning ? appendText(current?.reasoning ?? '', append) : (current?.reasoning ?? ''),
             preview: current?.preview ?? '',
           },
         };
@@ -102,6 +108,10 @@ export function LlmStreamMonitor(): JSX.Element {
   const running = list.filter((item) => item.status === 'running').length;
   const visible = list.filter((item) => item.status === 'running' || item.id === selectedId);
   const selected = sessions[selectedId] ?? list[0] ?? null;
+  const showReasoning =
+    channelOverride === 'reasoning' ||
+    (channelOverride === null && (selected?.chars ?? 0) === 0 && (selected?.reasoningChars ?? 0) > 0);
+  const shownText = selected ? (showReasoning ? selected.reasoning : selected.text) : '';
 
   useEffect(() => {
     if (selectedId && sessions[selectedId]) return;
@@ -146,7 +156,7 @@ export function LlmStreamMonitor(): JSX.Element {
     const element = outputRef.current;
     if (!open || !element || !stickToBottom.current) return;
     element.scrollTop = element.scrollHeight;
-  }, [open, selected?.text]);
+  }, [open, shownText]);
 
   return (
     <div className="llmmon" ref={rootRef}>
@@ -186,13 +196,15 @@ export function LlmStreamMonitor(): JSX.Element {
                   className={`llmmon__tab${item.id === selected?.id ? ' llmmon__tab--active' : ''}`}
                   onClick={() => {
                     setSelectedId(item.id);
+                    setChannelOverride(null);
                     stickToBottom.current = true;
                   }}
                 >
                   <span className="llmmon__tab-label">{item.label}</span>
                   <span className="llmmon__tab-meta">{item.detail ?? item.providerName}</span>
                   <span className={`llmmon__status llmmon__status--${item.status}`}>
-                    {STATUS_LABEL[item.status]} · {item.chars} 字
+                    {STATUS_LABEL[item.status]}
+                    {item.reasoningChars > 0 ? ` · 思考 ${item.reasoningChars} 字` : ''} · 正文 {item.chars} 字
                   </span>
                 </button>
               ))}
@@ -205,6 +217,26 @@ export function LlmStreamMonitor(): JSX.Element {
                 <span>{selected.label}</span>
                 <span>{selected.providerName}</span>
                 <span>{STATUS_LABEL[selected.status]}</span>
+                {selected.reasoningChars > 0 && (
+                  <span className="llmmon__channels">
+                    <button
+                      type="button"
+                      className={`llmmon__channel${showReasoning ? ' llmmon__channel--active' : ''}`}
+                      aria-pressed={showReasoning}
+                      onClick={() => { setChannelOverride('reasoning'); stickToBottom.current = true; }}
+                    >
+                      思考 {selected.reasoningChars}
+                    </button>
+                    <button
+                      type="button"
+                      className={`llmmon__channel${!showReasoning ? ' llmmon__channel--active' : ''}`}
+                      aria-pressed={!showReasoning}
+                      onClick={() => { setChannelOverride('content'); stickToBottom.current = true; }}
+                    >
+                      正文 {selected.chars}
+                    </button>
+                  </span>
+                )}
               </div>
               <pre
                 className="llmmon__output"
@@ -215,7 +247,12 @@ export function LlmStreamMonitor(): JSX.Element {
                     element.scrollHeight - element.scrollTop - element.clientHeight < 24;
                 }}
               >
-                {selected.text || (selected.status === 'running' ? '等待模型返回…' : '没有收到正文')}
+                {shownText ||
+                  (selected.status === 'running'
+                    ? selected.reasoningChars > 0
+                      ? '模型正在思考，正文还没开始…'
+                      : '等待模型返回…'
+                    : '没有收到正文')}
               </pre>
               {selected.error && <div className="llmmon__error">{selected.error}</div>}
             </>

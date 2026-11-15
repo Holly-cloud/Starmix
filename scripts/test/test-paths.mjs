@@ -42,10 +42,11 @@ ok('发版与打包脚本里调用的路径都存在（代码里的字符串，t
 });
 
 ok('源码注释里让人照抄的命令也指向真实文件', () => {
-  const files = readdirSync(path.join(root, 'src/shared')).filter((name) => name.endsWith('.mjs'));
+  const dirs = ['src/platform', ...readdirSync(path.join(root, 'src/features')).map((d) => `src/features/${d}/main`)];
+  const files = dirs.flatMap((d) => existsSync(path.join(root, d)) ? readdirSync(path.join(root, d)).filter((n) => n.endsWith('.mjs')).map((n) => `${d}/${n}`) : []);
   const missing = [];
   for (const file of files) {
-    for (const target of scriptPaths(read(`src/shared/${file}`))) {
+    for (const target of scriptPaths(read(file))) {
       if (!existsSync(path.join(root, target))) missing.push(`${file} → ${target}`);
     }
   }

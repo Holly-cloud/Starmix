@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { JSX } from 'react';
-import type { SkillDetail, SkillSummary } from '../../../shared/contract';
+import type { SkillDetail, SkillSummary } from '../../../platform/contract';
 import { messageOf } from '../lib/errors';
 
 const TASK_LABEL: Record<string, string> = {

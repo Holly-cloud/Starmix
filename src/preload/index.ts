@@ -7,8 +7,8 @@ import type {
   SplitAnalysisProgress,
   StarmixApi,
   UpdateState,
-} from '../shared/contract';
-import { IPC } from '../shared/contract';
+} from '../platform/contract';
+import { IPC } from '../platform/contract';
 
 // 只暴露具体方法，不暴露 ipcRenderer 本身：
 // 渲染进程拿不到任意通道，也就无法调用未注册的能力。
@@ -101,6 +101,7 @@ const api: StarmixApi = {
   recoverVideoJob: (jobId: string) => ipcRenderer.invoke(IPC.taskVideoRecover, jobId),
   startSplitJob: (input) => ipcRenderer.invoke(IPC.splitJobStart, input),
   getSplitJob: (jobId: string) => ipcRenderer.invoke(IPC.splitJobGet, jobId),
+  getSplitJobRun: (jobId: string) => ipcRenderer.invoke(IPC.splitJobRun, jobId),
   markSplitJobApplied: (jobId: string) => ipcRenderer.invoke(IPC.splitJobApplied, jobId),
   getScreenplay: (episodeId: string) => ipcRenderer.invoke(IPC.screenplayGet, episodeId),
   saveScreenplay: (episodeId: string, text: string) =>

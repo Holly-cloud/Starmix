@@ -16,7 +16,7 @@
  *
  * 4. 顺手写 latest.yml。electron-builder 只在配了 publish 渠道时才生成它，
  *    而我们一律 --publish never；缺这一份，局域网/互联网更新都会报「已是最新」，
- *    因为客户端拿不到版本号。生成逻辑在 src/shared/latest-yml.mjs，与发布脚本同一份。
+ *    因为客户端拿不到版本号。生成逻辑在 src/platform/latest-yml.mjs，与发布脚本同一份。
  *
  * 用法：
  *   node scripts/tools/pack.mjs             构建 + 把安装包拷进 release/，临时目录删掉
@@ -28,9 +28,9 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { writeLatestYml } from '../../src/shared/latest-yml.mjs';
+import { writeLatestYml } from '../../src/platform/latest-yml.mjs';
 import { build } from 'electron-builder';
-import { updateVersion } from '../../src/shared/version.mjs';
+import { updateVersion } from '../../src/platform/version.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const argv = process.argv.slice(2);

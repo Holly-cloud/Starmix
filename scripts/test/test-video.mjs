@@ -1,8 +1,8 @@
 // 「画」的纯文本逻辑测试：模型档位、画幅映射、整段提示词。
 // 用法：node scripts/test-video.mjs
 
-import { capsOf, comfyCapsOf, ratioOf, buildSegmentPrompt, buildH3Prompt, trimPrompt, PROMPT_LIMIT } from '../../src/shared/video.mjs';
-import { chooseReferenceImages, imageDataUrl, imageMimeType } from '../../src/shared/video-references.mjs';
+import { capsOf, comfyCapsOf, ratioOf, buildSegmentPrompt, buildH3Prompt, trimPrompt, PROMPT_LIMIT } from '../../src/features/canvas/main/video.mjs';
+import { chooseReferenceImages, imageDataUrl, imageMimeType } from '../../src/features/canvas/main/video-references.mjs';
 
 let pass = 0;
 const failures = [];

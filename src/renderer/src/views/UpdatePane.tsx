@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { JSX } from 'react';
-import type { UpdateLanRole, UpdateSourceTest, UpdateState } from '../../../shared/contract';
-import { DEFAULT_LAN_PORT } from '../../../shared/contract';
+import type { UpdateLanRole, UpdateSourceTest, UpdateState } from '../../../platform/contract';
+import { DEFAULT_LAN_PORT } from '../../../platform/contract';
 import { messageOf } from '../lib/errors';
 
 const PHASE_TEXT: Record<UpdateState['phase'], string> = {

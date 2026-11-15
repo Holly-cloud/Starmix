@@ -5,8 +5,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import type { JSX } from 'react';
-import type { TaskBoard, TaskStatus, TaskView as TaskRow } from '../../../shared/contract';
-import { SplitDialog } from '../components/SplitDialog';
+import type { TaskBoard, TaskStatus, TaskView as TaskRow } from '../../../platform/contract';
+import { SplitDialog } from '../../../features/split/renderer/SplitDialog';
 import { messageOf } from '../lib/errors';
 
 const STATUS_LABEL: Record<TaskStatus, string> = {
@@ -186,7 +186,7 @@ export function TasksView({
                   )}
                   {task.canOpen && (
                     <button type="button" className="btn btn--small" onClick={() => open(task)}>
-                      {task.kind === 'shot_split' ? '查看结果' : '去画页'}
+                      {task.kind === 'shot_split' ? (active ? '实时进度' : '查看结果') : '去画页'}
                     </button>
                   )}
                 </div>

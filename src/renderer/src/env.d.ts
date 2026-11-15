@@ -1,4 +1,4 @@
-import type { StarmixApi } from '../../shared/contract';
+import type { StarmixApi } from '../../platform/contract';
 
 declare global {
   interface Window {
