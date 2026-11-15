@@ -313,9 +313,11 @@ try {
   ok('生成途中改原文，迟到响应不进入可写入草稿', () => { assert.equal(midJob.drafts.length, 0); assert.ok(midJob.errors.every(e => e.message.includes('过期'))); });
   setSource(original);
   const segmentsBeforeModes = db.prepare('SELECT COUNT(*) AS n FROM segments WHERE split_snapshot_id IS NOT NULL').get().n;
-  for (const skill of ['shot-split', 'shot-split-doc', 'shot-split-wuxi', 'shot-split-h3']) {
+  const modeSkills = ['shot-split', 'shot-split-wuxi', 'shot-split-h3'];
+  const modeTargets = [8, 10, 12, 15, 20, 30];
+  for (const skill of modeSkills) {
     api.activateSkill('shot-split', skill);
-    for (const target of [8, 10, 12, 15, 20, 30]) {
+    for (const target of modeTargets) {
       const modeInput = { ...input, durationTarget: target, count: 1, performanceMode: 'chibi', dialogueMode: 'adapt', combat: true };
       const preview = await api.prepareSplitSnapshot({ ...modeInput, requestId: crypto.randomUUID() });
       const generated = await waitJob(api.startSplitJob({ ...modeInput, snapshotId: preview.id, facts: preview.facts }).jobId);
@@ -324,7 +326,7 @@ try {
       assert.equal(generated.applyResult?.created, 1, JSON.stringify(generated.applyError));
     }
   }
-  ok('四套技能均通过全部时长档完整分析、生成及保存，多模式保持一致', () => assert.equal(db.prepare('SELECT COUNT(*) AS n FROM segments WHERE split_snapshot_id IS NOT NULL').get().n, segmentsBeforeModes + 24));
+  ok(`${modeSkills.length} 套技能均通过全部时长档完整分析、生成及保存，多模式保持一致`, () => assert.equal(db.prepare('SELECT COUNT(*) AS n FROM segments WHERE split_snapshot_id IS NOT NULL').get().n, segmentsBeforeModes + modeSkills.length * modeTargets.length));
   // 已存在的 schema 2 快照没有事件字段；新逻辑仍须能保存它。
   const legacySnapshot=Object.assign(structuredClone(api.loadSplitSnapshot(snap.id,true)),{id:'legacy_schema_2',schemaVersion:2});
   delete legacySnapshot.grouping; delete legacySnapshot.facts.beats;

@@ -280,7 +280,7 @@ export async function runConfigQa(window: BrowserWindow): Promise<void> {
 }
 
 /** 提示词自检：进入提示词页 → 追加一行 → 保存 → 等提示 → 截图 */
-/** 工作台自检：切到「纪实版」那套拆镜技能，核对生效指针换了人 */
+/** 工作台自检：切到「武戏版」那套拆镜技能，核对生效指针换了人 */
 export async function runStudioQa(window: BrowserWindow): Promise<void> {
   const ready = await waitFor(window, `Boolean(document.querySelector('.studio__item'))`, 8000);
   if (!ready) return;
