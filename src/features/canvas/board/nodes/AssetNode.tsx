@@ -5,8 +5,9 @@
 
 import type { NodeProps } from '@xyflow/react';
 import { Handle, Position } from '@xyflow/react';
+import './AssetNode.css';
 
-export interface AssetNodeData {
+export interface AssetNodeData extends Record<string, unknown> {
   assetId: string;
   versionId: string;
   type: 'character' | 'scene' | 'prop';
@@ -26,21 +27,23 @@ const ASSET_TYPE_ICON: Record<string, string> = {
   prop: '📦',
 };
 
-export function AssetNode({ data }: NodeProps<AssetNodeData>) {
+export function AssetNode({ data }: NodeProps) {
+  const typedData = data as AssetNodeData;
+
   return (
     <div className="asset-node">
       <Handle type="target" position={Position.Left} />
 
       <div className="asset-node__icon">
-        {ASSET_TYPE_ICON[data.type]}
+        {ASSET_TYPE_ICON[typedData.type]}
       </div>
 
       <div className="asset-node__content">
-        <div className="asset-node__name">{data.name}</div>
+        <div className="asset-node__name">{typedData.name}</div>
         <div className="asset-node__meta">
-          <span className="asset-node__type">{ASSET_TYPE_LABEL[data.type]}</span>
+          <span className="asset-node__type">{ASSET_TYPE_LABEL[typedData.type]}</span>
           <span>·</span>
-          <span className="asset-node__version">{data.versionLabel}</span>
+          <span className="asset-node__version">{typedData.versionLabel}</span>
         </div>
       </div>
     </div>

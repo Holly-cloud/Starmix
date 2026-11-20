@@ -6,8 +6,9 @@
 import type { NodeProps } from '@xyflow/react';
 import { Handle, Position } from '@xyflow/react';
 import type { CanvasOutputView } from '../../../../platform/contract';
+import './SegmentNode.css';
 
-export interface SegmentNodeData {
+export interface SegmentNodeData extends Record<string, unknown> {
   segmentId: string;
   seq: number;
   title: string;
@@ -18,13 +19,26 @@ export interface SegmentNodeData {
   blocked: string | null;
   outputs: CanvasOutputView[];
   selected: CanvasOutputView | null;
+  /** 从 IPC 推送的实时状态 */
+  status?: 'waiting' | 'generating' | 'generated' | 'failed';
+  /** 生成进度（0-100） */
+  progress?: number;
+  /** 当前生成阶段 */
+  phase?: string;
 }
 
 /**
  * 计算段落状态芯片
  */
-function getSegmentState(data: SegmentNodeData, running: boolean): { text: string; tone: string } {
-  if (running) return { text: '生成中', tone: 'run' };
+function getSegmentState(data: SegmentNodeData): { text: string; tone: string } {
+  // 优先使用 IPC 推送的实时状态
+  if (data.status === 'generating') {
+    const progressText = data.progress !== undefined ? ` ${data.progress}%` : '';
+    const phaseText = data.phase ? ` · ${data.phase}` : '';
+    return { text: `生成中${progressText}${phaseText}`, tone: 'run' };
+  }
+  if (data.status === 'failed') return { text: '生成失败', tone: 'warn' };
+
   if (!data.valid) return { text: '有问题', tone: 'warn' };
   if (data.selected) {
     if (data.selected.missing) return { text: '文件缺失', tone: 'warn' };
@@ -35,30 +49,29 @@ function getSegmentState(data: SegmentNodeData, running: boolean): { text: strin
   return { text: '未生成', tone: 'muted' };
 }
 
-export function SegmentNode({ data, selected }: NodeProps<SegmentNodeData>) {
-  // TODO: 从外部传入 runningSegmentId，判断当前是否在生成
-  const running = false;
-  const state = getSegmentState(data, running);
+export function SegmentNode({ data, selected }: NodeProps) {
+  const typedData = data as SegmentNodeData;
+  const state = getSegmentState(typedData);
 
   return (
     <div className={`segment-node ${selected ? 'segment-node--selected' : ''}`}>
       <Handle type="source" position={Position.Right} />
 
       <div className="segment-node__header">
-        <div className="segment-node__seq">第 {data.seq} 段</div>
+        <div className="segment-node__seq">第 {typedData.seq} 段</div>
         <div className={`state state--${state.tone}`}>{state.text}</div>
       </div>
 
-      <div className="segment-node__title">{data.title}</div>
+      <div className="segment-node__title">{typedData.title}</div>
 
       <div className="segment-node__meta">
-        <span>{data.durationTarget} 秒</span>
+        <span>{typedData.durationTarget} 秒</span>
         <span>·</span>
-        <span>{data.shotCount} 镜</span>
+        <span>{typedData.shotCount} 镜</span>
       </div>
 
-      {data.blocked && (
-        <div className="segment-node__blocked">{data.blocked}</div>
+      {typedData.blocked && (
+        <div className="segment-node__blocked">{typedData.blocked}</div>
       )}
     </div>
   );

@@ -3,6 +3,8 @@
  */
 
 export { ReactFlowBoard } from './ReactFlowBoard';
-export { SegmentNode } from './SegmentNode';
+export { SegmentNode } from './nodes/SegmentNode';
 export { injectEpisode } from '../adapters/inject';
 export { CanvasBoardView } from './CanvasBoardView';
+export { CanvasModeSwitcher } from './CanvasModeSwitcher';
+export { useCanvasBoardSync } from './hooks/useCanvasBoardSync';

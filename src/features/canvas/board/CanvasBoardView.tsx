@@ -5,19 +5,17 @@
 
 import { useState, useMemo } from 'react';
 import type { CanvasBoard } from '../../../platform/contract';
-import { ReactFlowBoard } from '../board/ReactFlowBoard';
+import { ReactFlowBoard } from './ReactFlowBoard';
 import { injectEpisode } from '../adapters/inject';
 
 export interface CanvasBoardViewProps {
   board: CanvasBoard;
-  activeSegmentId: string;
-  runningSegmentId: string | null;
   onSegmentClick: (segmentId: string) => void;
 }
 
 type ViewMode = 'list' | 'board';
 
-export function CanvasBoardView({ board, activeSegmentId, runningSegmentId, onSegmentClick }: CanvasBoardViewProps) {
+export function CanvasBoardView({ board, onSegmentClick }: CanvasBoardViewProps) {
   const [viewMode, setViewMode] = useState<ViewMode>('list');
 
   const { nodes, edges } = useMemo(() => injectEpisode(board), [board]);

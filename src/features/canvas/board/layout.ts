@@ -115,7 +115,7 @@ export function autoLayout(
  * 从段落列表提取资产引用关系
  * （当前简化版：假设资产数据从外部传入；实际实现需要从 segment.outputs 提取）
  */
-export function extractAssetReferences(segments: CanvasSegmentView[]): AssetReference[] {
+export function extractAssetReferences(_segments: CanvasSegmentView[]): AssetReference[] {
   // TODO: 实际实现需要从段落的 outputs 提取资产引用
   // 目前返回空数组，等资产数据结构明确后再补充
   return [];
