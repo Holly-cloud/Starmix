@@ -41,6 +41,7 @@
     "test:version": "node scripts/test/test-version.mjs"
   },
   "dependencies": {
+    "@xyflow/react": "^13.0.2",
     "better-sqlite3": "^13.0.3",
     "electron-updater": "^6.8.11",
     "react": "^19.3.1",
