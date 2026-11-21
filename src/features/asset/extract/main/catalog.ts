@@ -239,10 +239,10 @@ export function getVersionFacts(versionId: string): AssetVersionFacts | null {
   if (!row) return null;
 
   const episode = row.origin_episode_id
-    ? (db.prepare('SELECT title, script_text FROM episodes WHERE id = ? AND project_id = ?').get(
+    ? (db.prepare('SELECT title, screenplay_text FROM episodes WHERE id = ? AND project_id = ?').get(
         row.origin_episode_id,
         row.project_id,
-      ) as { title: string; script_text: string } | undefined)
+      ) as { title: string; screenplay_text: string } | undefined)
     : undefined;
 
   const peers = db
@@ -274,7 +274,8 @@ export function getVersionFacts(versionId: string): AssetVersionFacts | null {
     sourceQuote: row.source_quote,
     promptVersion: row.prompt_version,
     episodeTitle: episode?.title ?? null,
-    scriptText: episode?.script_text ?? '',
+    // 生产依据只读剧本稿；还没有剧本稿时不拿小说原文充当依据。
+    scriptText: episode?.screenplay_text ?? '',
     peers: peers.map((peer) => ({
       id: peer.id,
       name: peer.name,

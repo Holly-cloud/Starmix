@@ -54,7 +54,8 @@ export function ScriptView({
         setScreenplay(script);
         if (next) setText(next.scriptText);
         setSpText(script.text);
-        if (script.text) setTab('screenplay');
+        // 剧本稿是后续生产前提：有原文但没有剧本稿时，直接落在「剧本稿」页引导转换
+        setTab(script.text || next?.scriptText.trim() ? 'screenplay' : 'novel');
         setError(null);
       } catch (cause) {
         setError(messageOf(cause));
@@ -275,6 +276,16 @@ export function ScriptView({
       )}
 
       {notice && <div className="alert alert--warn">{notice}</div>}
+
+      {tab === 'novel' && !hasScreenplay && detail.scriptText.trim() && (
+        <div className="alert alert--warn">
+          <strong>原文还不能进入生产</strong>
+          <span>小说原文只作为改编来源；先转成剧本，资产、分镜与成片才会解锁。</span>
+          <button type="button" className="btn btn--small" onClick={() => setTab('screenplay')}>
+            去转剧本
+          </button>
+        </div>
+      )}
 
       {error && (
         <div className="alert">

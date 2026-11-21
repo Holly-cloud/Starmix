@@ -317,6 +317,7 @@ export default function App(): JSX.Element {
               projectId={projectId}
               episodeId={activeId}
               onOpenSettings={() => setRoute('settings')}
+              onOpenScript={() => setRoute('script')}
             />
           ) : route === 'shots' && activeId && projectId ? (
             <ShotsView
@@ -327,6 +328,7 @@ export default function App(): JSX.Element {
               onDirtyChange={setShotsDirty}
               onOpenSettings={() => setRoute('settings')}
               onOpenAssets={() => setRoute('assets')}
+              onOpenScript={() => setRoute('script')}
             />
           ) : route === 'canvas' && activeId ? (
             <CanvasView

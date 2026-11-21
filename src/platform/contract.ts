@@ -208,7 +208,10 @@ export interface EpisodeSummary {
   /** 由数据推导，不存状态机（ADR #1） */
   stage: EpisodeStage;
   has: {
+    /** 有原文（小说导入或手写），仅作为改编来源 */
     script: boolean;
+    /** 有剧本稿：图 / 镜 / 画的生产前提，原文不能直接进入后续环节 */
+    screenplay: boolean;
     assets: boolean;
     segments: boolean;
     video: boolean;

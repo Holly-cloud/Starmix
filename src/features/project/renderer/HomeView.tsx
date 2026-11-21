@@ -35,7 +35,7 @@ export function HomeView({
         </div>
         <div className="hero__action">
           <button type="button" className="btn btn--primary" onClick={onOpenScript}>
-            {episode.has.script ? '编辑剧本' : '导入剧本'}
+            {episode.has.screenplay ? '编辑剧本' : episode.has.script ? '转成剧本' : '导入剧本'}
           </button>
           <span className="hero__note">{next ? `下一步：${next.name} · ${next.caption}` : '四步均已完成'}</span>
         </div>

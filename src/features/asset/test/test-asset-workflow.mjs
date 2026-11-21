@@ -6,7 +6,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { seedDemo } from '../../../../db/seed.mjs';
 import { compileAssetPromptDraft } from '../generate/main/prompt-core.mjs';
-import { assetVersionHash } from '../../../../db/lib/hash.mjs';
+import { assetVersionHash, hashText } from '../../../../db/lib/hash.mjs';
 
 const root = process.cwd();
 const modPath = (name) => {
@@ -80,6 +80,13 @@ try {
   await bundle.write({ file: path.join(scratch, 'backend.mjs'), format: 'esm' }); await bundle.close();
   api = await import(pathToFileURL(path.join(scratch, 'backend.mjs')));
   const { db, migrated } = api.openDatabase(); seedDemo(db);
+  // 生产链路只读剧本稿：给演示集补一份与原文等价的剧本稿，资产抽取与提示词都以它为准
+  const demoScript = db.prepare("SELECT script_text FROM episodes WHERE id='ep_demo_01'").get().script_text;
+  db.prepare("UPDATE episodes SET screenplay_text=?, screenplay_hash=? WHERE id='ep_demo_01'").run(demoScript, hashText(demoScript));
+  // 没有剧本稿时，资产提取必须在调用模型前拒绝
+  db.prepare("UPDATE episodes SET screenplay_text='', screenplay_hash=NULL WHERE id='ep_demo_01'").run();
+  await assert.rejects(api.extractAssets('ep_demo_01'), /剧本稿/);
+  db.prepare("UPDATE episodes SET screenplay_text=?, screenplay_hash=? WHERE id='ep_demo_01'").run(demoScript, hashText(demoScript));
   const projectId = db.prepare('SELECT id FROM projects LIMIT 1').get().id;
   const versionId = 'av_lin_shen_01';
   const styleA = { medium: 'anime', world: '架空古代书院', visual: '青灰与赭石，柔和赛璐璐光影', avoid: '现代建筑，霓虹灯，塑料质感' };
@@ -224,10 +231,10 @@ try {
   const peerDraft = await api.prepareAssetPromptDraft(versionId, false);
   api.renameAsset(peerId, '张铁柱改名');
   assert.throws(() => api.updateAssetVersion(versionId, { genPrompt: peerDraft.prompt, promptSourceFingerprint: peerDraft.sourceFingerprint }), /同类资产/);
-  const originalSource = db.prepare("SELECT script_text FROM episodes WHERE id='ep_demo_01'").get().script_text;
-  onPromptResponse = () => db.prepare("UPDATE episodes SET script_text=script_text||'新补充内容' WHERE id='ep_demo_01'").run();
+  const originalSource = db.prepare("SELECT screenplay_text FROM episodes WHERE id='ep_demo_01'").get().screenplay_text;
+  onPromptResponse = () => db.prepare("UPDATE episodes SET screenplay_text=screenplay_text||'新补充内容' WHERE id='ep_demo_01'").run();
   await assert.rejects(api.prepareAssetPromptDraft(versionId, false), /原文/);
-  db.prepare("UPDATE episodes SET script_text=? WHERE id='ep_demo_01'").run(originalSource);
+  db.prepare("UPDATE episodes SET screenplay_text=? WHERE id='ep_demo_01'").run(originalSource);
   check('同类资产变化拦截过期保存，生成期间原文变动拒收迟到草稿', () => {
     assert.equal(db.prepare('SELECT gen_prompt FROM asset_versions WHERE id=?').get(versionId).gen_prompt, accepted);
   });

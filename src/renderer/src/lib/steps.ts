@@ -21,40 +21,46 @@ export const STATUS_TEXT: Record<StepStatus, string> = {
 
 /**
  * 状态完全由数据推导（ADR #1：不建状态机）。
- * 排序也来自数据：没有剧本时只有「文」是进行中，其余待开始。
+ * 排序也来自数据：没有剧本稿时只有「文」是进行中，其余待开始。
+ * 原文只是改编来源，剧本稿才是后续生产的前提。
  */
 export function buildSteps(episode: EpisodeSummary): PipelineStep[] {
   const { has, counts, stale } = episode;
+  const unlocked = has.screenplay;
 
-  const scriptStatus: StepStatus = !has.script
+  const scriptStatus: StepStatus = !has.screenplay
     ? 'active'
     : stale.assets > 0 || stale.segments > 0
       ? 'stale'
       : 'done';
 
-  const assetStatus: StepStatus = !has.assets
-    ? has.script
+  const assetStatus: StepStatus = !unlocked
+    ? 'pending'
+    : !has.assets
       ? 'active'
-      : 'pending'
-    : stale.assets > 0
-      ? 'stale'
-      : 'done';
+      : stale.assets > 0
+        ? 'stale'
+        : 'done';
 
-  const shotStatus: StepStatus = !has.segments
-    ? has.assets
-      ? 'active'
-      : 'pending'
-    : stale.segments > 0
-      ? 'stale'
-      : 'done';
+  const shotStatus: StepStatus = !unlocked
+    ? 'pending'
+    : !has.segments
+      ? has.assets
+        ? 'active'
+        : 'pending'
+      : stale.segments > 0
+        ? 'stale'
+        : 'done';
 
-  const canvasStatus: StepStatus = !has.video
-    ? has.segments
-      ? 'active'
-      : 'pending'
-    : stale.outputs > 0
-      ? 'stale'
-      : 'done';
+  const canvasStatus: StepStatus = !unlocked
+    ? 'pending'
+    : !has.video
+      ? has.segments
+        ? 'active'
+        : 'pending'
+      : stale.outputs > 0
+        ? 'stale'
+        : 'done';
 
   return [
     {
@@ -62,9 +68,13 @@ export function buildSteps(episode: EpisodeSummary): PipelineStep[] {
       index: 1,
       name: '文',
       caption: '剧本导入与切集',
-      metric: has.script ? '剧本已就绪' : '待导入',
+      metric: has.screenplay ? '剧本稿已就绪' : has.script ? '原文待转剧本' : '待导入',
       status: scriptStatus,
-      note: '小说按原章节切集，支持手工编辑与导入前 diff',
+      note: has.screenplay
+        ? '后续资产、分镜与成片都以剧本稿为准'
+        : has.script
+          ? '原文不能直接进入生产：先转成剧本，图 / 镜 / 画才会解锁'
+          : '小说按原章节切集，支持手工编辑与导入前 diff',
     },
     {
       key: 'assets',

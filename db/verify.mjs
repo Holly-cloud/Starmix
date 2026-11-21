@@ -91,6 +91,7 @@ check('首页状态推导为 rendered', () => {
   const state = one('SELECT * FROM v_episode_state');
   eq(state.stage, 'rendered', '阶段');
   eq(state.has_script, 1, '有剧本');
+  eq(state.has_screenplay, 0, '还没有剧本稿');
   eq(state.has_video, 1, '有视频');
 });
 
@@ -475,25 +476,31 @@ check('重新生成（写回新指纹）后黄色自动消失', () => {
 // ------------------------------------------------------------
 console.log('\n[4b] 剧本稿：生效稿变了才标黄');
 // ------------------------------------------------------------
-check('段落跟的是剧本稿 → 不标黄', () => {
+check('段落与资产跟的是剧本稿 → 不标黄', () => {
   run(
     `UPDATE episodes SET screenplay_text = '【场景1】屋内 · 夜 · 内\n\n陆景行：走吧。',
             screenplay_hash = 'sha256-sp-1', screenplay_source_hash = script_hash
       WHERE id = 'ep_demo_01'`,
   );
   run(`UPDATE segments SET source_script_hash = 'sha256-sp-1' WHERE episode_id = 'ep_demo_01'`);
+  run(`UPDATE assets SET source_script_hash = 'sha256-sp-1' WHERE origin_episode_id = 'ep_demo_01'`);
   eq(one('SELECT COUNT(*) n FROM v_stale_segments').n, 0, '跟上了剧本稿');
+  eq(one('SELECT COUNT(*) n FROM v_stale_assets').n, 0, '资产也跟上了剧本稿');
+  eq(one('SELECT has_screenplay s FROM v_episode_state').s, 1, '状态视图应显示有剧本稿');
 });
 
-check('改剧本稿 → 段落标黄', () => {
+check('改剧本稿 → 段落与资产同时标黄', () => {
   run(`UPDATE episodes SET screenplay_hash = 'sha256-sp-2' WHERE id = 'ep_demo_01'`);
   eq(one('SELECT COUNT(*) n FROM v_stale_segments').n, 1, '段落标黄数');
+  eq(one('SELECT COUNT(*) n FROM v_stale_assets').n, 3, '资产标黄数');
 });
 
-check('改原文但剧本稿没动 → 段落不标黄', () => {
+check('改原文但剧本稿没动 → 段落与资产都不标黄', () => {
   run(`UPDATE segments SET source_script_hash = 'sha256-sp-2' WHERE episode_id = 'ep_demo_01'`);
+  run(`UPDATE assets SET source_script_hash = 'sha256-sp-2' WHERE origin_episode_id = 'ep_demo_01'`);
   run(`UPDATE episodes SET script_text = script_text || '（补一笔）', script_hash = 'sha256-dirty-novel' WHERE id = 'ep_demo_01'`);
   eq(one('SELECT COUNT(*) n FROM v_stale_segments').n, 0, '原文改动不影响剧本稿口径');
+  eq(one('SELECT COUNT(*) n FROM v_stale_assets').n, 0, '资产也不受原文改动影响');
   eq(
     one(`SELECT screenplay_source_hash <> script_hash AS v FROM episodes WHERE id = 'ep_demo_01'`).v,
     1,
@@ -501,13 +508,17 @@ check('改原文但剧本稿没动 → 段落不标黄', () => {
   );
 });
 
-check('清空剧本稿 → 从它拆的段落标黄（上游没了）', () => {
+check('清空剧本稿 → 从它拆的段落与资产标黄（上游没了）', () => {
   run(`UPDATE episodes SET screenplay_text = '', screenplay_hash = NULL WHERE id = 'ep_demo_01'`);
   run(`UPDATE episodes SET script_hash = ? WHERE id = 'ep_demo_01'`, ORIGINAL_SCRIPT_HASH);
   eq(one('SELECT COUNT(*) n FROM v_stale_segments').n, 1, '剧本稿被清空，段落应标黄');
-  // 按原文重拆一遍就转绿：指纹回到原文
+  eq(one('SELECT COUNT(*) n FROM v_stale_assets').n, 3, '剧本稿被清空，资产应标黄');
+  eq(one('SELECT has_screenplay s FROM v_episode_state').s, 0, '清空后状态视图应显示没有剧本稿');
+  // 按原文重拆一遍就转绿：指纹回到原文（旧资产兼容口径）
   run(`UPDATE segments SET source_script_hash = ? WHERE episode_id = 'ep_demo_01'`, ORIGINAL_SCRIPT_HASH);
+  run(`UPDATE assets SET source_script_hash = ? WHERE origin_episode_id = 'ep_demo_01'`, ORIGINAL_SCRIPT_HASH);
   eq(one('SELECT COUNT(*) n FROM v_stale_segments').n, 0, '重拆后转绿');
+  eq(one('SELECT COUNT(*) n FROM v_stale_assets').n, 0, '资产重抽后转绿');
 });
 
 check('删除项目 → 全库级联清空（被镜头引用的资产版本不阻塞）', () => {

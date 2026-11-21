@@ -15,8 +15,8 @@ export function applyExtraction(
 ): ExtractionResult {
   const db = getDatabase();
   const episode = db
-    .prepare('SELECT id, project_id, script_hash FROM episodes WHERE id = ?')
-    .get(episodeId) as { id: string; project_id: string; script_hash: string | null } | undefined;
+    .prepare('SELECT id, project_id, screenplay_hash FROM episodes WHERE id = ?')
+    .get(episodeId) as { id: string; project_id: string; screenplay_hash: string | null } | undefined;
   if (!episode) throw new Error('这一集不存在');
 
   const { candidates, skipped } = normalizeExtractionItems(payload);
@@ -53,7 +53,7 @@ export function applyExtraction(
         episodeId,
         ...candidate,
         promptVersion,
-        sourceScriptHash: episode.script_hash,
+        sourceScriptHash: episode.screenplay_hash,
       });
       createdKeys.add(key);
       created += 1;

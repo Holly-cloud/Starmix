@@ -39,12 +39,16 @@ export function AssetWorkspace({
   projectId,
   episodeId,
   onOpenSettings,
+  onOpenScript,
 }: {
   projectId: string;
   episodeId: string;
   onOpenSettings: () => void;
+  /** 还没有剧本稿时，跳到「文」页转换 */
+  onOpenScript: () => void;
 }): JSX.Element {
   const [assets, setAssets] = useState<AssetListItem[]>([]);
+  const [screenplayReady, setScreenplayReady] = useState(false);
   const [missingAssets, setMissingAssets] = useState<string[]>([]);
   const [missingSelected, setMissingSelected] = useState<string[]>([]);
   const [selectedId, setSelectedId] = useState('');
@@ -127,13 +131,15 @@ export function AssetWorkspace({
     let cancelled = false;
     void (async () => {
       try {
-        const [list, style, missing] = await Promise.all([
+        const [list, style, missing, screenplay] = await Promise.all([
           window.starmix.listAssets(projectId),
           window.starmix.getProjectAssetStyle(projectId),
           window.starmix.listMissingAssets(episodeId),
+          window.starmix.getScreenplay(episodeId),
         ]);
         if (cancelled) return;
         setAssets(list);
+        setScreenplayReady(Boolean(screenplay.text.trim()));
         setMissingAssets(missing);
         setMissingSelected([]);
         setStyleState(style);
@@ -592,8 +598,14 @@ export function AssetWorkspace({
           <button
             type="button"
             className="btn btn--primary"
-            disabled={busy !== null || styleDirty}
-            title={assets.length > 0 ? '再次提取会覆盖资产库，覆盖前可选择保留哪些现有资产' : '首次提取会把剧本里的资产写入资产库'}
+            disabled={busy !== null || styleDirty || !screenplayReady}
+            title={
+              !screenplayReady
+                ? '先把小说原文转成剧本，再提取资产'
+                : assets.length > 0
+                  ? '再次提取会覆盖资产库，覆盖前可选择保留哪些现有资产'
+                  : '首次提取会把剧本稿里的资产写入资产库'
+            }
             onClick={() => void extraction()}
           >
             {busy === 'extract'
@@ -607,6 +619,16 @@ export function AssetWorkspace({
         <div className="alert">
           <strong>操作失败</strong>
           <span>{error}</span>
+        </div>
+      )}
+
+      {!loading && !screenplayReady && (
+        <div className="alert alert--warn">
+          <strong>还没有剧本稿</strong>
+          <span>小说原文不能直接参与生产。先把原文转成剧本，再从这里提取资产。</span>
+          <button type="button" className="btn btn--small" onClick={onOpenScript}>
+            去「文」转剧本
+          </button>
         </div>
       )}
 
@@ -651,8 +673,14 @@ export function AssetWorkspace({
                     <button
                       type="button"
                       className="btn btn--primary btn--small"
-                      disabled={busy !== null || styleDirty || missingSelected.length === 0}
-                      title={styleDirty ? '请先保存全局风格' : '只从剧本抽取勾选的缺失资产'}
+                      disabled={busy !== null || styleDirty || !screenplayReady || missingSelected.length === 0}
+                      title={
+                        !screenplayReady
+                          ? '先把小说原文转成剧本，再抽取缺失资产'
+                          : styleDirty
+                            ? '请先保存全局风格'
+                            : '只从剧本抽取勾选的缺失资产'
+                      }
                       onClick={() => void extractMissing(missingSelected)}
                     >
                       {busy === 'extract-missing' ? '定向抽取中…' : `定向抽取${missingSelected.length ? ` ${missingSelected.length} 个` : ''}`}

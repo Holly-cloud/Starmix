@@ -49,16 +49,16 @@ async function requestAssetExtraction(
   payload: unknown;
   promptVersion: string;
   targets: string[];
-  episode: { id: string; project_id: string; title: string; seq: number; script_hash: string | null };
+  episode: { id: string; project_id: string; title: string; seq: number; screenplay_hash: string | null };
 }> {
   const db = getDatabase();
   const episode = db
-    .prepare('SELECT id, project_id, title, seq, script_text, script_hash FROM episodes WHERE id = ?')
+    .prepare('SELECT id, project_id, title, seq, screenplay_text, screenplay_hash FROM episodes WHERE id = ?')
     .get(episodeId) as
-    | { id: string; project_id: string; title: string; seq: number; script_text: string; script_hash: string | null }
+    | { id: string; project_id: string; title: string; seq: number; screenplay_text: string; screenplay_hash: string | null }
     | undefined;
   if (!episode) throw new Error('这一集不存在');
-  if (!episode.script_text.trim()) throw new Error('这一集还没有剧本，先导入或编写剧本');
+  if (!episode.screenplay_text.trim()) throw new Error('这一集还没有剧本稿，先把小说原文转换成剧本再提取资产');
 
   const targets = normalizeExtractionTargets(requestedTargets);
   if (requestedTargets.length > 0 && targets.length === 0) throw new Error('定向提取名单为空或不合法');
@@ -84,7 +84,7 @@ async function requestAssetExtraction(
           )
           .join('\n');
 
-  const baseUser = renderPrompt(skill.prompt, { existing: existingText, script: episode.script_text, style: stylePrompt });
+  const baseUser = renderPrompt(skill.prompt, { existing: existingText, script: episode.screenplay_text, style: stylePrompt });
   const user = targets.length
     ? `${baseUser}\n\n## 本次定向提取名单（最高优先级）\n\n只抽取下面这些被分镜指出缺失的资产，name 必须与名单完全一致；名单之外的资产一律不要输出。\n如果某个名字在剧本里找不到足够的可见依据，直接跳过，不要编造。\n\n${targets.map((name) => `- ${name}`).join('\n')}`
     : baseUser;
@@ -160,7 +160,7 @@ export async function previewAssetExtraction(
   pendingExtractions.set(token, {
     episodeId,
     projectId: episode.project_id,
-    scriptHash: episode.script_hash,
+    scriptHash: episode.screenplay_hash,
     promptVersion,
     candidates,
     skipped,
@@ -182,14 +182,14 @@ export function applyAssetExtraction(
   if (pending.candidates.length === 0) throw new Error('本次没有提取到可用资产，资产库未改动');
 
   const db = getDatabase();
-  const episode = db.prepare('SELECT id, script_hash FROM episodes WHERE id = ?').get(pending.episodeId) as
-    | { id: string; script_hash: string | null }
+  const episode = db.prepare('SELECT id, screenplay_hash FROM episodes WHERE id = ?').get(pending.episodeId) as
+    | { id: string; screenplay_hash: string | null }
     | undefined;
   if (!episode) {
     pendingExtractions.delete(token);
     throw new Error('这一集不存在');
   }
-  if (episode.script_hash !== pending.scriptHash) throw new Error('剧本已变化，请重新提取后再覆盖');
+  if (episode.screenplay_hash !== pending.scriptHash) throw new Error('剧本稿已变化，请重新提取后再覆盖');
 
   const keep = new Set(keepAssetIds.filter((id): id is string => typeof id === 'string'));
   const skipped = [...pending.skipped];
@@ -240,7 +240,7 @@ export function applyAssetExtraction(
         episodeId: pending.episodeId,
         ...candidate,
         promptVersion: pending.promptVersion,
-        sourceScriptHash: episode.script_hash,
+        sourceScriptHash: episode.screenplay_hash,
       });
       created += 1;
     }

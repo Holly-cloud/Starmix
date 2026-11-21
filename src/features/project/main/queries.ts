@@ -15,6 +15,7 @@ interface EpisodeRow {
   resolution: string;
   stage: EpisodeStage;
   has_script: number;
+  has_screenplay: number;
   has_assets: number;
   has_segments: number;
   has_video: number;
@@ -40,6 +41,7 @@ const EPISODES_SQL = `
     e.resolution,
     state.stage,
     state.has_script,
+    state.has_screenplay,
     state.has_assets,
     state.has_segments,
     state.has_video,
@@ -105,6 +107,7 @@ export function listEpisodes(projectId: string): EpisodeSummary[] {
       stage: row.stage,
       has: {
         script: row.has_script === 1,
+        screenplay: row.has_screenplay === 1,
         assets: row.has_assets === 1,
         segments: row.has_segments === 1,
         video: row.has_video === 1,
