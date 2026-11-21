@@ -129,6 +129,14 @@ export function openDatabase(): DatabaseHandle {
     )
     .run(Date.now());
 
+  // 画布有自己的运行记录，与通用任务保持同一终态，避免重启后节点永久显示「生成中」。
+  conn
+    .prepare(
+      `UPDATE creation_canvas_runs SET status = 'failed', error_message = '应用退出，任务中断', finished_at = ?
+        WHERE status IN ('queued', 'running')`,
+    )
+    .run(Date.now());
+
   connection = conn;
   openedPath = file;
   return { db: conn, path: file, migrated };

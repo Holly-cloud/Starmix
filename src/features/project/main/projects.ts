@@ -12,6 +12,7 @@ import path from 'node:path';
 import type { ProjectSummary } from '../../../platform/contract';
 import { getDatabase } from '../../../platform/core/db';
 import { mediaRoot } from '../../../platform/core/media-paths';
+import { cancelCreationCanvasRunsForProject } from '../../creation-canvas';
 
 const MAX_NAME = 40;
 const DURATIONS = [15, 20, 30];
@@ -120,11 +121,16 @@ export async function deleteProject(id: string): Promise<ProjectDeleteResult> {
   const project = db.prepare('SELECT id FROM projects WHERE id = ?').get(id);
   if (!project) throw new Error('项目不存在');
 
+  await cancelCreationCanvasRunsForProject(id);
+
   const episodeIds = (
     db.prepare('SELECT id FROM episodes WHERE project_id = ?').all(id) as Array<{ id: string }>
   ).map((row) => row.id);
   const assetIds = (
     db.prepare('SELECT id FROM assets WHERE project_id = ?').all(id) as Array<{ id: string }>
+  ).map((row) => row.id);
+  const creationCanvasIds = (
+    db.prepare('SELECT id FROM creation_canvases WHERE project_id = ?').all(id) as Array<{ id: string }>
   ).map((row) => row.id);
 
   db.prepare('DELETE FROM projects WHERE id = ?').run(id);
@@ -133,6 +139,7 @@ export async function deleteProject(id: string): Promise<ProjectDeleteResult> {
   const dirs = [
     ...assetIds.map((assetId) => path.join(root, 'assets', assetId)),
     ...episodeIds.map((episodeId) => path.join(root, 'outputs', episodeId)),
+    ...creationCanvasIds.map((canvasId) => path.join(root, 'creation-canvas', canvasId)),
   ].filter((dir) => existsSync(dir));
 
   let files = 0;

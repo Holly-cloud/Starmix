@@ -1,13 +1,14 @@
 import type { JSX } from 'react';
 import type { ProjectSummary } from '../../../platform/contract';
 
-export type RailPage = 'home' | 'script' | 'assets' | 'shots' | 'canvas' | 'tasks' | 'studio' | 'settings';
+export type RailPage = 'home' | 'script' | 'assets' | 'shots' | 'canvas' | 'creation' | 'tasks' | 'studio' | 'settings';
 
 interface RailProps {
   project: ProjectSummary | null;
   episodeCount: number;
   /** 有没有选中集。文图镜画四页都挂在某一集下面，没集时点不动。 */
   hasEpisode: boolean;
+  hasProject: boolean;
   page: RailPage;
   collapsed: boolean;
   onNavigate: (page: RailPage) => void;
@@ -102,6 +103,13 @@ const ICONS: Record<string, JSX.Element> = {
       <path d="M10.2 9.6 15.2 12l-5 2.4Z" fill="currentColor" stroke="none" />
     </svg>
   ),
+  creation: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3.8" y="4.5" width="6.2" height="5.8" rx="1.2" />
+      <rect x="14" y="13.5" width="6.2" height="5.8" rx="1.2" />
+      <path d="M10 7.4h3.2a2 2 0 0 1 2 2v4.1" />
+    </svg>
+  ),
   tasks: (
     <svg
       viewBox="0 0 24 24"
@@ -169,6 +177,7 @@ const MODULE_ITEMS: Array<{ label: string; page: RailPage; hint: string }> = [
 ];
 
 const NAV_ITEMS: Array<{ label: string; page: RailPage }> = [
+  { label: '创作画布', page: 'creation' },
   { label: '首页', page: 'home' },
   { label: '工作台', page: 'studio' },
 ];
@@ -185,6 +194,7 @@ function iconOf(page: RailPage): JSX.Element {
   if (page === 'script') return ICONS.script;
   if (page === 'shots') return ICONS.shots;
   if (page === 'canvas') return ICONS.canvas;
+  if (page === 'creation') return ICONS.creation;
   return ICONS.home;
 }
 
@@ -199,6 +209,7 @@ export function Rail({
   project,
   episodeCount,
   hasEpisode,
+  hasProject,
   page,
   collapsed,
   onNavigate,
@@ -275,6 +286,7 @@ export function Rail({
               className={`navitem${current ? ' navitem--current' : ''}`}
               data-page={item.page}
               title={item.label}
+              disabled={item.page === 'creation' && !hasProject}
               onClick={() => onNavigate(item.page)}
             >
               <span className="navitem__icon">{iconOf(item.page)}</span>

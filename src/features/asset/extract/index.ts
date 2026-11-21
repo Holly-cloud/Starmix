@@ -24,6 +24,7 @@ export {
   setActiveAssetVersion,
   addAssetImages,
   addGeneratedAssetImage,
+  addCanvasImageToVersion,
   removeAssetImage,
   setPrimaryAssetImage,
   briefSubjectOf,
@@ -51,6 +52,7 @@ export const assetCatalogPort: AssetCatalogPort = {
   getAssetDetail: catalog.getAssetDetail,
   saveVersionVisualPrompt: catalog.saveVersionVisualPrompt,
   addGeneratedAssetImage: catalog.addGeneratedAssetImage,
+  addCanvasImageToVersion: catalog.addCanvasImageToVersion,
   saveImageBrief: catalog.saveImageBrief,
   getImageBriefSubject: catalog.briefSubjectOf,
 };

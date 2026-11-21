@@ -124,6 +124,18 @@ import {
 } from '../../features/canvas/main/videogen';
 import { activateSkill, listSkills, readSkill, resetSkillFile, saveSkillFile, skillsOverrideDir } from '../render/skills';
 import { cancelTask, listTasks } from '../render/tasks';
+import {
+  addCreationCanvasImagesFromDialog,
+  cancelCreationCanvasRun,
+  getCreationCanvas,
+  listCreationCanvasAssets,
+  listCreationCanvasSegments,
+  runCreationCanvasNode,
+  saveCreationCanvas,
+  saveCreationCanvasImage,
+  saveCreationCanvasVideo,
+} from '../../features/creation-canvas';
+import type { CreationCanvasDocument } from '../contract';
 import { listLlmStreams, onLlmStreamEvent } from '../render/llm-streams';
 import { getSplitJob, getSplitJobRun, markSplitJobApplied, retrySplitJob, startSplitJob } from '../../features/split';
 import { cancelSplitSnapshot, prepareSplitSnapshot } from '../../features/split';
@@ -682,6 +694,35 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC.canvasDeleteOutput, (_event, outputId: unknown) => {
     return deleteCanvasOutput(asString(outputId, 'outputId'));
+  });
+
+  ipcMain.handle(IPC.creationCanvasGet, (_event, projectId: unknown) => getCreationCanvas(asString(projectId, 'projectId')));
+  ipcMain.handle(IPC.creationCanvasAssets, (_event, projectId: unknown) => listCreationCanvasAssets(asString(projectId, 'projectId')));
+  ipcMain.handle(IPC.creationCanvasSegments, (_event, projectId: unknown) => listCreationCanvasSegments(asString(projectId, 'projectId')));
+  ipcMain.handle(IPC.creationCanvasSave, (_event, input: unknown) => saveCreationCanvas(input as CreationCanvasDocument));
+  ipcMain.handle(IPC.creationCanvasAddImages, async (_event, projectId: unknown, canvasId: unknown) => {
+    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+    const picked = await dialog.showOpenDialog(parent, {
+      title: '添加图片素材',
+      filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif'] }],
+      properties: ['openFile', 'multiSelections'],
+    });
+    if (picked.canceled || !picked.filePaths.length) return getCreationCanvas(asString(projectId, 'projectId'));
+    return addCreationCanvasImagesFromDialog(asString(projectId, 'projectId'), asString(canvasId, 'canvasId'), picked.filePaths);
+  });
+  ipcMain.handle(IPC.creationCanvasRun, async (event, projectId: unknown, canvasId: unknown, nodeId: unknown, acknowledge: unknown) => {
+    if (typeof acknowledge !== 'boolean') throw new Error('参考图能力确认不合法');
+    const sender = event.sender;
+    return runCreationCanvasNode(asString(projectId, 'projectId'), asString(canvasId, 'canvasId'), asString(nodeId, 'nodeId'), acknowledge, (progress) => {
+      if (!sender.isDestroyed()) sender.send(IPC.creationCanvasRunProgress, progress);
+    });
+  });
+  ipcMain.handle(IPC.creationCanvasRunCancel, (_event, jobId: unknown) => cancelCreationCanvasRun(asString(jobId, 'jobId')));
+  ipcMain.handle(IPC.creationCanvasSaveImage, async (_event, projectId: unknown, canvasId: unknown, nodeId: unknown, runId: unknown, versionId: unknown) => {
+    await saveCreationCanvasImage(asString(projectId, 'projectId'), asString(canvasId, 'canvasId'), asString(nodeId, 'nodeId'), asString(runId, 'runId'), asString(versionId, 'versionId'));
+  });
+  ipcMain.handle(IPC.creationCanvasSaveVideo, async (_event, projectId: unknown, canvasId: unknown, nodeId: unknown, runId: unknown, segmentId: unknown) => {
+    await saveCreationCanvasVideo(asString(projectId, 'projectId'), asString(canvasId, 'canvasId'), asString(nodeId, 'nodeId'), asString(runId, 'runId'), asString(segmentId, 'segmentId'));
   });
 
   // ---------------- 配置中心 ----------------

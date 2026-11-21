@@ -17,6 +17,7 @@ import { SettingsView } from './views/SettingsView';
 import { ShotsView } from '../../features/canvas/renderer/ShotsView';
 import { ImportView } from '../../features/project/renderer/ImportView';
 import { CanvasView } from '../../features/canvas/renderer/CanvasView';
+import { CreationCanvasView } from '../../features/creation-canvas/renderer/CreationCanvasView';
 import { TasksView } from './views/TasksView';
 import { StudioView } from './views/StudioView';
 import { ProjectDialog } from '../../features/project/renderer/ProjectDialog';
@@ -37,6 +38,7 @@ export default function App(): JSX.Element {
       view === 'assets' ||
       view === 'shots' ||
       view === 'canvas' ||
+      view === 'creation' ||
       view === 'tasks' ||
       view === 'studio' ||
       view === 'settings' ||
@@ -136,6 +138,10 @@ export default function App(): JSX.Element {
       notify('先选一集，再进这一页', 3000);
       return;
     }
+    if (next === 'creation' && !projectId) {
+      notify('先选择或新建一个项目', 3000);
+      return;
+    }
     setRoute(next);
   };
 
@@ -229,6 +235,7 @@ export default function App(): JSX.Element {
         project={project}
         episodeCount={episodes.length}
         hasEpisode={Boolean(activeId)}
+        hasProject={Boolean(projectId)}
         page={route === 'import' ? returnTo : route}
         collapsed={!railOpen}
         onNavigate={navigate}
@@ -244,7 +251,7 @@ export default function App(): JSX.Element {
             </button>
             <span className="crumb__sep">/</span>
             <span className="crumb crumb--strong">
-              {route === 'settings' ? '配置中心' : route === 'studio' ? '工作台' : route === 'tasks' ? '任务' : episode ? `第 ${episode.seq} 集` : '—'}
+              {route === 'settings' ? '配置中心' : route === 'studio' ? '工作台' : route === 'tasks' ? '任务' : route === 'creation' ? '创作画布' : episode ? `第 ${episode.seq} 集` : '—'}
               {route === 'script' && episode
                 ? ' · 文'
                 : route === 'assets' && episode
@@ -258,7 +265,7 @@ export default function App(): JSX.Element {
           </div>
           <div className="topbar__right">
             <LlmStreamMonitor />
-            {episodes.length > 0 && route !== 'import' && route !== 'settings' && route !== 'tasks' && (
+            {episodes.length > 0 && route !== 'import' && route !== 'settings' && route !== 'tasks' && route !== 'creation' && (
               <label className="picker">
                 <span className="picker__label">当前集</span>
                 <select
@@ -340,11 +347,20 @@ export default function App(): JSX.Element {
               onOpenAssets={() => setRoute('assets')}
               onChanged={() => setTick((value) => value + 1)}
             />
+          ) : route === 'creation' && projectId ? (
+            <CreationCanvasView projectId={projectId} projectName={project?.name ?? '项目'} onOpenAssets={() => {
+              if (activeId) setRoute('assets');
+              else notify('先导入小说并创建一集，才能打开资产库');
+            }} />
           ) : route === 'tasks' ? (
             <TasksView
               onOpenCanvas={openCanvasAt}
               onOpenShots={openShots}
               onOpenSettings={() => setRoute('settings')}
+              onOpenCreationCanvas={(nextProjectId) => {
+                if (nextProjectId) setProjectId(nextProjectId);
+                setRoute('creation');
+              }}
             />
           ) : route === 'studio' ? (
             <StudioView onBack={() => setRoute('home')} />

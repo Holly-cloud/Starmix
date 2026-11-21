@@ -21,6 +21,7 @@ export {
   addAssetImages,
   removeAssetImage,
   setPrimaryAssetImage,
+  addCanvasImageToVersion,
   updateAssetVersionFacts,
   listAliasAssets,
   addAssetAlias,

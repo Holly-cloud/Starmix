@@ -39,10 +39,12 @@ export function TasksView({
   onOpenCanvas,
   onOpenShots,
   onOpenSettings,
+  onOpenCreationCanvas,
 }: {
   onOpenCanvas: (episodeId: string, segmentId: string, durationTarget: number | null) => void;
   onOpenShots: (episodeId: string, message?: string) => void;
   onOpenSettings: () => void;
+  onOpenCreationCanvas: (projectId: string | null) => void;
 }): JSX.Element {
   const [board, setBoard] = useState<TaskBoard | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -111,6 +113,10 @@ export function TasksView({
   };
 
   const open = (task: TaskRow): void => {
+    if (task.creationCanvasId) {
+      onOpenCreationCanvas(task.creationProjectId);
+      return;
+    }
     if (task.kind === 'shot_split') {
       setReview(task);
       return;
@@ -186,7 +192,7 @@ export function TasksView({
                   )}
                   {task.canOpen && (
                     <button type="button" className="btn btn--small" onClick={() => open(task)}>
-                      {task.kind === 'shot_split' ? (active ? '实时进度' : '查看结果') : '去画页'}
+                      {task.kind === 'shot_split' ? (active ? '实时进度' : '查看结果') : task.creationCanvasId ? '创作画布' : '去画页'}
                     </button>
                   )}
                 </div>

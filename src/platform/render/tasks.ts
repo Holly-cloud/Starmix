@@ -7,6 +7,7 @@ import type { TaskBoard, TaskKind, TaskStatus, TaskView } from '../contract';
 import { getDatabase } from '../core/db';
 import { cancelSplitJob } from '../../features/split';
 import { cancelSegmentVideo } from '../../features/canvas/main/videogen';
+import { cancelCreationCanvasRun } from '../../features/creation-canvas';
 
 interface JobRow {
   id: string;
@@ -14,6 +15,8 @@ interface JobRow {
   status: TaskStatus;
   progress: number;
   episode_id: string | null;
+  project_id: string;
+  target_type: string;
   target_id: string | null;
   input_json: string | null;
   output_json: string | null;
@@ -26,6 +29,7 @@ interface JobRow {
   segment_seq: number | null;
   segment_duration: number | null;
   asset_name: string | null;
+  creation_canvas_id: string | null;
 }
 
 function parse(raw: string | null): Record<string, unknown> {
@@ -43,6 +47,10 @@ function clip(text: string, max = 120): string {
 }
 
 function titleOf(row: JobRow, input: Record<string, unknown>): string {
+  if (row.target_type === 'creation_canvas_node') {
+    const node = typeof input.nodeTitle === 'string' ? input.nodeTitle : '生成节点';
+    return `${node} · ${row.kind === 'image_gen' ? '图片' : '视频'}生成`;
+  }
   const ep = row.episode_seq ? `第 ${row.episode_seq} 集` : '';
   if (row.kind === 'shot_split') {
     const target = Number(input.durationTarget ?? 0);
@@ -115,17 +123,19 @@ export function listTasks(limit = 60): TaskBoard {
   const db = getDatabase();
   const rows = db
     .prepare(
-      `SELECT j.id, j.kind, j.status, j.progress, j.episode_id, j.target_id,
+      `SELECT j.id, j.kind, j.status, j.progress, j.episode_id, j.project_id, j.target_type, j.target_id,
               j.input_json, j.output_json, j.error_message,
               j.created_at, j.started_at, j.finished_at,
               e.seq AS episode_seq, e.title AS episode_title,
               s.seq AS segment_seq, s.duration_target AS segment_duration,
-              a.name AS asset_name
+              a.name AS asset_name, cc.id AS creation_canvas_id
          FROM jobs j
     LEFT JOIN episodes e ON e.id = j.episode_id
     LEFT JOIN segments s ON j.kind = 'video_gen' AND s.id = j.target_id
     LEFT JOIN asset_versions v ON j.kind = 'image_gen' AND v.id = j.target_id
     LEFT JOIN assets a ON a.id = v.asset_id
+    LEFT JOIN creation_canvas_runs cr ON cr.job_id = j.id
+    LEFT JOIN creation_canvases cc ON cc.id = cr.canvas_id
         WHERE j.kind IN ('shot_split', 'video_gen', 'image_gen')
         ORDER BY CASE WHEN j.status IN ('running', 'queued') THEN 0 ELSE 1 END,
                  j.created_at DESC
@@ -155,15 +165,19 @@ export function listTasks(limit = 60): TaskBoard {
             ? Number(input.durationTarget ?? 0) || null
             : null,
       assetVersionId: row.kind === 'image_gen' ? row.target_id : null,
+      creationProjectId: row.target_type === 'creation_canvas_node' ? row.project_id : null,
+      creationCanvasId: row.creation_canvas_id,
+      creationNodeId: row.target_type === 'creation_canvas_node' ? row.target_id : null,
       createdAt: row.created_at,
       startedAt: row.started_at,
       finishedAt: row.finished_at,
-      canCancel: active && (row.kind === 'shot_split' || row.kind === 'video_gen'),
+      canCancel: active && (row.kind === 'shot_split' || row.kind === 'video_gen' || row.target_type === 'creation_canvas_node'),
       canOpen:
         // 拆镜运行中也要能打开：关窗转后台后，实时过程只能从这里进
         (row.kind === 'shot_split' &&
           (row.status === 'succeeded' || row.status === 'running' || row.status === 'queued')) ||
-        (row.kind === 'video_gen' && row.status === 'succeeded' && row.segment_seq !== null),
+        (row.kind === 'video_gen' && row.status === 'succeeded' && row.segment_seq !== null) ||
+        (row.target_type === 'creation_canvas_node' && row.creation_canvas_id !== null),
       canRecover: row.status === 'failed' && row.kind === 'video_gen'
         && row.segment_seq !== null && typeof output.providerTaskId === 'string'
         && input.backend === 'api',
@@ -175,12 +189,17 @@ export function listTasks(limit = 60): TaskBoard {
 
 export function cancelTask(jobId: string): void {
   const row = getDatabase()
-    .prepare(`SELECT id, kind, status, target_id FROM jobs WHERE id = ?`)
+    .prepare(`SELECT id, kind, status, target_id, target_type FROM jobs WHERE id = ?`)
     .get(jobId) as
-    | { id: string; kind: TaskKind; status: TaskStatus; target_id: string | null }
+    | { id: string; kind: TaskKind; status: TaskStatus; target_id: string | null; target_type: string }
     | undefined;
   if (!row) throw new Error('这个任务不存在');
   if (row.status !== 'running' && row.status !== 'queued') return;
+
+  if (row.target_type === 'creation_canvas_node') {
+    cancelCreationCanvasRun(jobId);
+    return;
+  }
 
   if (row.kind === 'shot_split') {
     cancelSplitJob(jobId);

@@ -693,6 +693,42 @@ export function addGeneratedAssetImage(input: {
   );
 }
 
+/** 复制创作画布的用户选定结果进资产媒体目录，再走现有生成图登记规则。 */
+export async function addCanvasImageToVersion(input: {
+  versionId: string;
+  sourcePath: string;
+  jobId: string;
+  contentHash: string;
+  styleHash: string;
+}): Promise<void> {
+  const version = getDatabase()
+    .prepare('SELECT v.id, v.asset_id FROM asset_versions v WHERE v.id = ?')
+    .get(input.versionId) as { id: string; asset_id: string } | undefined;
+  if (!version) throw new Error('目标资产版本不存在');
+  const source = path.resolve(mediaRoot(), input.sourcePath);
+  const root = path.resolve(mediaRoot());
+  if (!source.startsWith(`${root}${path.sep}`) || !existsSync(source)) throw new Error('画布图片文件不存在');
+  const dir = path.join(root, 'assets', version.asset_id);
+  const ext = path.extname(source).toLowerCase() || '.png';
+  const fileName = `${randomUUID()}${ext}`;
+  await mkdir(dir, { recursive: true });
+  const relative = path.join('assets', version.asset_id, fileName).split(path.sep).join('/');
+  await copyFile(source, path.join(dir, fileName));
+  try {
+    addGeneratedAssetImage({
+      versionId: version.id,
+      role: 'other',
+      filePath: relative,
+      contentHash: input.contentHash,
+      styleHash: input.styleHash,
+      jobId: input.jobId,
+    });
+  } catch (error) {
+    await rm(path.join(root, relative), { force: true });
+    throw error;
+  }
+}
+
 export function removeAssetImage(imageId: string): void {
   const db = getDatabase();
   const row = db.prepare('SELECT file_path FROM asset_images WHERE id = ?').get(imageId) as

@@ -141,6 +141,16 @@ export const IPC = {
   canvasSelectOutput: 'canvas:select-output',
   canvasDeleteOutput: 'canvas:delete-output',
   canvasOutputWorkflow: 'canvas:output-workflow',
+  creationCanvasGet: 'creation-canvas:get',
+  creationCanvasAssets: 'creation-canvas:assets',
+  creationCanvasSegments: 'creation-canvas:segments',
+  creationCanvasSave: 'creation-canvas:save',
+  creationCanvasAddImages: 'creation-canvas:add-images',
+  creationCanvasRun: 'creation-canvas:run',
+  creationCanvasRunCancel: 'creation-canvas:run-cancel',
+  creationCanvasRunProgress: 'creation-canvas:run-progress',
+  creationCanvasSaveImage: 'creation-canvas:save-image',
+  creationCanvasSaveVideo: 'creation-canvas:save-video',
   configGet: 'config:get',
   configSaveProvider: 'config:save-provider',
   configDeleteProvider: 'config:delete-provider',
@@ -886,6 +896,9 @@ export interface TaskView {
   durationTarget: number | null;
   /** 图片任务对应的资产版本 */
   assetVersionId: string | null;
+  creationProjectId: string | null;
+  creationCanvasId: string | null;
+  creationNodeId: string | null;
   createdAt: number;
   startedAt: number | null;
   finishedAt: number | null;
@@ -1589,6 +1602,79 @@ export interface CanvasProgress {
   note: string | null;
 }
 
+export type CreationCanvasNodeKind = 'image' | 'video' | 'asset_image' | 'local_image';
+
+export interface CreationCanvasNode {
+  id: string;
+  kind: CreationCanvasNodeKind;
+  x: number;
+  y: number;
+  data: Record<string, unknown>;
+  title: string;
+  subtitle: string;
+  previewUrl: string | null;
+  selectedRunId: string | null;
+  isStale: boolean;
+  runs: Array<{
+    id: string;
+    jobId: string;
+    status: TaskStatus;
+    progress: number;
+    prompt: string;
+    createdAt: number;
+    fileUrl: string | null;
+    missing: boolean;
+    error: string | null;
+    provider: string;
+  }>;
+}
+
+export interface CreationCanvasAssetOption {
+  id: string;
+  assetId: string;
+  versionId: string;
+  imageId: string;
+  name: string;
+  assetType: AssetType;
+  versionLabel: string;
+  imageUrl: string;
+  filePath: string;
+}
+
+export interface CreationCanvasSegmentOption {
+  id: string;
+  episodeId: string;
+  episodeSeq: number;
+  episodeTitle: string;
+  seq: number;
+  title: string;
+}
+
+export interface CreationCanvasEdge {
+  id: string;
+  source: string;
+  target: string;
+  position: number;
+}
+
+export interface CreationCanvasDocument {
+  id: string;
+  projectId: string;
+  name: string;
+  updatedAt: number;
+  nodes: CreationCanvasNode[];
+  edges: CreationCanvasEdge[];
+}
+
+export interface CreationCanvasProgress {
+  canvasId: string;
+  nodeId: string;
+  jobId: string;
+  kind: 'image' | 'video';
+  progress: number;
+  note: string | null;
+}
+
 export interface StarmixApi {
   getAppInfo(): Promise<AppInfo>;
   listProjects(): Promise<ProjectSummary[]>;
@@ -1703,6 +1789,16 @@ export interface StarmixApi {
     durationTarget: number | null,
     setId?: string | null,
   ): Promise<CanvasBoard>;
+  getCreationCanvas(projectId: string): Promise<CreationCanvasDocument>;
+  listCreationCanvasAssets(projectId: string): Promise<CreationCanvasAssetOption[]>;
+  listCreationCanvasSegments(projectId: string): Promise<CreationCanvasSegmentOption[]>;
+  saveCreationCanvas(document: CreationCanvasDocument): Promise<CreationCanvasDocument>;
+  addCreationCanvasImages(projectId: string, canvasId: string): Promise<CreationCanvasDocument>;
+  runCreationCanvasNode(projectId: string, canvasId: string, nodeId: string, acknowledgeImageReferences: boolean): Promise<CreationCanvasDocument>;
+  cancelCreationCanvasRun(jobId: string): Promise<void>;
+  onCreationCanvasProgress(handler: (progress: CreationCanvasProgress) => void): () => void;
+  saveCreationCanvasImage(projectId: string, canvasId: string, nodeId: string, runId: string, versionId: string): Promise<void>;
+  saveCreationCanvasVideo(projectId: string, canvasId: string, nodeId: string, runId: string, segmentId: string): Promise<void>;
   /** 这一段会发给模型的提示词（只读，不调模型） */
   previewSegmentPrompt(segmentId: string, selectedImageIds?: string[]): Promise<string>;
   /** 预览这一段将带入的全部资产参考图，生成前可编辑选择 */

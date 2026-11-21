@@ -240,6 +240,14 @@ export interface AssetCatalogPort {
     styleHash: string;
     jobId: string;
   }): void;
+  /** 把创作画布的选定结果复制进资产媒体目录，避免后续删除画布丢图。 */
+  addCanvasImageToVersion(input: {
+    versionId: string;
+    sourcePath: string;
+    jobId: string;
+    contentHash: string;
+    styleHash: string;
+  }): void;
   saveImageBrief(imageId: string, text: string, modelLabel?: string): void;
   getImageBriefSubject(imageId: string): BriefSubject;
 }

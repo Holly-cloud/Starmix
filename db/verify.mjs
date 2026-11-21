@@ -54,13 +54,46 @@ check('迁移可重复执行（第二次无待执行项）', () => {
   eq(applyMigrations(db).length, 0, '重复执行迁移');
 });
 
-check('18 张业务表齐备', () => {
+check('22 张业务表齐备', () => {
   const tables = all(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name <> '_migrations'`)
     .map((r) => r.name)
     .sort();
-  const expected = ['asset_images', 'asset_versions', 'assets', 'chapters', 'episodes', 'import_batches',
-    'jobs', 'outputs', 'project_asset_styles', 'projects', 'segment_reference_selections', 'segment_reference_skips', 'segment_sets', 'segments', 'shot_assets', 'shots', 'source_documents', 'split_snapshots'];
+  const expected = ['asset_images', 'asset_versions', 'assets', 'chapters', 'creation_canvas_edges', 'creation_canvas_nodes',
+    'creation_canvas_runs', 'creation_canvases', 'episodes', 'import_batches', 'jobs', 'outputs', 'project_asset_styles',
+    'projects', 'segment_reference_selections', 'segment_reference_skips', 'segment_sets', 'segments', 'shot_assets',
+    'shots', 'source_documents', 'split_snapshots'];
   eq(tables.join(','), expected.join(','), '表清单');
+});
+
+check('项目画布任务类型与外键完整', () => {
+  const jobsSql = one("SELECT sql FROM sqlite_master WHERE type='table' AND name='jobs'").sql;
+  assert(jobsSql.includes('creation_canvas_node'), 'jobs 缺少项目级画布任务类型');
+  for (const table of ['asset_images', 'outputs', 'creation_canvas_runs']) {
+    assert(all(`PRAGMA foreign_key_list(${table})`).some((row) => row.table === 'jobs'), `${table} 未保留 jobs 外键`);
+  }
+  const violations = all('PRAGMA foreign_key_check');
+  eq(violations.length, 0, '迁移后的外键检查');
+});
+
+check('项目级画布任务可独立运行并随项目级联清理', () => {
+  const projectId = 'prj_creation_canvas_verify';
+  const canvasId = 'cc_creation_canvas_verify';
+  const nodeId = 'ccn_creation_canvas_verify';
+  const jobId = 'job_creation_canvas_verify';
+  const now = Date.now();
+  run('INSERT INTO projects (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)', projectId, '画布迁移验证', now, now);
+  run('INSERT INTO creation_canvases (id, project_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)', canvasId, projectId, '创作画布', now, now);
+  run(`INSERT INTO creation_canvas_nodes (id, canvas_id, kind, position_x, position_y, created_at, updated_at)
+       VALUES (?, ?, 'image', 20, 30, ?, ?)`, nodeId, canvasId, now, now);
+  run(`INSERT INTO jobs (id, project_id, episode_id, target_type, target_id, kind, node_id, request_key, status, created_at)
+       VALUES (?, ?, NULL, 'creation_canvas_node', ?, 'image_gen', ?, ?, 'running', ?)`, jobId, projectId, nodeId, nodeId, 'verify:creation-canvas', now);
+  run(`INSERT INTO creation_canvas_runs (id, canvas_id, node_id, job_id, kind, status, prompt, input_json, created_at)
+       VALUES (?, ?, ?, ?, 'image', 'running', '验证提示词', '{}', ?)`, 'ccr_creation_canvas_verify', canvasId, nodeId, jobId, now);
+  run('DELETE FROM projects WHERE id = ?', projectId);
+  for (const [table, idColumn, id] of [
+    ['creation_canvases', 'id', canvasId], ['creation_canvas_nodes', 'id', nodeId],
+    ['creation_canvas_runs', 'id', 'ccr_creation_canvas_verify'], ['jobs', 'id', jobId],
+  ]) eq(one(`SELECT COUNT(*) AS n FROM ${table} WHERE ${idColumn} = ?`, id).n, 0, `${table} 级联删除`);
 });
 
 check('指纹算法对换行与全角差异稳定', () => {
