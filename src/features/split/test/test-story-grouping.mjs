@@ -50,6 +50,18 @@ test('返回同名地点必须新建连续场景身份，防止离场后的反�
   assert.ok(validateStoryBeats(plan,spans).some(e=>e.includes('返回')));
   plan.beats[2].sceneId='room_return';plan.scenes.push({...plan.scenes[0],id:'room_return'});assert.deepEqual(validateStoryBeats(plan,spans),[]);
 });
+test('模型复用旧场景身份时自动派生新的连续场景，地点实体保持共用',()=>{
+  const text='陆景行坐下。陆景行走出。陆景行回来。陆景行又走出。陆景行再回来。';
+  const {spans,plan}=planFor(text,(s,i)=>['room','hall','room','hall','room'][i]);
+  plan.scenes.find(scene=>scene.id==='room').entityId='place_room';
+  plan.scenes.find(scene=>scene.id==='hall').entityId='place_hall';
+  const result=regroupStory(text,spans,plan,{durationTarget:15});
+  assert.deepEqual(result.facts.beats.map(beat=>beat.sceneId),['room','hall','room_r2','hall_r2','room_r3']);
+  assert.equal(result.facts.scenes.filter(scene=>scene.id==='room_r2')[0].entityId,'place_room');
+  assert.equal(result.facts.scenes.filter(scene=>scene.id==='hall_r2')[0].entityId,'place_hall');
+  assert.ok(result.grouping.warnings.some(w=>w.includes('返回同一地点')));
+  assert.deepEqual(validateStoryGrouping(result.facts,result.blocks,spans),[]);
+});
 test('剧本场景标题属于新段原文，正文与标题均不丢失或串到前场',()=>{
   const text='【场景1】教室\n陆景行坐下。\n【场景2】走廊\n陆景行打开窗户。';const {spans,plan}=planFor(text,(s,i)=>'scene_'+i);
   const result=regroupStory(text,spans,plan,{durationTarget:30,requestedCount:1});

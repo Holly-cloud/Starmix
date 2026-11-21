@@ -1,6 +1,4 @@
-export const CHARS_PER_SECOND: number;
 export const DIALOGUE_CHARS_PER_SECOND: number;
-export const DIALOGUE_CAPACITY: Record<number, number>;
 export { SHOT_LINE_BUDGET } from '../../script/main/screenplay-parse.mjs';
 export const TARGETS: number[];
 /** 单镜「机位 / 运动」的字数上限，拆镜与保存共用 */
@@ -8,34 +6,8 @@ export const CAMERA_MAX: number;
 export const SHOT_LIGHTING_MAX: number;
 export const SHOT_MOOD_MAX: number;
 
-export interface ScriptBlock {
-  index: number;
-  chars: number;
-  /** 这一块里的台词字数（剧本稿才有，原文切块为 0） */
-  dialogueChars: number;
-  estimateMs: number;
-  preview: string;
-  text: string;
-}
-
-
-
-
 export function expectedShots(target: number): number;
-export function capacityOf(target: number): number;
-export function recommendSegments(dialogueChars: number, targetSeconds: number): number;
 export { spokenChars, parseDialogueLine } from '../../script/main/screenplay-parse.mjs';
-export type { DialogueLine, ScreenplayStatsRaw, ScreenplayScene } from '../../script/main/screenplay-parse.mjs';
-export function splitScript(
-  script: string,
-  targetSeconds?: number,
-  segmentCount?: number,
-): { blocks: ScriptBlock[]; totalMs: number; chars: number };
-export function splitScreenplay(
-  text: string,
-  targetSeconds?: number,
-  segmentCount?: number,
-): { blocks: ScriptBlock[]; totalMs: number; chars: number; stats: ScreenplayStatsRaw };
 export function fitDurations(values: number[], targetSeconds: number): number[] | null;
 export function toMillis(value: unknown): number | null;
 export function composeSplitSystem(base: string, extra: string | null | undefined): string;

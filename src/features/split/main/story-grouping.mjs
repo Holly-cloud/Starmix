@@ -114,11 +114,45 @@ export function repairBeatCoverage(plan, spans) {
   return fixed;
 }
 
+/**
+ * 模型常把「离开后又回到同一地点」继续挂在原来的场景身份上。
+ * 这里按每次返回派生新的连续场景 id：地点实体共用，只复制场景身份。
+ * 引用不存在的场景不猜，仍交给 validateStoryBeats 报错。
+ */
+function repairSceneReturns(plan) {
+  const beats = Array.isArray(plan.beats) ? plan.beats : [], scenes = Array.isArray(plan.scenes) ? plan.scenes : [];
+  if (!beats.length || !scenes.length) return 0;
+  const originals = new Map(scenes.map((scene) => [scene.id, scene]));
+  const used = new Set(originals.keys()), derivedCount = new Map();
+  const runs = [];
+  for (const beat of beats) {
+    const prior = runs.at(-1);
+    if (prior && prior.sceneId === beat.sceneId) prior.beats.push(beat);
+    else runs.push({ sceneId: beat.sceneId, beats: [beat] });
+  }
+  const seen = new Set();
+  let splits = 0;
+  for (const run of runs) {
+    if (!seen.has(run.sceneId)) { seen.add(run.sceneId); continue; }
+    const original = originals.get(run.sceneId);
+    if (!original) continue;
+    let next = (derivedCount.get(run.sceneId) ?? 1) + 1, id = `${run.sceneId}_r${next}`;
+    while (used.has(id)) { next += 1; id = `${run.sceneId}_r${next}`; }
+    derivedCount.set(run.sceneId, next);
+    used.add(id);
+    scenes.push({ ...original, id });
+    for (const beat of run.beats) beat.sceneId = id;
+    splits += 1;
+  }
+  return splits;
+}
+
 /** 同场相邻事件可以合并；从不切开事件，也不为了凑段数跨场景拼接。 */
 export function regroupStory(source, spans, plan, { durationTarget, requestedCount = null }) {
   if (![8, 10, 12, 15, 20, 30].includes(durationTarget)) fail('段长只能是8/10/12/15/20/30秒');
   if (requestedCount !== null && (!Number.isInteger(requestedCount) || requestedCount < 1 || requestedCount > 80)) fail('期望段数必须是1–80的整数');
   const repaired = repairBeatCoverage(plan, spans);
+  const sceneReturns = repairSceneReturns(plan);
   const errors = validateStoryBeats(plan, spans); if (errors.length) fail(errors.join('；'));
   const beats = plan.beats, loads = beats.map(beat => workload(beat, spans));
   const load = group => group.reduce((n, index) => n + loads[index].estimateMs, 0);
@@ -163,6 +197,7 @@ export function regroupStory(source, spans, plan, { durationTarget, requestedCou
     events: group.map(i => beats[i].event), openingState: beats[group[0]].openingState, closingState: beats[group.at(-1)].closingState }));
   const warnings = [];
   if (repaired > 0) warnings.push(`模型漏/重了 ${repaired} 处原文片段归属，已按原文顺序并入相邻事件；请复核受影响段落。`);
+  if (sceneReturns > 0) warnings.push(`原文中有 ${sceneReturns} 处离开后返回同一地点，已自动建立新的连续场景身份；请复核受影响段落。`);
   if (requestedCount !== null && requestedCount !== groups.length) warnings.push(`期望${requestedCount}段，完整场景和事件边界支持${sceneCount}–${beats.length}段；本次建议${groups.length}段，请核对后确认。`);
   for (const block of blocks) {
     if (block.estimateMs > durationTarget * 1000) warnings.push(`第${block.index}段的对白/事件负荷估计约${Math.ceil(block.estimateMs / 1000)}秒，超过${durationTarget}秒；请增加期望段数或调整分集。完整事件不能自动切开。`);

@@ -21,8 +21,9 @@ import { testProvider } from '../render/providers';
 import { activateSkill, activeSkillId, listSkills, skillForTask } from '../render/skills';
 import { parseModeSections } from '../../features/split/contract';
 import { buildShotsMarkdown, deleteSegmentSet, getShotsBoard } from '../../features/canvas/main/shots';
+import assert from 'node:assert/strict';
 import { applySplit } from '../../features/split';
-import { prepareSplit, splitSegment } from '../../features/split';
+import { getSplitPreparation, splitSegment } from '../../features/split';
 import { getCanvasBoard, previewSegmentPrompt } from '../../features/canvas/main/videogen';
 import { saveUpdateSettings } from '../config/config';
 import {
@@ -341,12 +342,10 @@ export async function runWuxiQa(): Promise<void> {
     return;
   }
 
-  const plan = prepareSplit(episode.id, 30, null);
-  const block = plan.blocks[0];
   const draft = await qaSplitSegment({
     episodeId: episode.id,
     seq: 1,
-    text: block.text,
+    text: '',
     durationTarget: 30,
     carryIn: null,
     performanceMode: 'normal',
@@ -1002,26 +1001,18 @@ export async function runSplitQa(
     return;
   }
 
-  if (convertFirst) {
+  const currentSource = getDatabase().prepare('SELECT screenplay_text FROM episodes WHERE id = ?').get(episode.id) as { screenplay_text: string };
+  if (convertFirst || !currentSource.screenplay_text.trim()) {
     const screenplay = await convertScreenplay(episode.id, true);
     console.log('[qa] 先转剧本', screenplay.stats.scenes, '场 ·', screenplay.stats.dialogueChars, '字台词');
   }
 
-  const plan = prepareSplit(episode.id, 30, null);
-  console.log(
-    '[qa] 拆分计划',
-    plan.source,
-    plan.blocks.length,
-    '段 · 推荐',
-    plan.recommendedSegments,
-    '· 台词',
-    plan.screenplay?.dialogueChars ?? 0,
-    '字',
-  );
+  const preparation = getSplitPreparation(episode.id, 30);
+  console.log('[qa] 剧本统计', preparation.screenplay);
   const draft = await qaSplitSegment({
     episodeId: episode.id,
     seq: 1,
-    text: plan.blocks[0].text,
+    text: '',
     durationTarget: 30,
     carryIn: null,
     performanceMode: 'normal',
@@ -1031,17 +1022,19 @@ export async function runSplitQa(
   });
   console.log('[qa] 首段', draft.title, draft.shots.length, '镜', draft.totalMs, 'ms', 'problem =', draft.problem);
 
-  const ready = await waitFor(window, `Boolean(document.querySelector('.view__actions'))`, 8000);
+  // 夹具可能刚补齐剧本；刷新以重新读取素材就绪状态与模拟服务配置。
+  window.webContents.reload();
+  const ready = await waitFor(window, `[...document.querySelectorAll('.view__actions button')].some(button => button.textContent.trim() === '自动拆分' && !button.disabled)`, 8000);
   if (!ready) {
     server.close();
-    return;
+    throw new Error('自检失败：自动拆分入口未就绪');
   }
 
   await clickByText(window, '自动拆分');
   const opened = await waitFor(window, `Boolean(document.querySelector('.splitplan'))`, 8000);
   if (!opened) {
     server.close();
-    return;
+    throw new Error('自检失败：准备页未打开');
   }
   await delay(500);
 
@@ -1074,6 +1067,29 @@ export async function runSplitQa(
     console.log('[qa] 准备页选中 →', JSON.stringify(active), found ? '' : '（没找到武戏开关）');
     await snapshot('qa-split-modes-plan.png');
   }
+
+  const preparationState = await window.webContents.executeJavaScript(`(() => {
+    const dialog = document.querySelector('[role="dialog"][aria-label="自动拆分"]');
+    return {
+      removedApi: typeof window.starmix.prepareSplit === 'undefined',
+      hasQuery: typeof window.starmix.getSplitPreparation === 'function',
+      hasCoarsePreview: Boolean(dialog?.querySelector('.splitpeek')),
+      count: dialog?.querySelector('.splitplan__num')?.textContent,
+      text: dialog?.textContent ?? '',
+    };
+  })()`);
+  assert.equal(preparationState.removedApi, true, '旧粗分接口必须移除');
+  assert.equal(preparationState.hasQuery, true);
+  assert.equal(preparationState.hasCoarsePreview, false, '准备页不能残留粗分预览');
+  assert.equal(preparationState.count, '自动');
+  assert.ok(!preparationState.text.includes('分析前初估'));
+  assert.ok(preparationState.text.includes('按连续场景与完整事件确定分段'));
+  // 设置期望值后恢复自动，验证调整只改变参数且能继续完整生成。
+  await clickByText(window, '＋');
+  assert.equal(await window.webContents.executeJavaScript(`document.querySelector('.splitplan__num')?.textContent`), '1');
+  await clickByText(window, '按剧情自动分段');
+  assert.equal(await window.webContents.executeJavaScript(`document.querySelector('.splitplan__num')?.textContent`), '自动');
+  await snapshot('qa-split-preparation.png');
 
   if (customPrompt) {
     // React 的受控输入：必须走原生 setter 再派发 input，直接改 value 不会触发 onChange
@@ -1380,7 +1396,6 @@ export async function runTasksQa(window: BrowserWindow): Promise<void> {
     return;
   }
 
-  const plan = prepareSplit(episode.id, 30, null);
   const snapshot = await prepareQaSnapshot({ episodeId: episode.id, durationTarget: 30, count: null, performanceMode: 'normal', dialogueMode: 'locked', combat: false, extraPrompt: null }, false);
   const { jobId } = startSplitJob({
     snapshotId: snapshot.id, facts: snapshot.facts,
@@ -1392,7 +1407,7 @@ export async function runTasksQa(window: BrowserWindow): Promise<void> {
     combat: false,
     extraPrompt: null,
   });
-  console.log('[qa] 起任务', jobId, plan.blocks.length, '段');
+  console.log('[qa] 起任务', jobId, snapshot.blocks.length, '段');
 
   const shown = await waitFor(window, `Boolean(document.querySelector('.taskcard'))`, 8000);
   // 等第一段生成完，进度条不是一条空槽
@@ -1461,11 +1476,10 @@ export async function runSplitModesQa(): Promise<void> {
     return;
   }
 
-  const plan = prepareSplit(episode.id, 15, 1);
   const on = await qaSplitSegment({
     episodeId: episode.id,
     seq: 1,
-    text: plan.blocks[0].text,
+    text: '',
     durationTarget: 15,
     carryIn: null,
     performanceMode: 'chibi',
@@ -1478,7 +1492,7 @@ export async function runSplitModesQa(): Promise<void> {
   const off = await qaSplitSegment({
     episodeId: episode.id,
     seq: 1,
-    text: plan.blocks[0].text,
+    text: '',
     durationTarget: 15,
     carryIn: null,
     performanceMode: 'normal',
@@ -1802,7 +1816,7 @@ function screenplayServer(options: MockOptions = {}): ReturnType<typeof createSe
               );
       const user = request.messages?.find((message) => message.role === 'user')?.content ?? '';
       if (user.startsWith('【已确认的本段事实和原文依据】') && content !== MOCK_GARBAGE_SHOT) {
-        const context = JSON.parse(user.split('\n')[1]) as { beats?: Array<{ id: string }>; scenes: Array<{ id: string }>; entities: Array<{ id: string; asset: { name: string } | null }>; source: Array<{ id: string }> };
+        const context = JSON.parse(user.split('\n')[1]) as { beats?: Array<{ id: string }>; scenes: Array<{ id: string }>; entities: Array<{ id: string; asset: { name: string } | null }>; source: Array<{ id: string; text: string }> };
         const payload = JSON.parse(content) as { shots: Array<Record<string, unknown>> };
         for (const shot of payload.shots) {
           shot.beatIds = context.beats?.map(beat => beat.id);
@@ -1810,6 +1824,10 @@ function screenplayServer(options: MockOptions = {}): ReturnType<typeof createSe
           shot.entityIds = context.entities.map((entity) => entity.id);
           shot.sourceSpanIds = context.source.map((span) => span.id);
           shot.cast = context.entities.flatMap((entity) => entity.asset ? [entity.asset.name] : []);
+          if (!options.wuxi) {
+            shot.action = context.source.map(span => span.text).join(' ').slice(0, 550);
+            shot.dialogue = null;
+          }
         }
         content = JSON.stringify(payload);
       }
@@ -1936,8 +1954,8 @@ export async function runScreenplayQa(
     mode === 'fallback' ? '（服务无视 stream，走兜底）' : '（流式）',
   );
 
-  const plan = prepareSplit(episode.id, 30, null);
-  console.log('[qa] 拆分来源', plan.source, '推荐', plan.recommendedSegments, '实际', plan.segmentCount);
+  const preparation = getSplitPreparation(episode.id, 30);
+  console.log('[qa] 剧本统计', preparation.screenplay);
 
   await window.webContents.reload();
   await waitFor(window, `Boolean(document.querySelector('.segdur'))`, 8000);

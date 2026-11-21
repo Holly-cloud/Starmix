@@ -1,6 +1,6 @@
 // 主进程持有拆镜快照；生成、重试与写入都从这里取同一份依据。
 import { randomUUID } from 'node:crypto';
-import type { SplitBlock, SplitFactPlan, SplitPlan, SplitSnapshotAsset, SplitSnapshotView, StartSplitJobInput } from '../../../platform/contract';
+import type { SplitBlock, SplitFactPlan, ScriptSource, SplitSnapshotAsset, SplitSnapshotView, StartSplitJobInput } from '../../../platform/contract';
 import type { ResolvedLlm } from '../../../platform/render/providers';
 import { getDatabase } from '../../../platform/core/db';
 import { parseAliases } from '../../asset';
@@ -9,6 +9,7 @@ import { resolveLlm } from '../../../platform/render/providers';
 import { hashFields, hashText } from '../../../../db/lib/hash.mjs';
 import { collectPreviousContext, assertPreviousContextCurrent } from './prior-context';
 import { buildStorySources } from './story-grouping.mjs';
+import { readSplitSource } from './split-source';
 import { assertSplitSourceFresh, markFactEdits } from './split-provenance.mjs';
 import { validateFactPlan } from './validate.mjs';
 
@@ -22,7 +23,7 @@ export interface SplitRunSnapshot {
   episodeSeq: number;
   episodeTitle: string;
   projectId: string;
-  source: SplitPlan['source'];
+  source: ScriptSource;
   sourceText: string;
   sourceHash: string;
   aspect: string;
@@ -41,12 +42,10 @@ export interface SplitRunSnapshot {
   planHash: string | null;
 }
 
-export function captureSplitSnapshot(plan: SplitPlan, input: StartSplitJobInput): SplitRunSnapshot {
+export function captureSplitSnapshot(input: StartSplitJobInput): SplitRunSnapshot {
   const db = getDatabase();
-  const episode = db.prepare('SELECT project_id, script_text, screenplay_text, aspect_ratio FROM episodes WHERE id = ?').get(plan.episodeId) as { project_id: string; script_text: string; screenplay_text: string; aspect_ratio: string } | undefined;
-  if (!episode) throw new Error('这一集不存在');
-  const sourceText = plan.source === 'screenplay' ? episode.screenplay_text : episode.script_text;
-  if (sourceText.length > 60000) throw new Error('本集正文超过六万字符，请先调整分集范围再规划');
+  const { episode } = readSplitSource(input.episodeId, input.durationTarget);
+  const sourceText = episode.screenplay_text;
   const spans = buildStorySources(sourceText);
   const assetRows = db.prepare(`SELECT a.id, a.name, a.asset_type AS type, a.aliases, COALESCE(av.description, a.description) AS description,
       av.id AS versionId, av.content_hash AS versionHash FROM assets a
@@ -60,10 +59,10 @@ export function captureSplitSnapshot(plan: SplitPlan, input: StartSplitJobInput)
   const { apiKey: _key, ...llm } = resolved;
   const snapshot: SplitRunSnapshot = {
     analysis: { status: 'running', startedAt: Date.now() },
-    schemaVersion: 4, priorContext: collectPreviousContext(plan.episodeId, plan.durationTarget, input.inheritPrevious !== false), id: 'spl_' + randomUUID(), episodeId: plan.episodeId, episodeSeq: plan.episodeSeq,
-    episodeTitle: plan.episodeTitle, projectId: episode.project_id, source: plan.source, sourceText,
+    schemaVersion: 4, priorContext: collectPreviousContext(episode.id, input.durationTarget, input.inheritPrevious !== false), id: 'spl_' + randomUUID(), episodeId: episode.id, episodeSeq: episode.seq,
+    episodeTitle: episode.title, projectId: episode.project_id, source: 'screenplay', sourceText,
     sourceHash: hashText(sourceText), aspect: episode.aspect_ratio, spans, blocks: [],
-    facts: { scenes: [], entities: [], blocks: [] }, assets, durationTarget: plan.durationTarget,
+    facts: { scenes: [], entities: [], blocks: [] }, assets, durationTarget: input.durationTarget,
     performanceMode: input.performanceMode, dialogueMode: input.dialogueMode, combat: input.combat,
     extraPrompt: input.extraPrompt?.trim() || null, skill: skillForTask('shot-split'), llm, confirmedAt: null, planHash: null,
   };
@@ -113,7 +112,7 @@ export function assertSnapshotCurrent(snapshot: SplitRunSnapshot, state = newSpl
   try {
     assertPreviousContextCurrent(snapshot, state);
     const db = getDatabase();
-    const episode = db.prepare('SELECT script_text, screenplay_text, aspect_ratio FROM episodes WHERE id = ?').get(snapshot.episodeId) as { script_text: string; screenplay_text: string; aspect_ratio: string } | undefined;
+    const episode = db.prepare('SELECT screenplay_text, aspect_ratio FROM episodes WHERE id = ?').get(snapshot.episodeId) as { screenplay_text: string; aspect_ratio: string } | undefined;
     if (!episode) throw new Error('这一集不存在');
     assertSplitSourceFresh(snapshot, episode);
     const used = new Set(snapshot.facts.entities.map((entity) => entity.assetId).filter(Boolean));

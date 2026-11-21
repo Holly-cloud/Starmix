@@ -1,12 +1,8 @@
-// 自动拆分算法的单元测试。纯文本逻辑，不依赖 Electron 与数据库。
-// 用法：node scripts/test-split.mjs
+// 拆镜镜头约束、剧本解析与剧情依据的纯逻辑测试。
+// 用法：node src/features/split/test/test-split.mjs
 
 import {
-  splitScript,
-  splitScreenplay,
   parseDialogueLine,
-  recommendSegments,
-  capacityOf,
   fitDurations,
   toMillis,
   expectedShots,
@@ -16,6 +12,7 @@ import {
   MAX_CAST_PER_SHOT,
   MAX_MISSING_PER_SEGMENT,
 } from '../main/split.mjs';
+import { capacityOf, recommendSegments } from '../../script/main/dialogue-capacity.mjs';
 import { parseScreenplay } from '../../script/main/screenplay-parse.mjs';
 
 import { selectSplitAssets, splitStoryContext, unsupportedSplitAssets } from '../main/split-grounding.mjs';
@@ -38,80 +35,6 @@ const eq = (actual, expected, message) => {
 const assert = (condition, message) => {
   if (!condition) throw new Error(message);
 };
-
-const SAMPLE = `第一章 雨夜来客
-
-雨下了一整夜。林深把风衣领子立起来，站在旧仓库的铁门前。
-他抬手看表，指针停在二十三点四十七分。
-
----
-
-第二章 货架之间
-
-仓库里堆着废弃的木箱，传送带锈成了暗褐色。
-林深推门进去，手电的光扫过一排排货架。
-
----
-
-第三章 照片
-
-地面积水里浮着一张照片。林深弯腰把它拾起来。
-照片上的人是他自己，穿的是同一件风衣。
-`;
-
-/** 去掉空白后的字符数：用来检查「切块不丢字」 */
-const chars = (text) => text.replace(/\s+/g, '').length;
-
-console.log('\n[1] 切块');
-const plan = splitScript(SAMPLE, 15);
-check('短剧本切成多块', () => assert(plan.blocks.length >= 2, `只切出 ${plan.blocks.length} 块`));
-check('块序号从 1 连续', () => {
-  eq(plan.blocks.map((b) => b.index).join(','), plan.blocks.map((_, i) => i + 1).join(','), '序号');
-});
-check('不丢字（分隔线除外）', () => {
-  const source = SAMPLE.replace(/^-{3,}$/gm, '');
-  const joined = plan.blocks.map((b) => b.text).join('');
-  eq(chars(joined), chars(source), '切块前后字数');
-});
-check('每块都以句末标点或换行收尾', () => {
-  for (const block of plan.blocks.slice(0, -1)) {
-    assert(/[。！？!?…；;”」』]$/.test(block.text.trim()) || block.text.includes('\n'), `块 ${block.index} 结尾是「${block.text.slice(-6)}」`);
-  }
-});
-check('章标题跟着正文，不单独成块', () => {
-  for (const block of plan.blocks) {
-    const lines = block.text.split('\n').filter(Boolean);
-    assert(lines.length > 1 || !/^第.+章/.test(lines[0] ?? ''), `块 ${block.index} 只有标题`);
-  }
-});
-
-console.log('\n[2] 段数由段长决定');
-const long = Array.from({ length: 40 }, (_, i) => `第${i}句：雨落在铁皮上，声音一下比一下重。`).join('\n');
-const p15 = splitScript(long, 15);
-const p30 = splitScript(long, 30);
-check('段长越长，块数越少', () => assert(p30.blocks.length < p15.blocks.length, `15 秒 ${p15.blocks.length} 块，30 秒 ${p30.blocks.length} 块`));
-check('块长接近段长', () => {
-  const target = 30_000;
-  for (const block of p30.blocks) {
-    assert(block.estimateMs >= target * 0.6 && block.estimateMs <= target * 1.6, `块 ${block.index} 估算 ${block.estimateMs}ms`);
-  }
-});
-
-console.log('\n[3] 边界情况');
-check('空文本切出 0 块', () => eq(splitScript('   \n\n---\n', 30).blocks.length, 0, '块数'));
-check('单句不炸', () => eq(splitScript('只有一句话。', 30).blocks.length, 1, '块数'));
-check('超长句会被逗号切开', () => {
-  const one = `${'风从窗缝里挤进来，'.repeat(30)}他终于抬起头。`;
-  const blocks = splitScript(one, 15).blocks;
-  assert(blocks.length >= 2, `只切出 ${blocks.length} 块`);
-  for (const block of blocks) {
-    assert(chars(block.text) <= 90, `块 ${block.index} 有 ${chars(block.text)} 字`);
-  }
-});
-check('标题结尾不丢', () => {
-  const blocks = splitScript('正文一句话。\n\n第二章 尾部标题', 30).blocks;
-  assert(blocks[0].text.includes('第二章 尾部标题'), '标题没进任何块');
-});
 
 console.log('\n[4] 时长修正');
 check('镜数匹配时总能修到整段长', () => {
@@ -170,16 +93,6 @@ const SCREENPLAY = `【场景1】云端 · 剑上 · 日 · 外｜对应原文�
 旁白：故事从这里开始。
 `;
 
-// 第一场特别重、后面七场各一句：按「离等分点最近」找切点时，
-// 前几个目标都会落在同一个场界上，旧实现会少切（推荐 6 段只切出 2 段）。
-const UNEVEN_SCREENPLAY = Array.from({ length: 8 }, (_, index) => {
-  const n = index + 1;
-  const lines = [`【场景${n}】地点${n} · 日 · 内｜对应原文第 ${n} 段`, `△ 第 ${n} 场动作。`];
-  const talk = n === 1 ? 45 : 1;
-  for (let k = 1; k <= talk; k += 1) lines.push(`角色${n}：这是第 ${n} 场的第 ${k} 句台词。`);
-  return lines.join('\n');
-}).join('\n\n');
-
 check('场景头按【场景N】切分', () => {
   eq(parseScreenplay(SCREENPLAY).stats.scenes, 3, '场数');
 });
@@ -218,25 +131,6 @@ check('段数按台词容量推荐', () => {
   eq(recommendSegments(111, 30), 2, '超一字就两段');
   eq(recommendSegments(550, 30), 5, '550 字 → 5 段');
   eq(recommendSegments(550, 15), 10, '同样台词，15 秒要 10 段');
-});
-check('按场景切块，不切开整场', () => {
-  const plan = splitScreenplay(SCREENPLAY, 30, 3);
-  eq(plan.blocks.length, 3, '块数');
-  assert(plan.blocks[0].text.startsWith('【场景1】'), `第一块应以场景1开头，实际是「${plan.blocks[0].text.slice(0, 12)}」`);
-});
-check('场次少于段数时拆大场', () => {
-  const plan = splitScreenplay(SCREENPLAY, 30, 5);
-  eq(plan.blocks.length, 5, '块数');
-});
-check('指定段数优先于推荐值', () => {
-  const plan = splitScreenplay(SCREENPLAY, 30, 2);
-  eq(plan.blocks.length, 2, '块数');
-});
-check('推荐几段就切几段（头场再重也不少吃）', () => {
-  const rec = recommendSegments(parseScreenplay(UNEVEN_SCREENPLAY).stats.dialogueChars, 30);
-  eq(rec, 6, '样本推荐段数');
-  eq(splitScreenplay(UNEVEN_SCREENPLAY, 30, rec).blocks.length, 6, '按推荐值切');
-  eq(splitScreenplay(UNEVEN_SCREENPLAY, 30).blocks.length, 6, '不传段数也按推荐值');
 });
 check('旧稿里的 ※切分 按改写计（兼容，不读错历史稿）', () => {
   const line = parseDialogueLine('沈寒舟：我知道你舍不得走。※切分');

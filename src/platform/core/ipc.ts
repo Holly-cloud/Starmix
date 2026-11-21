@@ -107,7 +107,7 @@ import {
   setShotAssets,
 } from '../../features/canvas/main/shots';
 import { applySplitChecked } from '../../features/split';
-import { prepareSplit, splitSegment } from '../../features/split';
+import { getSplitPreparation, splitSegment } from '../../features/split';
 import { convertScreenplay, getScreenplay, saveScreenplay } from '../../features/script/main/screenplay';
 import {
   cancelSegmentVideo,
@@ -480,12 +480,8 @@ export function registerIpcHandlers(): void {
     return { filePath: picked.filePath, segmentCount, charCount: Array.from(text).length };
   });
 
-  ipcMain.handle(IPC.splitPrepare, (_event, episodeId: unknown, durationTarget: unknown, segmentCount: unknown) => {
-    return prepareSplit(
-      asString(episodeId, 'episodeId'),
-      asNumber(durationTarget, 'durationTarget'),
-      segmentCount === null || segmentCount === undefined ? null : asNumber(segmentCount, 'segmentCount'),
-    );
+  ipcMain.handle(IPC.splitPreparation, (_event, episodeId: unknown, durationTarget: unknown) => {
+    return getSplitPreparation(asString(episodeId, 'episodeId'), asNumber(durationTarget, 'durationTarget'));
   });
 
   const splitStartInput = (input: unknown): StartSplitJobInput => {

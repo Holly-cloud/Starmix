@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { JSX } from 'react';
 import type { EpisodeDetail, ScreenplayProgress, ScreenplayView } from '../../../platform/contract';
-import { capacityOf, recommendSegments } from '../../split/contract';
+import { capacityOf, recommendSegments } from '../main/dialogue-capacity.mjs';
 import { parseScreenplay } from '../main/screenplay-parse.mjs';
 import { messageOf } from '../../../renderer/src/lib/errors';
 

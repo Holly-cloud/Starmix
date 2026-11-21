@@ -3,7 +3,8 @@
 export * from './read';
 export { applySplit } from './main/apply';
 export { applySplitChecked } from './main/split-check';
-export { prepareSplit, splitSegment } from './main/generate';
+export { splitSegment } from './main/generate';
+export { getSplitPreparation } from './main/preparation';
 export { cancelSplitSnapshot, prepareSplitSnapshot } from './main/splitplan';
 export {
   cancelSplitJob,

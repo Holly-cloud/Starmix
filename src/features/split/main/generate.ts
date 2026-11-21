@@ -1,16 +1,15 @@
-// 「镜」的自动拆分：切块 → 逐块调模型 → 归一化。
+// 按冻结的剧情规划生成镜头并归一化输出。
 //
 // 三处刻意的取舍：
-// 1. 切块在本地做，不花 token。切完的边界先给人看，再决定要不要生成。
+// 1. 段落来自场景与完整事件规划，生成只消费任务快照。
 // 2. 一次只拆一段。段与段使用已确认规划中的起止状态，某一段失败不影响其他段，
 //    重试也只重花那一段的钱。
 // 3. 模型给的镜长一律过一遍 fitDurations。它能修就静默修，修不了就把这段标成
 //    「问题段」——不猜、不凑数，让重试或手改来兜底。
 
-import type { SplitPlan, SplitSegmentDraft, SplitSegmentInput, SplitShotDraft } from '../../../platform/contract';
+import type { SplitSegmentDraft, SplitSegmentInput, SplitShotDraft } from '../../../platform/contract';
 import { selectedPriorContext } from './prior-context-read.mjs';
 import { isDialogueMode, isPerformanceMode, pickModeSections } from './modes.mjs';
-import { parseScreenplay } from '../../script/main/screenplay-parse.mjs';
 import {
   CAMERA_MAX,
   SHOT_LIGHTING_MAX,
@@ -20,10 +19,6 @@ import {
   fitDurations,
   mergeMissing,
   normalizeCast,
-  recommendSegments,
-  splitScreenplay,
-  splitScript,
-  TARGETS,
   toMillis,
 } from './split.mjs';
 import { SPLIT_GROUNDING_RULES } from './split-grounding.mjs';
@@ -31,10 +26,8 @@ import { validatePlannedDraft } from './validate.mjs';
 import { assertSnapshotCurrent, loadSplitSnapshot } from './split-snapshots';
 import { runChecks } from './validate.mjs';
 import type { CheckRule } from './validate.mjs';
-import { getDatabase } from '../../../platform/core/db';
 import { chatJson } from '../../../platform/render/llm';
 import type { LlmUsage } from '../../../platform/render/llm';
-import { pickSet, segmentSetsOf } from '../../canvas/main/shots';
 import { renderPrompt } from '../../../platform/render/skills';
 
 const TYPE_LABEL: Record<string, string> = { character: '角色', prop: '道具', scene: '场景' };
@@ -42,7 +35,6 @@ const TYPE_LABEL: Record<string, string> = { character: '角色', prop: '道具'
 /** 景别白名单：模型偶尔会写「超远视角」这类镜头语言，不算错，但不该当景别用 */
 const SHOT_SIZES = ['远景', '全景', '中景', '近景', '特写', '大特写', '超远景'];
 const MAX_SCRIPT_CHARS = 4000;
-/** 准备页那栏手写提示词的硬上限：再长会把分镜规则挤出模型的注意力 */
 
 function clip(value: unknown, max: number): string | null {
   if (value === null || value === undefined) return null;
@@ -58,103 +50,6 @@ function fallbackTitle(text: string): string {
     .find((line) => line && !/^第\s*[0-9零一二三四五六七八九十百千两]+\s*[章节回卷部篇]/.test(line));
   const cleaned = (first ?? text).replace(/^[「『"“]/, '');
   return Array.from(cleaned).slice(0, 16).join('') || '未命名段落';
-}
-
-export function prepareSplit(
-  episodeId: string,
-  durationTarget: number,
-  segmentCount: number | null = null,
-): SplitPlan {
-  if (!TARGETS.includes(durationTarget)) throw new Error('段长只能是 8 / 10 / 12 / 15 / 20 / 30 秒');
-
-  const db = getDatabase();
-  const episode = db
-    .prepare(
-      `SELECT id, seq, title, script_text, screenplay_text, screenplay_hash,
-              screenplay_source_hash, screenplay_prompt_version, screenplay_updated_at
-         FROM episodes WHERE id = ?`,
-    )
-    .get(episodeId) as
-    | {
-        id: string;
-        seq: number;
-        title: string;
-        script_text: string;
-        screenplay_text: string;
-        screenplay_hash: string | null;
-        screenplay_source_hash: string | null;
-        screenplay_prompt_version: string | null;
-        screenplay_updated_at: number | null;
-      }
-    | undefined;
-  if (!episode) throw new Error('这一集不存在');
-
-  // 有剧本稿就拆剧本稿：台词才数得出来，段数才有依据（COCO-20）
-  const screenplayText = episode.screenplay_text.trim();
-  const source = screenplayText ? 'screenplay' : 'novel';
-  const text = screenplayText || episode.script_text;
-  if (!text.trim()) throw new Error('这一集还没有剧本，先导入或编写剧本');
-
-  const wanted = Number.isInteger(segmentCount) && (segmentCount as number) >= 1 ? (segmentCount as number) : null;
-
-  // 「推荐段数」先算出来，再拿它当默认值去切。
-  // 不能切成默认值后另算一个推荐值——那样界面会出现「推荐 6 段、实际 5 段」，
-  // 用户还得点一次「用推荐值」，等于默认值没生效。
-  const novelPlan = splitScript(episode.script_text, durationTarget);
-  const capacityCount =
-    source === 'screenplay'
-      ? recommendSegments(parseScreenplay(text).stats.dialogueChars, durationTarget)
-      : Math.max(1, Math.round(novelPlan.totalMs / (durationTarget * 1000)));
-  const count = wanted ?? capacityCount;
-
-  const screenplayPlan =
-    source === 'screenplay' ? splitScreenplay(text, durationTarget, count) : null;
-  const plan = screenplayPlan ?? splitScript(text, durationTarget, count);
-
-  if (plan.blocks.length === 0) throw new Error('剧本里没有可以拆的正文');
-
-  const stats = screenplayPlan ? screenplayPlan.stats : null;
-
-  // 计数器：段数只数「当前打开那一套」——覆盖删的就是它；套数与视频数按整档给
-  const counts = db
-    .prepare(
-      `SELECT (SELECT COUNT(*) FROM segments s
-                 JOIN segment_sets st ON st.id = s.set_id
-                WHERE st.episode_id = ? AND st.duration_target = ? AND st.is_active = 1) AS segments,
-              (SELECT COUNT(*) FROM segment_sets
-                WHERE episode_id = ? AND duration_target = ?) AS sets,
-              (SELECT COUNT(*) FROM outputs o
-                 JOIN segments s ON s.id = o.segment_id
-                 JOIN segment_sets st ON st.id = s.set_id
-                WHERE st.episode_id = ? AND st.duration_target = ? AND o.kind = 'video') AS videos`,
-    )
-    .get(episodeId, durationTarget, episodeId, durationTarget, episodeId, durationTarget) as {
-    segments: number;
-    sets: number;
-    videos: number;
-  };
-
-  const activeSet = pickSet(null, segmentSetsOf(episodeId, durationTarget));
-
-  return {
-    episodeId: episode.id,
-    episodeSeq: episode.seq,
-    episodeTitle: episode.title,
-    durationTarget,
-    expectedShots: expectedShots(durationTarget),
-    source,
-    screenplay: stats,
-    scriptChars: plan.chars,
-    estimateMs: plan.totalMs,
-    recommendedSegments: wanted ? capacityCount : plan.blocks.length,
-    segmentCount: plan.blocks.length,
-    blocks: plan.blocks,
-    existingSegments: counts.segments,
-    existingVideos: counts.videos,
-    existingSets: counts.sets,
-    activeSetId: activeSet?.id ?? null,
-    activeSetLabel: activeSet?.label ?? null,
-  };
 }
 
 /** 段级武戏设定的中文标签：模型给对象时按这个顺序拼成人话 */

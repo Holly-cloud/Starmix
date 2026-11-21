@@ -6,7 +6,7 @@ import type {
   SplitBlock,
   SplitJobDetail,
   SplitLlmSelection,
-  SplitPlan,
+  SplitPreparation,
   SplitSegmentDraft,
   SplitSnapshotView,
 } from '../../../platform/contract';
@@ -18,7 +18,7 @@ import {
   PERFORMANCE_LABEL,
   PERFORMANCE_MODES,
 } from '../main/modes.mjs';
-import { capacityOf, isDraftWritable, SHOT_LINE_BUDGET, TARGETS } from '../main/split.mjs';
+import { expectedShots, isDraftWritable, SHOT_LINE_BUDGET, TARGETS } from '../main/split.mjs';
 import { capsOf, comfyCapsOf } from '../../canvas/main/video.mjs';
 import { messageOf } from '../../../renderer/src/lib/errors';
 import { SplitFactEditor } from './SplitFactEditor';
@@ -88,6 +88,7 @@ export function SplitDialog({
   onApplied,
   onBackground,
   onOpenSettings,
+  onOpenScript,
 }: {
   episodeId: string;
   defaultDuration: number;
@@ -98,6 +99,8 @@ export function SplitDialog({
   /** 已转后台：调用方关掉对话框并提示去「任务」看 */
   onBackground?: (jobId: string) => void;
   onOpenSettings: () => void;
+  /** 还没有剧本稿时，跳到「文」页转换 */
+  onOpenScript?: () => void;
 }): JSX.Element {
   const [phase, setPhase] = useState<Phase>(resumeJobId ? 'review' : 'plan');
   const [target, setTarget] = useState(TARGETS.includes(defaultDuration) ? defaultDuration : 30);
@@ -110,7 +113,7 @@ export function SplitDialog({
   const [combat, setCombat] = useState(false);
   const [combatSkill, setCombatSkill] = useState<{ label: string; ok: boolean } | null>(null);
   const [extraPrompt, setExtraPrompt] = useState('');
-  const [plan, setPlan] = useState<SplitPlan | null>(null);
+  const [preparation, setPreparation] = useState<SplitPreparation | null>(null);
   const [jobDetail, setJobDetail] = useState<SplitJobDetail | null>(null);
   const [config, setConfig] = useState<ConfigView | null>(null);
   const [providerId, setProviderId] = useState('');
@@ -130,7 +133,6 @@ export function SplitDialog({
     episodeSeq: number;
     planningSeconds: number | null;
   } | null>(null);
-  const previewCount = count ?? snapshot?.grouping?.actualCount ?? plan?.segmentCount ?? 1;
   const errorInfo = error ? splitErrorInfo(error) : null;
   useEffect(() => {
     if (resumeJobId) return;
@@ -168,7 +170,7 @@ export function SplitDialog({
   }, [resumeJobId, snapshot, target, videoCapability]);
   const primaryActionLabel = busy
     ? '启动中…'
-    : loading || !plan
+    : loading || !preparation
       ? '读取分集信息…'
       : !model.ready
         ? config ? '请先配置模型' : '读取模型配置…'
@@ -197,10 +199,10 @@ export function SplitDialog({
     setLoading(true);
     setError(null);
     window.starmix
-      .prepareSplit(episodeId, target, count)
+      .getSplitPreparation(episodeId, target)
       .then((next) => {
         if (cancelled) return;
-        setPlan(next);
+        setPreparation(next);
         setError(null);
       })
       .catch((cause: unknown) => {
@@ -212,7 +214,7 @@ export function SplitDialog({
     return () => {
       cancelled = true;
     };
-  }, [episodeId, target, count, resumeJobId, refreshKey]);
+  }, [episodeId, target, resumeJobId, refreshKey]);
 
   // 武戏开关跟着技能走：技能没声明 combat，开关点了也不会有规则拼进去（COCO-38）
   useEffect(() => {
@@ -288,9 +290,9 @@ export function SplitDialog({
   useEffect(() => {
     if (!jobDetail) return;
     let cancelled = false;
-    window.starmix.prepareSplit(episodeId, jobDetail.durationTarget, null)
-      .then((current) => { if (!cancelled) setPlan(current); })
-      .catch(() => { if (!cancelled) setPlan(null); });
+    window.starmix.getSplitPreparation(episodeId, jobDetail.durationTarget)
+      .then((current) => { if (!cancelled) setPreparation(current); })
+      .catch(() => { if (!cancelled) setPreparation(null); });
     return () => { cancelled = true; };
   }, [episodeId, jobDetail?.id, jobDetail?.durationTarget]);
 
@@ -299,7 +301,7 @@ export function SplitDialog({
   }, []);
 
   const analyze = async (): Promise<void> => {
-    if (!plan || !model.ready || !model.selection) return;
+    if (!preparation || !model.ready || !model.selection) return;
     setBusy(true);
     setError(null);
     try {
@@ -308,7 +310,7 @@ export function SplitDialog({
         analyze: true,
         llm: model.selection, inheritPrevious,
         episodeId,
-        durationTarget: plan.durationTarget,
+        durationTarget: target,
         count,
         performanceMode: performance,
         dialogueMode: dialogue,
@@ -358,13 +360,13 @@ export function SplitDialog({
     setBusy(true);
     setError(null);
     try {
-      const useReplace = fullCoverage && writeMode === 'replace' && Boolean(plan?.activeSetId);
+      const useReplace = fullCoverage && writeMode === 'replace' && Boolean(preparation?.activeSetId);
       const result = await window.starmix.applySplit({
         snapshotId: snapshot.id,
         episodeId,
-        durationTarget: jobDetail?.durationTarget ?? plan?.durationTarget ?? target,
+        durationTarget: jobDetail?.durationTarget ?? preparation?.durationTarget ?? target,
         mode: useReplace ? 'replace' : 'new',
-        setId: useReplace ? (plan?.activeSetId ?? null) : null,
+        setId: useReplace ? (preparation?.activeSetId ?? null) : null,
         label: fullCoverage ? null : `草稿（${writable.length}/${rows.length} 段）`,
         allowPartial: !fullCoverage,
         items: writable.map((row) => {
@@ -405,7 +407,7 @@ export function SplitDialog({
     if (busy) return;
     setError(null);
     if (phase === 'plan') {
-      if (plan) void analyze();
+      if (preparation) void analyze();
       else setRefreshKey((value) => value + 1);
       return;
     }
@@ -417,21 +419,21 @@ export function SplitDialog({
   };
 
   const retryLabel = phase === 'plan'
-    ? plan ? '重新分析剧情' : '重新读取计划'
+    ? preparation ? '重新分析剧情' : '重新读取分集信息'
     : canApply ? '重新写入' : '重新读取结果';
 
-  const nextSetSeq = (plan?.existingSets ?? 0) + 1;
-  const replaceMode = fullCoverage && writeMode === 'replace' && Boolean(plan?.activeSetId);
-  const writeHint = !plan
+  const nextSetSeq = (preparation?.existingSets ?? 0) + 1;
+  const replaceMode = fullCoverage && writeMode === 'replace' && Boolean(preparation?.activeSetId);
+  const writeHint = !preparation
     ? '—'
     : !fullCoverage
       ? `当前仅 ${writable.length}/${rows.length} 段可保存，将另存为草稿套，不覆盖已有分镜`
     : replaceMode
-      ? `会删掉${plan.activeSetLabel ?? '当前这套'}的 ${plan.existingSegments} 段${
-          plan.existingVideos > 0 ? `与 ${plan.existingVideos} 条视频` : ''
+      ? `会删掉${preparation.activeSetLabel ?? '当前这套'}的 ${preparation.existingSegments} 段${
+          preparation.existingVideos > 0 ? `与 ${preparation.existingVideos} 条视频` : ''
         }；其他套与段长都不动`
-      : plan.existingSegments > 0
-        ? `第 ${plan.existingSets} 套的 ${plan.existingSegments} 段原样留着，随时能切回去`
+      : preparation.existingSegments > 0
+        ? `第 ${preparation.existingSets} 套的 ${preparation.existingSegments} 段原样留着，随时能切回去`
         : '这一档还没有分镜，直接存成第一套';
 
   return (
@@ -441,7 +443,7 @@ export function SplitDialog({
           <div>
             <div className="view__eyebrow">
               镜 · 自动拆分
-              {plan ? ` · 第 ${plan.episodeSeq} 集` : jobDetail ? ` · 第 ${jobDetail.episodeSeq} 集` : ''}
+              {preparation ? ` · 第 ${preparation.episodeSeq} 集` : jobDetail ? ` · 第 ${jobDetail.episodeSeq} 集` : ''}
             </div>
             <h2 className="dialog__title">
               {phase === 'plan' ? '把剧本切成分镜' : phase === 'run' ? '拆镜运行中' : appliedResult ? '已存入分镜' : '确认后写入'}
@@ -486,6 +488,11 @@ export function SplitDialog({
             <div className="alert" role="alert">
               <strong>{errorInfo.title}</strong>
               <span>{errorInfo.summary}</span>
+              {/剧本稿/.test(error ?? '') && onOpenScript && (
+                <button type="button" className="btn btn--small" onClick={onOpenScript}>
+                  去「文」转剧本
+                </button>
+              )}
             </div>
           )}
 
@@ -514,26 +521,14 @@ export function SplitDialog({
                 <div className="splitplan__row">
                   <span className="splitplan__label">素材</span>
                   <span className="splitplan__value splitplan__value--row">
-                    {loading || !plan ? (
+                    {loading || !preparation ? (
                       '计算中…'
-                    ) : plan.source === 'screenplay' ? (
+                    ) : (
                       <>
                         <span className="splitplan__model">剧本稿</span>
                         <span className="splitplan__count">
-                          {plan.screenplay
-                            ? `${plan.screenplay.scenes} 场 · 台词 ${plan.screenplay.dialogueChars} 字（${Math.round(
-                                plan.screenplay.dialogueRatio * 100,
-                              )}%）· 动作 ${plan.screenplay.actionChars} 字`
-                            : ''}
+                          {`${preparation.screenplay.scenes} 场 · 台词 ${preparation.screenplay.dialogueChars} 字（${Math.round(preparation.screenplay.dialogueRatio * 100)}%）· 动作 ${preparation.screenplay.actionChars} 字`}
                         </span>
-                      </>
-                    ) : (
-                      <>
-                        <span className="splitplan__model splitplan__model--bad">原文</span>
-                        <span className="splitplan__count">
-                          {plan.scriptChars} 字 · 约 {duration(plan.estimateMs)}
-                        </span>
-                        <span className="splitplan__count">没有剧本稿，按朗读速度估的；转成剧本后按台词算更准</span>
                       </>
                     )}
                   </span>
@@ -560,7 +555,7 @@ export function SplitDialog({
                       ))}
                     </div>
                     <span className="splitplan__count">
-                      {plan ? `每段 ${plan.expectedShots} 镜 · 台词容量 ${capacityOf(target)} 字` : '—'}
+                      {preparation ? `每段 ${expectedShots(target)} 镜` : '—'}
                       {videoCapability ? ` · 当前视频服务最长 ${videoCapability.maxSeconds} 秒` : ''}
                     </span>
                   </div>
@@ -606,7 +601,7 @@ export function SplitDialog({
                       ))}
                     </div>
                     <span className="splitplan__count">
-                      {plan?.screenplay ? `超 ${SHOT_LINE_BUDGET} 字 ${plan.screenplay.longLines} 句` : '—'}
+                      {preparation?.screenplay ? `超 ${SHOT_LINE_BUDGET} 字 ${preparation.screenplay.longLines} 句` : '—'}
                     </span>
                   </div>
                 </div>
@@ -657,30 +652,30 @@ export function SplitDialog({
                     <button
                       type="button"
                       className="btn btn--small btn--ghost"
-                      disabled={!plan || previewCount <= 1}
+                      disabled={!preparation || count === null || count <= 1}
                       onClick={() => {
-                        if (!plan) return;
-                        setCount(Math.max(1, previewCount - 1));
+                        if (!preparation) return;
+                        setCount(value => Math.max(1, (value ?? 1) - 1));
                       }}
                     >
                       −
                     </button>
-                    <span className="splitplan__num">{plan ? previewCount : '—'}</span>
+                    <span className="splitplan__num">{preparation ? count ?? '自动' : '—'}</span>
                     <button
                       type="button"
                       className="btn btn--small btn--ghost"
-                      disabled={!plan || previewCount >= 80}
+                      disabled={!preparation || (count !== null && count >= 80)}
                       onClick={() => {
-                        if (!plan) return;
-                        setCount(Math.min(80, previewCount + 1));
+                        if (!preparation) return;
+                        setCount(value => Math.min(80, value === null ? 1 : value + 1));
                       }}
                     >
                       ＋
                     </button>
                     <span className="splitplan__count">
-                      {plan ? snapshot?.grouping ? `剧情分析后：${snapshot.blocks.length} 段 · 成片 ${duration(snapshot.blocks.length * target * 1000)}` : `分析前初估 ${plan.recommendedSegments} 段 · 分析完成后自动确定分段` : '—'}
+                      {preparation ? snapshot?.grouping ? `剧情分析后：${snapshot.blocks.length} 段 · 成片 ${duration(snapshot.blocks.length * target * 1000)}` : '分析剧情后，按连续场景与完整事件确定分段' : '—'}
                     </span>
-                    {plan && count !== null && (
+                    {preparation && count !== null && (
                       <button type="button" className="btn btn--small btn--ghost" onClick={() => setCount(null)}>
                         按剧情自动分段
                       </button>
@@ -713,20 +708,6 @@ export function SplitDialog({
                 </div>
               </div>
 
-              {plan && plan.blocks.length > 0 && (
-                <details className="splitpeek">
-                  <summary>分析前的文本粗分（{plan.blocks.length} 块，仅供参考）</summary>
-                  <div className="splitpeek__list">
-                    {plan.blocks.map((block) => (
-                      <div className="splitpeek__row" key={block.index}>
-                        <span className="splitpeek__seq">{pad(block.index)}</span>
-                        <span className="splitpeek__text">{block.preview}</span>
-                        <span className="splitpeek__meta">{seconds(block.estimateMs)}</span>
-                      </div>
-                    ))}
-                  </div>
-                </details>
-              )}
             </>
           )}
 
@@ -757,7 +738,7 @@ export function SplitDialog({
               <p>草稿还在，可以在这里手动写入；如果原因是原文或资产变了，请重新分析。</p>
             </div>
           )}
-          {phase === 'review' && plan && !appliedResult && (
+          {phase === 'review' && preparation && !appliedResult && (
                 <div className="splitplan__row">
                   <span className="splitplan__label">写入</span>
                   <div className="splitplan__value splitplan__value--row">
@@ -768,21 +749,21 @@ export function SplitDialog({
                         disabled={busy}
                         onClick={() => setWriteMode('new')}
                       >
-                        {plan && plan.existingSets > 0 ? `另存第 ${nextSetSeq} 套` : '存为第一套'}
+                        {preparation && preparation.existingSets > 0 ? `另存第 ${nextSetSeq} 套` : '存为第一套'}
                       </button>
-                      {plan?.activeSetId && (
+                      {preparation?.activeSetId && (
                         <button
                           type="button"
                           className={`writemode__opt${replaceMode ? ' writemode__opt--active' : ''}`}
                           disabled={busy || !fullCoverage}
                           onClick={() => setWriteMode('replace')}
                         >
-                          覆盖{plan.activeSetLabel ?? '当前这套'}
+                          覆盖{preparation.activeSetLabel ?? '当前这套'}
                         </button>
                       )}
                     </div>
                     <span
-                      className={`splitplan__count${replaceMode && plan && plan.existingVideos > 0 ? ' splitplan__count--warn' : ''}`}
+                      className={`splitplan__count${replaceMode && preparation && preparation.existingVideos > 0 ? ' splitplan__count--warn' : ''}`}
                     >
                       {writeHint}
                     </span>
@@ -955,7 +936,7 @@ export function SplitDialog({
             {resumeJobId && !jobDetail
               ? '读取中…'
               : phase === 'plan'
-                ? plan
+                ? preparation
                   ? '开始后关窗转后台，规划与生成都在任务里跑'
                   : '—'
                 : phase === 'run'
@@ -991,8 +972,8 @@ export function SplitDialog({
                 <button
                   type="button"
                   className="btn btn--primary"
-                  disabled={loading || !plan || !model.ready || busy}
-                  title={loading || !plan ? '正在读取分集信息' : !model.ready ? model.label : undefined}
+                  disabled={loading || !preparation || !model.ready || busy}
+                  title={loading || !preparation ? '正在读取分集信息' : !model.ready ? model.label : undefined}
                   onClick={() => void analyze()}
                 >
                   {primaryActionLabel}
@@ -1033,8 +1014,8 @@ export function SplitDialog({
                     : !fullCoverage
                       ? `保存草稿（${writable.length} 段）`
                     : replaceMode
-                      ? `覆盖${plan?.activeSetLabel ?? '当前这套'}（${writable.length} 段）`
-                      : plan
+                      ? `覆盖${preparation?.activeSetLabel ?? '当前这套'}（${writable.length} 段）`
+                      : preparation
                         ? `存为第 ${nextSetSeq} 套（${writable.length} 段）`
                         : `另存一套（${writable.length} 段）`}
                 </button>

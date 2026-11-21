@@ -9,11 +9,9 @@ export {
   SHOT_MOOD_MAX,
   SHOT_LINE_BUDGET,
   TARGETS,
-  capacityOf,
   expectedShots,
   fitDurations,
   isDraftWritable,
-  recommendSegments,
 } from './main/split.mjs';
 export {
   DIALOGUE_MODES,

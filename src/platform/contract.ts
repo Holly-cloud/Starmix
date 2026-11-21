@@ -107,7 +107,7 @@ export const IPC = {
   segmentDelete: 'shots:segment-delete',
   shotAssetsSet: 'shots:set-assets',
   shotsExport: 'shots:export',
-  splitPrepare: 'shots:split-prepare',
+  splitPreparation: 'shots:split-preparation',
   splitSnapshotPrepare: 'shots:split-snapshot-prepare',
   splitSnapshotCancel: 'shots:split-snapshot-cancel',
   splitSnapshotProgress: 'shots:split-snapshot-progress',
@@ -670,24 +670,12 @@ export interface SplitBlock {
   text: string;
 }
 
-export interface SplitPlan {
+export interface SplitPreparation {
   episodeId: string;
   episodeSeq: number;
   episodeTitle: string;
   durationTarget: number;
-  expectedShots: number;
-  /** 本次切的是哪一份：有剧本稿就切剧本稿 */
-  source: ScriptSource;
-  /** 剧本稿的统计；来源是原文时为 null */
-  screenplay: ScreenplayStats | null;
-  scriptChars: number;
-  /** 按 4 字/秒估算的全片时长（原文口径） */
-  estimateMs: number;
-  /** 按台词容量给的建议段数（COCO-20） */
-  recommendedSegments: number;
-  /** 本次实际切几段：人选的，默认取建议值 */
-  segmentCount: number;
-  blocks: SplitBlock[];
+  screenplay: ScreenplayStats;
   /** 这一档（同一集、同段长）现在默认打开那一套的段落数：覆盖会删的就是这些 */
   existingSegments: number;
   /** 这一档已有的视频条数：覆盖会把它们一起删掉，界面上要先说清 */
@@ -1675,11 +1663,7 @@ export interface StarmixApi {
   deleteSegment(segmentId: string): Promise<void>;
   setShotAssets(shotId: string, assets: ShotAssetInput[]): Promise<SegmentDetail>;
   exportShotsMarkdown(episodeId: string, durationTarget: number): Promise<ShotsExportResult>;
-  prepareSplit(
-    episodeId: string,
-    durationTarget: number,
-    segmentCount: number | null,
-  ): Promise<SplitPlan>;
+  getSplitPreparation(episodeId: string, durationTarget: number): Promise<SplitPreparation>;
   prepareSplitSnapshot(input: StartSplitJobInput & { requestId: string }): Promise<SplitSnapshotView>;
   cancelSplitSnapshot(requestId: string): Promise<void>;
   onSplitSnapshotProgress(handler: (progress: SplitAnalysisProgress) => void): () => void;

@@ -1,13 +1,20 @@
 // 拆镜来源、身份和覆盖约束：纯逻辑回归，不访问用户数据库或模型。
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { splitScript, splitScreenplay } from '../main/split.mjs';
-import { mapSplitSources, normalizeFactPlan, repairFactEvidence, markFactEdits, assertSplitSourceFresh } from '../main/split-provenance.mjs';
+import { normalizeFactPlan, repairFactEvidence, markFactEdits, assertSplitSourceFresh } from '../main/split-provenance.mjs';
 import { validateFactPlan, validatePlannedDraft, validateSplitCoverage } from '../main/validate.mjs';
-import { buildStorySources } from '../main/story-grouping.mjs';
+import { buildStorySources, regroupStory } from '../main/story-grouping.mjs';
 
 const source = '第8章 引气修炼\r\n隔天，陆景行到教室门口。\r\n“陆景行，进来。”\r\n陆景行走进教室。\r\n陆景行走进教室。';
-const mapped = mapSplitSources(source, splitScript(source, 15, 2).blocks);
+const spans = buildStorySources(source);
+const grouped = regroupStory(source, spans, {
+  scenes: [{ id: 'scene_1' }], entities: [],
+  beats: spans.filter(span => span.kind === 'body').map((span, index) => ({
+    id: 'beat_' + index, sceneId: 'scene_1', kind: 'action', sourceSpanIds: [span.id], entityIds: [], event: span.text,
+  })),
+}, { durationTarget: 15, requestedCount: 2 });
+// 以下身份/写入测试同时覆盖不含事件字段的历史规划。
+const mapped = { spans, blocks: grouped.blocks };
 const allIds = mapped.spans.filter(s => s.kind === 'body').map(s => s.id);
 const makePlan = () => ({
   scenes: [{ id: 'scene_1', entityId: 'place_1', location: '教室', time: '隔天', sourceSpanIds: allIds, status: 'source' }],
@@ -35,16 +42,15 @@ test('原文坐标准确、重复句按顺序消费，所有正文文字都有�
 
 test('书名行、分隔线、标点独立行和超长句均保留有效原句', () => {
   for (const raw of ['第一章 开始\n\n“他进门。”\n”\n---\n他坐下。', '“𠀀走进教室。”\n他坐下。', '他'.repeat(900) + '。\n她'.repeat(70) + '。']) {
-    const result = mapSplitSources(raw, splitScript(raw, 15, 3).blocks);
+    const result = { spans: buildStorySources(raw) };
     for (const span of result.spans) assert.equal(span.text, raw.slice(span.start, span.end));
     assert.ok(result.spans.filter(s => s.kind === 'body')[0].text.startsWith(raw.startsWith('第一章') ? '“' : raw[0]));
   }
 });
 
-test('剧本场景标题在跨段重复时不会被当作新增正文', () => {
+test('剧本场景标题只登记原文中实际存在的两份来源', () => {
   const raw = '【场景1】教室 日 内\n陆景行走进教室。\n陆景行：老师好。\n' + '陆景行坐下，翻开书本。\n'.repeat(20) + '【场景2】走廊 日 外\n陆景行走出教室。';
-  const result = mapSplitSources(raw, splitScreenplay(raw, 15, 4).blocks);
-  assert.ok(result.blocks.length > 1);
+  const result = { spans: buildStorySources(raw) };
   assert.equal(result.spans.filter(s => s.kind === 'heading').length, 2);
 });
 
@@ -118,13 +124,6 @@ test('含「与」的正常地名不被误判为并列地点', () => {
   };
   const blocks = [{ index: 1, text: body.map(span => span.text).join('\n'), sourceSpanIds: body.map(span => span.id), beatIds: ['beat_1'], chars: 10, estimateMs: 3000, preview: '陆景行站在路口' }];
   assert.deepEqual(validateFactPlan(plan, blocks, spans), []);
-});
-
-test('漏文、调序、重复及非法段序在映射时拒绝', () => {
-  assert.throws(() => mapSplitSources('甲。乙。', [{ index: 1, text: '乙。甲。' }]));
-  assert.throws(() => mapSplitSources('甲。乙。', [{ index: 1, text: '甲。' }]));
-  assert.throws(() => mapSplitSources('甲。', [{ index: 2, text: '甲。' }]));
-  assert.throws(() => mapSplitSources('甲。', [{ index: 1, text: '甲。甲。' }]));
 });
 
 test('教室无资产仍是教室；不被旧村庄绑定，合法计划可通过', () => {
@@ -232,11 +231,15 @@ test('同段转场按确认顺序进行，不能跳过场景或倒退', () => {
   assert.ok(validatePlannedDraft({ shots: [b, a] }, facts, mapped.blocks[0], plan, assets).some(e => e.includes('转场顺序')));
 });
 
-test('原文逐字、来源类型与画幅一致才允许继续', () => {
-  const snapshot = { source: 'novel', sourceText: source, aspect: '16:9' };
-  const ep = { screenplay_text: '', script_text: source, aspect_ratio: '16:9' };
+test('剧本稿逐字、来源类型与画幅一致才允许继续，原文不能直接参与', () => {
+  const screenplay = '【场景1】教室 · 隔天 · 内\n陆景行：我来了。';
+  const snapshot = { source: 'screenplay', sourceText: screenplay, aspect: '16:9' };
+  const ep = { screenplay_text: screenplay, aspect_ratio: '16:9' };
   assertSplitSourceFresh(snapshot, ep);
-  for (const patch of [{ script_text: source + '\n' }, { screenplay_text: source }, { aspect_ratio: '9:16' }]) assert.throws(() => assertSplitSourceFresh(snapshot, { ...ep, ...patch }), /过期/);
+  assert.throws(() => assertSplitSourceFresh({ source: 'novel', sourceText: source, aspect: '16:9' }, ep), /过期/);
+  for (const patch of [{ screenplay_text: screenplay + '\n' }, { screenplay_text: '' }, { aspect_ratio: '9:16' }]) {
+    assert.throws(() => assertSplitSourceFresh(snapshot, { ...ep, ...patch }), /过期|剧本稿/);
+  }
 });
 test('地点归一按去空白比较：内部空格不算称呼不同，也不误报无原文', () => {
   const plan = makePlan();

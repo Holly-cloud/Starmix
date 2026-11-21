@@ -130,7 +130,7 @@ try {
       resolveId(id) { if (id === 'electron') return '\0fake-electron'; if (id === '\0split-test-entry') return id; },
       load(id) {
         if (id === '\0fake-electron') return `export const app={isPackaged:false,getAppPath:()=>${JSON.stringify(root)},getPath:()=>${JSON.stringify(scratch)}};export const dialog={};export class BrowserWindow {}`;
-        if (id === '\0split-test-entry') return ['core/db', 'config/config', 'render/skills', 'split/splitplan', 'split/split-snapshots', 'split/splitjob', 'split/split-check', 'split/apply', 'shot/shots', 'render/videogen', 'project/queries', 'project/episodes', 'split/prior-context', 'render/providers', 'render/tasks', 'render/llm-streams', 'asset'].map(name => 'export * from ' + JSON.stringify(modPath(name)) + ';').join('\n');
+        if (id === '\0split-test-entry') return ['core/db', 'config/config', 'render/skills', 'split/preparation', 'split/splitplan', 'split/split-snapshots', 'split/splitjob', 'split/split-check', 'split/apply', 'shot/shots', 'render/videogen', 'project/queries', 'project/episodes', 'split/prior-context', 'render/providers', 'render/tasks', 'render/llm-streams', 'asset'].map(name => 'export * from ' + JSON.stringify(modPath(name)) + ';').join('\n');
       },
     }], logLevel: 'silent',
   });
@@ -140,7 +140,7 @@ try {
   const { db, migrated } = api.openDatabase(); seedDemo(db);
   const epId = 'ep_demo_01';
   const original = '第8章 引气修炼\n隔天，陆景行来到教室。\n陆景行进入教室，坐下看书。\n陆景行放下书，望向教室门口。';
-  const setSource = text => db.prepare('UPDATE episodes SET script_text = ?, script_hash = ?, screenplay_text = ?, screenplay_hash = NULL WHERE id = ?').run(text, hashText(text), '', epId);
+  const setSource = text => db.prepare('UPDATE episodes SET script_text = ?, script_hash = ?, screenplay_text = ?, screenplay_hash = ? WHERE id = ?').run(text, hashText(text), text, hashText(text), epId);
   setSource(original);
   db.prepare("UPDATE assets SET name = '陆景行' WHERE id = 'ast_lin_shen'").run();
   db.prepare("UPDATE assets SET name = '上塘村' WHERE id = 'ast_warehouse'").run();
@@ -149,6 +149,34 @@ try {
   api.setBinding({ task: 'shot-split', providerId, model: 'frozen-model', temperature: 0.2 });
   api.activateSkill('shot-split', 'shot-split-h3');
   const input = { episodeId: epId, durationTarget: 15, count: 2, performanceMode: 'normal', dialogueMode: 'locked', combat: false, extraPrompt: null };
+  const beforeRead = calls.length;
+  const preparation = api.getSplitPreparation(epId, 15);
+  ok('准备查询只读剧本统计与保存目标，不产生切块或模型调用', () => {
+    assert.equal(preparation.screenplay.scenes, 1);
+    assert.equal(preparation.episodeId, epId);
+    for (const field of ['blocks', 'segmentCount', 'recommendedSegments', 'estimateMs']) assert.ok(!(field in preparation));
+    assert.equal(calls.length, beforeRead);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM split_snapshots').get().n, 0);
+    assert.equal(preparation.existingSets, api.segmentSetsOf(epId, 15).length);
+    assert.equal(preparation.activeSetId, api.pickSet(null, api.segmentSetsOf(epId, 15))?.id ?? null);
+  });
+  const snapshotsBeforeInvalid = db.prepare('SELECT COUNT(*) AS n FROM split_snapshots').get().n;
+  for (const text of ['【场景1】教室 · 日 · 内', '---\n。。。']) {
+    setSource(text);
+    assert.throws(() => api.getSplitPreparation(epId, 15), /场景正文/);
+    await assert.rejects(api.prepareSplitSnapshot({ ...input, requestId: crypto.randomUUID() }), /场景正文/);
+  }
+  setSource(original);
+  await assert.rejects(api.prepareSplitSnapshot({ ...input, durationTarget: 9, requestId: crypto.randomUUID() }), /段长/);
+  await assert.rejects(api.prepareSplitSnapshot({ ...input, episodeId: 'missing-episode', requestId: crypto.randomUUID() }), /不存在/);
+  ok('无效素材、段长及不存在的分集在付费请求与快照写入前拒绝', () => {
+    assert.equal(calls.length, beforeRead);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM split_snapshots').get().n, snapshotsBeforeInvalid);
+  });
+  // 原文只是改编来源：没有剧本稿时必须在请求模型前拒绝拆镜
+  db.prepare('UPDATE episodes SET screenplay_text = ? WHERE id = ?').run('', epId);
+  await assert.rejects(api.prepareSplitSnapshot({ ...input, requestId: crypto.randomUUID() }), /剧本稿/);
+  db.prepare('UPDATE episodes SET screenplay_text = ?, screenplay_hash = ? WHERE id = ?').run(original, hashText(original), epId);
   const prepare = async () => api.prepareSplitSnapshot({ ...input, requestId: crypto.randomUUID() });
   const waitJob = async id => {
     for (let tries = 0; tries < 100; tries++) {
@@ -463,8 +491,8 @@ try {
   holdRequest = false;
   ok('剧情分析可取消、草稿被清理且不会创建生成任务', () => {assert.equal(db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status='running'").get().n,0);assert.equal(db.prepare('SELECT COUNT(*) AS n FROM split_snapshots WHERE sealed = 0').get().n, draftsBeforeCancel);});
   // 相邻三集链路：引用的是原文事实，绝不读取旧分镜的 carryOut 当故事来源。
-  const createEpisode = (id, seq, text) => db.prepare(`INSERT INTO episodes(id,project_id,seq,title,chapter_from,chapter_to,script_text,script_hash,created_at,updated_at)
-    VALUES(?,'prj_demo',?,?,1,1,?,?,?,?)`).run(id,seq,'承接测试'+seq,text,hashText(text),Date.now(),Date.now());
+  const createEpisode = (id, seq, text) => db.prepare(`INSERT INTO episodes(id,project_id,seq,title,chapter_from,chapter_to,script_text,script_hash,screenplay_text,screenplay_hash,created_at,updated_at)
+    VALUES(?,'prj_demo',?,?,1,1,?,?,?,?,?,?)`).run(id,seq,'承接测试'+seq,text,hashText(text),text,hashText(text),Date.now(),Date.now());
   const previousText='夜晚，陆景行在教室坐下。陆景行翻开书。';
   createEpisode('context_100',100,previousText);
   createEpisode('context_101',101,'陆景行继续翻书。陆景行轻轻点头。');
@@ -518,7 +546,7 @@ try {
   });
   const optedOut=await previewContext('context_101',{inheritPrevious:false});
   wantInheritance=false;const unusedContext=await previewContext('context_101');wantInheritance=true;
-  const updatePrior=text=>db.prepare('UPDATE episodes SET script_text=?,script_hash=? WHERE id=?').run(text,hashText(text),'context_100');
+  const updatePrior=text=>db.prepare('UPDATE episodes SET script_text=?,script_hash=?,screenplay_text=?,screenplay_hash=? WHERE id=?').run(text,hashText(text),text,hashText(text),'context_100');
   setSource(original+'\n无关集发生变化。');
   ok('无关集变化不污染已引用的承接链',()=>assert.equal(api.snapshotIssue(api.loadSplitSnapshot(thirdPreview.id,true)),null));setSource(original);
   updatePrior(previousText+'\n原文变更。');
@@ -540,11 +568,11 @@ try {
   db.prepare('UPDATE segment_sets SET is_active=0 WHERE id=?').run(priorSaved.setId);
   ok('默认方案变化会使已引用的承接失效',()=>assert.match(api.snapshotIssue(api.loadSplitSnapshot(nextPreview.id,true)),/默认分镜方案/));
   db.prepare('UPDATE segment_sets SET is_active=1 WHERE id=?').run(priorSaved.setId);
-  const originalNext=db.prepare('SELECT script_text FROM episodes WHERE id=?').get('context_101').script_text;
-  db.prepare('UPDATE episodes SET script_text=?,script_hash=? WHERE id=?').run('隔天，陆景行走进图书馆。',hashText('隔天，陆景行走进图书馆。'),'context_101');
+  const originalNext=db.prepare('SELECT screenplay_text FROM episodes WHERE id=?').get('context_101').screenplay_text;
+  db.prepare('UPDATE episodes SET script_text=?,script_hash=?,screenplay_text=?,screenplay_hash=? WHERE id=?').run('隔天，陆景行走进图书馆。',hashText('隔天，陆景行走进图书馆。'),'隔天，陆景行走进图书馆。',hashText('隔天，陆景行走进图书馆。'),'context_101');
   const explicitPlace=await previewContext('context_101');
   ok('本集明确转场与时间优先，前集教室只作未引用候选',()=>{assert.equal(explicitPlace.facts.scenes[0].location,'图书馆');assert.equal(explicitPlace.facts.scenes[0].time,'隔天');assert.equal(explicitPlace.facts.scenes[0].inheritedFrom,undefined)});
-  db.prepare('UPDATE episodes SET script_text=?,script_hash=? WHERE id=?').run(originalNext,hashText(originalNext),'context_101');
+  db.prepare('UPDATE episodes SET script_text=?,script_hash=?,screenplay_text=?,screenplay_hash=? WHERE id=?').run(originalNext,hashText(originalNext),originalNext,hashText(originalNext),'context_101');
   const latePreview=await previewContext('context_101');
   beforeShotResponse=()=>updatePrior(previousText+'\n生成中前文变更。');
   const lateJob=await generateContext('context_101',latePreview);

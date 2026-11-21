@@ -3,7 +3,6 @@ import { regroupStory } from './story-grouping.mjs';
 import { normalizeFactPlan, repairFactEvidence } from './split-provenance.mjs';
 import { canonicalKey } from '../../../../db/lib/hash.mjs';
 import { chatJson } from '../../../platform/render/llm';
-import { prepareSplit } from './generate';
 import { assertSnapshotCurrent, captureSplitSnapshot, discardSplitAnalysis, saveSplitAnalysis, splitSnapshotView } from './split-snapshots';
 
 const planning = new Map<string, AbortController>();
@@ -29,8 +28,7 @@ export async function prepareSplitSnapshot(input: StartSplitJobInput & { request
   options.signal?.addEventListener('abort', onExternalAbort, { once: true });
   planning.set(input.requestId, controller);
   try {
-    const plan = prepareSplit(input.episodeId, input.durationTarget, input.count);
-    const snapshot = captureSplitSnapshot(plan, input);
+    const snapshot = captureSplitSnapshot(input);
     let receivedChars = 0;
     let lastReport = 0;
     let lastStage = '';

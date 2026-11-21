@@ -3,8 +3,6 @@
 
 export const SHOT_LINE_BUDGET = 16;
 
-export const ACTION_WEIGHT = 0.4;
-
 const SCENE_HEAD = /^【\s*场景\s*(\d+)\s*】/;
 const ACTION_HEAD = /^[△▲]/;
 const MARK_TAIL = /\s*※\s*(切分|改写|新增)\s*$/;
@@ -62,7 +60,7 @@ export function parseScreenplay(text) {
 
   const ensureScene = () => {
     if (!current) {
-      current = { index: 1, title: '开场', lines: [], dialogueChars: 0, actionChars: 0, load: 0 };
+      current = { index: 1, title: '开场', lines: [], dialogueChars: 0, actionChars: 0 };
       scenes.push(current);
     }
     return current;
@@ -80,7 +78,6 @@ export function parseScreenplay(text) {
         lines: [],
         dialogueChars: 0,
         actionChars: 0,
-        load: 0,
       };
       scenes.push(current);
       continue;
@@ -104,8 +101,6 @@ export function parseScreenplay(text) {
       actionChars += chars;
     }
   }
-
-  for (const scene of scenes) scene.load = scene.dialogueChars + scene.actionChars * ACTION_WEIGHT;
 
   const usable = scenes.filter((scene) => scene.lines.length > 0);
   const total = dialogueChars + actionChars;

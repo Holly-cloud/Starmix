@@ -74,8 +74,8 @@ const api: StarmixApi = {
   setShotAssets: (shotId: string, assets) => ipcRenderer.invoke(IPC.shotAssetsSet, shotId, assets),
   exportShotsMarkdown: (episodeId: string, durationTarget: number) =>
     ipcRenderer.invoke(IPC.shotsExport, episodeId, durationTarget),
-  prepareSplit: (episodeId: string, durationTarget: number, segmentCount: number | null) =>
-    ipcRenderer.invoke(IPC.splitPrepare, episodeId, durationTarget, segmentCount),
+  getSplitPreparation: (episodeId: string, durationTarget: number) =>
+    ipcRenderer.invoke(IPC.splitPreparation, episodeId, durationTarget),
   prepareSplitSnapshot: (input) => ipcRenderer.invoke(IPC.splitSnapshotPrepare, input),
   cancelSplitSnapshot: (requestId: string) => ipcRenderer.invoke(IPC.splitSnapshotCancel, requestId),
   onSplitSnapshotProgress: (handler) => {
