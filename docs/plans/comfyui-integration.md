@@ -2,7 +2,7 @@
 
 > 状态：**通道已打通，端到端验证通过**（2026-11-05）
 > ComfyUI 是「视频」这一类 provider 下的**一种后端**，与线上视频 API 平级。
-> 采集到的 ComfyUI 实况、真实工作流、UI→API 转换器实现，均在本文件与 `src/shared/comfyui-workflow.ts`。
+> 采集到的 ComfyUI 实况、真实工作流、UI→API 转换器实现，均在本文件与 `src/platform/comfy/comfy-ui-to-api.ts`。
 
 ---
 
@@ -41,12 +41,12 @@ ProviderParams.videoBackend                     协议：怎么调用
 
 | 文件 | 职责 |
 |---|---|
-| `src/main/videobackends.ts` | 后端接口定义（`VideoBackend`） |
-| `src/main/videobackends-api.ts` | 线上 API 实现（原有 grsai 协议，行为不变） |
-| `src/main/videobackends-comfy.ts` | 本地 ComfyUI 实现 |
-| `src/main/videobackend-registry.ts` | 按 `videoBackend` 找实现；**加新协议只改这里** |
-| `src/main/comfy-tunnel.ts` | SSH 隧道生命周期 |
-| `src/main/videogen.ts` | 只认后端接口，不关心底下是轮询还是 WebSocket |
+| `src/platform/video/videobackends.ts` | 后端接口定义（`VideoBackend`） |
+| `src/platform/video/videobackends-api.ts` | 线上 API 实现（原有 grsai 协议，行为不变） |
+| `src/platform/comfy/videobackends-comfy.ts` | 本地 ComfyUI 实现 |
+| `src/platform/video/videobackend-registry.ts` | 按 `videoBackend` 找实现；**加新协议只改这里** |
+| `src/platform/comfy/comfy-tunnel.ts` | SSH 隧道生命周期 |
+| `src/features/canvas/main/videogen.ts` | 只认后端接口，不关心底下是轮询还是 WebSocket |
 
 **加一个线上视频厂商**：多数也是「提交 → 轮询 → 下载」，差别在提交体字段和结果字段名，那些差异集中在 `videobackends-api.ts` 里，不外泄。
 
@@ -149,7 +149,7 @@ H3 这几个输入都是「可增长的组」（`COMFY_AUTOGROW`），能接多�
 | `ref_video_audios` | 随视频一起送的原声 | 与视频同序号 | 同上，取 AUDIO 输出 |
 | `ref_audios` | 独立参考音频 | **3** | `LoadAudio` |
 
-判定写在 `src/shared/comfy-media.ts`：从消费方往回走到加载节点，把「自己又被别人引用」的中间节点（如 `GetVideoComponents`）筛掉，只留末端消费方。素材位与上限显示在工作流详情顶部，格式是「图片 9/9 · 视频 3/3 · 音频 3/3」——前一个数是工作流留了几个位置，后一个是模型上限。
+判定写在 `src/platform/comfy/comfy-media.ts`：从消费方往回走到加载节点，把「自己又被别人引用」的中间节点（如 `GetVideoComponents`）筛掉，只留末端消费方。素材位与上限显示在工作流详情顶部，格式是「图片 9/9 · 视频 3/3 · 音频 3/3」——前一个数是工作流留了几个位置，后一个是模型上限。
 
 没有素材的位置会在提交前整段摘掉：删掉消费方那几条输入，再从输出节点往回剪掉走不到的节点。不摘的话，作者留在工作流里的文件名（如 `mecha_dragon_lightning.png`）会让 ComfyUI 整份拒绝（400 `prompt_outputs_failed_validation`）。
 
@@ -216,7 +216,7 @@ H3 这几个输入都是「可增长的组」（`COMFY_AUTOGROW`），能接多�
 ## 四、工作流格式：UI → API 转换（核心难点）
 
 ComfyUI 桌面版存的是 **UI 格式**，`POST /prompt` 只吃 **API 格式**。
-转换器已实现：`src/shared/comfyui-workflow.ts`
+转换器已实现：`src/platform/comfy/comfy-ui-to-api.ts`
 
 ### 4.1 UI 格式结构
 
@@ -285,7 +285,7 @@ seed 类字段在 `object_info` 里带 `control_after_generate: true`，
 ### 4.4 转换器 API
 
 ```ts
-import { uiToApi, findPromptNode, findImageInputNodes, findOutputNodes } from '../shared/comfyui-workflow';
+import { uiToApi, findPromptNode, findImageInputNodes, findOutputNodes } from './comfy-ui-to-api';
 
 const { api, warnings } = uiToApi(uiJson, objectInfo);  // objectInfo 可选，用于类型校验
 ```
@@ -403,28 +403,28 @@ GGUF 模型（在子图里用的，不在 object_info 的枚举里，需从工�
 
 ### 已完成（2026-11-05）
 
-- [x] `src/main/videobackends.ts`：后端接口 `VideoBackend`
-- [x] `src/main/videobackends-api.ts`：线上 API 实现（**原 grsai 行为不变**，只是换了壳）
-- [x] `src/main/videobackends-comfy.ts`：ComfyUI 实现（提交 → WS → 等 history → 取产物）
-- [x] `src/main/videobackend-registry.ts`：注册表，**加新协议只改这里**
-- [x] `src/main/comfy-tunnel.ts`：SSH 隧道（错误提示会翻译 ssh 的 stderr，不再只报退出码 255）
-- [x] `src/shared/contract.ts`：`VideoBackend` 类型、`ProviderParams` 三个新字段、`videoProviderId`、IPC
-- [x] `src/main/config.ts`：参数校验与迁移（老配置自动用第一个视频服务顶���）
-- [x] `src/main/videogen.ts`：改成只认后端接口
+- [x] `src/platform/video/videobackends.ts`：后端接口 `VideoBackend`
+- [x] `src/platform/video/videobackends-api.ts`：线上 API 实现（**原 grsai 行为不变**，只是换了壳）
+- [x] `src/platform/comfy/videobackends-comfy.ts`：ComfyUI 实现（提交 → WS → 等 history → 取产物）
+- [x] `src/platform/video/videobackend-registry.ts`：注册表，**加新协议只改这里**
+- [x] `src/platform/comfy/comfy-tunnel.ts`：SSH 隧道（错误提示会翻译 ssh 的 stderr，不再只报退出码 255）
+- [x] `src/platform/contract.ts`：`VideoBackend` 类型、`ProviderParams` 三个新字段、`videoProviderId`、IPC
+- [x] `src/platform/config/config.ts`：参数校验与迁移（老配置自动用第一个视频服务顶���）
+- [x] `src/features/canvas/main/videogen.ts`：改成只认后端接口
 - [x] 设置页：视频服务可选（原来只能有一个）、ProviderDialog 加「生成方式」选择与 ComfyUI 专属字段
 - [x] `scripts/tools/smoke-comfy.mjs`：冒烟脚本
 - [x] **端到端验证通过**：MiniMax H3 视频工作流，产物 567475 字节 mp4，耗时 618 秒
 
 ### 已完成（2026-11-06 续）
 
-- [x] `src/main/comfy-workflows.ts`：工作流模板管理（清单、导入、删除）
-- [x] `src/main/comfy-client.ts`：协议细节（直连地址判断、拉节点定义、拉版本）
-- [x] `src/main/comfy-manager.ts`：对外编排（导入时自动找 ComfyUI 连上去拿节点定义）
-- [x] `src/main/fake-comfy.ts`：假 ComfyUI 服务（含手写 WebSocket 服务端）
+- [x] `src/platform/comfy/comfy-workflows.ts`：工作流模板管理（清单、导入、删除）
+- [x] `src/platform/comfy/comfy-client.ts`：协议细节（直连地址判断、拉节点定义、拉版本）
+- [x] `src/platform/comfy/comfy-manager.ts`：对外编排（导入时自动找 ComfyUI 连上去拿节点定义）
+- [x] `src/platform/comfy/fake-comfy.ts`：假 ComfyUI 服务（含手写 WebSocket 服务端）
 - [x] 设置页新增「工作流」标签页：清单、导入、删除；内置模板不显示删除按钮
 - [x] ProviderDialog 的「工作流」从手填改成下拉（不用再靠猜模板名）
 - [x] **支持直连地址**：填 `http://host:port` 就直连，不套 SSH 隧道
-- [x] `src/main/qa.ts` 增加 comfy 自检：假 ComfyUI 跑通 23 项，不依赖真机
+- [x] `src/platform/qa/qa.ts` 增加 comfy 自检：假 ComfyUI 跑通 23 项，不依赖真机
 - [x] 应用退出时关掉隧道（`stopTunnel()` 已接到 `before-quit`）
 
 ### 待做
@@ -453,7 +453,7 @@ UI 格式只在导入时转换一次，转换完就存 API 格式。
 工作流里有多个同类槽位时，猜错哪个就出不了对的画面，而且事先看不出来。
 现在识别结果摆在界面上，猜错了当场就能改。
 
-**规则本体在 `src/shared/comfy-slots.ts`**，界面展示与生成时填值共用这一份——
+**规则本体在 `src/platform/comfy/comfy-slots.ts`**，界面展示与生成时填值共用这一份——
 所见即所得，不会出现「界面显示填 A、实际填 B」。
 
 **绑定存在哪**：`<id>.slots.json`，跟工作流并排（`%APPDATA%/starmix/comfy-workflows/`）。

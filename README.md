@@ -9,7 +9,7 @@ AI 短剧生产工作台（Electron + React + SQLite）。一条剧本从导入�
 | **文** · 剧本 | 导入小说、拆分集、生成剧本稿 | `src/features/project/` `src/features/script/` `src/features/split/` | `HomeView` `ImportView` `ScriptView` |
 | **图** · 资产 | 资产提取、造型版本、全局风格、生图提示词与参考图 | `src/features/asset/extract/` `src/features/asset/generate/` | `AssetWorkspace` |
 | **镜** · 分镜 | 段落与镜头、时长与机位、武戏 / H3 技能 | `src/features/split/` `src/features/canvas/` | `ShotsView` `SplitDialog` |
-| **画** · 成片 | 调视频后端生成，画布挑片导出 | `src/features/canvas/` `src/platform/render/` `src/platform/comfy/` | `CanvasView` |
+| **画** · 成片 | 调视频后端生成，画布挑片导出 | `src/features/canvas/` `src/platform/render/` `src/platform/video/` `src/platform/comfy/` | `CanvasView` |
 
 ## 目录
 
@@ -17,7 +17,7 @@ AI 短剧生产工作台（Electron + React + SQLite）。一条剧本从导入�
 src/
 ├─ features/        业务域：每个域自带 main / renderer / skills / test
 │  ├─ asset/        资产域：contract + extract/（档案与提取）+ generate/（风格、提示词、出图）
-│  ├─ canvas/       段落镜头、视频生成、Comfy 工作流
+│  ├─ canvas/       段落镜头、视频生成、成片画布
 │  ├─ project/      项目、集、导入与查询
 │  ├─ script/       剧本稿转换
 │  └─ split/        拆镜：切块、规划、任务、上下文、审阅、来源快照
@@ -25,7 +25,8 @@ src/
 │  ├─ contract.ts   主进程与界面共用的 IPC 契约
 │  ├─ core/         入口、IPC 注册、路径、数据库、原子写、输入清洗
 │  ├─ config/       配置与密钥（userData/config.json、secrets.json）
-│  ├─ comfy/        视频后端：线上 API / 本地 ComfyUI 适配层
+│  ├─ comfy/        ComfyUI 适配层：连接、模板、槽位、协议实现
+│  ├─ video/        视频后端接口与注册表（线上 API / 本地 ComfyUI 共用的壳）
 │  ├─ render/       LLM、图像/视频任务队列、技能装载
 │  ├─ updater/      更新检查、局域网发布、地址归一
 │  └─ qa/           界面自检流程（STARMIX_QA）
