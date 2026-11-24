@@ -103,7 +103,7 @@ The camera holds a static shot as the runner exits the frame.
 
 - 正常对白：`林深, a lean man in his thirties with a low, raspy voice, turns toward the gate and speaks.`
 - 画外音：`林深 speaks in an off-screen voiceover while his lips remain completely closed.`（画外音必须补后一句，否则模型会让嘴动）
-- 同一句台词跨两镜：两镜都写，并在 action 里说明声音一直接着（`the line continues seamlessly across the cut`）。
+- 同一句台词跨多镜：每个承载它的镜头都写该镜的那一段，并在 action 里说明声音一直接着（`the line continues seamlessly across the cut`）。
 
 没有台词的镜 `dialogue` 写 `null`。
 

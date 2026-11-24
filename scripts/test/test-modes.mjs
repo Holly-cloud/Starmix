@@ -161,6 +161,19 @@ check('武戏五段与不补造冲突都在', () => {
   assert(body.includes('不要为了用规则硬加冲突'), '武戏应写明没有打斗不补造');
 });
 
+check('原词锁定允许整句小幅超限并按容量切到相邻多镜', () => {
+  for (const id of ['shot-split', 'shot-split-h3', 'shot-split-wuxi']) {
+    const file = readFileSync(new URL(`../../src/features/split/skills/${id}/modes.md`, import.meta.url), 'utf8');
+    const body = parseModeSections(file)['dialogue-locked'];
+    assert(body, `${id} 缺少 dialogue-locked`);
+    assert(body.includes('2 秒约 8 字') && body.includes('4 秒最多约 16 字'), `${id} 应写明每镜台词容量`);
+    assert(body.includes('超出预算两三字'), `${id} 应允许整句小幅超限保留`);
+    assert(body.includes('相邻的多镜'), `${id} 应允许切到相邻多镜`);
+    assert(body.includes('逐字等于原台词'), `${id} 应要求连读逐字还原`);
+    assert(!body.includes('两镜连读'), `${id} 不应再限定两镜`);
+  }
+});
+
 check('分镜提示词留有模式占位符', () => {
   for (const key of ['{{dialogueRule}}', '{{performanceRule}}', '{{combatRule}}']) {
     assert(SPLIT_FILE.includes(key), `缺少 ${key}`);
