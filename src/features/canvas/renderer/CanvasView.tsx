@@ -4,7 +4,6 @@ import type { CanvasBoard, CanvasOutputView, CanvasProgress, CanvasReferencePrev
 import { PERFORMANCE_LABEL } from '../../split/contract';
 import { TARGETS } from '../../split/contract';
 import { messageOf } from '../../../renderer/src/lib/errors';
-import { CanvasModeSwitcher } from '../board';
 
 function bytesText(size: number | null): string {
   if (!size) return '—';
@@ -595,55 +594,34 @@ export function CanvasView({
         </div>
       ) : (
         <div className="shots">
-          <CanvasModeSwitcher
-            board={board}
-            onSegmentClick={(segmentId) => {
-              setConfirmDelete(null);
-              setActiveId(segmentId);
-            }}
-            onProgressUpdate={(progress) => setProgress(progress)}
-            onGenerateSegment={(segmentId) => {
-              setActiveId(segmentId);
-              // 等待下一帧再触发生成，确保 active 更新
-              setTimeout(() => generate(), 0);
-            }}
-            onSelectOutput={(segmentId) => {
-              setActiveId(segmentId);
-              // 滚动到选片区域
-              setTimeout(() => {
-                document.querySelector('.canvas__outputs')?.scrollIntoView({ behavior: 'smooth' });
-              }, 100);
-            }}
-          >
-            <aside className="seglist">
-              {board.segments.map((segment) => {
-                const chip = chipOf(segment, segment.id === runningId);
-                return (
-                  <button
-                    key={segment.id}
-                    type="button"
-                    className={`segitem${segment.id === activeId ? ' segitem--active' : ''}`}
-                    onClick={() => {
-                      setConfirmDelete(null);
-                      setActiveId(segment.id);
-                    }}
-                  >
-                    <span className="segitem__head">
-                      <span className="segitem__seq">{String(segment.seq).padStart(2, '0')}</span>
-                      <span className="segitem__title">{segment.title}</span>
-                      <span className={`state state--${chip.tone}`}>{chip.text}</span>
-                    </span>
-                    <span className="segitem__meta">
-                      <span>{segment.durationTarget} 秒</span>
-                      <span>{segment.shotCount} 镜</span>
-                      {segment.outputs.length > 0 && <span>{segment.outputs.length} 版</span>}
-                      {segment.stale && !segment.selected && <span className="segitem__bad">分镜已改</span>}
-                    </span>
-                  </button>
-                );
-              })}
-            </aside>
-          </CanvasModeSwitcher>
+          <aside className="seglist">
+            {board.segments.map((segment) => {
+              const chip = chipOf(segment, segment.id === runningId);
+              return (
+                <button
+                  key={segment.id}
+                  type="button"
+                  className={`segitem${segment.id === activeId ? ' segitem--active' : ''}`}
+                  onClick={() => {
+                    setConfirmDelete(null);
+                    setActiveId(segment.id);
+                  }}
+                >
+                  <span className="segitem__head">
+                    <span className="segitem__seq">{String(segment.seq).padStart(2, '0')}</span>
+                    <span className="segitem__title">{segment.title}</span>
+                    <span className={`state state--${chip.tone}`}>{chip.text}</span>
+                  </span>
+                  <span className="segitem__meta">
+                    <span>{segment.durationTarget} 秒</span>
+                    <span>{segment.shotCount} 镜</span>
+                    {segment.outputs.length > 0 && <span>{segment.outputs.length} 版</span>}
+                    {segment.stale && !segment.selected && <span className="segitem__bad">分镜已改</span>}
+                  </span>
+                </button>
+              );
+            })}
+          </aside>
 
           <section className="shots__editor canvas__panel">
             {!active ? (
