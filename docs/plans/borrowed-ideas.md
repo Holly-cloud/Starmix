@@ -185,7 +185,7 @@
 
 **COCO-30 / 31 / 32 批准，COCO-33 否决。** 否决理由：素材来源继续按「有剧本稿就用剧本稿」，不让人再选一次；多一个选择只会多一处误点，换来的能力项目前用不上。
 
-落地顺序 31 → 32 → 30，三条都写在段落上（`performance_mode` / `dialogue_mode` / `combat`），规则正文在 `../../skills/shot-split/modes.md`，实现细节见 `../decisions/adr.md` 第十五节。
+落地顺序 31 → 32 → 30，三条都写在段落上（`performance_mode` / `dialogue_mode` / `combat`），规则正文在 `../../src/features/split/skills/shot-split/modes.md`，实现细节见 `../decisions/adr.md` 第十五节。
 
 | 编号 | 借鉴点 | 出处证据 | 拟用位置 |
 |---|---|---|---|
@@ -320,7 +320,7 @@
 
 ### 实施结果（2026-11-04）
 
-- 技能 `skills/shot-split-wuxi/`：prompt 4.6KB + modes 4KB + 10 条检查器，加载期零问题。
+- 技能 `src/features/split/skills/shot-split-wuxi/`：prompt 4.6KB + modes 4KB + 10 条检查器，加载期零问题。
 - 迁移 `0006_combat_bible.sql`：段级武戏设定落库，画页提示词在【本段】之后拼【武戏设定】。
 - 检查器执行器 `src/shared/checks.mjs`：10 种，`must` / `warn` 分开，拆镜对话框显示前三条。
 - 开关按 `provides.includes('combat')` 决定可用性。
