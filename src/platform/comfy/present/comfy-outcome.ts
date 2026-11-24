@@ -9,9 +9,9 @@
 //   模型是谁、画多少步、出多宽多高、几帧每秒、保存到哪——
 //   都从工作流里如实读出来，读不到就不写。
 
-import type { ApiWorkflow } from './comfyui-workflow';
+import type { ApiWorkflow } from '../comfy-ui-to-api';
 import { fieldLabel, nodeLabel, samplerLabel } from './comfy-glossary';
-import { effectiveValue, effectiveValueByTitle } from './comfy-resolve';
+import { effectiveValue, effectiveValueByTitle } from '../comfy-resolve';
 
 /** 工作流实际会产出什么 */
 export interface WorkflowOutcome {

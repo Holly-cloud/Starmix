@@ -16,7 +16,7 @@ import type {
 } from '../../../platform/contract';
 import { BACKUP_RESTORE_WORD } from '../../../platform/contract';
 import { ProviderDialog } from '../components/ProviderDialog';
-import { ComfyWorkflowPane } from '../../../features/canvas/renderer/ComfyWorkflowPane';
+import { ComfyWorkflowPane } from '../components/comfy/ComfyWorkflowPane';
 import { UpdatePane } from './UpdatePane';
 import { messageOf } from '../lib/errors';
 import { comfyConnectionMode } from '../../../platform/comfy/comfy-connection';

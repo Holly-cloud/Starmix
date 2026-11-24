@@ -7,7 +7,7 @@ import { loadSecrets } from '../config/secrets';
 import { sanitize } from '../core/sanitize';
 
 export { sanitize };
-import { videoBackendOf } from '../comfy/videobackend-registry';
+import { videoBackendOf } from '../video/videobackend-registry';
 
 export interface ResolvedLlm {
   providerId: string;

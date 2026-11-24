@@ -12,15 +12,15 @@
 //
 // 工作流来源：userData/comfy-workflows/<id>.json，存 API 格式。
 // 槽位（提示词、时长、画幅）按字段语义找节点，不硬编码节点 ID。
-// 规则本体在 shared/comfy-slots.ts——界面展示与这里填值共用同一份。
+// 规则本体在 comfy-slots.ts——界面展示与这里填值共用同一份。
 
 import { randomUUID } from 'node:crypto';
-import type { ApiWorkflow } from './comfyui-workflow';
+import type { ApiWorkflow } from './comfy-ui-to-api';
 import { comfyImageExists, fetchObjectInfo, uploadComfyImage } from './comfy-client';
 import { resolveComfyBase } from './comfy-base';
 import { loadSlotBindings } from './comfy-bindings';
 import { applyParamOverrides, flattenOverrides, loadParamOverrides } from './comfy-params';
-import { workflowDisplayName } from './comfy-outcome';
+import { workflowDisplayName } from './present/comfy-outcome';
 import { comfyWorkflowsDir, listComfyWorkflows, loadComfyWorkflow } from './comfy-workflows';
 import { analyzeSlots, applySlots, SLOT_LABEL } from './comfy-slots';
 import { MATERIAL_LABEL, collectMaterialSlots, dropMaterialSlot, outputRoots, pruneUnreachable } from './comfy-media';
@@ -33,7 +33,7 @@ import type {
   VideoRequest,
   VideoResult,
   VideoTestResult,
-} from './videobackends';
+} from '../video/videobackends';
 
 /** 单次生成的等待上限：实测 RTX 4070 出图约 290 秒，视频更慢 */
 const MAX_WAIT_MS = 30 * 60_000;

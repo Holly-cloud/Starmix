@@ -15,7 +15,7 @@
 // 认不出来的节点类型就返回 undefined，界面上就不显示这一项，
 // 也不猜一个看起来合理的值。
 
-import type { ApiWorkflow } from './comfyui-workflow';
+import type { ApiWorkflow } from './comfy-ui-to-api';
 
 /** 连线值的样子：[源节点 id, 源输出序号] */
 type Link = [string, number];

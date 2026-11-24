@@ -43,7 +43,7 @@ import { comfyVideoBackend } from '../comfy/videobackends-comfy';
 import { clearSlotBindings, loadSlotBindings, saveSlotBindings } from '../comfy/comfy-bindings';
 import { importComfyWorkflow, listComfyWorkflows, loadComfyWorkflow } from '../comfy/comfy-workflows';
 import { analyzeSlots, applySlots } from '../comfy/comfy-slots';
-import { uiToApi } from '../comfy/comfyui-workflow';
+import { uiToApi } from '../comfy/comfy-ui-to-api';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { createServer as createNetServer } from 'node:net';

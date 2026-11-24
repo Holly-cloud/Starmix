@@ -4,7 +4,7 @@
 
 import type { VideoBackend } from '../contract';
 import { apiVideoBackend } from './videobackends-api';
-import { comfyVideoBackend } from './videobackends-comfy';
+import { comfyVideoBackend } from '../comfy/videobackends-comfy';
 import type { VideoBackend as VideoBackendImpl } from './videobackends';
 
 const REGISTRY: Record<VideoBackend, VideoBackendImpl> = {

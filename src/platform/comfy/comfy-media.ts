@@ -9,7 +9,7 @@
 // 这里的判定都基于「从消费方往回找加载节点」：连线可以过一手
 // （H3 ← GetVideoComponents ← LoadVideo），找到真正写文件名的那颗才算是素材位。
 
-import type { ApiWorkflow } from './comfyui-workflow';
+import type { ApiWorkflow } from './comfy-ui-to-api';
 
 export type MaterialKind = 'image' | 'video' | 'audio';
 

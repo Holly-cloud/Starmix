@@ -6,7 +6,7 @@
 
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { ObjectInfo } from './comfyui-workflow';
+import type { ObjectInfo } from './comfy-ui-to-api';
 
 /** 拉一次节点定义；拿不到就返回 null（不阻断生成） */
 export async function fetchObjectInfo(base: string): Promise<ObjectInfo | null> {

@@ -11,9 +11,9 @@
 // 关键约定：识别是**候选**而非定论。界面会把所有候选摆出来让人选，
 // 选定的存成绑定；生成时优先按绑定走，没有绑定才回落到自动匹配。
 
-import type { ApiWorkflow, ObjectInfo } from './comfyui-workflow';
-import { isSubgraphNodeId } from './comfyui-workflow';
-import { fieldLabel } from './comfy-glossary';
+import type { ApiWorkflow, ObjectInfo } from './comfy-ui-to-api';
+import { isSubgraphNodeId } from './comfy-ui-to-api';
+import { fieldLabel } from './present/comfy-glossary';
 
 /** Starmix 会往工作流里填的几类参数 */
 export type SlotKind = 'prompt' | 'negative' | 'duration' | 'aspect' | 'width' | 'height' | 'seed' | 'reference';

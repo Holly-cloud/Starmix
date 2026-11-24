@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { JSX } from 'react';
-import type { ComfyWorkflowView, ProviderView } from '../../../platform/contract';
+import type { ComfyWorkflowView, ProviderView } from '../../../../platform/contract';
 import { ComfyWorkflowDetailView } from './ComfyWorkflowDetail';
-import { messageOf } from '../../../renderer/src/lib/errors';
+import { messageOf } from '../../lib/errors';
 
 const KIND_LABEL: Record<ComfyWorkflowView['kind'], string> = {
   video: '视频',

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { JSX, KeyboardEvent as ReactKeyboardEvent } from 'react';
-import type { ComfyNodeView, ComfySubgraphView, ComfyWorkflowDetail } from '../../../platform/contract';
-import { messageOf } from '../../../renderer/src/lib/errors';
+import type { ComfyNodeView, ComfySubgraphView, ComfyWorkflowDetail } from '../../../../platform/contract';
+import { messageOf } from '../../lib/errors';
 
 /** 侧边栏选中的是哪个 */
 type Selection = { type: 'node'; id: string } | { type: 'subgraph'; key: string };

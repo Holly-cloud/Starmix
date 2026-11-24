@@ -9,8 +9,8 @@
 import { app } from 'electron';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { ApiWorkflow, ObjectInfo } from './comfyui-workflow';
-import { uiToApi } from './comfyui-workflow';
+import type { ApiWorkflow, ObjectInfo } from './comfy-ui-to-api';
+import { uiToApi } from './comfy-ui-to-api';
 import { userDataRoot } from '../core/app-paths';
 
 /** 用户目录：放自己的工作流模板 */

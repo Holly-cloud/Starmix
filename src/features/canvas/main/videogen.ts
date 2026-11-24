@@ -36,8 +36,8 @@ import { assertSegmentSnapshotCurrent, loadSplitSnapshot, splitSourceStaleness }
 import { loadSecrets } from '../../../platform/config/secrets';
 import { skillForTask } from '../../../platform/render/skills';
 import { durationSetsOf, pickDuration, pickSet, segmentSetsOf } from './shots';
-import { videoBackendOf } from '../../../platform/comfy/videobackend-registry';
-import type { VideoBackendContext, VideoRequest } from '../../../platform/comfy/videobackends';
+import { videoBackendOf } from '../../../platform/video/videobackend-registry';
+import type { VideoBackendContext, VideoRequest } from '../../../platform/video/videobackends';
 import { chooseReferenceRows } from './video-references.mjs';
 import { BOUND_ASSET_VERSIONS_SQL, REFERENCE_ROWS_SQL } from '../../../../db/lib/canvas-queries.mjs';
 

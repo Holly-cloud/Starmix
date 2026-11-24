@@ -10,7 +10,7 @@
 
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { ApiWorkflow } from './comfyui-workflow';
+import type { ApiWorkflow } from './comfy-ui-to-api';
 import { comfyWorkflowsDir, loadComfyWorkflow } from './comfy-workflows';
 
 /** 节点 id → 字段名 → 改后的值 */
