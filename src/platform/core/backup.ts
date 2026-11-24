@@ -5,7 +5,6 @@
 //   media/          参考图与生成的视频
 //   config/         config.json + secrets.json（模型服务、绑定与明文密钥）
 //   skills/         用户改过的技能覆盖
-//   comfy-workflows/ 导入的 ComfyUI 工作流与槽位绑定
 //
 // 导入是「抹掉本机现有数据后整体恢复」，语义和重置一致，所以要求手输确认词；
 // 恢复前会把数据库与配置复制到 userData 下的 pre-restore-<时间戳>/，媒体太大不复制。
@@ -21,7 +20,6 @@ import { closeDatabase, getDatabase, openDatabase, resolveDatabasePath } from '.
 import { userDataRoot } from './app-paths';
 import { mediaRoot } from './media-paths';
 import { skillsOverrideDir } from '../render/skills';
-import { comfyWorkflowsDir } from '../comfy/comfy-workflows';
 import { stopTunnel } from '../comfy/comfy-tunnel';
 import { shutdownUpdater } from '../updater/updater';
 import { relaunchApp } from './reset';
@@ -35,6 +33,7 @@ const APP_VERSION_FALLBACK = '0.0.0';
 function isManagedArchivePath(archivePath: string): boolean {
   if (archivePath === 'db/starmix.db') return true;
   if (archivePath === 'config/config.json' || archivePath === 'config/secrets.json') return true;
+  // comfy-workflows/ 已经不再写入，但旧备份里有：留着这个前缀，旧备份才导得进来
   return ['media/', 'skills/', 'comfy-workflows/'].some((prefix) => archivePath.startsWith(prefix));
 }
 
@@ -56,17 +55,6 @@ function countSkills(): number {
   return readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory()).length;
 }
 
-function countWorkflows(): number {
-  const root = comfyWorkflowsDir();
-  if (!existsSync(root)) return 0;
-  return readdirSync(root, { withFileTypes: true }).filter(
-    (entry) =>
-      entry.isFile() &&
-      entry.name.endsWith('.json') &&
-      !entry.name.endsWith('.slots.json') &&
-      !entry.name.endsWith('.params.json'),
-  ).length;
-}
 
 const yieldToLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
@@ -126,7 +114,6 @@ export async function exportBackup(destPath: string): Promise<BackupSummary> {
 
     const media = await addTree(writer, 'media', mediaRoot());
     await addTree(writer, 'skills', skillsOverrideDir());
-    await addTree(writer, 'comfy-workflows', comfyWorkflowsDir());
 
     if (existsSync(configPath())) writer.addFile('config/config.json', configPath());
     const hasSecrets = existsSync(secretsPath());
@@ -139,7 +126,6 @@ export async function exportBackup(destPath: string): Promise<BackupSummary> {
       providers: true,
       secrets: hasSecrets,
       skills: true,
-      workflows: true,
     };
     const stats: BackupStats = {
       projects: countTable('projects'),
@@ -151,7 +137,6 @@ export async function exportBackup(destPath: string): Promise<BackupSummary> {
       mediaFiles: media.files,
       mediaBytes: media.bytes,
       skills: countSkills(),
-      workflows: countWorkflows(),
     };
     const manifest: BackupManifest = {
       format: BACKUP_FORMAT,
@@ -294,7 +279,6 @@ export async function restoreBackup(filePath: string): Promise<void> {
     copyIfExists(configPath(), path.join(safety, 'config.json'));
     copyIfExists(secretsPath(), path.join(safety, 'secrets.json'));
     copyIfExists(skillsOverrideDir(), path.join(safety, 'skills'));
-    copyIfExists(comfyWorkflowsDir(), path.join(safety, 'comfy-workflows'));
 
     const dbFile = resolveDatabasePath();
     const mediaDir = mediaRoot();
@@ -309,7 +293,6 @@ export async function restoreBackup(filePath: string): Promise<void> {
       replaceFileOrRemove(path.join(staging, 'config', 'config.json'), configPath());
       replaceFileOrRemove(path.join(staging, 'config', 'secrets.json'), secretsPath());
       replaceDirOrRemove(path.join(staging, 'skills'), skillsOverrideDir());
-      replaceDirOrRemove(path.join(staging, 'comfy-workflows'), comfyWorkflowsDir());
       replaceDirOrRemove(path.join(staging, 'media'), mediaDir);
     } catch (error) {
       // 数据可能换到一半；先让主进程还能开库，再把退路告诉用户

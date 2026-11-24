@@ -9,6 +9,7 @@ import { existsSync, readFileSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import type {
   BindingView,
+  ComfySettings,
   ConfigView,
   LlmTask,
   ProviderInput,
@@ -91,6 +92,12 @@ export interface AppConfig {
    */
   videoProviderId: string | null;
   general: { concurrency: number };
+  /**
+   * 内置视频工作流怎么跑：加速开关与加速步数。
+   * 工作流本身只有一套（MiniMax H3 图生视频），这两个是唯一能调的东西，
+   * 所以放在应用级配置里，不挂在某个 ComfyUI 服务下面。
+   */
+  comfy: ComfySettings;
   updates: UpdateSettings;
   /**
    * 技能槽位：task -> 生效的技能 id。
@@ -132,6 +139,10 @@ function emptyBinding(): Binding {
 const DEFAULT_CONCURRENCY = 3;
 const MAX_CONCURRENCY = 6;
 
+/** 加速步数：与工作流文件里的 8 步对齐；上限只防手滑 */
+const DEFAULT_TURBO_STEPS = 8;
+const MAX_TURBO_STEPS = 80;
+
 function emptyConfig(): AppConfig {
   return {
     version: 2,
@@ -146,6 +157,7 @@ function emptyConfig(): AppConfig {
     },
     videoProviderId: null,
     general: { concurrency: DEFAULT_CONCURRENCY },
+    comfy: { turboMode: false, turboSteps: DEFAULT_TURBO_STEPS },
     updates: {
       mode: 'off',
       autoDownload: false,
@@ -251,7 +263,6 @@ function cleanParams(input: Partial<ProviderParams> | undefined, base?: Provider
       timeoutMs: null,
       videoMaxSeconds: null,
       videoBackend: null,
-      comfyWorkflowId: null,
       comfySshHost: null,
     }),
     ...(input ?? {}),
@@ -262,7 +273,6 @@ function cleanParams(input: Partial<ProviderParams> | undefined, base?: Provider
     timeoutMs: cleanNumber(source.timeoutMs, '超时', 1_000, 600_000),
     videoMaxSeconds: cleanNumber(source.videoMaxSeconds, '单次最长秒数', 1, 120),
     videoBackend: cleanVideoBackend(source.videoBackend),
-    comfyWorkflowId: cleanOptionalText(source.comfyWorkflowId, '工作流名称', 80),
     comfySshHost: cleanOptionalText(source.comfySshHost, 'ComfyUI 地址', 500),
   };
 }
@@ -315,7 +325,6 @@ function migrateLegacy(): AppConfig | null {
         timeoutMs: 180_000,
         videoMaxSeconds: null,
         videoBackend: null,
-        comfyWorkflowId: null,
         comfySshHost: null,
       },
       createdAt: now,
@@ -450,6 +459,16 @@ function normalize(raw: unknown): AppConfig {
     ? Math.min(MAX_CONCURRENCY, Math.max(1, Math.round(rawConcurrency)))
     : DEFAULT_CONCURRENCY;
 
+  // 加速设置：老配置没有这一段，直接落到默认值（关 / 8 步）
+  const rawComfy = (item as { comfy?: { turboMode?: unknown; turboSteps?: unknown } }).comfy;
+  const rawSteps = Number(rawComfy?.turboSteps);
+  config.comfy = {
+    turboMode: rawComfy?.turboMode === true,
+    turboSteps: Number.isFinite(rawSteps)
+      ? Math.min(MAX_TURBO_STEPS, Math.max(1, Math.round(rawSteps)))
+      : DEFAULT_TURBO_STEPS,
+  };
+
   if (item.skills && typeof item.skills === 'object') {
     const active = (item.skills as { active?: unknown }).active;
     if (active && typeof active === 'object') {
@@ -563,6 +582,7 @@ export function getConfigView(): ConfigView {
     videoProviderId: config.videoProviderId,
     videoProviderName:
       config.providers.find((item) => item.id === config.videoProviderId)?.name ?? null,
+    comfy: config.comfy,
     configPath: configPath(),
     secretsPath: secretsPath(),
     skillsPath: skillsOverrideDir(),
@@ -775,6 +795,26 @@ export function setVideoProvider(providerId: string | null): ConfigView {
   }
 
   config.videoProviderId = providerId;
+  writeConfig(config);
+  return getConfigView();
+}
+
+/**
+ * 保存内置工作流的加速设置。
+ *
+ * 只这两项，所以不做「部分更新」：界面每次都把两项一起交上来，
+ * 免得出现「只改了步数，开关被默认值悄悄改回去」这种事故。
+ */
+export function saveComfySettings(input: { turboMode: boolean; turboSteps: number }): ConfigView {
+  const config = loadConfig();
+  const steps = Number(input.turboSteps);
+  if (!Number.isFinite(steps)) throw new Error('加速步数必须是数字');
+
+  config.comfy = {
+    turboMode: input.turboMode === true,
+    // 与 normalize() 用同一套夹取规则，保存与加载看到的值一致
+    turboSteps: Math.min(MAX_TURBO_STEPS, Math.max(1, Math.round(steps))),
+  };
   writeConfig(config);
   return getConfigView();
 }

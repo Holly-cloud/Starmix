@@ -4,7 +4,6 @@ import type {
   BindingView,
   ConfigView,
   LlmTask,
-  ComfyWorkflowView,
   ProviderKind,
   ProviderTestResult,
   ProviderView,
@@ -16,18 +15,17 @@ import type {
 } from '../../../platform/contract';
 import { BACKUP_RESTORE_WORD } from '../../../platform/contract';
 import { ProviderDialog } from '../components/ProviderDialog';
-import { ComfyWorkflowPane } from '../components/comfy/ComfyWorkflowPane';
 import { UpdatePane } from './UpdatePane';
 import { messageOf } from '../lib/errors';
 import { comfyConnectionMode } from '../../../platform/comfy/comfy-connection';
 
 /** 设置首页 + 四个子页：用途绑定已经并进「模型服务」，不再是独立标签 */
-type Page = 'home' | 'providers' | 'workflows' | 'general' | 'about';
+type Page = 'home' | 'providers' | 'video-workflow' | 'general' | 'about';
 
 const PAGE_LABEL: Record<Page, string> = {
   home: '设置',
   providers: '模型服务',
-  workflows: '工作流文件',
+  'video-workflow': '视频工作流',
   general: '通用',
   about: '关于',
 };
@@ -42,7 +40,7 @@ const KIND_GROUPS: Array<{ kind: ProviderKind; title: string; empty: string }> =
 /** 首页四张入口卡；meta 里只放数量与版本，不放解释句 */
 const HOME_CARDS: Array<{ page: Exclude<Page, 'home'>; title: string }> = [
   { page: 'providers', title: '模型服务' },
-  { page: 'workflows', title: '工作流文件' },
+  { page: 'video-workflow', title: '视频工作流' },
   { page: 'general', title: '通用' },
   { page: 'about', title: '关于' },
 ];
@@ -73,7 +71,6 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
   /** 添加服务时预选的类型：从哪个分组点的「添加」，弹窗就落在那一种 */
   const [addingKind, setAddingKind] = useState<ProviderKind>('llm');
   const [info, setInfo] = useState<AppInfo | null>(null);
-  const [workflows, setWorkflows] = useState<ComfyWorkflowView[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -100,6 +97,8 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
 
   const [drafts, setDrafts] = useState<Record<string, BindingDraft>>({});
   const [savingBinding, setSavingBinding] = useState<string | null>(null);
+  /** 加速步数的输入框草稿：失焦或回车才提交，不然每敲一个数字都写盘 */
+  const [stepsDraft, setStepsDraft] = useState('');
 
   const [cache, setCache] = useState<UpdateCacheInfo | null>(null);
 
@@ -196,10 +195,10 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
   // 首页卡片要显示数量与版本，进页面时拉一次；失败就留空，不该因为统计挡住设置页
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([window.starmix.listComfyWorkflows(), window.starmix.getAppInfo()])
-      .then(([list, app]) => {
+    void window.starmix
+      .getAppInfo()
+      .then((app) => {
         if (cancelled) return;
-        setWorkflows(list);
         setInfo(app);
       })
       .catch(() => undefined);
@@ -211,7 +210,10 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
   /** 首页卡片右上的数字：只放数量与版本，不放解释 */
   const cardMeta = (page: Exclude<Page, 'home'>): string => {
     if (page === 'providers') return `${config?.providers.length ?? 0} 个服务`;
-    if (page === 'workflows') return workflows.length > 0 ? `${workflows.length} 套` : '';
+    if (page === 'video-workflow') {
+      if (!config) return '';
+      return config.comfy.turboMode ? `加速开 · ${config.comfy.turboSteps} 步` : '加速关';
+    }
     if (page === 'about') return info ? `v${info.appVersion}` : '';
     return '';
   };
@@ -221,6 +223,12 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
     if (tab !== 'general') return;
     void window.starmix.updateCache().then(setCache).catch(fail);
   }, [tab, fail]);
+
+  // 配置里的步数变了（保存回来，或别处改过），输入框跟着走
+  const storedSteps = config?.comfy.turboSteps;
+  useEffect(() => {
+    if (storedSteps !== undefined) setStepsDraft(String(storedSteps));
+  }, [storedSteps]);
 
   const doReset = async (): Promise<void> => {
     if (resetting) return;
@@ -292,6 +300,31 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
     } catch (cause) {
       fail(cause);
     }
+  };
+
+  /** 加速设置：两项一起交，避免只改一项时另一项被默认值悄悄盖掉 */
+  const saveComfy = async (next: { turboMode: boolean; turboSteps: number }): Promise<void> => {
+    setError(null);
+    try {
+      setConfig(await window.starmix.saveComfySettings(next));
+      setToast('已保存');
+    } catch (cause) {
+      fail(cause);
+    }
+  };
+
+  /** 步数在失焦或回车时提交；非法输入直接回退到已存的值 */
+  const commitSteps = (): void => {
+    if (!config) return;
+    const value = Number(stepsDraft.trim());
+    if (!Number.isFinite(value)) {
+      setStepsDraft(String(config.comfy.turboSteps));
+      return;
+    }
+    const next = Math.min(80, Math.max(1, Math.round(value)));
+    setStepsDraft(String(next));
+    if (next === config.comfy.turboSteps) return;
+    void saveComfy({ turboMode: config.comfy.turboMode, turboSteps: next });
   };
 
   const bindingDirty = (binding: BindingView): boolean => {
@@ -562,8 +595,40 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
             </section>
           )}
 
-          {tab === 'workflows' && (
-            <ComfyWorkflowPane providers={config.providers} videoProviderId={config.videoProviderId} />
+          {tab === 'video-workflow' && (
+            <section className="settings__pane">
+              <label className="formrow formrow--compact">
+                <span>加速模式</span>
+                <select
+                  value={config.comfy.turboMode ? 'on' : 'off'}
+                  aria-label="加速模式"
+                  onChange={(event) =>
+                    void saveComfy({
+                      turboMode: event.target.value === 'on',
+                      turboSteps: config.comfy.turboSteps,
+                    })
+                  }
+                >
+                  <option value="off">关</option>
+                  <option value="on">开</option>
+                </select>
+              </label>
+
+              <label className="formrow formrow--compact formrow--tiny">
+                <span>加速步数</span>
+                <input
+                  value={stepsDraft}
+                  aria-label="加速步数"
+                  disabled={!config.comfy.turboMode}
+                  inputMode="numeric"
+                  onChange={(event) => setStepsDraft(event.target.value)}
+                  onBlur={commitSteps}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') event.currentTarget.blur();
+                  }}
+                />
+              </label>
+            </section>
           )}
 
           {tab === 'about' && (
@@ -653,7 +718,7 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
               <div className="notice">
                 <h4>备份与恢复</h4>
                 <p>
-                  把项目与素材、模型服务与密钥、技能覆盖、导入的工作流打包成一个 <code>.starmix</code> 文件。
+                  把项目与素材、模型服务与密钥、技能覆盖打包成一个 <code>.starmix</code> 文件。
                   密钥是明文，备份文件请自己保管好；导入会抹除并替换本机现有全部数据，完成后自动重启。
                 </p>
                 <div className="backup-actions">
@@ -685,7 +750,7 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
               <div className="notice notice--danger">
                 <h4>重置本机数据</h4>
                 <p>
-                  清空全部项目与分镜、素材与生成的视频、模型服务与密钥、技能覆盖、导入的工作流和更新缓存。
+                  清空全部项目与分镜、素材与生成的视频、模型服务与密钥、技能覆盖和更新缓存。
                   清完自动重启，状态与首次安装一致。<strong>无法撤销。</strong>
                 </p>
                 <button
@@ -727,7 +792,7 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
             </div>
             <div className="dialog__body">
               <p className="dialog__note">
-                将删除：项目与分镜、素材与生成的视频、模型服务与密钥、技能覆盖、导入的工作流、更新缓存。
+                将删除：项目与分镜、素材与生成的视频、模型服务与密钥、技能覆盖、更新缓存。
                 删完应用会自动重启，回到刚装好的状态，<strong>无法撤销</strong>。
               </p>
               <label className="formrow">
@@ -773,7 +838,7 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
             <div className="dialog__body">
               <p className="dialog__note">
                 将用这份备份<strong>抹除并替换</strong>本机全部数据：项目与素材、模型服务与密钥、技能覆盖、
-                导入的工作流。完成后应用会自动重启，<strong>无法撤销</strong>。
+                完成后应用会自动重启，<strong>无法撤销</strong>。
               </p>
               <dl className="backup-summary">
                 <div>
@@ -800,9 +865,9 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
                   </dd>
                 </div>
                 <div>
-                  <dt>技能 / 工作流</dt>
+                  <dt>技能覆盖</dt>
                   <dd>
-                    {restore.summary.stats.skills} 个技能覆盖 · {restore.summary.stats.workflows} 个工作流
+                    {restore.summary.stats.skills} 个技能覆盖
                   </dd>
                 </div>
                 <div>

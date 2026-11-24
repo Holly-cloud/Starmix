@@ -2,7 +2,7 @@
   "92": {
     "inputs": {
       "video": [
-        "sg79dd8a95_130",
+        "sg4c314f31_91",
         0
       ],
       "filename_prefix": "video/MiniMax_H3",
@@ -15,9 +15,18 @@
       "title": "SaveVideo"
     }
   },
+  "114": {
+    "inputs": {
+      "image": "transparent_rgb_gaming_mouse.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "LoadImage"
+    }
+  },
   "115": {
     "inputs": {
-      "aspect_ratio": "16:9 (Widescreen)",
+      "aspect_ratio": "1:1 (Square)",
       "megapixels": 0.4,
       "multiple": 32
     },
@@ -26,16 +35,16 @@
       "title": "ResolutionSelector"
     }
   },
-  "sg79dd8a95_119": {
+  "sg4c314f31_11": {
     "inputs": {
-      "vae_name": "minimax_h3_video_vae_fp16.safetensors"
+      "vae_name": "minimax_h3_video_vae_int8_convrot.safetensors"
     },
     "class_type": "VAELoader",
     "_meta": {
       "title": "VAELoader"
     }
   },
-  "sg79dd8a95_120": {
+  "sg4c314f31_24": {
     "inputs": {
       "vae_name": "minimax_h3_audio_vae_fp32.safetensors"
     },
@@ -44,14 +53,14 @@
       "title": "VAELoader"
     }
   },
-  "sg79dd8a95_121": {
+  "sg4c314f31_23": {
     "inputs": {
       "vae": [
-        "sg79dd8a95_120",
+        "sg4c314f31_24",
         0
       ],
       "samples": [
-        "sg79dd8a95_125",
+        "sg4c314f31_14",
         0
       ]
     },
@@ -60,14 +69,14 @@
       "title": "VAEDecodeAudio"
     }
   },
-  "sg79dd8a95_122": {
+  "sg4c314f31_10": {
     "inputs": {
       "vae": [
-        "sg79dd8a95_119",
+        "sg4c314f31_11",
         0
       ],
       "samples": [
-        "sg79dd8a95_125",
+        "sg4c314f31_14",
         0
       ]
     },
@@ -76,7 +85,7 @@
       "title": "VAEDecode"
     }
   },
-  "sg79dd8a95_123": {
+  "sg4c314f31_17": {
     "inputs": {
       "sampler_name": "res_multistep"
     },
@@ -85,14 +94,14 @@
       "title": "KSamplerSelect"
     }
   },
-  "sg79dd8a95_124": {
+  "sg4c314f31_9": {
     "inputs": {
       "model": [
-        "sg79dd8a95_135",
+        "sg4c314f31_122",
         0
       ],
       "steps": [
-        "sg79dd8a95_136",
+        "sg4c314f31_123",
         0
       ],
       "scheduler": "simple",
@@ -103,26 +112,26 @@
       "title": "BasicScheduler"
     }
   },
-  "sg79dd8a95_125": {
+  "sg4c314f31_14": {
     "inputs": {
       "noise": [
-        "sg79dd8a95_129",
+        "sg4c314f31_15",
         0
       ],
       "guider": [
-        "sg79dd8a95_126",
+        "sg4c314f31_16",
         0
       ],
       "sampler": [
-        "sg79dd8a95_123",
+        "sg4c314f31_17",
         0
       ],
       "sigmas": [
-        "sg79dd8a95_124",
+        "sg4c314f31_9",
         0
       ],
       "latent_image": [
-        "sg79dd8a95_131",
+        "sg4c314f31_104",
         1
       ]
     },
@@ -131,14 +140,14 @@
       "title": "SamplerCustomAdvanced"
     }
   },
-  "sg79dd8a95_126": {
+  "sg4c314f31_16": {
     "inputs": {
       "conditioning": [
-        "sg79dd8a95_131",
+        "sg4c314f31_104",
         0
       ],
       "model": [
-        "sg79dd8a95_135",
+        "sg4c314f31_122",
         0
       ]
     },
@@ -147,7 +156,7 @@
       "title": "BasicGuider"
     }
   },
-  "sg79dd8a95_127": {
+  "sg4c314f31_6": {
     "inputs": {
       "unet_name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
       "weight_dtype": "default"
@@ -157,7 +166,7 @@
       "title": "UNETLoader"
     }
   },
-  "sg79dd8a95_128": {
+  "sg4c314f31_13": {
     "inputs": {
       "clip_name": "qwen3vl_32b_h3_ultra_uncensored_heretic_int8_convrot.safetensors",
       "type": "minimax",
@@ -168,7 +177,7 @@
       "title": "CLIPLoader"
     }
   },
-  "sg79dd8a95_129": {
+  "sg4c314f31_15": {
     "inputs": {
       "noise_seed": 757358688076805
     },
@@ -177,19 +186,20 @@
       "title": "RandomNoise"
     }
   },
-  "sg79dd8a95_130": {
+  "sg4c314f31_91": {
     "inputs": {
       "images": [
-        "sg79dd8a95_122",
+        "sg4c314f31_10",
         0
       ],
       "audio": [
-        "sg79dd8a95_121",
+        "sg4c314f31_23",
         0
       ],
       "fps": 24,
       "bit_depth": 8,
       "color_space": "sRGB",
+      "chroma_subsampling": "auto",
       "codec": "none"
     },
     "class_type": "CreateVideo",
@@ -197,19 +207,23 @@
       "title": "CreateVideo"
     }
   },
-  "sg79dd8a95_131": {
+  "sg4c314f31_104": {
     "inputs": {
       "clip": [
-        "sg79dd8a95_128",
+        "sg4c314f31_13",
         0
       ],
       "vae": [
-        "sg79dd8a95_119",
+        "sg4c314f31_11",
         0
       ],
-      "prompt": "可见真实的人体皮肤质感。\n使用特写镜头拍摄：白嫩皮肤的亚洲裸体少女正在展示乳房。乳头强力喷射白色粘液。\n\n少女的乳房偏丰满，乳沟明显可见。\n少女的体型偏幼。\n少女的音色甜美。",
+      "first_frame": [
+        "114",
+        0
+      ],
+      "prompt": "Editorial tech product film. The transparent gaming mouse from <Picture 1> in its original scene: a pitch-black studio void with a dark, subtle reflective surface, lit by dramatic duotone vibrant blue and warm neon orange rim lighting, deep soft shadow falloff into pure black. Monochromatic dark palette with electric blue and amber accents. Material motif: glowing internal metallic micro-components and glossy acrylic refractions. The environment is constant throughout.\nSHOT 1: The scene opens exactly on image 1, the mouse resting confidently on the dark surface; the blue and orange lights slowly pulse brighter, refracting deeply through the transparent acrylic shell as the camera executes a slow, deliberate push-in to reveal the intricate circuitry.\nSHOT 2: Cut to an extreme macro profile of the ridged scroll wheel and layered internal micro-components; the camera glides slowly along the side as a sharp beam of warm orange light sweeps across the metallic textures, contrasting perfectly against the deep blue ambient glow.\nSHOT 3: Cut to a low-angle beauty shot: the mouse levitates weightlessly a few centimeters above the dark reflective surface, rotating in a slow, precise orbit; the duotone lighting flares gently along the glassy transparent edges before fading slowly into a sleek silhouette.\nAudio: deep pulsing sub-bass room tone, sharp tactile mechanical clicks, a sweeping glassy whoosh on cuts, and a rising electronic swell that resolves to near-silence on the final fade. ",
       "length": [
-        "sg79dd8a95_132",
+        "sg4c314f31_107",
         1
       ],
       "width": [
@@ -226,10 +240,10 @@
       "title": "MiniMaxH3ImageToVideo"
     }
   },
-  "sg79dd8a95_132": {
+  "sg4c314f31_107": {
     "inputs": {
       "values.a": [
-        "sg79dd8a95_133",
+        "sg4c314f31_111",
         0
       ],
       "expression": "max(5, round(a * 24)) + (5 - (max(5, round(a * 24)) % 17)) % 17"
@@ -239,7 +253,7 @@
       "title": "ComfyMathExpression"
     }
   },
-  "sg79dd8a95_133": {
+  "sg4c314f31_111": {
     "inputs": {
       "value": 5
     },
@@ -248,10 +262,10 @@
       "title": "Float (duration)"
     }
   },
-  "sg79dd8a95_134": {
+  "sg4c314f31_121": {
     "inputs": {
       "model": [
-        "sg79dd8a95_127",
+        "sg4c314f31_6",
         0
       ],
       "lora_name": "minimax_h3_ref2v_turbo_4step_v0.1_comfyui_resized_avg_rank_21_bf16.safetensors",
@@ -262,18 +276,18 @@
       "title": "LoraLoaderModelOnly"
     }
   },
-  "sg79dd8a95_135": {
+  "sg4c314f31_122": {
     "inputs": {
       "on_false": [
-        "sg79dd8a95_127",
+        "sg4c314f31_6",
         0
       ],
       "on_true": [
-        "sg79dd8a95_134",
+        "sg4c314f31_121",
         0
       ],
       "switch": [
-        "sg79dd8a95_139",
+        "sg4c314f31_126",
         0
       ]
     },
@@ -282,18 +296,18 @@
       "title": "If/Else Switch (Model)"
     }
   },
-  "sg79dd8a95_136": {
+  "sg4c314f31_123": {
     "inputs": {
       "on_false": [
-        "sg79dd8a95_137",
+        "sg4c314f31_124",
         0
       ],
       "on_true": [
-        "sg79dd8a95_138",
+        "sg4c314f31_125",
         0
       ],
       "switch": [
-        "sg79dd8a95_139",
+        "sg4c314f31_126",
         0
       ]
     },
@@ -302,7 +316,7 @@
       "title": "If/Else Switch (Steps)"
     }
   },
-  "sg79dd8a95_137": {
+  "sg4c314f31_124": {
     "inputs": {
       "value": 20
     },
@@ -311,7 +325,7 @@
       "title": "PrimitiveInt"
     }
   },
-  "sg79dd8a95_138": {
+  "sg4c314f31_125": {
     "inputs": {
       "value": 8
     },
@@ -320,9 +334,9 @@
       "title": "PrimitiveInt"
     }
   },
-  "sg79dd8a95_139": {
+  "sg4c314f31_126": {
     "inputs": {
-      "value": true
+      "value": false
     },
     "class_type": "PrimitiveBoolean",
     "_meta": {

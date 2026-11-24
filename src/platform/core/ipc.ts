@@ -5,8 +5,6 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type {
   AppInfo,
-  ComfyWorkflowDetail,
-  ComfyWorkflowView,
   EpisodeDetail,
   EpisodeSummary,
   ImportMode,
@@ -70,18 +68,7 @@ import { createAssetUsagePort } from '../../features/canvas/main/asset-usage';
 import { userDataRoot } from './app-paths';
 import { mediaRoot } from './media-paths';
 import { RESET_WORD, relaunchApp, resetAppData } from './reset';
-import { deleteProvider, getConfigView, saveProvider, saveUpdateSettings, setBinding, setVideoProvider } from '../config/config';
-import {
-  comfyWorkflowDetail,
-  comfyWorkflowViews,
-  importComfyWorkflowFile,
-  removeComfyWorkflow,
-  resetAllComfyParams,
-  resetComfyParam,
-  resetComfySlotBindings,
-  writeComfyParam,
-  writeComfySlotBindings,
-} from '../comfy/comfy-manager';
+import { deleteProvider, getConfigView, saveComfySettings, saveProvider, saveUpdateSettings, setBinding, setVideoProvider } from '../config/config';
 import {
   checkForUpdate,
   clearUpdaterCache,
@@ -882,96 +869,13 @@ export function registerIpcHandlers(): void {
     );
   });
 
-  ipcMain.handle(IPC.comfyWorkflowsList, (): ComfyWorkflowView[] => {
-    return comfyWorkflowViews();
-  });
-
-  ipcMain.handle(IPC.comfyWorkflowsImport, (_event, input: unknown) => {
+  ipcMain.handle(IPC.configSaveComfy, (_event, input: unknown) => {
     const payload = (input ?? {}) as Record<string, unknown>;
-    return importComfyWorkflowFile({
-      filePath: asString(payload.filePath, 'filePath'),
-      id: asString(payload.id, 'id'),
-      providerId: payload.providerId == null ? null : asString(payload.providerId, 'providerId'),
-      sshHost:
-        payload.sshHost === null || payload.sshHost === undefined
-          ? null
-          : asString(payload.sshHost, 'sshHost'),
+    return saveComfySettings({
+      turboMode: payload.turboMode === true,
+      turboSteps: asNumber(payload.turboSteps, '加速步数'),
     });
   });
-
-  ipcMain.handle(IPC.comfyWorkflowsDelete, (_event, id: unknown): ComfyWorkflowView[] => {
-    return removeComfyWorkflow(asString(id, 'id'));
-  });
-
-  ipcMain.handle(IPC.comfyWorkflowsPickFile, async (): Promise<{ fileName: string; filePath: string } | null> => {
-    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
-    const result = await dialog.showOpenDialog(parent, {
-      title: '选择 ComfyUI 工作流文件',
-      filters: [{ name: 'JSON 文件', extensions: ['json'] }],
-      properties: ['openFile'],
-    });
-    if (result.canceled || result.filePaths.length === 0) return null;
-    const filePath = result.filePaths[0];
-    return { fileName: path.basename(filePath), filePath };
-  });
-
-  ipcMain.handle(IPC.comfyWorkflowDetail, (_event, id: unknown): Promise<ComfyWorkflowDetail> => {
-    return comfyWorkflowDetail(asString(id, 'id'));
-  });
-
-  ipcMain.handle(IPC.comfySlotBindingsSave, (_event, input: unknown): void => {
-    const payload = (input ?? {}) as Record<string, unknown>;
-    const raw = (payload.bindings ?? {}) as Record<string, unknown>;
-    const bindings: Record<string, { nodeId: string; field: string }> = {};
-    for (const [kind, value] of Object.entries(raw)) {
-      if (!value || typeof value !== 'object') continue;
-      const entry = value as { nodeId?: unknown; field?: unknown };
-      if (typeof entry.nodeId !== 'string' || typeof entry.field !== 'string') continue;
-      bindings[kind] = { nodeId: entry.nodeId, field: entry.field };
-    }
-    writeComfySlotBindings(asString(payload.id, 'id'), bindings);
-  });
-
-  ipcMain.handle(IPC.comfySlotBindingsClear, (_event, id: unknown): void => {
-    resetComfySlotBindings(asString(id, 'id'));
-  });
-
-  // 改参数：存完直接把新的详情还回去，界面不用再请求一次
-  ipcMain.handle(
-    IPC.comfyParamSave,
-    (_event, input: unknown): Promise<ComfyWorkflowDetail> => {
-      const payload = (input ?? {}) as Record<string, unknown>;
-      const id = asString(payload.id, 'id');
-      writeComfyParam(id, {
-        nodeId: asString(payload.nodeId, 'nodeId'),
-        field: asString(payload.field, 'field'),
-        value: payload.value,
-      });
-      return comfyWorkflowDetail(id);
-    },
-  );
-
-  ipcMain.handle(
-    IPC.comfyParamReset,
-    (_event, input: unknown): Promise<ComfyWorkflowDetail> => {
-      const payload = (input ?? {}) as Record<string, unknown>;
-      const id = asString(payload.id, 'id');
-      resetComfyParam(id, {
-        nodeId: asString(payload.nodeId, 'nodeId'),
-        field: asString(payload.field, 'field'),
-      });
-      return comfyWorkflowDetail(id);
-    },
-  );
-
-  ipcMain.handle(
-    IPC.comfyParamsResetAll,
-    (_event, id: unknown): Promise<ComfyWorkflowDetail> => {
-      const workflowId = asString(id, 'id');
-      resetAllComfyParams(workflowId);
-      return comfyWorkflowDetail(workflowId);
-    },
-  );
 
   ipcMain.handle(IPC.configReveal, (_event, target: unknown): void => {
     const resolved = asRevealTarget(target);

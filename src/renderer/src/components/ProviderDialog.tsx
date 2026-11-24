@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { JSX } from 'react';
 import type {
-  ComfyWorkflowView,
   ConfigView,
   ProviderKind,
   ProviderView,
@@ -64,14 +63,10 @@ export function ProviderDialog({
   const [videoBackend, setVideoBackend] = useState<VideoBackend>(
     provider?.params.videoBackend ?? 'api',
   );
-  const [comfyWorkflowId, setComfyWorkflowId] = useState(provider?.params.comfyWorkflowId ?? '');
   const [comfyConnection, setComfyConnection] = useState<ComfyConnectionMode>(comfyConnectionMode(provider?.params.comfySshHost));
   const [comfyUrl, setComfyUrl] = useState(comfyConnectionMode(provider?.params.comfySshHost) === 'http' ? provider?.params.comfySshHost || DEFAULT_COMFY_URL : DEFAULT_COMFY_URL);
   const [comfySshHost, setComfySshHost] = useState(comfyConnectionMode(provider?.params.comfySshHost) === 'ssh' ? provider?.params.comfySshHost ?? '' : '');
-  const [importing, setImporting] = useState(false);
-  const [importNotice, setImportNotice] = useState<string | null>(null);
   const comfyTarget = comfyConnection === 'http' ? comfyUrl : comfySshHost;
-  const [workflows, setWorkflows] = useState<ComfyWorkflowView[]>([]);
   const [advanced, setAdvanced] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -81,46 +76,6 @@ export function ProviderDialog({
    * 它跑的是工作流，地址由 HTTP 直连或 SSH 隧道填写。
    */
   const comfy = kind === 'video' && videoBackend === 'comfy';
-
-  // 只有选了 ComfyUI 才需要工作流清单
-  useEffect(() => {
-    if (kind !== 'video' || videoBackend !== 'comfy') return;
-    let alive = true;
-    void window.starmix
-      .listComfyWorkflows()
-      .then((list) => {
-        if (alive) setWorkflows(list);
-      })
-      .catch(() => {
-        if (alive) setWorkflows([]);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [kind, videoBackend]);
-
-  const importWorkflow = async (): Promise<void> => {
-    setImporting(true);
-    setError(null);
-    setImportNotice(null);
-    try {
-      const picked = await window.starmix.pickComfyWorkflowFile();
-      if (!picked) return;
-      const safeName = picked.fileName.replace(/\.json$/i, '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 70);
-      const result = await window.starmix.importComfyWorkflow({
-        filePath: picked.filePath,
-        id: 'import_' + (safeName || 'workflow'),
-        sshHost: comfyTarget,
-      });
-      setWorkflows(await window.starmix.listComfyWorkflows());
-      setComfyWorkflowId(result.id);
-      setImportNotice(`已导入并选择「${result.id}」${result.warnings.length ? `，${result.warnings.join('；')}` : ''}。工作流已保存在本机；保存服务后可测试连接。`);
-    } catch (cause) {
-      setError(messageOf(cause));
-    } finally {
-      setImporting(false);
-    }
-  };
 
   const save = async (): Promise<void> => {
     setBusy(true);
@@ -140,7 +95,6 @@ export function ProviderDialog({
           timeoutMs: toNumber(timeoutMs),
           videoMaxSeconds: toNumber(videoMaxSeconds),
           videoBackend: kind === 'video' ? videoBackend : null,
-          comfyWorkflowId: comfy ? comfyWorkflowId.trim() : null,
           comfySshHost: comfy ? comfyTarget.trim() : null,
         },
         apiKey: clearKey ? '' : apiKey.trim() ? apiKey.trim() : undefined,
@@ -161,7 +115,7 @@ export function ProviderDialog({
             <div className="view__eyebrow">配置中心</div>
             <h2 className="dialog__title">{provider ? '编辑服务' : '添加服务'}</h2>
           </div>
-          <button type="button" className="btn btn--ghost" disabled={busy || importing} onClick={onClose}>
+          <button type="button" className="btn btn--ghost" disabled={busy} onClick={onClose}>
             关闭
           </button>
         </header>
@@ -180,7 +134,7 @@ export function ProviderDialog({
                 key={item.value}
                 type="button"
                 className={`kindpick__item${kind === item.value ? ' kindpick__item--active' : ''}`}
-                disabled={busy || importing}
+                disabled={busy}
                 onClick={() => setKind(item.value)}
               >
                 <span className="kindpick__label">{item.label}</span>
@@ -233,7 +187,7 @@ export function ProviderDialog({
                       key={item.value}
                       type="button"
                       className={`kindpick__item${videoBackend === item.value ? ' kindpick__item--active' : ''}`}
-                      disabled={busy || importing}
+                      disabled={busy}
                       onClick={() => setVideoBackend(item.value)}
                     >
                       <span className="kindpick__label">{item.label}</span>
@@ -250,7 +204,7 @@ export function ProviderDialog({
             <>
               <label className="formrow">
                 <span>连接方式</span>
-                <select aria-label="ComfyUI 连接方式" value={comfyConnection} onChange={(event) => setComfyConnection(event.target.value as ComfyConnectionMode)} disabled={importing}>
+                <select aria-label="ComfyUI 连接方式" value={comfyConnection} onChange={(event) => setComfyConnection(event.target.value as ComfyConnectionMode)} disabled={busy}>
                   <option value="http">HTTP 直连（本机 / 局域网）</option>
                   <option value="ssh">SSH 隧道（远程机器）</option>
                 </select>
@@ -259,7 +213,7 @@ export function ProviderDialog({
                 <>
                   <label className="formrow">
                     <span>ComfyUI 地址</span>
-                    <input aria-label="ComfyUI 地址" value={comfyUrl} onChange={(event) => setComfyUrl(event.target.value)} placeholder="http://127.0.0.1:8188" spellCheck={false} disabled={importing} />
+                    <input aria-label="ComfyUI 地址" value={comfyUrl} onChange={(event) => setComfyUrl(event.target.value)} placeholder="http://127.0.0.1:8188" spellCheck={false} disabled={busy} />
                   </label>
                   <p className="dialog__note">ComfyUI 与 Starmix 在同一台电脑时，填写浏览器能访问的地址即可，无需 SSH 密钥或 API Key。连接另一台电脑时，填写那台电脑可访问的局域网地址。</p>
                 </>
@@ -267,39 +221,10 @@ export function ProviderDialog({
                 <>
                   <label className="formrow">
                     <span>SSH 地址</span>
-                    <input aria-label="ComfyUI SSH 地址" value={comfySshHost} onChange={(event) => setComfySshHost(event.target.value)} placeholder="user@host 或 user@host:端口" spellCheck={false} disabled={importing} />
+                    <input aria-label="ComfyUI SSH 地址" value={comfySshHost} onChange={(event) => setComfySshHost(event.target.value)} placeholder="user@host 或 user@host:端口" spellCheck={false} disabled={busy} />
                   </label>
                   <p className="dialog__note">使用 SSH 密钥连接远程机器，通过隧道访问该机器的 ComfyUI 8188 端口。</p>
                 </>
-              )}
-              <label className="formrow">
-                <span>工作流</span>
-                <select
-                  value={comfyWorkflowId}
-                  aria-label="ComfyUI 工作流"
-                  disabled={busy || importing}
-                  onChange={(event) => setComfyWorkflowId(event.target.value)}
-                >
-                  <option value="">留空 = 自动挑一个视频工作流</option>
-                  {workflows.map((workflow) => (
-                    <option key={workflow.id} value={workflow.id}>
-                      {workflow.name}（{workflow.kind === 'video' ? '视频' : workflow.kind === 'image' ? '图像' : '类型未知'}）
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <div className="formrow">
-                <span>已有 workflow 文件</span>
-                <button type="button" className="btn" disabled={importing || busy || !comfyTarget.trim()} onClick={() => void importWorkflow()}>
-                  {importing ? '导入中…' : '导入工作流 JSON'}
-                </button>
-              </div>
-              <p className="dialog__note">先启动 ComfyUI，再选择已下载的 JSON。导入后自动选中；保存服务后，在服务列表点击「测试连接」，并将它设为「当前视频服务」。</p>
-              {importNotice && <p className="dialog__note" role="status">{importNotice}</p>}
-              {workflows.length === 0 && (
-                <p className="dialog__note">
-                  还没有工作流，点击上面的「导入工作流 JSON」选择已下载的文件。
-                </p>
               )}
             </>
           )}
@@ -392,10 +317,10 @@ export function ProviderDialog({
 
         <footer className="dialog__foot">
           <div className="dialog__actions">
-            <button type="button" className="btn btn--ghost" disabled={busy || importing} onClick={onClose}>
+            <button type="button" className="btn btn--ghost" disabled={busy} onClick={onClose}>
               取消
             </button>
-            <button type="button" className="btn btn--primary" disabled={busy || importing} onClick={() => void save()}>
+            <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void save()}>
               {busy ? '保存中…' : '保存'}
             </button>
           </div>

@@ -10,20 +10,23 @@
 //   1. client_id 在 /prompt 和 /ws 两处要同一个，否则收不到自己的进度；
 //   2. 完成判定是 executing 且 data.node === null，不是 status 事件。
 //
-// 工作流来源：userData/comfy-workflows/<id>.json，存 API 格式。
-// 槽位（提示词、时长、画幅）按字段语义找节点，不硬编码节点 ID。
-// 规则本体在 comfy-slots.ts——界面展示与这里填值共用同一份。
+// 工作流来源：resources/comfy-workflows/minimax_h3_i2v.json（API 格式，内置唯一一套）。
+// 文件里的值就是默认值，只有六个位置由 Starmix 写：提示词、时长、首帧图、
+// 画幅、加速模式、加速步数。规则本体在 h3-i2v.ts。
 
 import { randomUUID } from 'node:crypto';
-import type { ApiWorkflow } from './comfy-ui-to-api';
-import { comfyImageExists, fetchObjectInfo, uploadComfyImage } from './comfy-client';
+import { fetchObjectInfo, uploadComfyImage } from './comfy-client';
 import { resolveComfyBase } from './comfy-base';
-import { loadSlotBindings } from './comfy-bindings';
-import { applyParamOverrides, flattenOverrides, loadParamOverrides } from './comfy-params';
-import { workflowDisplayName } from './present/comfy-outcome';
-import { comfyWorkflowsDir, listComfyWorkflows, loadComfyWorkflow } from './comfy-workflows';
-import { analyzeSlots, applySlots, SLOT_LABEL } from './comfy-slots';
-import { MATERIAL_LABEL, collectMaterialSlots, dropMaterialSlot, outputRoots, pruneUnreachable } from './comfy-media';
+import { loadConfig } from '../config/config';
+import {
+  H3_NEEDS_FIRST_FRAME,
+  H3_WORKFLOW_ID,
+  H3_WORKFLOW_NAME,
+  applyH3Values,
+  loadH3Workflow,
+  matchAspectOption,
+  resolutionAspectOptions,
+} from './h3-i2v';
 
 import { sanitize } from '../core/sanitize';
 import type {
@@ -39,12 +42,6 @@ import type {
 const MAX_WAIT_MS = 30 * 60_000;
 const SUBMIT_TIMEOUT = 60_000;
 const DOWNLOAD_TIMEOUT = 10 * 60_000;
-
-function loadWorkflow(id: string): ApiWorkflow {
-  // 用户在工作流面板里改过的参数，先生效；
-  // 提示词、时长这些由分段内容决定的，随后会被 applySlots 覆盖掉。
-  return applyParamOverrides(loadComfyWorkflow(id), loadParamOverrides(id));
-}
 
 /** 产物条目 */
 interface ComfyProduct {
@@ -128,24 +125,15 @@ function describeOutputs(outputs: Record<string, unknown>): string {
   return kinds.length ? kinds.join('、') : '什么都没有';
 }
 
-/** 找视频工作流：优先用户指定，否则自动挑一个能出视频的 */
-function resolveWorkflowId(ctx: VideoBackendContext): string {
-  const wanted = ctx.params.comfyWorkflowId;
-  if (wanted) return wanted;
-  const video = listComfyWorkflows().find((item) => item.kind === 'video');
-  if (!video) {
-    throw new Error(
-      `还没有视频工作流。在 ${comfyWorkflowsDir()} 放一个 API 格式的 .json，并在服务里指定用哪个`,
-    );
-  }
-  return video.id;
-}
+/** 这套工作流只吃一张首帧图；多给的在进度里说清楚用了哪张 */
+const EXTRA_REFERENCE_NOTE = '这套工作流只吃一张首帧图，多的没用上，已用第一张';
 
 export const comfyVideoBackend: VideoBackend = {
   id: 'comfy',
 
   check(request: VideoRequest): string | null {
     if (request.durationSeconds <= 0) return '这一段的时长不对';
+    if (!request.referenceImages.length) return H3_NEEDS_FIRST_FRAME;
     return null;
   },
 
@@ -158,84 +146,41 @@ export const comfyVideoBackend: VideoBackend = {
     onProgress({ percent: 2, note: '连 ComfyUI' });
     const base = await resolveComfyBase(ctx.params.comfySshHost);
 
-    const workflowId = resolveWorkflowId(ctx);
-    const api = loadWorkflow(workflowId);
-    // 事后追溯要用：这次改过哪些参数、用的哪份工作流
-    const overrides = flattenOverrides(loadParamOverrides(workflowId));
-    // object_info 用来查候选值（画幅选项）和校验节点类型
+    // 防御：直接调 generate 的调用方（不经 check）也要被拦住
+    if (!request.referenceImages.length) throw new Error(H3_NEEDS_FIRST_FRAME);
+
+    onProgress({ percent: 4, note: '上传首帧图' });
+    const image = await uploadComfyImage(base, request.referenceImages[0]);
+    if (request.referenceImages.length > 1) onProgress({ percent: 4, note: EXTRA_REFERENCE_NOTE });
+
+    // 画幅要写完整串（`16:9 (Widescreen)`），选项从 ComfyUI 那边读，不靠猜
     const objectInfo = await fetchObjectInfo(base);
-
-    // 槽位规则与界面展示共用一份：界面让人看到并改这里用到的同一套语义
-    const analysis = analyzeSlots(api, objectInfo);
-    const bindings = loadSlotBindings(workflowId);
-
-    // 参考图要先传到 ComfyUI 那边：LoadImage 要的是它 input 目录里的文件名
-    let referenceFiles: string[] = [];
-    if (request.referenceImages.length) {
-      const uploaded: string[] = [];
-      const failures: string[] = [];
-      for (const filePath of request.referenceImages) {
-        try {
-          uploaded.push(await uploadComfyImage(base, filePath));
-        } catch (cause) {
-          failures.push(cause instanceof Error ? cause.message : String(cause));
-          onProgress({
-            percent: 5,
-            note: `参考图没传上去：${cause instanceof Error ? cause.message : String(cause)}`,
-          });
-        }
-      }
-      if (failures.length) {
-        throw new Error(`有 ${failures.length} 张资产参考图没有传到 ComfyUI，已停止生成：${failures[0]}`);
-      }
-      referenceFiles = uploaded;
+    const options = resolutionAspectOptions(objectInfo);
+    const aspect = matchAspectOption(options, request.aspectRatio);
+    if (!aspect) {
+      throw new Error(
+        options.length
+          ? `这个 ComfyUI 的画幅里没有 ${request.aspectRatio}，可选：${options.join('、')}`
+          : `读不到 ComfyUI 的画幅选项，确认 ResolutionSelector 节点可用`,
+      );
     }
 
-    const applied = applySlots(
-      api,
-      {
-        prompt: request.prompt,
-        durationSeconds: request.durationSeconds,
-        aspectRatio: request.aspectRatio,
-        resolution: request.resolution,
-        referenceFiles,
-      },
-      analysis,
-      bindings,
-      objectInfo,
-    );
-    for (const warning of applied.warnings) onProgress({ percent: 5, note: warning });
-    // 填了哪儿要说出来：用户在工作流面板里能对照着看
+    const settings = loadConfig().comfy;
+    const api = loadH3Workflow();
+    const applied = applyH3Values(api, {
+      prompt: request.prompt,
+      durationSeconds: request.durationSeconds,
+      aspectRatio: aspect,
+      image,
+      turboMode: settings.turboMode,
+      turboSteps: settings.turboSteps,
+    });
+    onProgress({ percent: 5, note: '参数已写入工作流' });
     for (const item of applied.filled) {
-      const node = api[item.nodeId];
-      const title = node?._meta?.title || node?.class_type || item.nodeId;
-      onProgress({ percent: 5, note: `${SLOT_LABEL[item.kind]}填到「${title}」的 ${item.field}` });
+      const title = api[item.nodeId]?._meta?.title || item.nodeId;
+      onProgress({ percent: 5, note: `${item.label}：${title}.${item.field}` });
     }
-
-    // 素材位：填过图的保留；没图的、以及暂时还接不上的视频/音频位，都从图上摘掉。
-    // 留着的话，ComfyUI 会校验它们指向的文件，找不到就整份拒绝（400）。
-    const filledLoaders = new Set(
-      applied.filled.filter((item) => item.kind === 'reference').map((item) => item.nodeId),
-    );
-    // 输出节点要在摘之前取：摘完孤岛自己也会变成「没人引用」，那时再取就剪不动了
-    const roots = outputRoots(api);
-    const droppedKinds: string[] = [];
-    for (const slot of collectMaterialSlots(api)) {
-      // 图片：这一段给了图就留着；没给图时，只有作者那张图确实在对方机器上才留
-      if (slot.kind === 'image') {
-        if (filledLoaders.has(slot.loaderId)) continue;
-        if (slot.file.trim() && (await comfyImageExists(base, slot.file))) continue;
-      }
-      // 视频/音频：目前没有素材通道，一律摘掉，别让作者的文件名把整份工作流带崩
-      dropMaterialSlot(api, slot);
-      droppedKinds.push(MATERIAL_LABEL[slot.kind]);
-    }
-    if (droppedKinds.length) {
-      pruneUnreachable(api, roots);
-      const summary = droppedKinds.reduce<Record<string, number>>((sum, kind) => ({ ...sum, [kind]: (sum[kind] ?? 0) + 1 }), {});
-      const detail = Object.entries(summary).map(([kind, count]) => `${count} 个${kind}位`).join('、');
-      onProgress({ percent: 5, note: `本次没有素材的 ${detail}已跳过，工作流按现有素材运行` });
-    }
+    for (const note of applied.notes) onProgress({ percent: 5, note });
 
     const clientId = randomUUID();
 
@@ -305,12 +250,13 @@ export const comfyVideoBackend: VideoBackend = {
       height: product.height,
       durationMs: product.durationMs ?? request.durationSeconds * 1000,
       workflow: {
-        id: workflowId,
-        name: workflowDisplayName(api, 'video'),
+        id: H3_WORKFLOW_ID,
+        name: H3_WORKFLOW_NAME,
         // 这是填好参数之后、真正提交出去的那份
         api: api as unknown as Record<string, unknown>,
-        overrides,
-        referenceImages: referenceFiles,
+        // 现在没有「用户改过的参数」这回事，字段留着给画布快照读
+        overrides: {},
+        referenceImages: [image],
       },
     };
   },
@@ -330,13 +276,11 @@ export const comfyVideoBackend: VideoBackend = {
       if (!stats?.system || !Array.isArray(stats.devices)) throw new Error('该地址返回的不是 ComfyUI 系统信息，请检查服务地址');
       const version = stats.system?.comfyui_version ?? '未知';
       const latencyMs = Date.now() - started;
-      const workflows = listComfyWorkflows();
-      const videoCount = workflows.filter((w) => w.kind === 'video').length;
       return {
         ok: true,
         latencyMs,
         message: `连上了，ComfyUI ${version}（${latencyMs} 毫秒）`,
-        detail: videoCount > 0 ? `本机有 ${videoCount} 个视频工作流` : '本机还没有视频工作流',
+        detail: '视频走内置工作流（MiniMax H3 图生视频）',
       };
     } catch (cause) {
       const detail = cause instanceof Error ? cause.message : String(cause);

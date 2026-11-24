@@ -6349,241 +6349,46 @@ button {
 
 /* ── 顶部的工作流切换 ── */
 
-.wftabs {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 14px 0 0;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--line);
-}
 
-.wftab {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 280px;
-  padding: 7px 12px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--surface);
-  font-family: var(--font-sans);
-  cursor: pointer;
-  transition: border-color 0.12s ease, background 0.12s ease;
-}
 
-.wftab:hover {
-  border-color: var(--accent);
-}
 
-.wftab--on {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
 
-.wftab:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
 
-.wftab__kind {
-  flex: none;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: #f1ece2;
-  font-size: 10px;
-  color: var(--ink-2);
-}
 
-.wftab__kind--video {
-  background: #e8eef5;
-}
 
-.wftab__kind--image {
-  background: #f3ece1;
-}
 
-.wftab__name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12.5px;
-  color: var(--ink);
-}
 
-.wftabs__end {
-  display: flex;
-  gap: 6px;
-  margin-left: auto;
-}
 
 /* ── 主体：左栏 + 右详情 ── */
 
 /* 整块吃满剩余高度，列表自己滚，页面不再整体滚动 */
-.wfpane {
-  flex: 1;
-  min-height: 0;
-}
 
-.wfwork {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  margin-top: 12px;
-}
 
-.wfwork__body {
-  display: grid;
-  grid-template-columns: 208px minmax(0, 1fr);
-  gap: 0;
-  flex: 1;
-  min-height: 0;
-  margin-top: 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  overflow: hidden;
-  background: var(--surface);
-}
 
 /* 素材位：这个工作流能接多少图 / 视频 / 音频，右侧数字是模型上限 */
-.wfwork__media {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 10px;
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  font-size: 13px;
-  color: var(--ink-2);
-}
 
-.wfwork__media-title { color: var(--ink-3); }
 
-.wfwork__media-item { font-variant-numeric: tabular-nums; }
 
-.wfwork__media-item--over { color: #b39052; }
 
-.wfwork__media-note { margin-left: auto; color: #b39052; }
 
-.wfside {
-  padding: 10px 8px 12px;
-  border-right: 1px solid var(--line);
-  background: var(--surface-2);
-  overflow-y: auto;
-}
 
-.wfside__group {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  padding: 10px 8px 5px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  color: var(--ink-3);
-}
 
-.wfside__group:first-child {
-  padding-top: 2px;
-}
 
-.wfside__count {
-  font-weight: 400;
-  color: var(--ink-3);
-}
 
-.wfside__item {
-  display: block;
-  width: 100%;
-  padding: 7px 9px;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  background: transparent;
-  text-align: left;
-  font-family: var(--font-sans);
-  cursor: pointer;
-}
 
-.wfside__item + .wfside__item {
-  margin-top: 2px;
-}
 
-.wfside__item:hover {
-  background: var(--surface);
-  border-color: var(--line);
-}
 
-.wfside__item--on {
-  background: var(--surface);
-  border-color: var(--accent);
-}
 
-.wfside__item:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
 
-.wfside__label {
-  display: block;
-  font-size: 12.5px;
-  color: var(--ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
-.wfside__item--on .wfside__label {
-  font-weight: 600;
-}
 
-.wfside__sub {
-  display: block;
-  margin-top: 1px;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--ink-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 /* ── 右：详情面板 ── */
 
-.wfwork__main {
-  min-width: 0;
-  padding: 14px 16px 18px;
-  overflow-y: auto;
-}
 
-.wfpanel__head {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  margin-bottom: 12px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--line);
-}
 
-.wfpanel__label {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
-}
 
-.wfpanel__type {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--ink-3);
-}
 
-.wfpanel__reset {
-  margin-left: auto;
-}
 
 /* ── 参数表：参数名 / 所属节点 / 当前值 ── */
 
@@ -6620,98 +6425,21 @@ button {
   color: var(--ink);
 }
 
-.wfparams__linked {
-  margin-top: 10px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--ink-3);
-  word-break: break-all;
-}
 
 /* ── 参数值编辑 ── */
 
-.wfparam {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-}
 
-.wfparam__input {
-  flex: 1;
-  min-width: 0;
-  padding: 4px 7px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ink);
-  font-family: var(--font-sans);
-  font-size: 12px;
-  line-height: 1.45;
-  resize: none;
-}
 
-.wfparam__input:hover {
-  border-color: var(--line);
-  background: var(--surface-2);
-}
 
-.wfparam__input:focus {
-  outline: none;
-  border-color: var(--accent);
-  background: #fff;
-}
 
-.wfparam__input:disabled {
-  opacity: 0.55;
-}
 
 /* 整行悬停时把输入框轮廓显出来，否则看着跟纯文字一样 */
-.wfparams tbody tr:hover .wfparam__input:not(:disabled) {
-  border-color: var(--line);
-  background: var(--surface-2);
-}
 
-.wfparams tbody tr:hover .wfparam__input:not(:disabled):focus {
-  border-color: var(--accent);
-  background: #fff;
-}
 
-.wfparam__input--num {
-  font-family: var(--font-mono);
-}
 
-.wfparam__input--bool {
-  flex: none;
-  width: 68px;
-}
 
-.wfparam__reset {
-  flex: none;
-  padding: 3px 7px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--ink-2);
-  font-family: var(--font-sans);
-  font-size: 11px;
-  cursor: pointer;
-}
 
-.wfparam__reset:hover {
-  border-color: var(--accent);
-  color: var(--ink);
-}
 
-.wftag {
-  margin-left: 6px;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-  font-family: var(--font-sans);
-  font-size: 10px;
-  white-space: nowrap;
-}
 
 .wfdetail__loading {
   padding: 16px 0;

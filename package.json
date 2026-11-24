@@ -12,6 +12,7 @@
     "db:migrate": "node --experimental-sqlite db/migrate.mjs",
     "db:seed": "node --experimental-sqlite db/seed.mjs",
     "db:verify": "node --experimental-sqlite db/verify.mjs",
+    "workflow:build": "node scripts/tools/build-h3-workflow.mjs",
     "test": "npm run version:check && npm run test:version && npm run test:novel && npm run test:split && npm run test:video && npm run test:brief && npm run test:reset && npm run test:backup && npm run test:comfy && npm run test:llm && npm run test:asset-image && npm run test:asset-boundaries && npm run test:modes && npm run test:checks && npm run test:paths && npm run db:verify",
     "version:check": "node scripts/tools/check-version.mjs",
     "test:llm": "node scripts/test/test-llm.mjs",

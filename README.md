@@ -25,7 +25,7 @@ src/
 │  ├─ contract.ts   主进程与界面共用的 IPC 契约
 │  ├─ core/         入口、IPC 注册、路径、数据库、原子写、输入清洗
 │  ├─ config/       配置与密钥（userData/config.json、secrets.json）
-│  ├─ comfy/        ComfyUI 适配层：连接、模板、槽位、协议实现
+│  ├─ comfy/        ComfyUI 适配层：连接、协议实现与内置工作流（h3-i2v）
 │  ├─ video/        视频后端接口与注册表（线上 API / 本地 ComfyUI 共用的壳）
 │  ├─ render/       LLM、图像/视频任务队列、技能装载
 │  ├─ updater/      更新检查、局域网发布、地址归一
@@ -37,8 +37,8 @@ docs/              设计记录：decisions（ADR）/ plans / releases / archite
 skills/            跨域全局技能（novel-to-screenplay）；域内技能随 features 存放
 db/                migrations（SQL）+ lib（哈希）+ migrate / seed / verify
 scripts/           test/（回归）qa/（界面自检）tools/（打包发布）support/（诊断）
-resources/         ComfyUI 工作流模板，随包发布
-design/            设计稿与图标；wuxi-src/ 是武戏技能的原始资料，应用不读
+resources/         ComfyUI 内置工作流（唯一一套，随包发布）
+design/            设计稿与图标；wuxi-src/ 是武戏技能原始资料，comfy/ 是内置工作流的桌面版源文件，应用都不读
 build/             安装器脚本 installer.nsh
 data/              运行期数据：starmix.db 与 media/（不入库）
 ```

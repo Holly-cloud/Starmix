@@ -14,21 +14,12 @@ const scratch = mkdtempSync(path.join(root, '.tmp', 'comfy-electron-'));
 const dbPath = path.join(scratch, 'test.db');
 const initial = openDatabase(dbPath); applyMigrations(initial);
 initial.prepare('INSERT INTO projects (id,name,created_at,updated_at) VALUES (?,?,?,?)').run('prj_comfy_qa', 'ComfyUI 连接验证', Date.now(), Date.now()); initial.close();
-const fixture = path.join(scratch, '已下载的视频工作流.json');
-writeFileSync(fixture, JSON.stringify({ nodes: [
-  { id: 1, type: 'CLIPTextEncode', inputs: [{ name: 'text', widget: { name: 'text' } }], widgets_values: ['original'] },
-  { id: 2, type: 'SaveVideo', inputs: [{ name: 'filename_prefix', widget: { name: 'filename_prefix' } }], widgets_values: ['video'] },
-], links: [] }));
 const requested = [];
 const server = createServer((req, res) => {
   requested.push(req.url);
   res.writeHead(200, { 'content-type': 'application/json' });
   if (req.url === '/system_stats') res.end(JSON.stringify({ system: { comfyui_version: 'local-ui-qa' }, devices: [] }));
-  else if (req.url === '/object_info') res.end(JSON.stringify({
-    CLIPTextEncode: { input: { required: { text: ['STRING', { multiline: true }] } } },
-    SaveVideo: { input: { required: { filename_prefix: ['STRING', {}] } } },
-  }));
-  else { res.end('{}'); }
+  else res.end('{}');
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const base = 'http://127.0.0.1:' + server.address().port;
@@ -56,10 +47,22 @@ async function inspectComfy(win, options) {
     await js('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
     require('node:fs').writeFileSync(require('node:path').join(options.scratch, name), (await win.webContents.capturePage()).toPNG());
   };
+  // 设置是「首页卡片 + 子页」，先点进「模型服务」再操作
+  await until('Boolean(document.querySelector(".settings__home"))');
+  await js('[...document.querySelectorAll(".homecard")].find(el=>el.textContent.includes("模型服务")).click()');
   await until('Boolean(document.querySelector(".settings__pane"))');
   assert.equal((await js('window.starmix.getAppInfo()')).appVersion, options.version, '应用展示发行号');
   assert.equal((await js('window.starmix.updateState()')).currentVersion, options.version, '更新页展示发行号');
-  await click('添加服务'); await click('视频'); await click('本地 ComfyUI');
+  // 设置页现在是卡片 + 子页：「模型服务」里按类型分组，视频组自带「+ 添加」
+  await js(`(() => {
+    const group = [...document.querySelectorAll('.providergroup')].find((el) => el.textContent.includes('视频模型'));
+    if (!group) throw Error('没有视频模型分组');
+    const button = [...group.querySelectorAll('button')].find((el) => el.textContent.trim() === '+ 添加');
+    if (!button) throw Error('视频组没有添加入口');
+    button.click();
+  })()`);
+  await delay(120);
+  await click('本地 ComfyUI');
   assert.equal(await js('document.querySelector("[aria-label=\\"ComfyUI 连接方式\\"]").value'), 'http');
   assert.equal(await js('document.querySelector("[aria-label=\\"ComfyUI 地址\\"]").value'), 'http://127.0.0.1:8188');
   assert.equal(await js('Boolean(document.querySelector(".overlay input[type=password]"))'), false);
@@ -70,29 +73,30 @@ async function inspectComfy(win, options) {
   assert.equal(await js('document.querySelector("[aria-label=\\"ComfyUI 地址\\"]").value'), 'http://127.0.0.1:8188');
   await set('[aria-label="ComfyUI 地址"]', options.base + '/');
   await shot('http-local-setup.png');
-  await click('导入工作流 JSON');
-  await until('Boolean(document.querySelector(".overlay [role=status]"))');
-  const selectedWorkflow = await js('document.querySelector("[aria-label=\\"ComfyUI 工作流\\"]").value');
-  assert.ok(selectedWorkflow.startsWith('import_'));
-  assert.equal(await js('document.querySelector(".overlay [role=status]").textContent.includes("已导入并选择")'), true);
-  const workflow = (await js('window.starmix.listComfyWorkflows()')).find(item => item.id === selectedWorkflow);
-  assert.equal(workflow.kind, 'video'); assert.equal(workflow.nodeCount, 2);
-  await click('保存'); await until('!document.querySelector(".overlay")');
-  await until('document.querySelectorAll(".provider").length===1');
+  await click('保存', 'document.querySelector(".dialog")'); await until('!document.querySelector(".overlay")');
+  for (let i = 0; i < 160; i++) {
+    if ((await js('document.querySelectorAll(".provider").length')) === 1) break;
+    if (i === 159) {
+      console.error('[qa] 保存后状态：', await js('JSON.stringify({ providers: document.querySelectorAll(".provider").length, alert: document.querySelector(".alert")?.textContent ?? "", pane: Boolean(document.querySelector(".settings__pane")) })'));
+      throw Error('保存后没有出现服务卡片');
+    }
+    await delay(40);
+  }
   assert.equal(await js('document.querySelector(".provider__key").textContent.trim()'), 'HTTP 直连');
   await click('测试连接'); await until('Boolean(document.querySelector(".testresult--ok"))');
   assert.match(await js('document.querySelector(".testresult--ok").textContent'), /local-ui-qa/);
   await shot('http-connection-ok.png');
   const config = await js('window.starmix.getConfig()');
   const provider = config.providers.find(item => item.name === '本机 ComfyUI');
-  assert.equal(provider.params.comfySshHost, options.base); assert.equal(provider.params.comfyWorkflowId, selectedWorkflow); assert.equal(provider.hasKey, false);
-  // 重载后从磁盘还原同一个服务与已导入工作流。
+  assert.equal(provider.params.comfySshHost, options.base); assert.equal(provider.hasKey, false);
+  // 重载后从磁盘还原同一个服务。页面回到设置首页，得再进一次「模型服务」
   await new Promise(resolve => { win.webContents.once('did-finish-load', resolve); win.webContents.reload(); });
+  await until('Boolean(document.querySelector(".settings__home"))');
+  await js('[...document.querySelectorAll(".homecard")].find(el=>el.textContent.includes("模型服务")).click()');
   await until('document.querySelectorAll(".provider").length===1');
   await click('编辑');
   assert.equal(await js('document.querySelector("[aria-label=\\"ComfyUI 连接方式\\"]").value'), 'http');
   assert.equal(await js('document.querySelector("[aria-label=\\"ComfyUI 地址\\"]").value'), options.base);
-  assert.equal(await js('document.querySelector("[aria-label=\\"ComfyUI 工作流\\"]").value'), selectedWorkflow);
   // 最小窗口大小仍可操作：内容在对话框内滚动，底部按钮可见。
   win.setSize(1040, 700); await delay(120);
   await js('document.querySelector("[aria-label=\\"ComfyUI 地址\\"]").scrollIntoView({block:"center"})');
@@ -101,28 +105,54 @@ async function inspectComfy(win, options) {
   assert.equal(await js('document.querySelector(".dialog__foot").getBoundingClientRect().bottom<=innerHeight'), true);
   await set('[aria-label="ComfyUI 连接方式"]', 'ssh', true);
   await set('[aria-label="ComfyUI SSH 地址"]', 'user@host:2222');
-  await click('保存'); await until('!document.querySelector(".overlay")');
+  await click('保存', 'document.querySelector(".dialog")'); await until('!document.querySelector(".overlay")');
   assert.equal(await js('document.querySelector(".provider__key").textContent.trim()'), 'SSH 隧道');
   await click('编辑');
   assert.equal(await js('document.querySelector("[aria-label=\\"ComfyUI 连接方式\\"]").value'), 'ssh');
   assert.equal(await js('document.querySelector("[aria-label=\\"ComfyUI SSH 地址\\"]").value'), 'user@host:2222');
   await set('[aria-label="ComfyUI 连接方式"]', 'http', true);
   await set('[aria-label="ComfyUI 地址"]', options.base);
-  await click('保存'); await until('!document.querySelector(".overlay")');
-  await click('工作流');
-  await until('Boolean(document.querySelector("[aria-label=\\"导入时连接的 ComfyUI\\"]"))');
-  assert.equal(await js('document.querySelector("[aria-label=\\"导入时连接的 ComfyUI\\"]").value'), provider.id);
-  await click('导入工作流'); await until('Boolean(document.querySelector(".wfpane .toast"))');
-  assert.equal(await js('Boolean(document.querySelector(".wfpane .alert"))'), false);
-  await shot('workflow-service-selection.png');
-  console.log('[qa] HTTP 默认地址、双模式切换、UI workflow 真实 IPC 导入、自动选择、保存重载、连接测试、旧 SSH 还原、最小窗口与工作流连接选择均通过');
+  await click('保存', 'document.querySelector(".dialog")'); await until('!document.querySelector(".overlay")');
+
+  // 视频工作流页：只剩加速两项，改完真的写进配置。
+  await click('← 设置');
+  await until('Boolean(document.querySelector(".settings__home"))');
+  await js('[...document.querySelectorAll(".homecard")].find(el=>el.textContent.includes("视频工作流")).click()');
+  await until('Boolean(document.querySelector("[aria-label=\\"加速模式\\"]"))');
+  assert.equal(await js('document.querySelector("[aria-label=\\"加速模式\\"]").value'), 'off');
+  assert.equal(await js('document.querySelector("[aria-label=\\"加速步数\\"]").disabled'), true);
+  await shot('video-workflow-off.png');
+  await set('[aria-label="加速模式"]', 'on', true);
+  await until('document.querySelector("[aria-label=\\"加速步数\\"]").disabled===false');
+  assert.equal((await js('window.starmix.getConfig()')).comfy.turboMode, true);
+  await js(`(() => {
+    const el = document.querySelector('[aria-label="加速步数"]');
+    el.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '12');
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  // React 的 state 更新是异步的：等它落到输入框再失焦，否则提交的是旧值。
+  // 后台窗口里 el.blur() 不一定真触发 focusout，直接派发一个冒泡的 focusout 更稳。
+  await delay(150);
+  await js('document.querySelector(\'[aria-label="加速步数"]\').dispatchEvent(new FocusEvent(\'focusout\', { bubbles: true }))');
+  for (let i = 0; i < 40; i++) {
+    if ((await js('window.starmix.getConfig()')).comfy.turboSteps === 12) break;
+    await delay(60);
+  }
+  const saved = await js('window.starmix.getConfig()');
+  if (saved.comfy.turboSteps !== 12) {
+    console.error('[qa] 加速步数没存上：', await js('JSON.stringify({ alert: document.querySelector(".alert")?.textContent ?? "", draft: document.querySelector(\'[aria-label="加速步数"]\').value })'), JSON.stringify(saved.comfy));
+  }
+  assert.equal(saved.comfy.turboMode, true);
+  assert.equal(saved.comfy.turboSteps, 12);
+  await shot('video-workflow-on.png');
+  console.log('[qa] HTTP 默认地址、双模式切换、保存重载、连接测试、旧 SSH 还原、最小窗口与视频工作流加速设置均通过');
 }
 const metadata = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
 writeFileSync(path.join(scratch, 'package.json'), JSON.stringify({ name: 'starmix', version: metadata.version, main: 'bootstrap.cjs' }));
 writeFileSync(path.join(scratch, 'bootstrap.cjs'), `const{app,BrowserWindow,dialog}=require('electron');
 app.setPath('userData',${JSON.stringify(path.join(scratch, 'profile'))});
 BrowserWindow.prototype.show=function(){};
-dialog.showOpenDialog=async()=>({canceled:false,filePaths:[${JSON.stringify(fixture)}]});
 dialog.showErrorBox=(title,message)=>{console.error(title,message);app.exit(1)};
 app.on('browser-window-created',(_event,win)=>{win.webContents.setBackgroundThrottling(false);win.webContents.once('did-finish-load',()=>{(${inspectComfy.toString()})(win,${JSON.stringify({ scratch, base, version: metadata.releaseVersion ?? metadata.version })}).then(()=>app.exit(0),error=>{console.error(error);app.exit(1)})})});
 require(${JSON.stringify(path.join(root, 'out/main/index.js'))});`);
@@ -136,6 +166,6 @@ try {
     const code = await new Promise((resolve, reject) => { child.on('error', reject); child.on('exit', resolve); });
     assert.equal(timedOut, false, 'ComfyUI 界面检查超时'); assert.equal(code, 0, 'ComfyUI 界面检查失败');
   } finally { clearTimeout(timer); }
-  assert.ok(requested.includes('/system_stats')); assert.ok(requested.filter(url => url === '/object_info').length >= 2);
+  assert.ok(requested.includes('/system_stats'));
   console.log('ComfyUI Electron 流程通过。隔离产物：' + scratch);
 } finally { await new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }); }

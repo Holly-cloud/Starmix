@@ -282,33 +282,23 @@ function sendText(socket: Duplex, text: string): void {
   socket.write(Buffer.concat([header, payload]));
 }
 
-/** 节点定义：够自检用的转换与校验 */
+/**
+ * 节点定义：只需要画幅那一项。
+ *
+ * 画幅要写完整串（`16:9 (Widescreen)`），所以生成时从真机的 object_info 里读选项；
+ * 假服务照这个形状回一份，自检才走同一条路。
+ */
 export function fakeObjectInfo(): Record<string, unknown> {
   return {
-    KSampler: {
+    ResolutionSelector: {
       input: {
         required: {
-          seed: ['INT', { control_after_generate: true }],
-          steps: ['INT', { default: 20 }],
-          cfg: ['FLOAT', { default: 8 }],
-          sampler_name: [['euler', 'dpmpp_2m'], {}],
-          scheduler: [['normal', 'karras'], {}],
-          denoise: ['FLOAT', { default: 1 }],
+          aspect_ratio: [['1:1 (Square)', '16:9 (Widescreen)', '9:16 (Portrait)'], {}],
+          megapixels: ['FLOAT', { default: 0.4 }],
+          multiple: ['INT', { default: 32 }],
         },
       },
-      category: 'sampling',
-    },
-    CLIPTextEncode: {
-      input: { required: { text: ['STRING', { multiline: true }] } },
-      category: 'conditioning',
-    },
-    SaveVideo: {
-      input: { required: { filename_prefix: ['STRING', { default: 'video' }] } },
-      category: 'video',
-    },
-    EmptyLatentImage: {
-      input: { required: { width: ['INT'], height: ['INT'] } },
-      category: 'latent',
+      category: 'image',
     },
   };
 }

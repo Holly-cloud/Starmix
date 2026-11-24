@@ -38,12 +38,9 @@ import { startSplitJob } from '../../features/split';
 import { convertScreenplay } from '../../features/script/main/screenplay';
 import { applyImport, parseDraft } from '../../features/project/main/importer';
 import { listProjects } from '../../features/project/main/queries';
-import { startFakeComfy, fakeObjectInfo } from '../comfy/fake-comfy';
+import { startFakeComfy } from '../comfy/fake-comfy';
 import { comfyVideoBackend } from '../comfy/videobackends-comfy';
-import { clearSlotBindings, loadSlotBindings, saveSlotBindings } from '../comfy/comfy-bindings';
-import { importComfyWorkflow, listComfyWorkflows, loadComfyWorkflow } from '../comfy/comfy-workflows';
-import { analyzeSlots, applySlots } from '../comfy/comfy-slots';
-import { uiToApi } from '../comfy/comfy-ui-to-api';
+import { applyH3Values, loadH3Workflow, resolveH3Targets } from '../comfy/h3-i2v';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { createServer as createNetServer } from 'node:net';
@@ -3743,277 +3740,13 @@ export async function runH3SkillQa(window: BrowserWindow): Promise<void> {
   console.log('[qa] H3 分镜技能自检通过');
 }
 
-/**
- * 工作流详情界面自检：切到「工作流」标签，看节点栏、参数表与参数编辑。
- *
- * 验的是用户定的几条界面规矩：
- *   1. 左栏只有节点与子图，不再有「概览」「生成时填入」
- *   2. 参数表三列：参数名 / 所属节点 / 当前值
- *   3. 参数的值能直接改，改完能恢复原值
- */
-export async function runComfyDetailQa(window: BrowserWindow): Promise<void> {
-  const problems: string[] = [];
-  const check = (ok: boolean, message: string): void => {
-    if (ok) console.log(`[qa] ✓ ${message}`);
-    else {
-      problems.push(message);
-      console.log(`[qa] ✗ ${message}`);
-    }
-  };
-
-  const shotDir = process.env['STARMIX_SHOT']
-    ? path.dirname(path.resolve(process.env['STARMIX_SHOT']))
-    : path.join(process.cwd(), '.tmp', 'qa');
-  const shoot = async (name: string): Promise<void> => {
-    mkdirSync(shotDir, { recursive: true });
-    const image = await window.webContents.capturePage();
-    await writeFileSync(path.join(shotDir, name), image.toPNG());
-  };
-
-  await waitFor(window, `Boolean(document.querySelector('.settings__tabs'))`, 8000);
-  await clickByText(window, '工作流');
-  await waitFor(window, `Boolean(document.querySelector('.wftabs'))`, 8000);
-  await delay(900);
-
-  // ── ① 顶部能切换 ──
-  const tabs = (await window.webContents.executeJavaScript(
-    `JSON.stringify({
-      count: document.querySelectorAll('.wftab').length,
-      names: [...document.querySelectorAll('.wftab__name')].map((el) => el.textContent),
-      active: document.querySelector('.wftab--on .wftab__name')?.textContent ?? '',
-    })`,
-  )) as string;
-  const tabData = JSON.parse(tabs) as { count: number; names: string[]; active: string };
-  check(tabData.count > 0, `顶部列出了工作流（${tabData.count} 个：${tabData.names.join('、')}）`);
-  check(tabData.active.length > 0, `有当前选中的工作流（${tabData.active}）`);
-
-  // ── ② 左栏只有节点与子图 ──
-  const shell = (await window.webContents.executeJavaScript(
-    `JSON.stringify({
-      hasSide: Boolean(document.querySelector('.wfside')),
-      hasMain: Boolean(document.querySelector('.wfwork__main')),
-      groups: [...document.querySelectorAll('.wfside__group')].map((el) => el.textContent),
-      items: [...document.querySelectorAll('.wfside__label')].map((el) => el.textContent),
-      subs: [...document.querySelectorAll('.wfside__item .wfside__sub')].map((el) => el.textContent),
-      panelLabel: document.querySelector('.wfpanel__label')?.textContent ?? '',
-      rows: document.querySelectorAll('.wfparams tbody tr').length,
-      overview: document.querySelectorAll('.wfoverview__summary').length,
-      slotSelect: document.querySelectorAll('.wfslot__select').length,
-    })`,
-  )) as string;
-  const shellData = JSON.parse(shell) as {
-    hasSide: boolean;
-    hasMain: boolean;
-    groups: string[];
-    items: string[];
-    subs: string[];
-    panelLabel: string;
-    rows: number;
-    overview: number;
-    slotSelect: number;
-  };
-
-  check(shellData.hasSide, '左侧有节点栏');
-  check(shellData.hasMain, '右侧有详情区');
-  // 有节点就有「节点」组；带子图的工作流才多一组。别的不该有
-  check(
-    shellData.groups.length >= 1 && shellData.groups.length <= 2,
-    `左栏最多两组（${shellData.groups.join(' / ')}）`,
-  );
-  check(
-    shellData.groups.some((group) => group.startsWith('节点')),
-    '左栏有「节点」分组',
-  );
-  check(!shellData.items.includes('概览'), '左栏没有「概览」');
-  check(!shellData.items.includes('生成时填入'), '左栏没有「生成时填入」');
-  check(shellData.overview === 0, '页面上没有概览面板');
-  check(shellData.slotSelect === 0, '页面上没有槽位下拉');
-  check(shellData.items.length > 0, `列出了节点条目（${shellData.items.join('、')}）`);
-
-  // 有子图的话，那一项要报出「几个节点、几个参数」
-  const hasSubgroup = shellData.groups.some((group) => group.startsWith('子图'));
-  if (hasSubgroup) {
-    const subItem = shellData.subs.find((text) => /个节点 · \d+ 个参数/.test(text));
-    check(Boolean(subItem), `子图报出了规模（${subItem ?? '无'}）`);
-  }
-
-  // ── ③ 默认就停在第一个节点的参数表上 ──
-  check(shellData.rows > 0, `进来就能看到参数表（${shellData.rows} 行，当前 ${shellData.panelLabel}）`);
-  const headers = (await window.webContents.executeJavaScript(
-    `JSON.stringify([...document.querySelectorAll('.wfparams th')].map((el) => el.textContent))`,
-  )) as string;
-  check(
-    (JSON.parse(headers) as string[]).join('/') === '参数名/所属节点/当前值',
-    `参数表三列（${(JSON.parse(headers) as string[]).join('/')}）`,
-  );
-
-  await shoot('comfy-detail-node.png');
-
-  // ── ④ 改一个数字参数 ──
-  // 逐个点左栏节点，找到第一个带数字参数的
-  let found = -1;
-  for (let index = 0; index < 8; index += 1) {
-    const clicked = (await window.webContents.executeJavaScript(
-      `(() => {
-        const items = [...document.querySelectorAll('.wfside__item')];
-        if (!items[${index}]) return false;
-        items[${index}].click();
-        return true;
-      })()`,
-    )) as boolean;
-    if (!clicked) break;
-    await delay(260);
-    const nums = (await window.webContents.executeJavaScript(
-      `String(document.querySelectorAll('.wfparam__input--num').length)`,
-    )) as string;
-    if (Number(nums) > 0) {
-      found = index;
-      break;
-    }
-  }
-  check(found >= 0, `找到了带数字参数的节点（第 ${found + 1} 项）`);
-
-  if (found >= 0) {
-    const before = JSON.parse(
-      (await window.webContents.executeJavaScript(
-        `JSON.stringify({
-          field: document.querySelector('.wfparams__field')?.textContent ?? '',
-          value: document.querySelector('.wfparam__input--num')?.value ?? '',
-        })`,
-      )) as string,
-    ) as { field: string; value: string };
-
-    // 先聚焦再改值再失焦：React 的受控输入要经过 input 事件才认
-    await window.webContents.executeJavaScript(
-      `(() => {
-        const input = document.querySelector('.wfparam__input--num');
-        input.focus();
-        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-        setter.call(input, String(Number(input.value) + 3));
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-        return true;
-      })()`,
-    );
-    await delay(150);
-    await window.webContents.executeJavaScript(
-      `(() => { document.querySelector('.wfparam__input--num').blur(); return true; })()`,
-    );
-    await delay(700);
-
-    const after = JSON.parse(
-      (await window.webContents.executeJavaScript(
-        `JSON.stringify({
-          value: document.querySelector('.wfparam__input--num')?.value ?? '',
-          tags: [...document.querySelectorAll('.wftag')].map((el) => el.textContent),
-          resets: document.querySelectorAll('.wfparam__reset').length,
-        })`,
-      )) as string,
-    ) as { value: string; tags: string[]; resets: number };
-
-    check(Number(after.value) === Number(before.value) + 3, `改的值存下来了（${before.value} → ${after.value}）`);
-    check(after.tags.includes('已改'), `改过的行有标记（${after.tags.join('、')}）`);
-    check(after.resets > 0, `改过的行有「恢复」入口（${after.resets} 个）`);
-
-    await shoot('comfy-detail-edit.png');
-
-    // 恢复原值
-    await window.webContents.executeJavaScript(
-      `(() => { document.querySelector('.wfparam__reset').click(); return true; })()`,
-    );
-    await delay(700);
-    const restored = JSON.parse(
-      (await window.webContents.executeJavaScript(
-        `JSON.stringify({
-          value: document.querySelector('.wfparam__input--num')?.value ?? '',
-          tags: document.querySelectorAll('.wftag').length,
-        })`,
-      )) as string,
-    ) as { value: string; tags: number };
-    check(restored.value === before.value, `恢复回了原值（${restored.value}）`);
-    check(restored.tags === 0, '恢复后「已改」标记消失');
-  }
-
-  // ── ⑤ 点开子图，看它对外露出的可配置参数 ──
-  // 不是每份工作流都有子图（r2v 那份就没有），所以找不到就跳过这一节
-  const subName = (await window.webContents.executeJavaScript(
-    `(() => {
-      const groups = [...document.querySelectorAll('.wfside__group')];
-      const subGroup = groups.find((el) => el.textContent.startsWith('子图'));
-      const item = subGroup?.nextElementSibling;
-      if (!item) return '';
-      item.click();
-      return item.querySelector('.wfside__label')?.textContent ?? '';
-    })()`,
-  )) as string;
-
-  if (String(subName).length > 0) {
-    await delay(500);
-
-    const subPanel = JSON.parse(
-      (await window.webContents.executeJavaScript(
-        `JSON.stringify({
-          label: document.querySelector('.wfpanel__label')?.textContent ?? '',
-          rows: document.querySelectorAll('.wfparams tbody tr').length,
-          nodes: [...document.querySelectorAll('.wfparams__node')].map((el) => el.textContent),
-          editables: document.querySelectorAll('.wfparam__input').length,
-        })`,
-      )) as string,
-    ) as { label: string; rows: number; nodes: string[]; editables: number };
-
-    check(subPanel.rows > 0, `子图展示了可配置参数（${subPanel.rows} 行）`);
-    check(
-      subPanel.nodes.every((name) => name.length > 0),
-      `每行都指明所属节点（${[...new Set(subPanel.nodes)].slice(0, 4).join('、')}…）`,
-    );
-    check(subPanel.editables > 0, `子图的参数也能改（${subPanel.editables} 个编辑框）`);
-
-    await shoot('comfy-detail-subgraph.png');
-  } else {
-    console.log('[qa] · 这份工作流没有子图，跳过子图那一节');
-  }
-
-  // ── ⑥ 切工作流 ──
-  const switched = (await window.webContents.executeJavaScript(
-    `(() => {
-      const tabs = [...document.querySelectorAll('.wftab')];
-      if (tabs.length < 2) return '';
-      const target = tabs.find((el) => !el.classList.contains('wftab--on'));
-      if (!target) return '';
-      target.click();
-      return target.querySelector('.wftab__name')?.textContent ?? '';
-    })()`,
-  )) as string;
-  await delay(900);
-  const afterSwitch = JSON.parse(
-    (await window.webContents.executeJavaScript(
-      `JSON.stringify({
-        active: document.querySelector('.wftab--on .wftab__name')?.textContent ?? '',
-        rows: document.querySelectorAll('.wfparams tbody tr').length,
-        sideItems: [...document.querySelectorAll('.wfside__label')].map((el) => el.textContent),
-        slots: document.querySelectorAll('.wfslot__select').length,
-      })`,
-    )) as string,
-  ) as { active: string; rows: number; sideItems: string[]; slots: number };
-
-  if (String(switched).length > 0) {
-    check(afterSwitch.active === switched, `切换到了另一个工作流（${afterSwitch.active}）`);
-    check(afterSwitch.rows > 0, `切换后参数表跟着换了（${afterSwitch.rows} 行）`);
-    check(!afterSwitch.sideItems.includes('概览'), '切换后左栏仍然没有「概览」');
-  }
-  await shoot('comfy-detail-switch.png');
-
-  if (problems.length) {
-    throw new Error(`工作流详情界面自检 ${problems.length} 项没过：${problems.join('；')}`);
-  }
-  console.log('[qa] 工作流详情界面自检通过');
-}
 
 /**
  * ComfyUI 后端自检：用假 ComfyUI 跑通全链路，不依赖真机。
  *
  * 验的是提交 → WebSocket 监听 → 等 history 出现记录 → 取产物 → 落盘，
- * 以及真机上踩过的几个坑：history 有延迟、outputs 会先写空、
- * 视频产物落在 images 数组里。
+ * 以及内置工作流的六处写入：提示词、时长、首帧图、画幅、加速开关、加速步数。
+ * 其余参数一律照文件原样提交——这套工作流只允许改这六个位置。
  */
 export async function runComfyQa(): Promise<void> {
   const problems: string[] = [];
@@ -4034,39 +3767,33 @@ export async function runComfyQa(): Promise<void> {
   });
   console.log('[qa] 假 ComfyUI 在', fake.base);
 
-  // 工作流放进隔离的模板目录
-  const dir = path.join(userDataRoot(), 'comfy-workflows');
-  mkdirSync(dir, { recursive: true });
+  // 首帧图：写一张 1×1 PNG 到隔离目录，上传时读它
+  const firstFrame = path.join(userDataRoot(), 'qa-first-frame.png');
   writeFileSync(
-    path.join(dir, 'qa_sample_video.json'),
-    JSON.stringify(
-      {
-        '1': { class_type: 'CLIPTextEncode', inputs: { text: '原始提示词' }, _meta: { title: '提示词' } },
-        '2': { class_type: 'EmptyLatentImage', inputs: { width: 1024, height: 576 } },
-        '92': { class_type: 'SaveVideo', inputs: { filename_prefix: 'video' } },
-      },
-      null,
-      2,
+    firstFrame,
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8AAAwAB/AH+0g0AAAAASUVORK5CYII=',
+      'base64',
     ),
-    'utf8',
-  );
-
-  // 参数覆盖：改一个不会被槽位盖掉的参数（输出前缀），验提交时用的是改后的值
-  writeFileSync(
-    path.join(dir, 'qa_sample_video.params.json'),
-    JSON.stringify({ '92': { filename_prefix: 'qa_custom' } }, null, 2),
-    'utf8',
   );
 
   try {
-    // ── 清单 ──
-    const list = listComfyWorkflows();
-    const sample = list.find((item) => item.id === 'qa_sample_video');
-    check(!!sample, '清单里能看到 qa_sample_video');
-    check(sample?.kind === 'video', `类型认出是视频（实际 ${sample?.kind}）`);
-    check(sample?.nodeCount === 3, `节点数是 3（实际 ${sample?.nodeCount}）`);
+    // ── 工作流文件本身：注释与断开的尺寸预览不该还在 ──
+    const stored = loadH3Workflow();
+    const classes = Object.values(stored).map((node) => node.class_type);
+    check(!classes.includes('MarkdownNote'), '文件里没有注释节点');
+    check(
+      !classes.includes('ImageScaleToTotalPixels') && !classes.includes('GetImageSize'),
+      '文件里没有断开的尺寸预览节点',
+    );
+    const targets = resolveH3Targets(stored);
+    const imageNode = stored[targets.image.nodeId];
+    check(!('upload' in imageNode.inputs), 'LoadImage 没有前端专用 widget');
+    check(
+      targets.turboStepsOff?.value === 20,
+      `加速关闭那一路是 20 步（实际 ${targets.turboStepsOff?.value}）`,
+    );
 
-    // ── 全链路生成 ──
     const ctx = {
       providerId: 'qa-comfy',
       providerName: '假 ComfyUI',
@@ -4079,20 +3806,20 @@ export async function runComfyQa(): Promise<void> {
         timeoutMs: null,
         videoMaxSeconds: null,
         videoBackend: 'comfy' as const,
-        comfyWorkflowId: 'qa_sample_video',
         comfySshHost: fake.base,
       },
       signal: new AbortController().signal,
     };
 
+    // ── 全链路生成 ──
     const result = await comfyVideoBackend.generate(
       ctx,
       {
         prompt: '林深站在雨夜的仓库门口',
-        durationSeconds: 5,
+        durationSeconds: 6,
         aspectRatio: '16:9',
         resolution: '720P',
-        referenceImages: [],
+        referenceImages: [firstFrame],
       },
       () => {},
     );
@@ -4103,187 +3830,97 @@ export async function runComfyQa(): Promise<void> {
     check(result.width === 768, `宽读出来了（${result.width}）`);
     check(result.height === 1360, `高读出来了（${result.height}）`);
     check(result.durationMs === 5000, `时长是 5000 毫秒（${result.durationMs}）`);
-
-    // ── 提交内容：提示词填进去了，画幅换算对了 ──
-    const prompt = (fake.state.submitted?.prompt ?? {}) as Record<
-      string,
-      { inputs: Record<string, unknown> }
-    >;
-    check(prompt['1']?.inputs?.text === '林深站在雨夜的仓库门口', '提示词被填进了槽位');
-    check(prompt['2']?.inputs?.width === 1024, `画幅 16:9 换算成宽 1024（实际 ${prompt['2']?.inputs?.width}）`);
-    check(prompt['2']?.inputs?.height === 576, `画幅 16:9 换算成高 576（实际 ${prompt['2']?.inputs?.height}）`);
-    check(
-      prompt['92']?.inputs?.filename_prefix === 'qa_custom',
-      `改过的参数按改后的值提交（输出前缀 ${String(prompt['92']?.inputs?.filename_prefix)}）`,
-    );
     check(fake.state.clientIds.length >= 1, '提交时带上了 client_id');
     check(fake.state.historyQueries >= 1, `history 被查了 ${fake.state.historyQueries} 次（说明等到了记录）`);
+
+    const submitted = (fake.state.submitted?.prompt ?? {}) as Record<
+      string,
+      { class_type: string; inputs: Record<string, unknown> }
+    >;
+
+    // ── 六处写入 ──
+    check(submitted[targets.prompt.nodeId]?.inputs.prompt === '林深站在雨夜的仓库门口', '提示词写进去了');
+    check(submitted[targets.duration.nodeId]?.inputs.value === 6, `时长写成了 6 秒（实际 ${submitted[targets.duration.nodeId]?.inputs.value}）`);
+    check(
+      String(submitted[targets.image.nodeId]?.inputs.image).endsWith('qa-first-frame.png'),
+      `首帧图写的是上传后的文件名（实际 ${String(submitted[targets.image.nodeId]?.inputs.image)}）`,
+    );
+    check(
+      submitted[targets.aspect.nodeId]?.inputs.aspect_ratio === '16:9 (Widescreen)',
+      `画幅写的是完整串（实际 ${String(submitted[targets.aspect.nodeId]?.inputs.aspect_ratio)}）`,
+    );
+    check(submitted[targets.turboMode.nodeId]?.inputs.value === false, '加速默认关');
+    check(submitted[targets.turboSteps.nodeId]?.inputs.value === 8, `加速步数默认 8（实际 ${submitted[targets.turboSteps.nodeId]?.inputs.value}）`);
+
+    // ── 连线没被压平：宽高与帧数仍指向上游 ──
+    const i2v = submitted[targets.prompt.nodeId];
+    check(Array.isArray(i2v?.inputs.width) && Array.isArray(i2v?.inputs.height), '宽高仍是连线');
+    check(Array.isArray(i2v?.inputs.length), '帧数仍是连线（由时长换算）');
+
+    // ── 其余参数照文件原样 ──
+    const unetId = Object.entries(stored).find(([, node]) => node.class_type === 'UNETLoader')?.[0];
+    const clipId = Object.entries(stored).find(([, node]) => node.class_type === 'CLIPLoader')?.[0];
+    check(
+      !!unetId && submitted[unetId]?.inputs.unet_name === stored[unetId].inputs.unet_name,
+      '模型名没被动过',
+    );
+    check(
+      !!clipId && submitted[clipId]?.inputs.clip_name === stored[clipId].inputs.clip_name,
+      '文本编码器没被动过',
+    );
+    check(
+      submitted[targets.aspect.nodeId]?.inputs.megapixels === 0.4,
+      `分辨率档位仍是文件里的 0.4（实际 ${String(submitted[targets.aspect.nodeId]?.inputs.megapixels)}）`,
+    );
+    check(
+      submitted[targets.turboStepsOff?.nodeId ?? '']?.inputs.value === 20,
+      '加速关闭那一路仍是 20 步',
+    );
+
+    // ── 加速打开：写成 true，步数落在 on_true 那一路 ──
+    const turboApi = loadH3Workflow();
+    applyH3Values(turboApi, {
+      prompt: '加速这一次',
+      durationSeconds: 5,
+      aspectRatio: '9:16 (Portrait)',
+      image: 'qa-first-frame.png',
+      turboMode: true,
+      turboSteps: 12,
+    });
+    check(turboApi[targets.turboMode.nodeId]?.inputs.value === true, '加速开关能写成 true');
+    check(turboApi[targets.turboSteps.nodeId]?.inputs.value === 12, '加速步数写成 12');
+    check(
+      turboApi[targets.turboStepsOff?.nodeId ?? '']?.inputs.value === 20,
+      '加速打开时另一路仍是 20 步（没被一起改）',
+    );
+
+    // ── 缺首帧图：直接拦下，不提交 ──
+    const before = fake.state.submitted;
+    let blocked = '';
+    try {
+      await comfyVideoBackend.generate(
+        ctx,
+        {
+          prompt: '没有首帧图',
+          durationSeconds: 5,
+          aspectRatio: '16:9',
+          resolution: '720P',
+          referenceImages: [],
+        },
+        () => {},
+      );
+    } catch (cause) {
+      blocked = cause instanceof Error ? cause.message : String(cause);
+    }
+    check(blocked.includes('首帧图'), `缺图时报的是首帧图（实际「${blocked.slice(0, 40)}…」）`);
+    check(fake.state.submitted === before, '缺图时没有提交新任务');
 
     // ── 连通性测试 ──
     const testResult = await comfyVideoBackend.test(ctx);
     check(testResult.ok, `测试连接成功：${testResult.message}`);
-
-    // ── UI 格式转 API 格式 ──
-    const converted = uiToApi(
-      {
-        nodes: [
-          {
-            id: 1,
-            type: 'CLIPTextEncode',
-            inputs: [{ name: 'text', link: null, widget: { name: 'text' } }],
-            outputs: [],
-            widgets_values: ['一个提示词'],
-          },
-          {
-            id: 2,
-            type: 'KSampler',
-            // widgets_values 是按 inputs 数组里带 widget 标记的项依次消费的，
-            // 所以这几个槽位必须都声明出来，否则值对不上位置
-            inputs: [
-              { name: 'model', link: null },
-              { name: 'seed', link: null, widget: { name: 'seed' } },
-              { name: 'steps', link: null, widget: { name: 'steps' } },
-              { name: 'cfg', link: null, widget: { name: 'cfg' } },
-              { name: 'sampler_name', link: null, widget: { name: 'sampler_name' } },
-              { name: 'scheduler', link: null, widget: { name: 'scheduler' } },
-              { name: 'denoise', link: null, widget: { name: 'denoise' } },
-            ],
-            outputs: [],
-            // seed 后面跟着 "fixed"（control_after_generate 的伴随值）
-            widgets_values: [42, 'fixed', 20, 8, 'euler', 'normal', 1],
-          },
-        ],
-        links: [],
-      },
-      fakeObjectInfo() as never,
-    );
-    const ksampler = converted.api['2'];
-    check(ksampler?.inputs?.seed === 42, `seed 对齐到 42（实际 ${ksampler?.inputs?.seed}）`);
-    check(
-      ksampler?.inputs?.sampler_name === 'euler',
-      `sampler_name 对齐到 euler（实际 ${ksampler?.inputs?.sampler_name}）`,
-    );
-    check(
-      ksampler?.inputs?.scheduler === 'normal',
-      `scheduler 对齐到 normal（实际 ${ksampler?.inputs?.scheduler}）`,
-    );
-    check(ksampler?.inputs?.denoise === 1, `denoise 对齐到 1（实际 ${ksampler?.inputs?.denoise}）`);
-
-    // ── 导入：UI 格式 → API 格式 → 存进模板目录 ──
-    const uiSource = path.join(userDataRoot(), 'qa_import_source.json');
-    writeFileSync(
-      uiSource,
-      JSON.stringify({
-        nodes: [
-          {
-            id: 1,
-            type: 'CLIPTextEncode',
-            inputs: [{ name: 'text', link: null, widget: { name: 'text' } }],
-            outputs: [],
-            widgets_values: ['原始提示词'],
-          },
-          {
-            id: 2,
-            type: 'SaveVideo',
-            inputs: [{ name: 'filename_prefix', link: null, widget: { name: 'filename_prefix' } }],
-            outputs: [],
-            widgets_values: ['video'],
-          },
-        ],
-        links: [],
-      }),
-      'utf8',
-    );
-    const imported = importComfyWorkflow(uiSource, 'qa_imported', fakeObjectInfo() as never);
-    check(imported.nodeCount === 2, `导入后有 2 个节点（实际 ${imported.nodeCount}）`);
-    check(imported.kind === 'video', `导入后认出是视频（实际 ${imported.kind}）`);
-    const importedApi = loadComfyWorkflow('qa_imported');
-    check(importedApi['1']?.inputs?.text === '原始提示词', '导入后提示词槽位对上了');
-    check(
-      importedApi['2']?.inputs?.filename_prefix === 'video',
-      `导入后输出前缀对上了（实际 ${importedApi['2']?.inputs?.filename_prefix}）`,
-    );
-    rmSync(uiSource, { force: true });
-
-    // ── 槽位绑定：改了之后生成时真的按绑定的来 ──
-    // 造一份有两个文本槽的工作流：一个空的（会被自动匹配误选），一个叫「主提示词」
-    const bindSource = path.join(userDataRoot(), 'qa_bind_source.json');
-    writeFileSync(
-      bindSource,
-      JSON.stringify({
-        '1': {
-          class_type: 'CLIPTextEncode',
-          inputs: { text: '原来的提示词' },
-          _meta: { title: '空的那个' },
-        },
-        '2': {
-          class_type: 'CLIPTextEncode',
-          inputs: { prompt: '' },
-          _meta: { title: '主提示词' },
-        },
-        '92': { class_type: 'SaveVideo', inputs: { filename_prefix: 'video' } },
-      }),
-      'utf8',
-    );
-    const bindApi = importComfyWorkflow(bindSource, 'qa_bind', fakeObjectInfo() as never);
-    check(bindApi.nodeCount === 3, `绑测试工作流有 3 个节点（实际 ${bindApi.nodeCount}）`);
-
-    const bindAnalysis = analyzeSlots(loadComfyWorkflow('qa_bind'), fakeObjectInfo() as never);
-    const promptCandidates = bindAnalysis.candidates.prompt;
-    check(promptCandidates.length === 2, `识别出 2 个提示词候选（实际 ${promptCandidates.length}）`);
-
-    // 自动匹配：两个都是 prompt/text，评分里 prompt > text，
-    // 但「空的那个」标题没有加分，所以要看实际选了谁
-    const suggestedPrompt = bindAnalysis.suggested.prompt;
-    check(!!suggestedPrompt, '给出了提示词的建议位置');
-
-    // 手动改绑到另一个位置，然后按绑定填
-    const other = promptCandidates.find(
-      (item) => item.nodeId !== suggestedPrompt?.nodeId || item.field !== suggestedPrompt?.field,
-    );
-    check(!!other, '有另一个可选的提示词位置');
-
-    const boundApi = loadComfyWorkflow('qa_bind');
-    const appliedWithBinding = applySlots(
-      boundApi,
-      {
-        prompt: '绑定后的提示词',
-        durationSeconds: 5,
-        aspectRatio: '16:9',
-        resolution: '720P',
-      },
-      bindAnalysis,
-      { prompt: { nodeId: other!.nodeId, field: other!.field } },
-      fakeObjectInfo() as never,
-    );
-    check(
-      boundApi[other!.nodeId]?.inputs?.[other!.field] === '绑定后的提示词',
-      `按绑定填到了指定位置（${other!.nodeId}.${other!.field}）`,
-    );
-    check(
-      boundApi[suggestedPrompt!.nodeId]?.inputs?.[suggestedPrompt!.field] !== '绑定后的提示词',
-      '自动匹配的那个位置没有被误填',
-    );
-    check(appliedWithBinding.filled.some((item) => item.kind === 'prompt'), '填充记录里有提示词这一项');
-
-    // 绑定存取往返
-    saveSlotBindings('qa_bind', { prompt: { nodeId: other!.nodeId, field: other!.field } });
-    const loaded = loadSlotBindings('qa_bind');
-    check(
-      loaded?.prompt?.nodeId === other!.nodeId && loaded?.prompt?.field === other!.field,
-      '绑定存下来再读出来是对的',
-    );
-    clearSlotBindings('qa_bind');
-    check(loadSlotBindings('qa_bind') === null, '清掉绑定后回到自动匹配');
-
-    rmSync(bindSource, { force: true });
   } finally {
     await fake.stop();
-    rmSync(path.join(userDataRoot(), 'comfy-workflows', 'qa_sample_video.json'), { force: true });
-    rmSync(path.join(userDataRoot(), 'comfy-workflows', 'qa_sample_video.params.json'), { force: true });
-    rmSync(path.join(userDataRoot(), 'comfy-workflows', 'qa_imported.json'), { force: true });
-    rmSync(path.join(userDataRoot(), 'comfy-workflows', 'qa_bind.json'), { force: true });
-    rmSync(path.join(userDataRoot(), 'comfy-workflows', 'qa_bind.slots.json'), { force: true });
+    rmSync(firstFrame, { force: true });
   }
 
   if (problems.length) {

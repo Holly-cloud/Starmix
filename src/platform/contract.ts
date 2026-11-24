@@ -157,16 +157,7 @@ export const IPC = {
   configTestProvider: 'config:test-provider',
   configSetBinding: 'config:set-binding',
   configSetVideoProvider: 'config:set-video-provider',
-  comfyWorkflowsList: 'comfy:workflows-list',
-  comfyWorkflowsImport: 'comfy:workflows-import',
-  comfyWorkflowsDelete: 'comfy:workflows-delete',
-  comfyWorkflowsPickFile: 'comfy:workflows-pick-file',
-  comfyWorkflowDetail: 'comfy:workflow-detail',
-  comfySlotBindingsSave: 'comfy:slot-bindings-save',
-  comfySlotBindingsClear: 'comfy:slot-bindings-clear',
-  comfyParamSave: 'comfy:param-save',
-  comfyParamReset: 'comfy:param-reset',
-  comfyParamsResetAll: 'comfy:params-reset-all',
+  configSaveComfy: 'config:save-comfy',
   configReveal: 'config:reveal',
   skillsList: 'skills:list',
   skillsRead: 'skills:read',
@@ -1154,8 +1145,6 @@ export interface ProviderParams {
   videoMaxSeconds: number | null;
   /** 视频服务走哪套协议；只有 kind='video' 时有意义，null 按 'api' 处理 */
   videoBackend: VideoBackend | null;
-  /** ComfyUI 工作流模板 id（kind='video' 且 videoBackend='comfy' 时用） */
-  comfyWorkflowId: string | null;
   /**
    * ComfyUI 连接地址：http(s)://host:port 直连，或 user@host[:端口] SSH 隧道。
    * 字段名沿用旧版以兼容已有配置；HTTP 直连不需要 SSH 或 API Key。
@@ -1164,119 +1153,6 @@ export interface ProviderParams {
   comfySshHost: string | null;
 }
 
-/** 一个 ComfyUI 工作流模板的清单项 */
-export interface ComfyWorkflowView {
-  id: string;
-  name: string;
-  /** 这个模板是不是视频工作流（决定能不能用于「画」） */
-  kind: 'image' | 'video' | 'unknown';
-  /** 内置的还是用户自己的 */
-  builtin: boolean;
-  /** 节点数 */
-  nodeCount: number;
-  /** 好认的名字：中文类型 + 模型名 */
-  displayName: string;
-  /** 一句话说明这个工作流干什么 */
-  summary: string;
-}
-
-/** Starmix 会往工作流里填的几类参数 */
-export type ComfySlotKind = 'prompt' | 'negative' | 'duration' | 'aspect' | 'width' | 'height' | 'seed' | 'reference';
-
-/** 一个可填的位置 */
-export interface ComfySlotCandidate {
-  nodeId: string;
-  field: string;
-  classType: string;
-  title: string;
-  /** 节点的中文名 */
-  nodeLabel: string;
-  /** 字段的中文名 */
-  fieldLabel: string;
-  /** 这个位置现在的值 */
-  value: unknown;
-  /** 值是连线时，指向哪个节点 */
-  linkedFrom?: string;
-}
-
-/** 节点分组 */
-export type ComfyNodeGroup = 'model' | 'prompt' | 'sampling' | 'output' | 'other';
-
-/** 工作流里的一个节点 */
-export interface ComfyNodeView {
-  id: string;
-  classType: string;
-  title: string;
-  /** 中文名：界面上直接显示这个 */
-  label: string;
-  /** 这个节点负责什么 */
-  purpose: string;
-  group: ComfyNodeGroup;
-  /** 是不是子图内部的节点（不在最外层） */
-  isSubgraph: boolean;
-  inputs: Array<{ field: string; label: string; value: unknown; linkedFrom?: string }>;
-  /** 这个节点上被识别成槽位的位置 */
-  slots: Array<{ kind: ComfySlotKind; field: string }>;
-}
-
-/** 一个子图：它本身在最外层算一个节点，可配置参数摊开给用户看 */
-export interface ComfySubgraphView {
-  /** 分组键（节点 id 的 `sg<8位>_` 前缀），界面用来定位 */
-  key: string;
-  /** 界面显示的名字 */
-  label: string;
-  /** 里面装了多个节点 */
-  nodeCount: number;
-  /** 里面有多少个可配置参数 */
-  paramCount: number;
-  /** 里面的节点，按流程顺序 */
-  nodes: ComfyNodeView[];
-}
-
-/** 工作流详情：结构 + 槽位候选 + 当前绑定 */
-export interface ComfyWorkflowDetail {
-  id: string;
-  kind: 'image' | 'video' | 'unknown';
-  nodeCount: number;
-  /** 好认的名字：中文类型 + 模型名 */
-  displayName: string;
-  /** 一句话说明这个工作流会出什么 */
-  summary: string;
-  /** 实际生效的关键参数：中文名 → 值 */
-  facts: Array<{ label: string; value: string }>;
-  /** 由开关决定的参数，人话说明现在走哪一路 */
-  switches: Array<{ label: string; note: string }>;
-  /** 节点清单，按分组排好 */
-  nodes: ComfyNodeView[];
-  /** 子图：每个子图算一个最外层节点，内部节点收在里面 */
-  subgraphs: ComfySubgraphView[];
-  /** 节点 id → 中文名，界面显示连线来源时用 */
-  nodeLabels: Record<string, string>;
-  /** 每类语义各自有哪些候选位置 */
-  candidates: Record<ComfySlotKind, ComfySlotCandidate[]>;
-  /** 自动匹配的建议（用户没绑定时的默认） */
-  suggested: Partial<Record<ComfySlotKind, { nodeId: string; field: string }>>;
-  /** 用户当前指定的绑定 */
-  bindings: Partial<Record<ComfySlotKind, { nodeId: string; field: string }>>;
-  /**
-   * 用户改过原值的参数：`节点id.字段名` → 改后的值。
-   * 有这一项就说明这行被改过，可以「恢复原值」。
-   */
-  overrides: Record<string, unknown>;
-  /** 能接几种素材、各有几个位置、上限多少 */
-  materials: Array<{ kind: 'image' | 'video' | 'audio'; declared: number; usable: number; limit: number }>;
-  /** 说不准的地方，要如实告诉用户 */
-  notes: string[];
-}
-
-/** 导入工作流的结果 */
-export interface ComfyWorkflowImportResult {
-  id: string;
-  kind: 'image' | 'video' | 'unknown';
-  nodeCount: number;
-  /** 转换过程中的提醒 */
-  warnings: string[];
-}
 
 export interface ProviderView {
   id: string;
@@ -1307,6 +1183,12 @@ export interface BindingView {
   overrideTemperature: number | null;
 }
 
+/** 内置视频工作流的可调项：加速开关与加速步数 */
+export interface ComfySettings {
+  turboMode: boolean;
+  turboSteps: number;
+}
+
 export interface ConfigView {
   providers: ProviderView[];
   bindings: BindingView[];
@@ -1314,6 +1196,8 @@ export interface ConfigView {
   videoProviderId: string | null;
   /** 当前生效的视频服务名 */
   videoProviderName: string | null;
+  /** 内置视频工作流的加速设置 */
+  comfy: ComfySettings;
   configPath: string;
   secretsPath: string;
   /** 用户覆盖提示词的目录；没有覆盖文件时也显示这个路径 */
@@ -1389,7 +1273,6 @@ export interface BackupContents {
   providers: boolean;
   secrets: boolean;
   skills: boolean;
-  workflows: boolean;
 }
 
 export interface BackupStats {
@@ -1402,7 +1285,6 @@ export interface BackupStats {
   mediaFiles: number;
   mediaBytes: number;
   skills: number;
-  workflows: number;
 }
 
 export interface BackupSummary {
@@ -1858,32 +1740,8 @@ export interface StarmixApi {
   }): Promise<ConfigView>;
   /** 选当前生效的视频服务；null = 取消选择 */
   setVideoProvider(providerId: string | null): Promise<ConfigView>;
-  /** ComfyUI 工作流模板清单（内置 + 用户自己的） */
-  listComfyWorkflows(): Promise<ComfyWorkflowView[]>;
-  /**
-   * 导入一个 ComfyUI 工作流文件。
-   * UI 格式（桌面版导出的那种）会转成 API 格式再存。
-   */
-  importComfyWorkflow(input: { filePath: string; id: string; sshHost?: string | null; providerId?: string | null }): Promise<ComfyWorkflowImportResult>;
-  /** 删除用户自己的工作流模板 */
-  deleteComfyWorkflow(id: string): Promise<ComfyWorkflowView[]>;
-  /** 选一个 ComfyUI 工作流文件（JSON） */
-  pickComfyWorkflowFile(): Promise<{ fileName: string; filePath: string } | null>;
-  /** 工作流详情：节点结构、槽位候选、当前绑定 */
-  getComfyWorkflowDetail(id: string): Promise<ComfyWorkflowDetail>;
-  /** 保存槽位绑定 */
-  saveComfySlotBindings(id: string, bindings: Record<string, { nodeId: string; field: string }>): Promise<void>;
-  /** 清掉绑定，回到自动匹配 */
-  clearComfySlotBindings(id: string): Promise<void>;
-  /** 改一个工作流参数的值 */
-  saveComfyParam(
-    id: string,
-    input: { nodeId: string; field: string; value: unknown },
-  ): Promise<ComfyWorkflowDetail>;
-  /** 把一个参数恢复成工作流里的原值 */
-  resetComfyParam(id: string, input: { nodeId: string; field: string }): Promise<ComfyWorkflowDetail>;
-  /** 把这个工作流改过的参数全部还原 */
-  resetAllComfyParams(id: string): Promise<ComfyWorkflowDetail>;
+  /** 保存内置视频工作流的加速设置 */
+  saveComfySettings(input: { turboMode: boolean; turboSteps: number }): Promise<ConfigView>;
   listSkills(): Promise<SkillSummary[]>;
   readSkill(id: string): Promise<SkillDetail>;
   saveSkillFile(id: string, file: string, text: string): Promise<SkillSaveResult>;

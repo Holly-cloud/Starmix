@@ -24,7 +24,6 @@ import { sanitize } from '../../../platform/render/providers';
 import { capsOf, comfyCapsOf, ratioOf } from '../../canvas/main/video.mjs';
 import { videoBackendOf } from '../../../platform/video/videobackend-registry';
 import type { VideoRequest } from '../../../platform/video/videobackends';
-import { comfyWorkflowDetail } from '../../../platform/comfy/comfy-manager';
 
 const running = new Map<string, AbortController>();
 const activeRuns = new Map<string, Promise<void>>();
@@ -436,21 +435,13 @@ async function runVideo(input: { canvasId: string; projectId: string; node: Canv
   const ratio = ratioOf(String(data.aspectRatio ?? '16:9'), caps.ratioMode);
   const durationSeconds = Number(data.durationSeconds ?? 5);
   if (!Number.isFinite(durationSeconds) || durationSeconds > caps.maxSeconds) throw new Error(`当前服务单次最多支持 ${caps.maxSeconds} 秒`);
-  if (backendId === 'comfy') {
-    const workflowId = provider.params.comfyWorkflowId;
-    if (!workflowId) throw new Error('请先在模型服务中选择 ComfyUI 视频工作流');
-    const detail = await comfyWorkflowDetail(workflowId);
-    const material = detail.materials.find((item) => item.kind === 'image');
-    if (input.files.length && (!material || material.usable < 1)) throw new Error('当前 ComfyUI 工作流没有可用的图片输入槽；为避免忽略首帧，本次已停止');
-    if (input.files.length && material && material.usable < input.files.length) throw new Error(`当前工作流只能接收 ${material.usable} 张图片，本次需要 ${input.files.length} 张`);
-  }
   const style = getProjectAssetStyle(input.projectId);
   const fullPrompt = [prompt, style.prompt].filter(Boolean).join('\n\n');
   const request: VideoRequest = { prompt: fullPrompt, durationSeconds, aspectRatio: ratio.value, resolution: String(data.resolution ?? caps.resolution), referenceImages: input.files };
   const backend = videoBackendOf(backendId);
   const blocked = backend.check(request);
   if (blocked) throw new Error(blocked);
-  const snapshot = { providerName: provider.name, providerId: provider.id, model: provider.model, backend: backendId, prompt: fullPrompt, userPrompt: prompt, durationSeconds, aspectRatio: ratio.value, resolution: request.resolution, references: input.files.length, upstream: input.upstream, projectStyleHash: style.hash, projectStyle: style.profile, comfyWorkflowId: provider.params.comfyWorkflowId };
+  const snapshot = { providerName: provider.name, providerId: provider.id, model: provider.model, backend: backendId, prompt: fullPrompt, userPrompt: prompt, durationSeconds, aspectRatio: ratio.value, resolution: request.resolution, references: input.files.length, upstream: input.upstream, projectStyleHash: style.hash, projectStyle: style.profile };
   await executeRun({ ...input, kind: 'video', prompt: fullPrompt, providerName: provider.name, snapshot }, async (jobId, signal, progress) => {
     const controllerContext = { providerId: provider.id, providerName: provider.name, baseUrl: provider.baseUrl.replace(/\/+$/, ''), apiKey, model: provider.model, params: provider.params, signal };
     const result = await backend.generate(controllerContext, request, (value) => progress(10 + Math.round(value.percent * .8), value.note), {

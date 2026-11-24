@@ -59,7 +59,6 @@ const manifest = {
     providers: true,
     secrets: false,
     skills: true,
-    workflows: true,
   },
   stats: {
     projects: 2,
@@ -71,7 +70,6 @@ const manifest = {
     mediaFiles: 2,
     mediaBytes: big.length,
     skills: 0,
-    workflows: 1,
   },
 };
 

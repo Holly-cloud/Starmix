@@ -1,25 +1,25 @@
-// ComfyUI 视频后端冒烟测试：只验证「连得上 + 工作流能提交 + 能取回产物」。
+// ComfyUI 视频后端冒烟测试：只验证「连得上 + 内置工作流能提交 + 能取回产物」。
 //
 // 真的跑一次渲染要好几分钟，不适合放进 npm test。
-// 这里用宿主上已有的图片工作流（FireRed）跑一遍，验证协议链路通；
-// 视频工作流的产物路径不一样，那部分靠人工确认。
+// 这套工作流是图生视频，必须给一张首帧图，所以第一个参数是图片路径。
 //
-// 用法：node --experimental-strip-types scripts/tools/smoke-comfy.mjs [工作流id]
+// 用法：node scripts/tools/smoke-comfy.mjs [首帧图] [秒数]
+//   默认图片 scripts/fixtures/mock-portrait.png，默认 5 秒
 // 需要环境变量 STARMIX_COMFY_SSH（默认 holly@172.20.128.1）
 
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../..');
 
-// 直接 import 编译产物（build 后的 out/main 里没有单独导出，这里走源码的 tsx）
+// 直接 import 源码（node 22 自带 strip-types）
 const mod = await import('../../src/platform/comfy/videobackends-comfy.ts');
 const tunnel = await import('../../src/platform/comfy/comfy-tunnel.ts');
 
 const ssh = process.env.STARMIX_COMFY_SSH || 'holly@172.20.128.1';
-const workflowId = process.argv[2] || 'image_firered_image_edit1_1';
+const firstFrame = process.argv[2] || path.join(root, 'scripts', 'fixtures', 'mock-portrait.png');
+const seconds = Number(process.argv[3] ?? 5) || 5;
 
 const ctx = {
   providerId: 'smoke',
@@ -33,7 +33,6 @@ const ctx = {
     timeoutMs: null,
     videoMaxSeconds: null,
     videoBackend: 'comfy',
-    comfyWorkflowId: workflowId,
     comfySshHost: ssh,
   },
   signal: new AbortController().signal,
@@ -49,17 +48,17 @@ if (!testResult.ok) {
   process.exit(1);
 }
 
-console.log('\n== 2. 提交工作流并取回产物 ==');
+console.log(`\n== 2. 提交工作流并取回产物（首帧 ${firstFrame}，${seconds} 秒）==`);
 const started = Date.now();
 try {
   const result = await mod.comfyVideoBackend.generate(
     ctx,
     {
-      prompt: 'a red apple on a wooden table, studio photo, soft lighting',
-      durationSeconds: 5,
+      prompt: '镜头缓缓推近，光线从左侧扫过，画面保持安静',
+      durationSeconds: seconds,
       aspectRatio: '16:9',
       resolution: '1080P',
-      referenceImages: [],
+      referenceImages: [firstFrame],
     },
     (p) => console.log(`   ${p.percent}% ${p.note ?? ''}`),
   );
