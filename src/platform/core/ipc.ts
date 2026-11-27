@@ -114,6 +114,7 @@ import { cancelTask, listTasks } from '../render/tasks';
 import {
   addCreationCanvasImagesFromDialog,
   cancelCreationCanvasRun,
+  downloadCreationCanvasNode,
   getCreationCanvas,
   listCreationCanvasAssets,
   listCreationCanvasSegments,
@@ -122,6 +123,7 @@ import {
   saveCreationCanvasImage,
   saveCreationCanvasVideo,
 } from '../../features/creation-canvas';
+import { openCreationCanvasWindow } from '../../features/creation-canvas/main/window';
 import type { CreationCanvasDocument } from '../contract';
 import { listLlmStreams, onLlmStreamEvent } from '../render/llm-streams';
 import { getSplitJob, getSplitJobRun, markSplitJobApplied, retrySplitJob, startSplitJob } from '../../features/split';
@@ -710,6 +712,16 @@ export function registerIpcHandlers(): void {
   });
   ipcMain.handle(IPC.creationCanvasSaveVideo, async (_event, projectId: unknown, canvasId: unknown, nodeId: unknown, runId: unknown, segmentId: unknown) => {
     await saveCreationCanvasVideo(asString(projectId, 'projectId'), asString(canvasId, 'canvasId'), asString(nodeId, 'nodeId'), asString(runId, 'runId'), asString(segmentId, 'segmentId'));
+  });
+  ipcMain.handle(IPC.creationCanvasDownload, async (_event, projectId: unknown, canvasId: unknown, nodeId: unknown) => {
+    return downloadCreationCanvasNode(
+      asString(projectId, 'projectId'),
+      asString(canvasId, 'canvasId'),
+      asString(nodeId, 'nodeId'),
+    );
+  });
+  ipcMain.handle(IPC.creationCanvasWindowOpen, (_event, projectId: unknown) => {
+    openCreationCanvasWindow(asString(projectId, 'projectId'));
   });
 
   // ---------------- 配置中心 ----------------

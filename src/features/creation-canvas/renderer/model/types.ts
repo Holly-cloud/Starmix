@@ -2,9 +2,9 @@ import type { Edge, Node, ReactFlowInstance } from '@xyflow/react';
 import type { CreationCanvasNode, CreationCanvasNodeKind } from '../../../../platform/contract';
 
 /** 画布节点固定宽度；高度由内容决定，自动布局只用估算值 */
-export const NODE_WIDTH = 260;
-export const GENERATOR_NODE_HEIGHT = 232;
-export const ASSET_NODE_HEIGHT = 206;
+export const NODE_WIDTH = 288;
+export const GENERATOR_NODE_HEIGHT = 268;
+export const ASSET_NODE_HEIGHT = 238;
 export const NODE_LIMIT = 200;
 export const EDGE_LIMIT = 600;
 

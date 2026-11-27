@@ -151,6 +151,9 @@ export const IPC = {
   creationCanvasRunProgress: 'creation-canvas:run-progress',
   creationCanvasSaveImage: 'creation-canvas:save-image',
   creationCanvasSaveVideo: 'creation-canvas:save-video',
+  creationCanvasDownload: 'creation-canvas:download',
+  creationCanvasWindowOpen: 'creation-canvas:window-open',
+  creationCanvasWindowProject: 'creation-canvas:window-project',
   configGet: 'config:get',
   configSaveProvider: 'config:save-provider',
   configDeleteProvider: 'config:delete-provider',
@@ -1681,6 +1684,12 @@ export interface StarmixApi {
   onCreationCanvasProgress(handler: (progress: CreationCanvasProgress) => void): () => void;
   saveCreationCanvasImage(projectId: string, canvasId: string, nodeId: string, runId: string, versionId: string): Promise<void>;
   saveCreationCanvasVideo(projectId: string, canvasId: string, nodeId: string, runId: string, segmentId: string): Promise<void>;
+  /** 把节点当前选中的文件复制到系统下载文件夹，返回实际路径 */
+  downloadCreationCanvasNode(projectId: string, canvasId: string, nodeId: string): Promise<string>;
+  /** 在独立的强制最大化窗口里打开项目创作画布 */
+  openCreationCanvasWindow(projectId: string): Promise<void>;
+  /** 复用画布窗口时，主进程通知切换到另一个项目 */
+  onCreationCanvasWindowProject(handler: (projectId: string) => void): () => void;
   /** 这一段会发给模型的提示词（只读，不调模型） */
   previewSegmentPrompt(segmentId: string, selectedImageIds?: string[]): Promise<string>;
   /** 预览这一段将带入的全部资产参考图，生成前可编辑选择 */

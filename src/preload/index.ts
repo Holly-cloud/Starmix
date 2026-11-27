@@ -151,6 +151,14 @@ const api: StarmixApi = {
     ipcRenderer.invoke(IPC.creationCanvasSaveImage, projectId, canvasId, nodeId, runId, versionId),
   saveCreationCanvasVideo: (projectId, canvasId, nodeId, runId, segmentId) =>
     ipcRenderer.invoke(IPC.creationCanvasSaveVideo, projectId, canvasId, nodeId, runId, segmentId),
+  downloadCreationCanvasNode: (projectId, canvasId, nodeId) =>
+    ipcRenderer.invoke(IPC.creationCanvasDownload, projectId, canvasId, nodeId),
+  openCreationCanvasWindow: (projectId) => ipcRenderer.invoke(IPC.creationCanvasWindowOpen, projectId),
+  onCreationCanvasWindowProject: (handler) => {
+    const listener = (_event: IpcRendererEvent, projectId: string): void => handler(projectId);
+    ipcRenderer.on(IPC.creationCanvasWindowProject, listener);
+    return () => { ipcRenderer.removeListener(IPC.creationCanvasWindowProject, listener); };
+  },
   onCreationCanvasProgress: (handler) => {
     const listener = (_event: IpcRendererEvent, progress: CreationCanvasProgress): void => handler(progress);
     ipcRenderer.on(IPC.creationCanvasRunProgress, listener);

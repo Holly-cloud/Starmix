@@ -1,19 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
-import type { CreationCanvasNode } from '../../../platform/contract';
-import { messageOf } from '../../../renderer/src/lib/errors';
-import { CreationCanvasProvider, type CreationCanvasActions } from './CreationCanvasContext';
-import { CreationCanvasToolbar } from './CreationCanvasToolbar';
-import { CreationFlow } from './CreationFlow';
-import { useCanvasHotkeys } from './hooks/useCanvasHotkeys';
-import { useCanvasPersistence } from './hooks/useCanvasPersistence';
-import { InspectorPanel } from './inspector/InspectorPanel';
-import { applyPositions } from './model/adapter';
-import { canConnect } from './model/graph';
-import { layoutCreationNodes } from './model/layout';
-import './styles/creation-canvas.css';
-import './styles/creation-nodes.css';
+import { ImagePlus, Upload, Video, FolderOpen } from 'lucide-react';
+import type { CreationCanvasNode } from '../../../../platform/contract';
+import { messageOf } from '@/lib/errors';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { CreationCanvasProvider, type CreationCanvasActions } from '../CreationCanvasContext';
+import { CanvasHeader } from './CanvasHeader';
+import { CreationFlow } from '../board/CreationFlow';
+import { useCanvasHotkeys } from '../hooks/useCanvasHotkeys';
+import { useCanvasPersistence } from '../hooks/useCanvasPersistence';
+import { InspectorPanel } from '../inspector/InspectorPanel';
+import { applyPositions } from '../model/adapter';
+import { canConnect } from '../model/graph';
+import { layoutCreationNodes } from '../model/layout';
 import {
   EDGE_LIMIT,
   GENERATOR_NODE_HEIGHT,
@@ -24,16 +26,36 @@ import {
   type CanvasSelection,
   type CreationFlowInstance,
   type CreationFlowNode,
-} from './model/types';
+} from '../model/types';
 
-export function CreationCanvasView({
+function WindowState({
+  title,
+  description,
+  action,
+}: {
+  title: string;
+  description: string;
+  action?: JSX.Element;
+}): JSX.Element {
+  return (
+    <div className="flex h-screen items-center justify-center bg-background p-8">
+      <Card className="w-full max-w-md">
+        <CardHeader>
+          <CardTitle>{title}</CardTitle>
+          <CardDescription>{description}</CardDescription>
+        </CardHeader>
+        {action && <CardContent>{action}</CardContent>}
+      </Card>
+    </div>
+  );
+}
+
+export function CreationCanvasWindow({
   projectId,
   projectName,
-  onOpenAssets,
 }: {
   projectId: string;
   projectName: string;
-  onOpenAssets: () => void;
 }): JSX.Element {
   const canvas = useCanvasPersistence(projectId);
   const {
@@ -60,6 +82,7 @@ export function CreationCanvasView({
   const [busyNodes, setBusyNodes] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [emptyAssetPick, setEmptyAssetPick] = useState('');
   const flowRef = useRef<CreationFlowInstance | null>(null);
 
   const fail = useCallback((cause: unknown): void => setError(messageOf(cause)), [setError]);
@@ -114,8 +137,8 @@ export function CreationCanvasView({
       const node: CreationCanvasNode = {
         id: `ccn_${crypto.randomUUID()}`,
         kind,
-        x: 180 + (count % 4) * 370,
-        y: 170 + Math.floor(count / 4) * 650,
+        x: 180 + (count % 4) * 400,
+        y: 170 + Math.floor(count / 4) * 680,
         data: {
           title,
           prompt: '',
@@ -155,8 +178,8 @@ export function CreationCanvasView({
       const node: CreationCanvasNode = {
         id: `ccn_${crypto.randomUUID()}`,
         kind: 'asset_image',
-        x: 80 + (count % 4) * 350,
-        y: 120 + Math.floor(count / 4) * 350,
+        x: 80 + (count % 4) * 380,
+        y: 120 + Math.floor(count / 4) * 380,
         data: {
           title: asset.name,
           imageId: asset.imageId,
@@ -374,13 +397,26 @@ export function CreationCanvasView({
     [documentRef, fail, projectId, segments, setError],
   );
 
+  const downloadNode = useCallback(
+    async (node: CreationCanvasNode): Promise<void> => {
+      const current = documentRef.current;
+      if (!current) return;
+      try {
+        const target = await window.starmix.downloadCreationCanvasNode(projectId, current.id, node.id);
+        setNotice(`已下载到 ${target}`);
+      } catch (cause) {
+        fail(cause);
+      }
+    },
+    [documentRef, fail, projectId],
+  );
+
   const handleSelectionChange = useCallback((next: CanvasSelection): void => {
     setSelection((current) => {
       if (current?.type === next?.type && current?.id === next?.id) return current;
       return next;
     });
-    if (next) setInspectorOpen(true);
-    else setInspectorOpen(false);
+    setInspectorOpen(Boolean(next));
   }, []);
 
   const runningCount = useMemo(
@@ -402,7 +438,6 @@ export function CreationCanvasView({
       providers,
       progress,
       busyNodes,
-      runningCount,
       editNode,
       removeNode,
       runNode,
@@ -410,8 +445,8 @@ export function CreationCanvasView({
       selectRun,
       saveImage,
       saveVideo,
+      downloadNode,
       removeEdge,
-      onOpenAssets,
       incomingEdges: (nodeId) => (document?.edges ?? []).filter((edge) => edge.target === nodeId),
     }),
     [
@@ -422,7 +457,6 @@ export function CreationCanvasView({
       providers,
       progress,
       busyNodes,
-      runningCount,
       editNode,
       removeNode,
       runNode,
@@ -430,67 +464,72 @@ export function CreationCanvasView({
       selectRun,
       saveImage,
       saveVideo,
+      downloadNode,
       removeEdge,
-      onOpenAssets,
     ],
   );
 
-  if (loading) return <div className="creation-canvas__loading">正在打开创作画布…</div>;
+  if (loading) {
+    return <WindowState title="正在打开创作画布" description="正在读取节点、素材与生成服务配置…" />;
+  }
   if (!document) {
     return (
-      <div className="creation-canvas__loading">
-        <div className="alert">
-          <strong>画布读取失败</strong>
-          <span>{error ?? '请重试'}</span>
-          <button type="button" className="btn btn--small" onClick={() => void reload()}>
-            重新加载
-          </button>
-        </div>
-      </div>
+      <WindowState
+        title="画布读取失败"
+        description={error ?? '请重试'}
+        action={<Button onClick={() => void reload()}>重新加载</Button>}
+      />
     );
   }
 
   const empty =
     document.nodes.length === 0 ? (
-      <div className="creation-canvas__empty">
-        <strong>开始搭建创作画布</strong>
-        <p>导入图片、从资产库取一张图，或直接新建生成节点。</p>
-        <div className="creation-canvas__empty-actions">
-          <button type="button" className="btn btn--small" onClick={() => void addLocalImages()}>
-            导入图片
-          </button>
-          <select
-            className="creation-canvas__assetpick"
-            aria-label="从资产库添加图片"
-            defaultValue=""
-            disabled={assets.length === 0}
-            onChange={(event) => {
-              if (event.target.value) addAsset(event.target.value);
-              event.currentTarget.value = '';
-            }}
-          >
-            <option value="">{assets.length === 0 ? '资产库暂无图片' : '从资产库添加'}</option>
-            {assets.map((asset) => (
-              <option key={asset.id} value={asset.id}>
-                {asset.name} · {asset.versionLabel}
-              </option>
-            ))}
-          </select>
-          <button type="button" className="btn btn--small" onClick={() => addGenerator('image')}>
-            ＋ 图片生成
-          </button>
-          <button type="button" className="btn btn--small btn--primary" onClick={() => addGenerator('video')}>
-            ＋ 视频生成
-          </button>
-        </div>
+      <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6">
+        <Card className="pointer-events-auto w-full max-w-lg text-center">
+          <CardHeader>
+            <CardTitle>开始搭建创作画布</CardTitle>
+            <CardDescription>导入图片、从资产库取一张图，或直接新建生成节点。</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-wrap justify-center gap-2">
+            <Button variant="outline" onClick={() => void addLocalImages()}>
+              <Upload /> 导入图片
+            </Button>
+            <Select
+              value={emptyAssetPick}
+              onValueChange={(value) => {
+                setEmptyAssetPick('');
+                addAsset(value);
+              }}
+              disabled={assets.length === 0}
+            >
+              <SelectTrigger className="w-[170px]" aria-label="从资产库添加图片">
+                <FolderOpen />
+                <SelectValue placeholder={assets.length === 0 ? '资产库暂无图片' : '从资产库添加'} />
+              </SelectTrigger>
+              <SelectContent>
+                {assets.map((asset) => (
+                  <SelectItem key={asset.id} value={asset.id}>
+                    {asset.name} · {asset.versionLabel}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button variant="outline" onClick={() => addGenerator('image')}>
+              <ImagePlus /> 图片生成
+            </Button>
+            <Button onClick={() => addGenerator('video')}>
+              <Video /> 视频生成
+            </Button>
+          </CardContent>
+        </Card>
       </div>
     ) : null;
 
   return (
     <ReactFlowProvider>
       <CreationCanvasProvider value={actions}>
-        <section className="creation-canvas" aria-label="项目创作画布">
-          <CreationCanvasToolbar
+        <div className="flex h-screen min-h-0 flex-col bg-background text-foreground">
+          <CanvasHeader
             projectName={projectName}
             canvasName={document.name}
             saving={saving}
@@ -507,23 +546,29 @@ export function CreationCanvasView({
 
           {(error || notice) && (
             <div
-              className={error ? 'creation-canvas__message creation-canvas__message--error' : 'creation-canvas__message'}
               role="status"
+              className={
+                error
+                  ? 'mx-4 mt-2 flex items-center justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive'
+                  : 'mx-4 mt-2 flex items-center justify-between gap-3 rounded-md border border-border bg-muted/60 px-3 py-2 text-sm text-muted-foreground'
+              }
             >
-              <span>{error ?? notice}</span>
-              <button
-                type="button"
+              <span className="min-w-0 break-all">{error ?? notice}</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="shrink-0"
                 onClick={() => {
                   setError(null);
                   setNotice(null);
                 }}
               >
                 知道了
-              </button>
+              </Button>
             </div>
           )}
 
-          <div className="creation-canvas__body">
+          <div className="flex min-h-0 flex-1">
             <CreationFlow
               document={document}
               progress={progress}
@@ -534,11 +579,13 @@ export function CreationCanvasView({
               onMoveNodes={moveNodes}
               onConnectNodes={connectNodes}
             />
-            <aside className={`creation-canvas__inspector${inspectorOpen ? ' is-open' : ''}`}>
-              <InspectorPanel selection={selection} onClose={() => setInspectorOpen(false)} />
-            </aside>
+            {inspectorOpen && (
+              <aside className="w-[360px] shrink-0 border-l border-border bg-card/60">
+                <InspectorPanel selection={selection} onClose={() => setInspectorOpen(false)} />
+              </aside>
+            )}
           </div>
-        </section>
+        </div>
       </CreationCanvasProvider>
     </ReactFlowProvider>
   );

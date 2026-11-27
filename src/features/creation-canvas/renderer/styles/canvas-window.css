@@ -1,0 +1,204 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@layer base {
+  @import "@xyflow/react/dist/style.css";
+}
+
+@source "../../../../renderer/src";
+@source "../";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+:root {
+  --radius: 0.75rem;
+  --background: #f6f3ee;
+  --foreground: #302a33;
+  --card: #ffffff;
+  --card-foreground: #302a33;
+  --popover: #ffffff;
+  --popover-foreground: #302a33;
+  --primary: #b2875b;
+  --primary-foreground: #ffffff;
+  --secondary: #efe9e2;
+  --secondary-foreground: #4b4249;
+  --muted: #f1ece6;
+  --muted-foreground: #7d737c;
+  --accent: #f1e5da;
+  --accent-foreground: #6d4d37;
+  --destructive: #b4564a;
+  --destructive-foreground: #ffffff;
+  --border: rgba(109, 79, 94, 0.16);
+  --input: rgba(109, 79, 94, 0.2);
+  --ring: #b2875b;
+  --chart-1: #789b89;
+  --chart-2: #9c81ac;
+  --chart-3: #d1a66e;
+  --chart-4: #b67f8e;
+  --chart-5: #8fa3b7;
+  --sidebar: #f9f6f2;
+  --sidebar-foreground: #302a33;
+  --sidebar-primary: #b2875b;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #f1e5da;
+  --sidebar-accent-foreground: #6d4d37;
+  --sidebar-border: rgba(109, 79, 94, 0.16);
+  --sidebar-ring: #b2875b;
+}
+
+.dark {
+  --background: #242026;
+  --foreground: #f2ecea;
+  --card: #2d282f;
+  --card-foreground: #f2ecea;
+  --popover: #2d282f;
+  --popover-foreground: #f2ecea;
+  --primary: #c79b6e;
+  --primary-foreground: #2a211b;
+  --secondary: #3a333b;
+  --secondary-foreground: #f2ecea;
+  --muted: #352f36;
+  --muted-foreground: #b9adb4;
+  --accent: #43352c;
+  --accent-foreground: #f0dcc8;
+  --destructive: #d27366;
+  --destructive-foreground: #2a1613;
+  --border: rgba(255, 255, 255, 0.12);
+  --input: rgba(255, 255, 255, 0.16);
+  --ring: #c79b6e;
+  --chart-1: #8fb7a2;
+  --chart-2: #b69cc6;
+  --chart-3: #e0b782;
+  --chart-4: #cfa0ad;
+  --chart-5: #a8bdd1;
+  --sidebar: #2a252c;
+  --sidebar-foreground: #f2ecea;
+  --sidebar-primary: #c79b6e;
+  --sidebar-primary-foreground: #2a211b;
+  --sidebar-accent: #43352c;
+  --sidebar-accent-foreground: #f0dcc8;
+  --sidebar-border: rgba(255, 255, 255, 0.12);
+  --sidebar-ring: #c79b6e;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    margin: 0;
+    font-family: "Inter", "Segoe UI", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    background: var(--accent);
+    color: var(--accent-foreground);
+  }
+}
+
+/* 画布节点按类型着色；只用 CSS 变量，节点组件里不写死颜色。 */
+.creation-kind-image {
+  --kind-color: #789b89;
+  --kind-soft: #e8f0eb;
+}
+
+.creation-kind-video {
+  --kind-color: #9c81ac;
+  --kind-soft: #f0eaf3;
+}
+
+.creation-kind-asset_image {
+  --kind-color: #c69a62;
+  --kind-soft: #f7eddf;
+}
+
+.creation-kind-local_image {
+  --kind-color: #8fa3b7;
+  --kind-soft: #ecf1f5;
+}
+
+.creation-canvas-surface .react-flow__attribution {
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 9px;
+}
+
+.creation-canvas-surface .react-flow__minimap {
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.creation-canvas-surface .react-flow__handle {
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--card);
+  background: var(--kind-color, var(--primary));
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.creation-canvas-surface .react-flow__handle:hover {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--kind-color, var(--primary)) 22%, transparent);
+}
+
+.creation-canvas-surface .react-flow__node.selected .creation-node-card {
+  border-color: var(--kind-color, var(--primary));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--kind-color, var(--primary)) 20%, transparent);
+}
+
+.creation-canvas-surface .react-flow__edge-path {
+  stroke: color-mix(in srgb, var(--foreground) 24%, transparent);
+}
+
+.creation-canvas-surface .react-flow__edge.selected .react-flow__edge-path {
+  stroke: var(--kind-color, var(--primary));
+}

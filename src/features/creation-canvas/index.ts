@@ -10,3 +10,4 @@ export {
   saveCreationCanvasImage,
   saveCreationCanvasVideo,
 } from './main/canvas';
+export { downloadCreationCanvasNode } from './main/download';

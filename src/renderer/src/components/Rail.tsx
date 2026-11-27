@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import type { ProjectSummary } from '../../../platform/contract';
 
-export type RailPage = 'home' | 'script' | 'assets' | 'shots' | 'canvas' | 'creation' | 'tasks' | 'studio' | 'settings';
+export type RailPage = 'home' | 'script' | 'assets' | 'shots' | 'canvas' | 'tasks' | 'studio' | 'settings';
 
 interface RailProps {
   project: ProjectSummary | null;
@@ -14,6 +14,8 @@ interface RailProps {
   onNavigate: (page: RailPage) => void;
   onToggle: () => void;
   onOpenProjects: () => void;
+  /** 创作画布在独立窗口打开，不是主窗口里的一页 */
+  onOpenCreationCanvas: () => void;
 }
 
 /**
@@ -176,8 +178,10 @@ const MODULE_ITEMS: Array<{ label: string; page: RailPage; hint: string }> = [
   { label: '画', page: 'canvas', hint: '画 · 成片' },
 ];
 
-const NAV_ITEMS: Array<{ label: string; page: RailPage }> = [
-  { label: '创作画布', page: 'creation' },
+type NavItem = { label: string; page: RailPage } | { label: string; action: 'creation' };
+
+const NAV_ITEMS: NavItem[] = [
+  { label: '创作画布', action: 'creation' },
   { label: '首页', page: 'home' },
   { label: '工作台', page: 'studio' },
 ];
@@ -186,7 +190,7 @@ function isCurrent(itemPage: RailPage, page: RailPage): boolean {
   return itemPage === page;
 }
 
-function iconOf(page: RailPage): JSX.Element {
+function iconOf(page: RailPage | 'creation'): JSX.Element {
   if (page === 'settings') return ICONS.settings;
   if (page === 'tasks') return ICONS.tasks;
   if (page === 'studio') return ICONS.studio;
@@ -215,6 +219,7 @@ export function Rail({
   onNavigate,
   onToggle,
   onOpenProjects,
+  onOpenCreationCanvas,
 }: RailProps): JSX.Element {
   return (
     <aside className={`rail${collapsed ? ' rail--closed' : ''}`}>
@@ -278,18 +283,19 @@ export function Rail({
 
         <div className="rail__label rail__label--gap">导航</div>
         {NAV_ITEMS.map((item) => {
-          const current = isCurrent(item.page, page);
+          const action = 'action' in item;
+          const current = !action && isCurrent(item.page, page);
           return (
             <button
               key={item.label}
               type="button"
               className={`navitem${current ? ' navitem--current' : ''}`}
-              data-page={item.page}
+              data-page={action ? 'creation' : item.page}
               title={item.label}
-              disabled={item.page === 'creation' && !hasProject}
-              onClick={() => onNavigate(item.page)}
+              disabled={action && !hasProject}
+              onClick={() => (action ? onOpenCreationCanvas() : onNavigate(item.page))}
             >
-              <span className="navitem__icon">{iconOf(item.page)}</span>
+              <span className="navitem__icon">{iconOf(action ? 'creation' : item.page)}</span>
               <span className="navitem__text">{item.label}</span>
             </button>
           );

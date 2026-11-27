@@ -18,7 +18,6 @@ export interface CreationCanvasActions {
   providers: ProviderView[];
   progress: Record<string, CreationCanvasProgress>;
   busyNodes: Set<string>;
-  runningCount: number;
   editNode: (nodeId: string, patch: Record<string, unknown>) => void;
   removeNode: (node: CreationCanvasNode) => void;
   runNode: (node: CreationCanvasNode) => void;
@@ -26,8 +25,8 @@ export interface CreationCanvasActions {
   selectRun: (node: CreationCanvasNode, runId: string) => void;
   saveImage: (node: CreationCanvasNode) => void;
   saveVideo: (node: CreationCanvasNode) => void;
+  downloadNode: (node: CreationCanvasNode) => void;
   removeEdge: (edgeId: string) => void;
-  onOpenAssets: () => void;
   incomingEdges: (nodeId: string) => CreationCanvasEdge[];
 }
 

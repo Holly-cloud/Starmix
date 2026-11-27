@@ -3,7 +3,6 @@ import type { JSX, MutableRefObject, ReactNode } from 'react';
 import {
   Background,
   BackgroundVariant,
-  Controls,
   MiniMap,
   ReactFlow,
   useEdgesState,
@@ -11,14 +10,21 @@ import {
   type Connection,
   type Viewport,
 } from '@xyflow/react';
-import '@xyflow/react/dist/style.css';
-import type { CreationCanvasDocument, CreationCanvasProgress } from '../../../platform/contract';
-import { edgeTypes } from './edges/CreationEdge';
-import { useViewportStorage } from './hooks/useViewportStorage';
-import { toFlowEdges, toFlowNodes } from './model/adapter';
-import { canConnect } from './model/graph';
-import type { CanvasSelection, CreationFlowEdge, CreationFlowInstance, CreationFlowNode } from './model/types';
-import { nodeTypes } from './nodes/nodeTypes';
+import { ZoomSlider } from '@/components/zoom-slider';
+import type { CreationCanvasDocument, CreationCanvasProgress } from '../../../../platform/contract';
+import { edgeTypes } from '../edges/CreationEdge';
+import { useViewportStorage } from '../hooks/useViewportStorage';
+import { toFlowEdges, toFlowNodes } from '../model/adapter';
+import { canConnect } from '../model/graph';
+import type { CanvasSelection, CreationFlowEdge, CreationFlowInstance, CreationFlowNode } from '../model/types';
+import { nodeTypes } from '../nodes/nodeTypes';
+
+const MINIMAP_COLORS: Record<string, string> = {
+  image: '#789b89',
+  video: '#9c81ac',
+  asset_image: '#d1a66e',
+  local_image: '#8fa3b7',
+};
 
 export function CreationFlow({
   document,
@@ -126,7 +132,7 @@ export function CreationFlow({
   );
 
   return (
-    <div className="creation-canvas__flow">
+    <div className="creation-canvas-surface relative h-full min-w-0 flex-1">
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -150,19 +156,20 @@ export function CreationFlow({
         nodesConnectable
         nodesDraggable
         elementsSelectable
-        connectionLineStyle={{ stroke: '#988f81', strokeWidth: 2 }}
+        connectionLineStyle={{ stroke: '#9a7a58', strokeWidth: 2 }}
       >
-        <Background variant={BackgroundVariant.Dots} gap={18} size={1} color="#cbc3b7" />
-        <Controls showInteractive={false} />
+        <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} color="#c7bdb0" />
+        <ZoomSlider
+          position="bottom-left"
+          className="!m-3 !rounded-md !border !border-border !bg-card/90 !p-1 shadow-sm"
+        />
         <MiniMap
-          nodeColor={(node) => {
-            const kind = node.type;
-            return kind === 'image' ? '#789b89' : kind === 'video' ? '#9c81ac' : '#d1a66e';
-          }}
+          className="!m-3 !rounded-md !border !border-border !bg-card/90 shadow-sm"
+          nodeColor={(node) => MINIMAP_COLORS[node.type ?? ''] ?? '#b0a79b'}
           pannable={false}
           zoomable={false}
-          style={{ width: 150, height: 100 }}
-          maskColor="rgba(248, 247, 244, 0.72)"
+          style={{ width: 170, height: 110 }}
+          maskColor="rgba(246, 243, 238, 0.72)"
         />
       </ReactFlow>
       {empty}

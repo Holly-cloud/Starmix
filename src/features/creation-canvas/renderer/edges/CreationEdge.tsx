@@ -1,55 +1,29 @@
 import type { JSX } from 'react';
-import {
-  BaseEdge,
-  EdgeLabelRenderer,
-  getSmoothStepPath,
-  type EdgeProps,
-  type EdgeTypes,
-} from '@xyflow/react';
+import { Trash2 } from 'lucide-react';
+import type { EdgeProps, EdgeTypes } from '@xyflow/react';
+import { Button } from '@/components/ui/button';
+import { ButtonEdge } from '@/components/button-edge';
 import { useCreationCanvas } from '../CreationCanvasContext';
 
-export function CreationEdge({
-  id,
-  sourceX,
-  sourceY,
-  targetX,
-  targetY,
-  sourcePosition,
-  targetPosition,
-  markerEnd,
-  style,
-  selected,
-}: EdgeProps): JSX.Element {
+export function CreationEdge(props: EdgeProps): JSX.Element {
   const actions = useCreationCanvas();
-  const [path, labelX, labelY] = getSmoothStepPath({
-    sourceX,
-    sourceY,
-    sourcePosition,
-    targetX,
-    targetY,
-    targetPosition,
-    borderRadius: 14,
-  });
 
   return (
-    <>
-      <BaseEdge id={id} path={path} markerEnd={markerEnd} style={style} />
-      <EdgeLabelRenderer>
-        <button
-          type="button"
-          className={`creation-flow-edge-delete nodrag nopan${selected ? ' is-selected' : ''}`}
-          style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}
-          onClick={(event) => {
-            event.stopPropagation();
-            actions.removeEdge(id);
-          }}
-          aria-label="删除连线"
-          title="删除连线"
-        >
-          ×
-        </button>
-      </EdgeLabelRenderer>
-    </>
+    <ButtonEdge {...props}>
+      <Button
+        variant={props.selected ? 'default' : 'secondary'}
+        size="icon"
+        className="size-6 rounded-full shadow-sm"
+        aria-label="删除连线"
+        title="删除连线"
+        onClick={(event) => {
+          event.stopPropagation();
+          actions.removeEdge(props.id);
+        }}
+      >
+        <Trash2 className="size-3" />
+      </Button>
+    </ButtonEdge>
   );
 }
 
