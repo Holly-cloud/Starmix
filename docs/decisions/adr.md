@@ -2904,3 +2904,15 @@ SQL 里的列名 tsc 看不见。这次把 `ai.visual_brief` 写成 `i.visual_br
 渲染仍用 React Flow（MIT），界面层改用 React Flow UI（BaseNode / NodeStatusIndicator / ButtonEdge / ZoomSlider）+ shadcn + Tailwind 4。Tailwind 只进独立渲染入口 `src/renderer/creation.html`，主窗口 `index.html` 不引入，避免 preflight 影响既有界面。主进程、数据库、任务队列与画布数据契约不变；「画 · 成片」页继续留在主窗口。
 
 验证：`npm run typecheck`、`npm run build` 通过；临时 Electron 自检确认画布窗口 `isMaximized() = true`、React Flow 正常渲染、选中节点可打开 Inspector、工具栏可新增节点。
+
+## 创作画布改为节点下方编辑浮层 + 右键新建（2026-11-27）
+
+创作画布不再有右侧固定详情栏。选中节点后，编辑浮层浮在**节点正下方**（React Flow `NodeToolbar`，`Position.Bottom`，与卡片居中对齐，不随画布缩放变小）。浮层里提示词是最大的元素，比例、尺寸或时长、分辨率、生成服务、参考图、运行历史、保存收进底部一排简约图标，点图标弹 `Popover`；生成/重跑/取消在浮层顶栏。
+
+节点卡片随之瘦身：不再有运行按钮与状态徽标（已有结果、未生成），只留预览、标题与下载；运行中仍有进度条与边框状态。四类节点宽度统一 360px。
+
+新建入口统一收进**画布空白处右键菜单**：新建图片生成、新建视频生成、导入本地图片、从资产库添加（二级子菜单）。顶栏与空画布引导都不再放新建按钮，顶栏只留布局整理与适应画布。点击节点预览图可打开全屏大图，`Esc` 或点背景关闭。
+
+`renderer/inspector/` 整体删除，能力迁到新的 `renderer/editor/`；新增 shadcn 风格 `ui/popover.tsx`（基于已安装的 `radix-ui`）。主进程、IPC、数据库与画布数据契约不变。
+
+验证：`npm run typecheck`、`npm run build`、`npm test` 通过；HTML 原型逐项核对浮层位置、右键菜单、大图弹层与顶栏精简。
