@@ -550,7 +550,7 @@ export async function runRailAnimQa(window: BrowserWindow): Promise<void> {
   await delay(400);
   await shoot('rail-1-home.png');
 
-  // 侧栏结构：生产（文图镜画）→ 导航（首页 工作台）→ 底部（任务 设置）
+  // 侧栏结构：生产（文图镜画）→ 导航（创作画布 首页 工作台）→ 底部（任务 设置）
   const layout = (await window.webContents.executeJavaScript(`(() => {
     const items = [...document.querySelectorAll('.rail .navitem')].map((el) => ({
       page: el.getAttribute('data-page'),
@@ -566,7 +566,7 @@ export async function runRailAnimQa(window: BrowserWindow): Promise<void> {
   };
   const order = nav.items.map((item) => item.page);
   console.log('[qa] 侧栏结构', JSON.stringify(order), '分组', JSON.stringify(nav.labels));
-  const expected = ['script', 'assets', 'shots', 'canvas', 'home', 'studio', 'tasks', 'settings'];
+  const expected = ['script', 'assets', 'shots', 'canvas', 'creation', 'home', 'studio', 'tasks', 'settings'];
   if (JSON.stringify(order) !== JSON.stringify(expected)) {
     throw new Error(`侧栏入口顺序不对：${JSON.stringify(order)}，应为 ${JSON.stringify(expected)}`);
   }
