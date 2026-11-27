@@ -1,25 +1,8 @@
-import { useState } from 'react';
 import type { JSX } from 'react';
 import { useReactFlow } from '@xyflow/react';
-import {
-  ImagePlus,
-  LayoutGrid,
-  Maximize2,
-  PanelRight,
-  Upload,
-  Video,
-} from 'lucide-react';
+import { LayoutGrid, Maximize2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { useCreationCanvas } from '../CreationCanvasContext';
-import { NODE_LIMIT } from '../model/types';
 
 export function CanvasHeader({
   projectName,
@@ -29,11 +12,7 @@ export function CanvasHeader({
   runningCount,
   nodeCount,
   edgeCount,
-  onAddGenerator,
-  onAddAsset,
-  onAddLocalImages,
   onAutoLayout,
-  onToggleInspector,
 }: {
   projectName: string;
   canvasName: string;
@@ -42,16 +21,9 @@ export function CanvasHeader({
   runningCount: number;
   nodeCount: number;
   edgeCount: number;
-  onAddGenerator: (kind: 'image' | 'video') => void;
-  onAddAsset: (assetId: string) => void;
-  onAddLocalImages: () => void;
   onAutoLayout: () => void;
-  onToggleInspector: () => void;
 }): JSX.Element {
-  const { assets } = useCreationCanvas();
   const { fitView } = useReactFlow();
-  const [assetPick, setAssetPick] = useState('');
-  const full = nodeCount >= NODE_LIMIT;
   const saveText = saving ? '保存中…' : dirty ? '有未保存修改' : '已保存';
 
   return (
@@ -79,38 +51,6 @@ export function CanvasHeader({
           {nodeCount} 节点 / {edgeCount} 连线
         </span>
 
-        <Select
-          value={assetPick}
-          onValueChange={(value) => {
-            setAssetPick('');
-            onAddAsset(value);
-          }}
-          disabled={full || assets.length === 0}
-        >
-          <SelectTrigger size="sm" className="w-[136px]" aria-label="从资产库添加图片">
-            <SelectValue placeholder={assets.length === 0 ? '资产库暂无图片' : '从资产库添加'} />
-          </SelectTrigger>
-          <SelectContent>
-            {assets.map((asset) => (
-              <SelectItem key={asset.id} value={asset.id}>
-                {asset.name} · {asset.versionLabel}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-
-        <Button variant="outline" size="sm" onClick={onAddLocalImages} disabled={full}>
-          <Upload /> 导入
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => onAddGenerator('image')} disabled={full}>
-          <ImagePlus /> 图片
-        </Button>
-        <Button size="sm" onClick={() => onAddGenerator('video')} disabled={full}>
-          <Video /> 视频
-        </Button>
-
-        <span className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
-
         <Button variant="ghost" size="icon" title="按依赖关系整理布局" onClick={onAutoLayout} disabled={nodeCount < 2}>
           <LayoutGrid />
         </Button>
@@ -122,9 +62,6 @@ export function CanvasHeader({
           disabled={nodeCount === 0}
         >
           <Maximize2 />
-        </Button>
-        <Button variant="ghost" size="icon" title="切换节点详情" onClick={onToggleInspector}>
-          <PanelRight />
         </Button>
       </div>
     </header>

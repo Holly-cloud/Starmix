@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { JSX, MutableRefObject, ReactNode } from 'react';
 import {
   Background,
@@ -11,13 +11,18 @@ import {
   type Viewport,
 } from '@xyflow/react';
 import { ZoomSlider } from '@/components/zoom-slider';
-import type { CreationCanvasDocument, CreationCanvasProgress } from '../../../../platform/contract';
+import type {
+  CreationCanvasAssetOption,
+  CreationCanvasDocument,
+  CreationCanvasProgress,
+} from '../../../../platform/contract';
 import { edgeTypes } from '../edges/CreationEdge';
 import { useViewportStorage } from '../hooks/useViewportStorage';
 import { toFlowEdges, toFlowNodes } from '../model/adapter';
 import { canConnect } from '../model/graph';
 import type { CanvasSelection, CreationFlowEdge, CreationFlowInstance, CreationFlowNode } from '../model/types';
 import { nodeTypes } from '../nodes/nodeTypes';
+import { CanvasContextMenu } from './CanvasContextMenu';
 
 const MINIMAP_COLORS: Record<string, string> = {
   image: '#789b89',
@@ -32,21 +37,32 @@ export function CreationFlow({
   selection,
   instanceRef,
   empty,
+  assets,
   onSelectionChange,
   onMoveNodes,
   onConnectNodes,
+  onCreateImage,
+  onCreateVideo,
+  onImport,
+  onAddAsset,
 }: {
   document: CreationCanvasDocument;
   progress: Record<string, CreationCanvasProgress>;
   selection: CanvasSelection;
   instanceRef: MutableRefObject<CreationFlowInstance | null>;
   empty: ReactNode;
+  assets: CreationCanvasAssetOption[];
   onSelectionChange: (selection: CanvasSelection) => void;
   onMoveNodes: (nodes: CreationFlowNode[]) => void;
   onConnectNodes: (source: string, target: string) => void;
+  onCreateImage: () => void;
+  onCreateVideo: () => void;
+  onImport: () => void;
+  onAddAsset: (assetId: string) => void;
 }): JSX.Element {
   const [nodes, setNodes, onNodesChange] = useNodesState<CreationFlowNode>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<CreationFlowEdge>([]);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const draggingRef = useRef<Set<string>>(new Set());
   const viewportTimer = useRef<number | null>(null);
   const { read, write } = useViewportStorage(document.id);
@@ -72,6 +88,16 @@ export function CreationFlow({
     },
     [],
   );
+
+  // 右键菜单开着时按 Esc 关掉
+  useEffect(() => {
+    if (!menu) return undefined;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setMenu(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menu]);
 
   const handleSelectionChange = useCallback(
     ({ nodes: selectedNodes, edges: selectedEdges }: { nodes: CreationFlowNode[]; edges: CreationFlowEdge[] }) => {
@@ -148,6 +174,10 @@ export function CreationFlow({
         onInit={handleInit}
         onMoveEnd={handleMoveEnd}
         onPaneClick={() => onSelectionChange(null)}
+        onPaneContextMenu={(event) => {
+          event.preventDefault();
+          setMenu({ x: event.clientX, y: event.clientY });
+        }}
         defaultEdgeOptions={{ type: 'creation' }}
         minZoom={0.2}
         maxZoom={1.6}
@@ -173,6 +203,29 @@ export function CreationFlow({
         />
       </ReactFlow>
       {empty}
+      {menu && (
+        <CanvasContextMenu
+          position={menu}
+          assets={assets}
+          onClose={() => setMenu(null)}
+          onCreateImage={() => {
+            setMenu(null);
+            onCreateImage();
+          }}
+          onCreateVideo={() => {
+            setMenu(null);
+            onCreateVideo();
+          }}
+          onImport={() => {
+            setMenu(null);
+            onImport();
+          }}
+          onAddAsset={(assetId) => {
+            setMenu(null);
+            onAddAsset(assetId);
+          }}
+        />
+      )}
     </div>
   );
 }

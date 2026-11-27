@@ -4,7 +4,7 @@ function isEditingTarget(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && Boolean(target.closest('input, textarea, select, [contenteditable="true"]'));
 }
 
-/** Delete/Backspace 删除当前选中连线；节点只能从 Inspector/卡片按钮删除。 */
+/** Delete/Backspace 删除当前选中连线；节点只能从节点编辑浮层删除。 */
 export function useCanvasHotkeys(selectedEdgeId: string | null, onDeleteEdge: (edgeId: string) => void): void {
   useEffect(() => {
     if (!selectedEdgeId) return;

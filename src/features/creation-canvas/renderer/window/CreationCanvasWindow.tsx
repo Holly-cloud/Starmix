@@ -1,18 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
-import { ImagePlus, Upload, Video, FolderOpen } from 'lucide-react';
 import type { CreationCanvasNode } from '../../../../platform/contract';
 import { messageOf } from '@/lib/errors';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { CreationCanvasProvider, type CreationCanvasActions } from '../CreationCanvasContext';
 import { CanvasHeader } from './CanvasHeader';
 import { CreationFlow } from '../board/CreationFlow';
 import { useCanvasHotkeys } from '../hooks/useCanvasHotkeys';
 import { useCanvasPersistence } from '../hooks/useCanvasPersistence';
-import { InspectorPanel } from '../inspector/InspectorPanel';
 import { applyPositions } from '../model/adapter';
 import { canConnect } from '../model/graph';
 import { layoutCreationNodes } from '../model/layout';
@@ -81,8 +78,6 @@ export function CreationCanvasWindow({
   const [selection, setSelection] = useState<CanvasSelection>(null);
   const [busyNodes, setBusyNodes] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
-  const [inspectorOpen, setInspectorOpen] = useState(false);
-  const [emptyAssetPick, setEmptyAssetPick] = useState('');
   const flowRef = useRef<CreationFlowInstance | null>(null);
 
   const fail = useCallback((cause: unknown): void => setError(messageOf(cause)), [setError]);
@@ -137,7 +132,7 @@ export function CreationCanvasWindow({
       const node: CreationCanvasNode = {
         id: `ccn_${crypto.randomUUID()}`,
         kind,
-        x: 180 + (count % 4) * 400,
+        x: 120 + (count % 4) * (NODE_WIDTH + 120),
         y: 170 + Math.floor(count / 4) * 680,
         data: {
           title,
@@ -154,7 +149,6 @@ export function CreationCanvasWindow({
       };
       commit({ ...current, nodes: [...current.nodes, node] });
       setSelection({ type: 'node', id: node.id });
-      setInspectorOpen(true);
       window.setTimeout(() => {
         void flowRef.current?.setCenter(node.x + NODE_WIDTH / 2, node.y + GENERATOR_NODE_HEIGHT / 2, {
           zoom: 1,
@@ -178,8 +172,8 @@ export function CreationCanvasWindow({
       const node: CreationCanvasNode = {
         id: `ccn_${crypto.randomUUID()}`,
         kind: 'asset_image',
-        x: 80 + (count % 4) * 380,
-        y: 120 + Math.floor(count / 4) * 380,
+        x: 80 + (count % 4) * (NODE_WIDTH + 100),
+        y: 120 + Math.floor(count / 4) * 680,
         data: {
           title: asset.name,
           imageId: asset.imageId,
@@ -198,7 +192,6 @@ export function CreationCanvasWindow({
       };
       commit({ ...current, nodes: [...current.nodes, node] });
       setSelection({ type: 'node', id: node.id });
-      setInspectorOpen(true);
       window.setTimeout(() => {
         void flowRef.current?.setCenter(node.x + NODE_WIDTH / 2, node.y + 180, { zoom: 1, duration: 300 });
       }, 0);
@@ -416,7 +409,6 @@ export function CreationCanvasWindow({
       if (current?.type === next?.type && current?.id === next?.id) return current;
       return next;
     });
-    setInspectorOpen(Boolean(next));
   }, []);
 
   const runningCount = useMemo(
@@ -485,42 +477,11 @@ export function CreationCanvasWindow({
   const empty =
     document.nodes.length === 0 ? (
       <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6">
-        <Card className="pointer-events-auto w-full max-w-lg text-center">
+        <Card className="pointer-events-auto w-full max-w-sm text-center">
           <CardHeader>
             <CardTitle>开始搭建创作画布</CardTitle>
-            <CardDescription>导入图片、从资产库取一张图，或直接新建生成节点。</CardDescription>
+            <CardDescription>在画布空白处右键，选择新建图片生成、视频生成、导入本地图片或从资产库添加。</CardDescription>
           </CardHeader>
-          <CardContent className="flex flex-wrap justify-center gap-2">
-            <Button variant="outline" onClick={() => void addLocalImages()}>
-              <Upload /> 导入图片
-            </Button>
-            <Select
-              value={emptyAssetPick}
-              onValueChange={(value) => {
-                setEmptyAssetPick('');
-                addAsset(value);
-              }}
-              disabled={assets.length === 0}
-            >
-              <SelectTrigger className="w-[170px]" aria-label="从资产库添加图片">
-                <FolderOpen />
-                <SelectValue placeholder={assets.length === 0 ? '资产库暂无图片' : '从资产库添加'} />
-              </SelectTrigger>
-              <SelectContent>
-                {assets.map((asset) => (
-                  <SelectItem key={asset.id} value={asset.id}>
-                    {asset.name} · {asset.versionLabel}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Button variant="outline" onClick={() => addGenerator('image')}>
-              <ImagePlus /> 图片生成
-            </Button>
-            <Button onClick={() => addGenerator('video')}>
-              <Video /> 视频生成
-            </Button>
-          </CardContent>
         </Card>
       </div>
     ) : null;
@@ -537,11 +498,7 @@ export function CreationCanvasWindow({
             runningCount={runningCount}
             nodeCount={document.nodes.length}
             edgeCount={document.edges.length}
-            onAddGenerator={addGenerator}
-            onAddAsset={addAsset}
-            onAddLocalImages={() => void addLocalImages()}
             onAutoLayout={autoLayout}
-            onToggleInspector={() => setInspectorOpen((open) => !open)}
           />
 
           {(error || notice) && (
@@ -575,15 +532,15 @@ export function CreationCanvasWindow({
               selection={selection}
               instanceRef={flowRef}
               empty={empty}
+              assets={assets}
               onSelectionChange={handleSelectionChange}
               onMoveNodes={moveNodes}
               onConnectNodes={connectNodes}
+              onCreateImage={() => addGenerator('image')}
+              onCreateVideo={() => addGenerator('video')}
+              onImport={() => void addLocalImages()}
+              onAddAsset={addAsset}
             />
-            {inspectorOpen && (
-              <aside className="w-[360px] shrink-0 border-l border-border bg-card/60">
-                <InspectorPanel selection={selection} onClose={() => setInspectorOpen(false)} />
-              </aside>
-            )}
           </div>
         </div>
       </CreationCanvasProvider>

@@ -1,13 +1,13 @@
 import { memo } from 'react';
 import type { JSX } from 'react';
 import { Handle, NodeToolbar, Position, type NodeProps } from '@xyflow/react';
-import { Download, FolderOpen, ImagePlus, Trash2, Upload, Video } from 'lucide-react';
+import { Download, FolderOpen, ImagePlus, Upload, Video } from 'lucide-react';
 import { BaseNode, BaseNodeContent, BaseNodeFooter, BaseNodeHeader, BaseNodeHeaderTitle } from '@/components/base-node';
 import { NodeStatusIndicator } from '@/components/node-status-indicator';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useCreationCanvas } from '../CreationCanvasContext';
+import { NodeEditorPanel } from '../editor/NodeEditorPanel';
 import { isGeneratorKind, NODE_KIND_LABEL, nodeStatus, type CreationFlowNode } from '../model/types';
 import { NodePreview } from './NodePreview';
 
@@ -18,13 +18,6 @@ const KIND_ICON = {
   local_image: Upload,
 };
 
-function statusText(node: CreationFlowNode['data']['node'], running: boolean, progress: number | null): string {
-  if (running) return progress === null ? '生成中' : `${progress}%`;
-  if (node.selectedRunId) return '已有结果';
-  if (node.runs.some((run) => run.status === 'failed')) return '最近失败';
-  return '未生成';
-}
-
 export const CreationNode = memo(function CreationNode({
   data,
   selected,
@@ -34,29 +27,19 @@ export const CreationNode = memo(function CreationNode({
   const generator = isGeneratorKind(node.kind);
   const incoming = actions.incomingEdges(node.id).length;
   const status = nodeStatus(node, running);
-  const busy = actions.busyNodes.has(node.id);
   const Icon = KIND_ICON[node.kind];
   const indicator = running ? 'loading' : status === 'done' ? 'success' : status === 'failed' ? 'error' : 'initial';
 
   return (
     <>
-      <NodeToolbar isVisible={selected} position={Position.Top} offset={8}>
-        <Button
-          variant="secondary"
-          size="icon"
-          className="size-7 shadow-sm"
-          disabled={node.runs.length > 0}
-          title={node.runs.length > 0 ? '有生成历史的节点不能删除' : '删除节点'}
-          onClick={() => actions.removeNode(node)}
-        >
-          <Trash2 />
-        </Button>
+      <NodeToolbar isVisible={selected} position={Position.Bottom} offset={12} align="center">
+        <NodeEditorPanel node={node} />
       </NodeToolbar>
 
       <NodeStatusIndicator status={indicator} variant="border">
         <BaseNode
           className={cn(
-            'creation-node-card w-[288px] gap-0 overflow-hidden p-0',
+            'creation-node-card gap-0 overflow-hidden p-0',
             `creation-kind-${node.kind}`,
           )}
           data-node-id={node.id}
@@ -84,12 +67,6 @@ export const CreationNode = memo(function CreationNode({
             <BaseNodeHeaderTitle className="text-[13px]">
               {NODE_KIND_LABEL[node.kind]}
             </BaseNodeHeaderTitle>
-            <Badge
-              variant={running ? 'secondary' : status === 'failed' ? 'destructive' : 'outline'}
-              className="shrink-0 text-[10px]"
-            >
-              {statusText(node, running, progress)}
-            </Badge>
           </BaseNodeHeader>
 
           <BaseNodeContent className="px-2.5 pb-2.5">
@@ -132,23 +109,6 @@ export const CreationNode = memo(function CreationNode({
                   <Download className="size-3.5" />
                 </Button>
               )}
-              {generator ? (
-                running ? (
-                  <Button variant="outline" size="sm" className="nodrag h-7" onClick={() => actions.cancelRun(node)}>
-                    取消
-                  </Button>
-                ) : (
-                  <Button
-                    variant="default"
-                    size="sm"
-                    className="nodrag h-7"
-                    disabled={busy}
-                    onClick={() => actions.runNode(node)}
-                  >
-                    {busy ? '提交中…' : node.runs.length > 0 ? '重跑' : '生成'}
-                  </Button>
-                )
-              ) : null}
             </div>
             {node.isStale && (
               <span className="self-start rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-800">
