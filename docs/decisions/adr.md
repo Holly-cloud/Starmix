@@ -170,6 +170,8 @@
 
 ### 6. 画布承载：WebContentsView + IPC（已定，未采纳可可的本地服务）
 
+> 2026-11-25 更新：承载改为独立强制最大化 `BrowserWindow`；IPC / 无限画布 / 单数据源不变。见文末「创作画布改为独立最大化窗口」。
+
 可可把画布做成独立本地服务（loopback + token + HTTP）。评估后**不采纳**：端口、令牌、进程守护、崩溃重启都要自写，而隔离收益用 Electron 的 `WebContentsView` 能以低一个量级的成本拿到。
 
 已定方案：
@@ -2894,3 +2896,11 @@ SQL 里的列名 tsc 看不见。这次把 `ai.visual_brief` 写成 `i.visual_br
 - 不单独界定什么算「较长台词」，是否切分只看该镜容量。
 
 三套拆镜技能（标准 / H3 / 武戏）的 `dialogue-locked` 同步更新；H3 提示词里「同一句台词跨两镜」改为「跨多镜」。剧本阶段「先改写、改写后仍超 16 字才拆」的规则不变。技能内容哈希变化会让新任务的 `prompt_version` 自动带新版本；历史快照与已生成分镜不受影响。
+
+## 创作画布改为独立最大化窗口 + React Flow UI（2026-11-25）
+
+项目级「创作画布」从主窗口的一条路由改为独立 BrowserWindow，由「创作画布」入口和任务页拉起。窗口只保留一个：同一项目再次打开只聚焦并重新最大化，切项目通过 IPC 通知渲染进程整窗重挂载。窗口尺寸/位置不落盘，每次打开都 `maximize()`；画布 pan/zoom 视口仍按 canvasId 记忆，与窗口尺寸无关。
+
+渲染仍用 React Flow（MIT），界面层改用 React Flow UI（BaseNode / NodeStatusIndicator / ButtonEdge / ZoomSlider）+ shadcn + Tailwind 4。Tailwind 只进独立渲染入口 `src/renderer/creation.html`，主窗口 `index.html` 不引入，避免 preflight 影响既有界面。主进程、数据库、任务队列与画布数据契约不变；「画 · 成片」页继续留在主窗口。
+
+验证：`npm run typecheck`、`npm run build` 通过；临时 Electron 自检确认画布窗口 `isMaximized() = true`、React Flow 正常渲染、选中节点可打开 Inspector、工具栏可新增节点。

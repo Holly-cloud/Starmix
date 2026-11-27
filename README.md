@@ -31,7 +31,8 @@ src/
 │  ├─ updater/      更新检查、局域网发布、地址归一
 │  └─ qa/           界面自检流程（STARMIX_QA）
 ├─ preload/         contextBridge 暴露的 IPC 面
-└─ renderer/src/    界面：App + 跨域页面（设置、任务、工作台、更新）
+└─ renderer/        界面入口：index.html（主窗口）+ creation.html（创作画布独立窗口）
+   └─ src/          App + 跨域页面（设置、任务、工作台、更新）
 
 docs/              设计记录：decisions（ADR）/ plans / releases / architecture / proposals
 skills/            跨域全局技能（novel-to-screenplay）；域内技能随 features 存放

@@ -1,6 +1,8 @@
 # 织星 Starmix · React Flow 画布实施计划
 
 > 2026-11-21 当前状态：本计划中「替换 CanvasView 左侧列表」的方案已废弃并移除；`canvas/board/**` 与 `canvas/adapters/**` 已删除。React Flow 现由项目级「创作画布」使用，见 `src/features/creation-canvas/renderer/`。
+>
+> 2026-11-25 更新：创作画布改为独立强制最大化 BrowserWindow，界面层换成 React Flow UI + shadcn；渲染仍用 React Flow，主进程与数据契约不变。
 
 > 计划日期：2026-11-20
 > 技术决策：基于 ADR #4 与 `canvas-selection.md` 选定方案

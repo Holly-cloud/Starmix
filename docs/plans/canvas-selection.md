@@ -129,6 +129,8 @@ Rete.js 与 Baklava.js 仍在维护，但：Rete 是插件化框架，学习曲�
 
 ### 9.3 已定形态（2026-11-01）
 
+> 2026-11-25 更新：承载方式由「主窗口内 WebContentsView」改为**独立强制最大化 BrowserWindow**；React Flow / 无限画布 / IPC / 单数据源不变，界面层改用 React Flow UI + shadcn。
+
 1. **界面：只做无限画布**。不做故事板视图，也不做双模式切换。
 2. **技术承载：`WebContentsView` 独立视图**。独立进程、崩溃隔离，不引入 HTTP 服务与端口管理。
 3. **通信：Electron IPC**。preload 暴露白名单方法，主进程持有唯一数据源。
