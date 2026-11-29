@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url';
 const root = process.cwd();
 const modPath = (name) => {
   const [head, ...rest] = name.split('/');
-  const bases = { core: 'src/platform/core', config: 'src/platform/config', updater: 'src/platform/updater', backend: 'src/platform/comfy', qa: 'src/platform/qa', render: 'src/platform/render', shot: 'src/features/canvas/main', project: 'src/features/project/main' };
+  const bases = { core: 'src/platform/core', config: 'src/platform/config', updater: 'src/platform/updater', backend: 'src/platform/comfy', qa: 'src/qa', render: 'src/platform/render', shot: 'src/features/canvas/main', project: 'src/features/project/main' };
   return path.join(root, bases[head], rest.join('/') + '.ts');
 };
 

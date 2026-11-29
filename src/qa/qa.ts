@@ -9,38 +9,38 @@ import { app, net } from 'electron';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
-import { getDatabase } from '../core/db';
-import type { SplitSegmentInput, SplitSnapshotView, StartSplitJobInput } from '../contract';
-import { prepareSplitSnapshot } from '../../features/split';
-import { sealSplitSnapshot, splitSnapshotView } from '../../features/split';
-import { applyExtraction, createAsset, extractAssets, regenerateAssetPrompt } from '../../features/asset';
-import { mediaRoot, toMediaUrl } from '../core/media-paths';
-import { resetAppData, resetTargets } from '../core/reset';
-import { deleteProvider, getConfigView, loadConfig, saveProvider, setBinding, setVideoProvider, writeConfig } from '../config/config';
-import { testProvider } from '../render/providers';
-import { activateSkill, activeSkillId, listSkills, skillForTask } from '../render/skills';
-import { parseModeSections } from '../render/skill-sections.mjs';
-import { buildShotsMarkdown, deleteSegmentSet, getShotsBoard } from '../../features/canvas/main/shots';
+import { getDatabase } from '../platform/core/db';
+import type { SplitSegmentInput, SplitSnapshotView, StartSplitJobInput } from '../platform/contract';
+import { prepareSplitSnapshot } from '../features/split';
+import { sealSplitSnapshot, splitSnapshotView } from '../features/split';
+import { applyExtraction, createAsset, extractAssets, regenerateAssetPrompt } from '../features/asset';
+import { mediaRoot, toMediaUrl } from '../platform/core/media-paths';
+import { resetAppData, resetTargets } from '../platform/core/reset';
+import { deleteProvider, getConfigView, loadConfig, saveProvider, setBinding, setVideoProvider, writeConfig } from '../platform/config/config';
+import { testProvider } from '../platform/render/providers';
+import { activateSkill, activeSkillId, listSkills, skillForTask } from '../platform/render/skills';
+import { parseModeSections } from '../platform/render/skill-sections.mjs';
+import { buildShotsMarkdown, deleteSegmentSet, getShotsBoard } from '../features/canvas/main/shots';
 import assert from 'node:assert/strict';
-import { applySplit } from '../../features/split';
-import { getSplitPreparation, splitSegment } from '../../features/split';
-import { getCanvasBoard, previewSegmentPrompt } from '../../features/canvas/main/videogen';
-import { saveUpdateSettings } from '../config/config';
+import { applySplit } from '../features/split';
+import { getSplitPreparation, splitSegment } from '../features/split';
+import { getCanvasBoard, previewSegmentPrompt } from '../features/canvas/main/videogen';
+import { saveUpdateSettings } from '../platform/config/config';
 import {
   clearUpdaterCache,
   reloadUpdater,
   testUpdateSource,
   updateState,
   updaterCache,
-} from '../updater/updater';
-import { userDataRoot } from '../core/app-paths';
-import { startSplitJob } from '../../features/split';
-import { convertScreenplay } from '../../features/script/main/screenplay';
-import { applyImport, parseDraft } from '../../features/project/main/importer';
-import { listProjects } from '../../features/project/main/queries';
-import { startFakeComfy } from '../comfy/fake-comfy';
-import { comfyVideoBackend } from '../comfy/videobackends-comfy';
-import { applyH3Values, loadH3Workflow, resolveH3Targets } from '../comfy/h3-i2v';
+} from '../platform/updater/updater';
+import { userDataRoot } from '../platform/core/app-paths';
+import { startSplitJob } from '../features/split';
+import { convertScreenplay } from '../features/script/main/screenplay';
+import { applyImport, parseDraft } from '../features/project/main/importer';
+import { listProjects } from '../features/project/main/queries';
+import { startFakeComfy } from '../platform/comfy/fake-comfy';
+import { comfyVideoBackend } from '../platform/comfy/videobackends-comfy';
+import { applyH3Values, loadH3Workflow, resolveH3Targets } from '../platform/comfy/h3-i2v';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { createServer as createNetServer } from 'node:net';
