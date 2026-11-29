@@ -7,7 +7,7 @@
 | `decisions/` | 架构决策记录（ADR），每条决策含依据与被否方案 | 要改架构、换技术、推翻既有约定前 |
 | `plans/` | 单项功能的方案与执行记录（画布选型、配置中心、ComfyUI 接入、拆镜机制、资产风格与提示词、武戏技能、借鉴台账） | 要动该功能前 |
 | `releases/` | 每个版本的更新与修复内容 | 发版、追回归范围 |
-| `architecture/` | 目标架构图与手绘结构图（svg 可编辑，png 备用） | 讲清整体结构时 |
+| `architecture/` | 代码结构现状（目录职责与已知债务）与目标架构图 | 放新文件、讲清整体结构时 |
 | `proposals/` | 待批的交互提案（HTML，浏览器打开） | 评审界面方案 |
 | `archive/` | 已不参与代码、留作追溯的脚本与清单 | 追溯旧改动时 |
 
@@ -16,6 +16,7 @@
 | 文件 | 内容 | 状态 |
 |---|---|---|
 | [decisions/adr.md](decisions/adr.md) | 全部架构决策，按编号排列 | 生效中，改动需追加新条目 |
+| [architecture/README.md](architecture/README.md) | 目录属于哪一环、管什么，以及已知债务 | 生效中，目录变动需同步 |
 | [plans/borrowed-ideas.md](plans/borrowed-ideas.md) | 借鉴可可写作的审批台账，逐条批准才落地 | 生效中 |
 | [plans/canvas-selection.md](plans/canvas-selection.md) | 画布选型：React Flow + 自建注入层 | 已决策 |
 | [plans/config-center.md](plans/config-center.md) | 配置中心 v1（服务、模型、密钥） | 已实现 |
