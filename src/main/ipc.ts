@@ -29,10 +29,20 @@ import type {
 import { BACKUP_RESTORE_WORD, IPC } from '../platform/contract';
 import { exportBackup, inspectBackup, restoreBackup } from '../platform/core/backup';
 import { resolveDatabasePath } from '../platform/core/db';
-import { listEpisodes, listProjects, schemaStats } from '../features/project/main/queries';
-import { createProject, deleteProject, renameProject, updateProjectDefaults } from '../features/project/main/projects';
-import { getEpisodeDetail, saveEpisodeScript } from '../features/project/main/episodes';
-import { applyImport, parseDraft, planImport } from '../features/project/main/importer';
+import {
+  applyImport,
+  createProject,
+  deleteProject,
+  getEpisodeDetail,
+  listEpisodes,
+  listProjects,
+  parseDraft,
+  planImport,
+  renameProject,
+  saveEpisodeScript,
+  schemaStats,
+  updateProjectDefaults,
+} from '../features/project';
 import {
   addAssetAlias,
   addAssetImages,
@@ -95,7 +105,7 @@ import {
 } from '../features/split/main/shots';
 import { applySplitChecked } from '../features/split';
 import { getSplitPreparation, splitSegment } from '../features/split';
-import { convertScreenplay, getScreenplay, saveScreenplay } from '../features/script/main/screenplay';
+import { convertScreenplay, getScreenplay, saveScreenplay } from '../features/script';
 import {
   cancelSegmentVideo,
   deleteCanvasOutput,

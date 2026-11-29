@@ -1,4 +1,4 @@
-import { splitSourceStaleness, newSplitSourceCheck } from '../../split/read';
+import { splitSourceStaleness, newSplitSourceCheck } from '../../split';
 // 首页需要的读模型：一次查询把「状态 + 计数 + 标黄」全部取回来，
 // 避免渲染进程发多次 IPC、也避免它自己拼状态推导逻辑。
 

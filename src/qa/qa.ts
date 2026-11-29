@@ -35,9 +35,8 @@ import {
 } from '../platform/updater/updater';
 import { userDataRoot } from '../platform/core/app-paths';
 import { startSplitJob } from '../features/split';
-import { convertScreenplay } from '../features/script/main/screenplay';
-import { applyImport, parseDraft } from '../features/project/main/importer';
-import { listProjects } from '../features/project/main/queries';
+import { convertScreenplay } from '../features/script';
+import { applyImport, parseDraft, listProjects } from '../features/project';
 import { startFakeComfy } from '../platform/comfy/fake-comfy';
 import { comfyVideoBackend } from '../platform/comfy/videobackends-comfy';
 import { applyH3Values, loadH3Workflow, resolveH3Targets } from '../platform/comfy/h3-i2v';

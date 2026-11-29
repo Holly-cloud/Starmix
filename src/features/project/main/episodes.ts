@@ -1,11 +1,11 @@
-import { splitSourceStaleness } from '../../split/read';
+import { splitSourceStaleness } from '../../split';
 // 「文」模块的读模型与写入。
 // 手工改动的判定不额外存字段：拿「原文按章拼装」的指纹和 episode.script_hash 比，
 // 不一致就是改过——这样覆盖导入前能准确告诉用户会冲掉哪几集的手工修改。
 
 import { getDatabase } from '../../../platform/core/db';
 import { hashText } from '../../../../db/lib/hash.mjs';
-import { assembleScript } from '../../script/main/novel.mjs';
+import { assembleScript } from '../../script';
 import type { EpisodeDetail, SaveScriptResult } from '../../../platform/contract';
 
 interface EpisodeCore {

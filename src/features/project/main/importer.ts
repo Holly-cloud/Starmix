@@ -8,8 +8,8 @@
 import { randomUUID } from 'node:crypto';
 import { getDatabase } from '../../../platform/core/db';
 import { hashText } from '../../../../db/lib/hash.mjs';
-import { parseNovel, assembleScript, groupIntoEpisodes } from '../../script/main/novel.mjs';
-import type { ParsedNovel } from '../../script/main/novel.mjs';
+import { parseNovel, assembleScript, groupIntoEpisodes } from '../../script';
+import type { ParsedNovel } from '../../script';
 import { hasManualEdits } from './episodes';
 import type {
   ImportMode,

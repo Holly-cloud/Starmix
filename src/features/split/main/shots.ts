@@ -25,7 +25,7 @@ import type {
 } from '../../../platform/contract';
 import { getDatabase } from '../../../platform/core/db';
 import { mediaRoot } from '../../../platform/core/media-paths';
-import { effectiveScriptHash } from '../../script/main/screenplay';
+import { effectiveScriptHash } from '../../script';
 import { isDefaultModes, modeSummary } from '../contract';
 import {
   CAMERA_MAX,

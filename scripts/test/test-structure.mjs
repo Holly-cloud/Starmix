@@ -50,12 +50,6 @@ function documented() {
   return [...text.slice(begin, end).matchAll(/^\|\s*`([^`]+)`/gm)].map((hit) => hit[1]);
 }
 
-// 已知债 D1：这两个域还没有 index.ts 门面。补上后从这里删掉，并删文档里的 D1。
-const FACADE_EXCEPTIONS = new Set([
-  'src/features/project/',
-  'src/features/script/',
-]);
-
 // 运行期目录（git 不入库、由 npm run 生成）不参与空目录检查
 const RUNTIME_DIRS = new Set(['node_modules', '.git', '.tmp', '.screenshots', 'data', 'out']);
 
@@ -84,9 +78,8 @@ ok('features / platform 下的模块都登记了', () => {
   assert.deepEqual(undeclared, [], '新增了模块但没进 docs/architecture/README.md 的清单');
 });
 
-ok('每个域都有 index.ts 门面（例外清单除外）', () => {
+ok('每个域都有 index.ts 门面', () => {
   const missing = listDirs('src/features')
-    .filter((dir) => !FACADE_EXCEPTIONS.has(dir))
     .filter((dir) => !existsSync(abs(`${dir}index.ts`)));
   assert.deepEqual(missing, [], '域缺 index.ts，域外只能直接 import 它的 main/');
 });
