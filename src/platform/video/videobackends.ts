@@ -5,7 +5,7 @@
 //   本地 ComfyUI 走「提交工作流 → WebSocket 监听 → 取产物」，
 //   两者协议完全不同，但上层要的只有一件事：给提示词和参数，拿到一段视频。
 //
-// 所以 videogen.ts 只认 VideoBackend 接口，具体协议由各后端自己实现。
+// 所以 video-gen.ts 只认 VideoBackend 接口，具体协议由各后端自己实现。
 // 加新的线上厂商 → 在 videobackends-api.ts 里加参数分支，不动这里的接口。
 // 加一种新协议（比如本地模型）→ 新写一个实现文件，在 registry 里登记。
 

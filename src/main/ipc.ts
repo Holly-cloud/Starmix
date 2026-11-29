@@ -108,7 +108,7 @@ import {
   setSegmentReferenceSkip,
   readOutputWorkflow,
   selectCanvasOutput,
-} from '../features/compose/main/videogen';
+} from '../features/compose';
 import { activateSkill, listSkills, readSkill, resetSkillFile, saveSkillFile, skillsOverrideDir } from '../platform/render/skills';
 import { cancelTask, listTasks } from '../platform/render/tasks';
 import {

@@ -24,7 +24,7 @@ import { buildShotsMarkdown, deleteSegmentSet, getShotsBoard } from '../features
 import assert from 'node:assert/strict';
 import { applySplit } from '../features/split';
 import { getSplitPreparation, splitSegment } from '../features/split';
-import { getCanvasBoard, previewSegmentPrompt } from '../features/compose/main/videogen';
+import { getCanvasBoard, previewSegmentPrompt } from '../features/compose';
 import { saveUpdateSettings } from '../platform/config/config';
 import {
   clearUpdaterCache,

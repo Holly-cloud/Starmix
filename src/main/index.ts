@@ -13,7 +13,7 @@ import { runComfyQa, runComfyRealQa, runH3SkillQa, runConfigQa, runExtractQa, ru
 import { mediaRoot } from '../platform/core/media-paths';
 import { registerTaskCanceller } from '../platform/render/tasks';
 import { cancelSplitJob } from '../features/split';
-import { cancelSegmentVideo } from '../features/compose/main/videogen';
+import { cancelSegmentVideo } from '../features/compose';
 import { cancelCreationCanvasRun } from '../features/creation-canvas';
 
 // 组合根：业务域把自己的取消函数注册给平台任务队列，平台层不反向 import 域。

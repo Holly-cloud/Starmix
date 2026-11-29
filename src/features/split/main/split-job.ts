@@ -26,7 +26,7 @@ import { getDatabase } from '../../../platform/core/db';
 import { loadConfig } from '../../../platform/config/config';
 import { applySplitChecked } from './split-check';
 import { splitSegment } from './generate';
-import { prepareSplitSnapshot } from './splitplan';
+import { prepareSplitSnapshot } from './split-plan';
 import { assertSnapshotCurrent, loadSplitSnapshot, sealSplitSnapshot, snapshotIssue, splitSnapshotView } from './split-snapshots';
 import type { SplitRunSnapshot } from './split-snapshots';
 

@@ -4,7 +4,7 @@
 export { getProjectAssetStyle, updateProjectAssetStyle, confirmAssetImageStyle, assetStyleHash } from './main/style';
 export { prepareAssetPromptDraft, regenerateAssetPrompt } from './main/prompt';
 export { assetPromptContext, assertAssetPromptContext } from './main/prompt-context';
-export { previewAssetImage, generateAssetImage } from './main/imagegen';
+export { previewAssetImage, generateAssetImage } from './main/image-gen';
 export { generateImageBrief, imageDataUrl } from './main/brief';
 export type { GeneratedBrief } from './main/brief';
 export { ASSET_PROMPT_DIMENSIONS } from './main/prompt-core.mjs';

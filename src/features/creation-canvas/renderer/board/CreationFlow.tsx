@@ -21,7 +21,7 @@ import { useViewportStorage } from '../hooks/useViewportStorage';
 import { toFlowEdges, toFlowNodes } from '../model/adapter';
 import { canConnect } from '../model/graph';
 import type { CanvasSelection, CreationFlowEdge, CreationFlowInstance, CreationFlowNode } from '../model/types';
-import { nodeTypes } from '../nodes/nodeTypes';
+import { nodeTypes } from '../nodes/node-types';
 import { CanvasContextMenu } from './CanvasContextMenu';
 
 const MINIMAP_COLORS: Record<string, string> = {

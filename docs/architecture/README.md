@@ -24,7 +24,7 @@
 | `src/features/asset/` | 图 | 资产域组合根：contract 与门面 index |
 | `src/features/asset/extract/` | 图 | 资产档案、别名与提取 |
 | `src/features/asset/generate/` | 图 | 项目全局风格、提示词、出图 |
-| `src/features/compose/` | 画 | 视频提示词拼装、参考图与成片界面（与 `creation-canvas` 独立窗口区分） |
+| `src/features/compose/` | 画 | 视频提示词拼装、参考图与成片界面（门面 `index.ts`；与 `creation-canvas` 独立窗口区分） |
 | `src/features/creation-canvas/` | 画（傍支） | 创作画布独立窗口：节点、连线、编辑浮层、本地持久化 |
 | `src/features/project/` | 文 | 项目、集、导入与查询 |
 | `src/features/script/` | 文 | 小说 → 剧本稿转换与解析 |
@@ -56,5 +56,4 @@
 
 这些是已经存在、还没处理的结构问题。新代码不要顺着它们继续长；处理掉一条就删一条，并同步删 `scripts/test/test-structure.mjs` 里对应的例外。
 
-- **D1 缺门面**：`project`、`script`、`compose` 没有 `index.ts`，外部直接 import 它们的 `main/`。
-- **D2 命名不一致**：`splitjob.ts`、`splitplan.ts`、`videogen.ts`、`imagegen.ts`、`nodeTypes.ts` 未用连字符，单独一轮处理。
+- **D1 缺门面**：`project`、`script` 没有 `index.ts`，外部直接 import 它们的 `main/`。

@@ -5,7 +5,7 @@ export { applySplit } from './main/apply';
 export { applySplitChecked } from './main/split-check';
 export { splitSegment } from './main/generate';
 export { getSplitPreparation } from './main/preparation';
-export { cancelSplitSnapshot, prepareSplitSnapshot } from './main/splitplan';
+export { cancelSplitSnapshot, prepareSplitSnapshot } from './main/split-plan';
 export {
   cancelSplitJob,
   getSplitJob,
@@ -13,6 +13,6 @@ export {
   markSplitJobApplied,
   retrySplitJob,
   startSplitJob,
-} from './main/splitjob';
+} from './main/split-job';
 export { validatePlannedDraft, validateSplitCoverage } from './main/validate.mjs';
 export { sealSplitSnapshot, splitSnapshotView, captureSplitSnapshot, saveSplitAnalysis, discardSplitAnalysis } from './main/split-snapshots';
