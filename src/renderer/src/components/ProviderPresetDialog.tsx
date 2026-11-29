@@ -9,7 +9,7 @@ const KIND_TITLE: Record<ProviderKind, string> = { llm: '语言模型', image: '
 
 /**
  * 新增服务只走预设：选一条预设，地址、模型与参数由主进程组装，这里只收名称与 API Key。
- * 没有预设的类型不会打开这个弹窗（入口已置灰），这里只留一句兜底提示。
+ * 没有预设的类型入口已置灰，不会打开这个弹窗。
  */
 export function ProviderPresetDialog({
   kind,
@@ -80,9 +80,7 @@ export function ProviderPresetDialog({
             </div>
           )}
 
-          {presets.length === 0 ? (
-            <p className="dialog__note">这一类暂时没有可用预设，等有预设后再从这里添加。</p>
-          ) : !preset ? (
+          {!preset ? (
             <div className="presetpick">
               <div className="presetpick__head">
                 <strong>从预设添加</strong>

@@ -930,7 +930,7 @@ export async function runSettingsAddQa(window: BrowserWindow): Promise<void> {
     );
     check(cleared.providers.find((item) => item.id === llmPresetId)?.hasKey === false, '清空 API Key 生效');
 
-    // ── 本地 ComfyUI：连接地址只能给 comfy 服务改 ──
+    // ── 本地 ComfyUI：连接配置迁到「本地模型」页 ──
     const comfyConfig = saveProvider({
       kind: 'video',
       name: '自检 ComfyUI',
@@ -940,14 +940,92 @@ export async function runSettingsAddQa(window: BrowserWindow): Promise<void> {
     });
     comfyId = comfyConfig.providers.find((item) => item.name === '自检 ComfyUI')?.id ?? null;
     check(Boolean(comfyId), '造出一条本地 ComfyUI 服务');
-    await exec(
-      `window.starmix.updateProvider({ id: ${JSON.stringify(comfyId)}, name: '自检 ComfyUI', comfyTarget: 'holly@127.0.0.1' })`,
+
+    check(
+      await exec<boolean>(`(() => { document.querySelector('.settings__crumb')?.click(); return true; })()`),
+      '回到设置首页',
+    );
+    await waitFor(window, `Boolean(document.querySelector('.settings__home'))`, 6000);
+    check(await clickByText(window, '本地模型'), '进入「本地模型」页');
+    check(
+      await waitFor(
+        window,
+        `[...document.querySelectorAll('.provider__name')].some((el) => el.textContent === '自检 ComfyUI')`,
+        8000,
+      ),
+      '本地模型页列出存量 ComfyUI 服务',
+    );
+
+    const heading = await exec<string>(`document.querySelector('.view__title h2')?.textContent ?? ''`);
+    check(heading === '本地模型', `页面标题是「本地模型」（${heading}）`);
+    const localText = await exec<string>(`document.querySelector('.settings__pane')?.textContent ?? ''`);
+    check(localText.includes('本地部署'), '页面给本地部署留了位置');
+    check(localText.includes('管理已经添加的本地 ComfyUI 连接'), '说明这里管理已有连接');
+
+    const comfyFields = await exec<{ mode: string; address: string }>(
+      `(() => {
+        const row = [...document.querySelectorAll('.provider')].find(
+          (el) => el.querySelector('.provider__name')?.textContent === '自检 ComfyUI'
+        );
+        return {
+          mode: row?.querySelector('.provider__key')?.textContent ?? '',
+          address: row?.querySelector('input[aria-label="ComfyUI 地址"]')?.value ?? '',
+        };
+      })()`,
+    );
+    check(comfyFields.mode === 'HTTP 直连', `卡片标出连接方式（${comfyFields.mode}）`);
+    check(comfyFields.address === 'http://127.0.0.1:8188', `卡片带出已有地址（${comfyFields.address}）`);
+
+    const switchedSsh = await exec<boolean>(
+      `(() => {
+        const select = document.querySelector('.provider select[aria-label="ComfyUI 连接方式"]');
+        if (!select) return false;
+        const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+        setter.call(select, 'ssh');
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      })()`,
+    );
+    check(switchedSsh, '本地模型页切到 SSH 隧道');
+    await delay(300);
+    check(
+      await exec<boolean>(
+        `(() => {
+          const input = document.querySelector('.provider input[aria-label="ComfyUI SSH 地址"]');
+          if (!input) return false;
+          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+          setter.call(input, 'holly@127.0.0.1');
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          return true;
+        })()`,
+      ),
+      '填了 SSH 地址',
+    );
+    check(
+      await exec<boolean>(
+        `(() => {
+          const row = [...document.querySelectorAll('.provider')].find(
+            (el) => el.querySelector('.provider__name')?.textContent === '自检 ComfyUI'
+          );
+          const btn = row ? [...row.querySelectorAll('button')].find((el) => el.textContent === '保存') : null;
+          if (!btn || btn.disabled) return false;
+          btn.click();
+          return true;
+        })()`,
+      ),
+      '保存本地模型连接',
+    );
+    await waitFor(
+      window,
+      `Boolean([...document.querySelectorAll('.toast')].find((el) => el.textContent.includes('本地模型已更新')))`,
+      6000,
     );
     const comfyAfter = getConfigView().providers.find((item) => item.id === comfyId);
     check(
       comfyAfter?.params.comfySshHost === 'holly@127.0.0.1',
       `ComfyUI 地址已更新（${comfyAfter?.params.comfySshHost}）`,
     );
+
     let blocked = false;
     try {
       await exec(

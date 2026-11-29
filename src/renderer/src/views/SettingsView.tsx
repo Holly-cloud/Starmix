@@ -17,16 +17,18 @@ import { BACKUP_RESTORE_WORD } from '../../../platform/contract';
 import { ProviderPresetDialog } from '../components/ProviderPresetDialog';
 import { ProviderEditDialog } from '../components/ProviderEditDialog';
 import { presetOfProvider, presetsOf } from '../../../platform/config/provider-presets.mjs';
+import { LocalModelPane } from './LocalModelPane';
 import { UpdatePane } from './UpdatePane';
 import { messageOf } from '../lib/errors';
 import { comfyConnectionMode } from '../../../platform/comfy/comfy-connection';
 
-/** 设置首页 + 四个子页：用途绑定已经并进「模型服务」，不再是独立标签 */
-type Page = 'home' | 'providers' | 'video-workflow' | 'general' | 'about';
+/** 设置首页 + 子页：用途绑定已经并进「模型服务」，不再是独立标签 */
+type Page = 'home' | 'providers' | 'local' | 'video-workflow' | 'general' | 'about';
 
 const PAGE_LABEL: Record<Page, string> = {
   home: '设置',
   providers: '模型服务',
+  local: '本地模型',
   'video-workflow': '视频工作流',
   general: '通用',
   about: '关于',
@@ -39,15 +41,19 @@ const KIND_GROUPS: Array<{ kind: ProviderKind; title: string; empty: string }> =
   { kind: 'video', title: '视频模型', empty: '还没有视频模型' },
 ];
 
-/** 首页四张入口卡；meta 里只放数量与版本，不放解释句 */
+/** 首页入口卡；meta 里只放数量与版本，不放解释句 */
 const HOME_CARDS: Array<{ page: Exclude<Page, 'home'>; title: string }> = [
   { page: 'providers', title: '模型服务' },
+  { page: 'local', title: '本地模型' },
   { page: 'video-workflow', title: '视频工作流' },
   { page: 'general', title: '通用' },
   { page: 'about', title: '关于' },
 ];
 
 const KIND_LABEL: Record<ProviderView['kind'], string> = { llm: 'LLM', image: '图像', video: '视频' };
+
+const isComfyProvider = (provider: ProviderView): boolean =>
+  provider.kind === 'video' && provider.params.videoBackend === 'comfy';
 
 interface BindingDraft {
   providerId: string;
@@ -213,6 +219,9 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
   /** 首页卡片右上的数字：只放数量与版本，不放解释 */
   const cardMeta = (page: Exclude<Page, 'home'>): string => {
     if (page === 'providers') return `${config?.providers.length ?? 0} 个服务`;
+    if (page === 'local') {
+      return `${config?.providers.filter(isComfyProvider).length ?? 0} 个本地服务`;
+    }
     if (page === 'video-workflow') {
       if (!config) return '';
       return config.comfy.turboMode ? `加速开 · ${config.comfy.turboSteps} 步` : '加速关';
@@ -226,6 +235,12 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
     if (tab !== 'general') return;
     void window.starmix.updateCache().then(setCache).catch(fail);
   }, [tab, fail]);
+
+  // 本地模型可能在别处被改过，进页面时重读一次
+  useEffect(() => {
+    if (tab !== 'local') return;
+    void refresh().catch(fail);
+  }, [tab, refresh, fail]);
 
   // 配置里的步数变了（保存回来，或别处改过），输入框跟着走
   const storedSteps = config?.comfy.turboSteps;
@@ -431,7 +446,7 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
                       <div className="providers">
                         {list.map((provider) => {
                           const test = tests[provider.id];
-                          const isComfy = provider.kind === 'video' && provider.params.videoBackend === 'comfy';
+                          const isComfy = isComfyProvider(provider);
                           // 命中预设就标预设名；存量手填服务没有来源，统一标「手动配置」
                           const source = presetOfProvider(provider)?.label ?? (isComfy ? '本地 ComfyUI' : '手动配置');
                           return (
@@ -479,7 +494,14 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
                           <button
                             type="button"
                             className="btn btn--small"
-                            onClick={() => setEditing(provider)}
+                            title={isComfy ? '到「本地模型」页修改连接' : undefined}
+                            onClick={() => {
+                              if (isComfy) {
+                                setTab('local');
+                                return;
+                              }
+                              setEditing(provider);
+                            }}
                           >
                             编辑
                           </button>
@@ -600,6 +622,18 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
 
               </div>
             </section>
+          )}
+
+          {tab === 'local' && (
+            <LocalModelPane
+              config={config}
+              onChanged={(next, message) => {
+                setConfig(next);
+                setDrafts(buildDrafts(next));
+                setToast(message);
+              }}
+              onError={fail}
+            />
           )}
 
           {tab === 'video-workflow' && (

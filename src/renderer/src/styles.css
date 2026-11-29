@@ -869,6 +869,23 @@ button {
   white-space: nowrap;
 }
 
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+  margin-right: 8px;
+  flex: 0 0 auto;
+}
+
+.dot--ok {
+  background: var(--ok);
+}
+
+.dot--warn {
+  background: var(--warn);
+}
+
 .health__count {
   font-size: 11px;
   color: var(--ink-3);
