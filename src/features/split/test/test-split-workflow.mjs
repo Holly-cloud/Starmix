@@ -13,7 +13,7 @@ const root = process.cwd();
 const modPath = (name) => {
   if (name === 'asset') return path.join(root, 'src/features/asset/index.ts');
   if (name.startsWith('split/')) return path.join(root, 'src/features/split/main', name.slice(6) + '.ts');
-  if (name === 'render/videogen') return path.join(root, 'src/features/canvas/main/videogen.ts');
+  if (name === 'render/videogen') return path.join(root, 'src/features/compose/main/videogen.ts');
   if (name === 'project/screenplay') return path.join(root, 'src/features/script/main/screenplay.ts');
   const [head, ...rest] = name.split('/');
   const bases = { core: 'src/platform/core', config: 'src/platform/config', updater: 'src/platform/updater', backend: 'src/platform/comfy', qa: 'src/qa', render: 'src/platform/render', project: 'src/features/project/main' };

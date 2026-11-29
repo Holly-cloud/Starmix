@@ -33,7 +33,7 @@ function documented() {
 const FACADE_EXCEPTIONS = new Set([
   'src/features/project/',
   'src/features/script/',
-  'src/features/canvas/',
+  'src/features/compose/',
 ]);
 
 function walkEmpty(dir) {

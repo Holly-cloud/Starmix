@@ -10,7 +10,7 @@
 | 文 | 剧本稿 | `src/features/project/` `src/features/script/` `src/features/split/` | `HomeView` `ImportView` `ScriptView` |
 | 图 | 资产 | `src/features/asset/extract/` `src/features/asset/generate/` | `AssetWorkspace` |
 | 镜 | 分镜 | `src/features/split/` | `ShotsView` `SplitDialog` |
-| 画 | 成片 | `src/features/canvas/` `src/platform/render/` `src/platform/video/` `src/platform/comfy/` | `CanvasView` |
+| 画 | 成片 | `src/features/compose/` `src/platform/render/` `src/platform/video/` `src/platform/comfy/` | `CanvasView` |
 
 ## 目录清单
 
@@ -24,7 +24,7 @@
 | `src/features/asset/` | 图 | 资产域组合根：contract 与门面 index |
 | `src/features/asset/extract/` | 图 | 资产档案、别名与提取 |
 | `src/features/asset/generate/` | 图 | 项目全局风格、提示词、出图 |
-| `src/features/canvas/` | 画 | 视频提示词拼装、参考图与成片界面 |
+| `src/features/compose/` | 画 | 视频提示词拼装、参考图与成片界面（与 `creation-canvas` 独立窗口区分） |
 | `src/features/creation-canvas/` | 画（傍支） | 创作画布独立窗口：节点、连线、编辑浮层、本地持久化 |
 | `src/features/project/` | 文 | 项目、集、导入与查询 |
 | `src/features/script/` | 文 | 小说 → 剧本稿转换与解析 |
@@ -56,7 +56,7 @@
 
 这些是已经存在、还没处理的结构问题。新代码不要顺着它们继续长；处理掉一条就删一条，并同步删 `scripts/test/test-structure.mjs` 里对应的例外。
 
-- **D1 缺门面**：`project`、`script`、`canvas` 没有 `index.ts`，外部直接 import 它们的 `main/`。
+- **D1 缺门面**：`project`、`script`、`compose` 没有 `index.ts`，外部直接 import 它们的 `main/`。
 - **D2 共享查询位置**：`db/lib/canvas-queries.mjs` 未按领域归入 `queries/` 子目录。
 - **D3 外壳组件杂物间**：`renderer/src/components/` 混入只服务单域的组件（`base-node`、`button-edge`、`node-status-indicator`、`zoom-slider`、`Lightbox`）。
 - **D4 平台根部散模块**：`platform/reset.mjs`、`version.mjs`、`latest-yml.mjs` 不在能力子目录下。

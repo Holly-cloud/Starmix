@@ -42,7 +42,7 @@ assertNoImport(walk(GENERATE), [/['"][^'"]*\/extract(?:\/|['"])/, /features\/ass
 const outside = [
   path.join(ROOT, 'src', 'platform'),
   path.join(ROOT, 'src', 'features', 'split'),
-  path.join(ROOT, 'src', 'features', 'canvas'),
+  path.join(ROOT, 'src', 'features', 'compose'),
   path.join(ROOT, 'src', 'features', 'project'),
   path.join(ROOT, 'src', 'features', 'script'),
 ].flatMap(walk);

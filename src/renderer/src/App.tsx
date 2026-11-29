@@ -16,7 +16,7 @@ import { AssetWorkspace } from '../../features/asset/renderer/AssetWorkspace';
 import { SettingsView } from './views/SettingsView';
 import { ShotsView } from '../../features/split/renderer/ShotsView';
 import { ImportView } from '../../features/project/renderer/ImportView';
-import { CanvasView } from '../../features/canvas/renderer/CanvasView';
+import { CanvasView } from '../../features/compose/renderer/CanvasView';
 import { TasksView } from './views/TasksView';
 import { StudioView } from './views/StudioView';
 import { ProjectDialog } from '../../features/project/renderer/ProjectDialog';
