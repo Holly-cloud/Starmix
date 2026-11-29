@@ -22,6 +22,24 @@
 /** @type {ProviderPreset[]} */
 export const PROVIDER_PRESETS = [
   {
+    id: 'deepseek-flash',
+    label: 'DeepSeek · Flash',
+    kind: 'llm',
+    summary: '官方 API · 1M 上下文 · 支持看图',
+    name: 'DeepSeek Flash',
+    baseUrl: 'https://api.deepseek.com',
+    model: 'deepseek-flash',
+    params: {
+      // 参数全部留空：温度、输出上限、超时沿用任务默认值，不替用户锁定
+      temperature: null,
+      maxTokens: null,
+      timeoutMs: null,
+      videoMaxSeconds: null,
+      videoBackend: null,
+      comfySshHost: null,
+    },
+  },
+  {
     id: 'grsai-minimax-h3',
     label: 'Grsai · MiniMax H3',
     kind: 'video',

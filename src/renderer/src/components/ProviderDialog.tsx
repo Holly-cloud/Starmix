@@ -13,11 +13,8 @@ import { presetById, presetInUse, presetsOf } from '../../../platform/config/pro
 import type { ProviderPreset } from '../../../platform/config/provider-presets.mjs';
 import { videoModelOf } from '../../../platform/video/models.mjs';
 
-const KINDS: Array<{ value: ProviderKind; label: string }> = [
-  { value: 'llm', label: 'LLM' },
-  { value: 'image', label: '图像' },
-  { value: 'video', label: '视频' },
-];
+/** 类型由入口分组决定，弹窗内不再提供切换 */
+const KIND_TITLE: Record<ProviderKind, string> = { llm: '语言模型', image: '图像模型', video: '视频模型' };
 
 /** 视频服务走哪套协议 */
 const VIDEO_BACKENDS: Array<{ value: VideoBackend; label: string; hint: string }> = [
@@ -40,7 +37,7 @@ export function ProviderDialog({
   onClose: () => void;
   onSaved: (config: ConfigView, message: string) => void;
 }): JSX.Element {
-  const [kind, setKind] = useState<ProviderKind>(provider?.kind ?? initialKind ?? 'llm');
+  const kind = provider?.kind ?? initialKind ?? 'llm';
   const [name, setName] = useState(provider?.name ?? '');
   const [baseUrl, setBaseUrl] = useState(provider?.baseUrl ?? '');
   const [model, setModel] = useState(provider?.model ?? '');
@@ -79,16 +76,24 @@ export function ProviderDialog({
   /** 添加模式下选中的预设；null = 自定义。编辑已有服务时不出现预设 */
   const [presetId, setPresetId] = useState<string | null>(null);
   const preset = provider ? null : presetById(presetId);
+  /** 自定义表单默认收起：有预设时先让用户选预设；没有预设时收起来只剩空白 */
+  const [customOpen, setCustomOpen] = useState(provider != null || presetsOf(kind).length === 0);
+  const hasPresets = !provider && presetsOf(kind).length > 0;
+  /** 名称与密钥只在「选中预设」或「展开自定义」时出现；纯选预设时先不给空字段 */
+  const showFields = customOpen || preset !== null;
 
-  const changeKind = (next: ProviderKind): void => {
-    setKind(next);
-    if (preset && preset.kind !== next) setPresetId(null);
+  const openCustom = (): void => {
+    setPresetId(null);
+    setCustomOpen(true);
+  };
+  const closeCustom = (): void => {
+    setPresetId(null);
+    setCustomOpen(false);
   };
 
   /** 预设把「怎么连」一次填满，留下名称与 API Key */
   const applyPreset = (item: ProviderPreset): void => {
     setPresetId(item.id);
-    setKind(item.kind);
     setName(item.name);
     setBaseUrl(item.baseUrl);
     setModel(item.model);
@@ -141,8 +146,8 @@ export function ProviderDialog({
       <div className="dialog dialog--wide dialog--provider">
         <header className="dialog__head">
           <div>
-            <div className="view__eyebrow">配置中心</div>
-            <h2 className="dialog__title">{provider ? '编辑服务' : '添加服务'}</h2>
+            <div className="view__eyebrow">配置中心 · {KIND_TITLE[kind]}</div>
+            <h2 className="dialog__title">{provider ? `编辑${KIND_TITLE[kind]}` : `添加${KIND_TITLE[kind]}`}</h2>
           </div>
           <button type="button" className="btn btn--ghost" disabled={busy} onClick={onClose}>
             关闭
@@ -157,27 +162,11 @@ export function ProviderDialog({
             </div>
           )}
 
-          {!preset && (
-            <div className="kindpick">
-              {KINDS.map((item) => (
-                <button
-                  key={item.value}
-                  type="button"
-                  className={`kindpick__item${kind === item.value ? ' kindpick__item--active' : ''}`}
-                  disabled={busy}
-                  onClick={() => changeKind(item.value)}
-                >
-                  <span className="kindpick__label">{item.label}</span>
-                </button>
-              ))}
-            </div>
-          )}
-
-          {!preset && !provider && presetsOf(kind).length > 0 && (
+          {!preset && hasPresets && !customOpen && (
             <div className="presetpick">
               <div className="presetpick__head">
                 <strong>从预设添加</strong>
-                <span>选完只填 API Key，也可以直接在下面自己填</span>
+                <span>选完只填 API Key</span>
               </div>
               <div className="presetpick__list">
                 {presetsOf(kind).map((item) => (
@@ -206,45 +195,58 @@ export function ProviderDialog({
               <span className="presetpick__main">
                 <span className="presetpick__title">{preset.label}</span>
                 <span className="presetpick__meta">
-                  {preset.baseUrl} · {preset.model} · 线上 API
+                  {preset.baseUrl} · {preset.model}
                 </span>
               </span>
               <button
                 type="button"
                 className="linkbtn"
                 disabled={busy}
-                onClick={() => setPresetId(null)}
+                onClick={openCustom}
               >
                 改用自定义
               </button>
             </div>
           )}
 
-          <div className="formgrid">
-            <label className={`formrow${comfy || preset ? ' formrow--wide' : ''}`}>
-              <span>名称</span>
-              <input
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder={comfy ? '本机 ComfyUI' : 'DeepSeek 官方'}
-                spellCheck={false}
-              />
-            </label>
+          {hasPresets && !customOpen && !preset && (
+            <button type="button" className="linkbtn formrow__toggle" disabled={busy} onClick={openCustom}>
+              自定义配置（手动填接口地址与模型名）
+            </button>
+          )}
+          {hasPresets && customOpen && (
+            <button type="button" className="linkbtn formrow__toggle" disabled={busy} onClick={closeCustom}>
+              收起自定义配置
+            </button>
+          )}
 
-            {!comfy && !preset && (
-              <label className="formrow">
-                <span>模型名称</span>
+          {showFields && (
+            <div className="formgrid">
+              <label className={`formrow${comfy || preset ? ' formrow--wide' : ''}`}>
+                <span>名称</span>
                 <input
-                  value={model}
-                  onChange={(event) => setModel(event.target.value)}
-                  placeholder="deepseek-chat"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder={comfy ? '本机 ComfyUI' : 'DeepSeek 官方'}
                   spellCheck={false}
                 />
               </label>
-            )}
-          </div>
 
-          {!comfy && !preset && (
+              {!comfy && customOpen && (
+                <label className="formrow">
+                  <span>模型名称</span>
+                  <input
+                    value={model}
+                    onChange={(event) => setModel(event.target.value)}
+                    placeholder="deepseek-chat"
+                    spellCheck={false}
+                  />
+                </label>
+              )}
+            </div>
+          )}
+
+          {!comfy && customOpen && (
             <label className="formrow">
               <span>接口地址</span>
               <input
@@ -255,7 +257,7 @@ export function ProviderDialog({
               />
             </label>
           )}
-          {kind === 'video' && !preset && (
+          {kind === 'video' && customOpen && (
             <>
               <div className="formrow">
                 <span>生成方式</span>
@@ -307,7 +309,7 @@ export function ProviderDialog({
             </>
           )}
           {/* 已登记的模型按能力表定上限，这一项填了也不生效——只给没档位可依的情况露面 */}
-          {kind === 'video' && !preset && (comfy || !knownVideoModel) && (
+          {kind === 'video' && customOpen && (comfy || !knownVideoModel) && (
             <label className="formrow">
               <span>单次最长秒数</span>
               <input
@@ -319,7 +321,7 @@ export function ProviderDialog({
               />
             </label>
           )}
-          {kind !== 'video' || videoBackend === 'api' ? (
+          {showFields && (kind !== 'video' || videoBackend === 'api') && (
             <>
               <label className="formrow">
                 <span>API Key</span>
@@ -349,9 +351,9 @@ export function ProviderDialog({
                 </label>
               )}
             </>
-          ) : null}
+          )}
 
-          {!preset && (
+          {customOpen && (
             <>
               <button type="button" className="linkbtn formrow__toggle" onClick={() => setAdvanced((v) => !v)}>
                 {advanced ? '收起高级参数' : '高级参数（温度、最大输出、超时）'}
@@ -391,7 +393,7 @@ export function ProviderDialog({
             </>
           )}
 
-          {!comfy && (
+          {showFields && !comfy && (
             <p className="dialog__note dialog__note--warn">
               密钥以明文保存在本机文件，不会写进数据库，也不会传给界面；任何能读取你用户目录的程序都能拿到它。
             </p>
@@ -403,7 +405,7 @@ export function ProviderDialog({
             <button type="button" className="btn btn--ghost" disabled={busy} onClick={onClose}>
               取消
             </button>
-            <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void save()}>
+            <button type="button" className="btn btn--primary" disabled={busy || !showFields} onClick={() => void save()}>
               {busy ? '保存中…' : '保存'}
             </button>
           </div>

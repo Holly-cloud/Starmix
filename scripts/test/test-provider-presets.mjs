@@ -67,9 +67,22 @@ check('grsai 预设用文档里的全球节点', () => {
   eq(preset.kind, 'video', '服务类型');
 });
 
+check('DeepSeek 预设用官方地址，参数留给任务默认', () => {
+  const preset = presetById('deepseek-flash');
+  assert(preset, '缺少 deepseek-flash');
+  eq(preset.kind, 'llm', '服务类型');
+  eq(preset.baseUrl, 'https://api.deepseek.com', '接口地址');
+  eq(preset.model, 'deepseek-flash', '模型名称');
+  eq(preset.name, 'DeepSeek Flash', '默认名称');
+  assert(preset.summary.includes('支持看图'), '摘要应说明支持看图');
+  for (const key of ['temperature', 'maxTokens', 'timeoutMs', 'videoMaxSeconds', 'videoBackend', 'comfySshHost']) {
+    eq(preset.params[key], null, `${key} 应留空`);
+  }
+});
+
 check('按类型取预设', () => {
   eq(presetsOf('video').length, PROVIDER_PRESETS.filter((item) => item.kind === 'video').length, '视频预设数量');
-  eq(presetsOf('llm').length, 0, '语言模型暂时没有预设');
+  eq(presetsOf('llm').length, 1, '语言模型只有 DeepSeek Flash 一条');
   eq(presetsOf('image').length, 0, '图像模型暂时没有预设');
 });
 

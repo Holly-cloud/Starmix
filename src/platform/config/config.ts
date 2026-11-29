@@ -619,15 +619,6 @@ export function saveProvider(input: ProviderInput): ConfigView {
     updatedAt: now,
   };
 
-  if (existing && existing.kind !== provider.kind && provider.kind !== 'llm') {
-    const usedBy = TASK_META.filter((meta) => config.bindings[meta.task].providerId === provider.id);
-    if (usedBy.length > 0) {
-      throw new Error(
-        `「${provider.name}」正被「${usedBy.map((meta) => meta.label).join('、')}」使用，不能改成非 LLM 服务`,
-      );
-    }
-  }
-
   if (input.apiKey !== undefined) {
     const items = loadSecrets();
     const key = input.apiKey.trim();

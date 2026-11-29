@@ -754,7 +754,35 @@ export async function runSettingsAddQa(window: BrowserWindow): Promise<void> {
     check(openedVideoAdd, '从视频分组打开「添加服务」');
     await delay(400);
 
-    // ── 选视频 + 本地 ComfyUI ──
+    // 类型由入口分组固定，弹窗内不再出现 LLM / 图像 / 视频切换
+    const kindSwitch = (await window.webContents.executeJavaScript(
+      `[...document.querySelectorAll('.dialog .kindpick__item')].some(
+        (el) => ['LLM', '图像', '视频'].includes((el.textContent ?? '').trim())
+      )`,
+    )) as boolean;
+    check(!kindSwitch, '弹窗内不再有类型切换');
+
+    // 有预设时自定义表单默认收起，先看到预设卡
+    const presetShown = (await window.webContents.executeJavaScript(
+      `Boolean(document.querySelector('.dialog .presetcard'))`,
+    )) as boolean;
+    check(presetShown, '视频分组先显示预设卡');
+    const collapsedHasBaseUrl = (await window.webContents.executeJavaScript(
+      `[...document.querySelectorAll('.dialog label.formrow > span')].some((el) => el.textContent === '接口地址')`,
+    )) as boolean;
+    check(!collapsedHasBaseUrl, '自定义表单默认收起');
+    const openedCustom = (await window.webContents.executeJavaScript(`(() => {
+      const btn = [...document.querySelectorAll('.dialog button')].find(
+        (el) => (el.textContent ?? '').includes('自定义配置')
+      );
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`)) as boolean;
+    check(openedCustom, '展开自定义配置');
+    await delay(300);
+
+    // ── 选本地 ComfyUI ──
     // 按文字点 .kindpick__item：页面别处也有「视频」字样，用全局找会点错
     const pick = async (label: string): Promise<boolean> =>
       (await window.webContents.executeJavaScript(
@@ -768,8 +796,6 @@ export async function runSettingsAddQa(window: BrowserWindow): Promise<void> {
         })()`,
       )) as boolean;
 
-    check(await pick('视频'), '切到「视频」类型');
-    await delay(300);
     check(await pick('本地 ComfyUI'), '切到「本地 ComfyUI」');
     await delay(300);
     // 默认是 HTTP 直连，这条自检要验 SSH 隧道的字段与落盘
