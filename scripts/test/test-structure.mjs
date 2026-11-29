@@ -41,14 +41,25 @@ function specifiersOf(file) {
   return specs;
 }
 
-/** 清单区块第一列登记的目录（路径带尾部斜杠） */
-function documented() {
+/** 清单区块的每行：目录、环、说明（目录保留尾部斜杠） */
+function structureRows() {
   const text = read(docPath);
   const begin = text.indexOf('<!-- structure:begin -->');
   const end = text.indexOf('<!-- structure:end -->');
   assert.ok(begin >= 0 && end > begin, `${docPath} 缺少 structure:begin / structure:end 区块`);
-  return [...text.slice(begin, end).matchAll(/^\|\s*`([^`]+)`/gm)].map((hit) => hit[1]);
+  return text.slice(begin, end).split('\n').flatMap((line) => {
+    const cells = line.split('|').slice(1, -1).map((cell) => cell.trim());
+    const hit = cells[0]?.match(/^`([^`]+)`$/);
+    return hit ? [{ dir: hit[1], ring: cells[1], what: cells[2] }] : [];
+  });
 }
+
+/** 清单区块第一列登记的目录（路径带尾部斜杠） */
+const documented = () => structureRows().map((row) => row.dir);
+
+// 环只有这七种；两个容器目录不属于具体环，用 — 占位
+const RINGS = new Set(['文', '图', '镜', '画', '平台', '支撑', '傍支']);
+const CONTAINERS = new Set(['src/features/', 'src/platform/']);
 
 // 运行期目录（git 不入库、由 npm run 生成）不参与空目录检查
 const RUNTIME_DIRS = new Set(['node_modules', '.git', '.tmp', '.screenshots', 'data', 'out']);
@@ -68,6 +79,13 @@ function walkEmpty(dir) {
 ok('清单里登记的目录都存在', () => {
   const missing = documented().filter((dir) => !isDir(dir));
   assert.deepEqual(missing, [], '这些目录登记了但磁盘上没有，删掉这一行或补回目录');
+});
+
+ok('清单每行的环字段合法', () => {
+  const bad = structureRows()
+    .filter((row) => !(row.ring === '—' && CONTAINERS.has(row.dir)) && !RINGS.has(row.ring))
+    .map((row) => `${row.dir} → ${row.ring}`);
+  assert.deepEqual(bad, [], '环只允许 文/图/镜/画/平台/支撑/傍支（容器行 src/features/、src/platform/ 用 —）');
 });
 
 ok('features / platform 下的模块都登记了', () => {
@@ -129,6 +147,24 @@ ok('features 域间依赖不成环', () => {
   };
   for (const domain of domains) if (!state.get(domain)) visit(domain);
   assert.equal(cycle, null, `域间依赖成环：${cycle}。先拆环，不要靠门面掩盖`);
+});
+
+ok('域的 renderer 之间不互相 import', () => {
+  const offenders = [];
+  for (const domainDir of listDirs('src/features')) {
+    const domain = domainDir.replace(/^src\/features\//, '').replace(/\/$/, '');
+    const renderer = `${domainDir}renderer/`;
+    if (!isDir(renderer)) continue;
+    for (const file of walkFiles(renderer, ['.ts', '.tsx', '.mjs'])) {
+      for (const spec of specifiersOf(file)) {
+        if (!spec.startsWith('.')) continue;
+        const target = path.relative(root, path.resolve(root, path.dirname(file), spec)).replace(/\\/g, '/');
+        const hit = target.match(/^src\/features\/([^/]+)\/renderer/);
+        if (hit && hit[1] !== domain) offenders.push(`${file} → ${spec}`);
+      }
+    }
+  }
+  assert.deepEqual(offenders, [], '域的 renderer 只能经 props / contract 交换，不能直接 import 另一个域的 renderer');
 });
 
 ok('仓库里没有空目录（运行期 data/out/release*、.tmp、.screenshots 除外）', () => {

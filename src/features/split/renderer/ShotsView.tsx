@@ -8,7 +8,7 @@ import type {
   ShotsBoard,
   ShotView,
 } from '../../../platform/contract';
-import { AssetBindDialog } from '../../asset/renderer/AssetBindDialog';
+import { AssetBindDialog } from './AssetBindDialog';
 import { SplitDialog } from './SplitDialog';
 import { isDefaultModes, modeSummary } from '../contract';
 import { expectedShots, TARGETS } from '../contract';

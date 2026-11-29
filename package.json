@@ -5,6 +5,7 @@
   "description": "织星 Starmix · AI 短剧生产工作台",
   "main": "./out/main/index.js",
   "scripts": {
+    "prepare": "git config core.hooksPath .githooks",
     "dev": "node scripts/tools/launch.mjs dev",
     "build": "npm run typecheck && electron-vite build",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",

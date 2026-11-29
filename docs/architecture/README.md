@@ -18,20 +18,20 @@
 
 <!-- structure:begin -->
 
-| 目录 | 归属 | 管什么 |
+| 目录 | 环 | 管什么 |
 |---|---|---|
-| `src/features/` | 环容器 | 业务域：每个域自带 main / renderer，skills / test / contract / index 按需存在 |
+| `src/features/` | — | 环容器：业务域，每个域自带 main / renderer，skills / test / contract / index 按需存在 |
 | `src/features/asset/` | 图 | 资产域组合根：contract 与门面 index |
 | `src/features/asset/extract/` | 图 | 资产档案、别名与提取 |
 | `src/features/asset/generate/` | 图 | 项目全局风格、提示词、出图 |
 | `src/features/compose/` | 画 | 视频提示词拼装、参考图与成片界面（门面 `index.ts`；与 `creation-canvas` 独立窗口区分） |
-| `src/features/creation-canvas/` | 画（傍支） | 创作画布独立窗口：节点、连线、编辑浮层、本地持久化 |
+| `src/features/creation-canvas/` | 傍支 | 创作画布独立窗口：节点、连线、编辑浮层、本地持久化 |
 | `src/features/project/` | 文 | 项目、集、导入与查询 |
 | `src/features/script/` | 文 | 小说 → 剧本稿转换与解析 |
 | `src/features/split/` | 镜 | 拆镜 + 段落/镜头 CRUD、分镜板、资产绑定、审阅 |
 | `src/main/` | 支撑 | Electron 主进程入口与组合根：窗口、IPC 注册、自检调度 |
 | `src/qa/` | 支撑 | 进程内界面自检流程（`qa.ts` 的 `run*Qa`，由 `STARMIX_QA` 触发）；外部驱动在 `scripts/qa/qa-<流程>.mjs` |
-| `src/platform/` | 平台容器 | 跨域复用能力，不承载业务规则 |
+| `src/platform/` | — | 平台容器：跨域复用能力，不承载业务规则 |
 | `src/platform/core/` | 平台 | 路径、数据库、原子写、备份、输入清洗、重置清单 |
 | `src/platform/config/` | 平台 | 配置与密钥（userData/config.json、secrets.json） |
 | `src/platform/comfy/` | 平台 | ComfyUI 适配层：连接、协议实现与内置工作流 |
@@ -46,6 +46,7 @@
 | `resources/` | 支撑 | ComfyUI 内置工作流（唯一一套，随包发布） |
 | `design/` | 支撑 | 设计稿与图标；wuxi-src/ 与 comfy/ 是原始资料，应用不读 |
 | `build/` | 支撑 | 安装器脚本 installer.nsh |
+| `.githooks/` | 支撑 | pre-commit 钩子：只跑 `test:structure` 结构回归 |
 | `docs/` | 支撑 | 设计记录：decisions / plans / releases / architecture / proposals / archive |
 
 <!-- structure:end -->

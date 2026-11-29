@@ -1,0 +1,7 @@
+#!/bin/sh
+# 提交前只跑结构回归：目录清单、门面、边界，几秒内完成。
+# 手动跳过一次：git commit --no-verify
+node scripts/test/test-structure.mjs || {
+  echo "结构回归未通过，已中止提交（git commit --no-verify 可跳过）" >&2
+  exit 1
+}
