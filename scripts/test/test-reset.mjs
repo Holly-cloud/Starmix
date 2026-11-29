@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { applyPlan, insideRoot, planReset, RESET_WORD } from '../../src/platform/reset.mjs';
+import { applyPlan, insideRoot, planReset, RESET_WORD } from '../../src/platform/core/reset-plan.mjs';
 
 let pass = 0;
 const failures = [];

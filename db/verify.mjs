@@ -6,7 +6,7 @@
 import { openDatabase, applyMigrations } from './migrate.mjs';
 import { seedDemo } from './seed.mjs';
 import { hashText, assetVersionHash, segmentHash } from './lib/hash.mjs';
-import { BOUND_ASSET_VERSIONS_SQL, REFERENCE_ROWS_SQL } from './lib/canvas-queries.mjs';
+import { BOUND_ASSET_VERSIONS_SQL, REFERENCE_ROWS_SQL } from './lib/queries/shots.mjs';
 
 const db = openDatabase(':memory:');
 applyMigrations(db);

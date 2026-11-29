@@ -30,18 +30,18 @@
 | `src/features/script/` | 文 | 小说 → 剧本稿转换与解析 |
 | `src/features/split/` | 镜 | 拆镜 + 段落/镜头 CRUD、分镜板、资产绑定、审阅 |
 | `src/main/` | 支撑 | Electron 主进程入口与组合根：窗口、IPC 注册、自检调度 |
-| `src/qa/` | 支撑 | 进程内界面自检流程（`STARMIX_QA`）；外部驱动仍在 `scripts/qa/` |
+| `src/qa/` | 支撑 | 进程内界面自检流程（`qa.ts` 的 `run*Qa`，由 `STARMIX_QA` 触发）；外部驱动在 `scripts/qa/qa-<流程>.mjs` |
 | `src/platform/` | 平台容器 | 跨域复用能力，不承载业务规则 |
-| `src/platform/core/` | 平台 | 路径、数据库、原子写、备份、输入清洗 |
+| `src/platform/core/` | 平台 | 路径、数据库、原子写、备份、输入清洗、重置清单 |
 | `src/platform/config/` | 平台 | 配置与密钥（userData/config.json、secrets.json） |
 | `src/platform/comfy/` | 平台 | ComfyUI 适配层：连接、协议实现与内置工作流 |
 | `src/platform/video/` | 平台 | 视频后端接口、注册表与模型能力档位 |
 | `src/platform/render/` | 平台 | LLM、图像/视频任务队列、技能装载 |
-| `src/platform/updater/` | 平台 | 更新检查、局域网发布、地址归一 |
+| `src/platform/updater/` | 平台 | 更新检查、局域网发布、地址归一、版本号与 latest.yml |
 | `src/preload/` | 支撑 | contextBridge 暴露的 IPC 面 |
 | `src/renderer/` | 支撑 | 界面入口：index.html（主窗口）+ creation.html（创作画布独立窗口） |
 | `skills/` | 支撑 | 跨域全局技能（novel-to-screenplay）；域内技能随 features 存放 |
-| `db/` | 支撑 | migrations（SQL）+ lib（哈希）+ migrate / seed / verify |
+| `db/` | 支撑 | migrations（SQL）+ lib（哈希与 queries）+ migrate / seed / verify |
 | `scripts/` | 支撑 | test（回归）/ qa（界面自检）/ tools（打包发布）/ support（诊断）/ fixtures（测试素材） |
 | `resources/` | 支撑 | ComfyUI 内置工作流（唯一一套，随包发布） |
 | `design/` | 支撑 | 设计稿与图标；wuxi-src/ 与 comfy/ 是原始资料，应用不读 |
@@ -57,7 +57,4 @@
 这些是已经存在、还没处理的结构问题。新代码不要顺着它们继续长；处理掉一条就删一条，并同步删 `scripts/test/test-structure.mjs` 里对应的例外。
 
 - **D1 缺门面**：`project`、`script`、`compose` 没有 `index.ts`，外部直接 import 它们的 `main/`。
-- **D2 共享查询位置**：`db/lib/canvas-queries.mjs` 未按领域归入 `queries/` 子目录。
-- **D3 外壳组件杂物间**：`renderer/src/components/` 混入只服务单域的组件（`base-node`、`button-edge`、`node-status-indicator`、`zoom-slider`、`Lightbox`）。
-- **D4 平台根部散模块**：`platform/reset.mjs`、`version.mjs`、`latest-yml.mjs` 不在能力子目录下。
-- **D5 命名不一致**：`splitjob.ts`、`splitplan.ts`、`videogen.ts`、`imagegen.ts`、`nodeTypes.ts` 未用连字符，单独一轮处理。
+- **D2 命名不一致**：`splitjob.ts`、`splitplan.ts`、`videogen.ts`、`imagegen.ts`、`nodeTypes.ts` 未用连字符，单独一轮处理。

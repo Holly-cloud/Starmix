@@ -15,7 +15,7 @@ import type { CharacterImageMode } from '../contract';
 import { AssetExtractionDialog } from '../extract/renderer/AssetExtractionDialog';
 import { AssetPromptDraftDialog } from '../generate/renderer/AssetPromptDraftDialog';
 import { AssetStyleEditor } from '../generate/renderer/AssetStyleEditor';
-import { Lightbox } from '../../../renderer/src/components/Lightbox';
+import { Lightbox } from './Lightbox';
 import { messageOf } from '../../../renderer/src/lib/errors';
 
 const TYPE_LABEL: Record<AssetType, string> = { character: '角色', prop: '道具', scene: '场景' };

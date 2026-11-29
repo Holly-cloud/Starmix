@@ -49,13 +49,13 @@
 | 提示词与技能 | `src/features/<域>/skills/<技能名>/` | 跨域复用才放根 `skills/` |
 | 两侧共用的类型与通道名 | 该域 `contract.ts`；全局面在 `src/platform/contract.ts` 转发 | 不各自手写字符串 |
 | 被两个以上域用的非业务能力 | `src/platform/<能力>/` | platform 不 import 任何 features |
-| 只服务界面的通用组件 | `src/renderer/src/components/` | 不放业务规则 |
-| 域内回归 / 跨域回归 / 界面自检 | 该域 `test/` / `scripts/test/` / `scripts/qa/` | 新测试要进 package.json |
+| 只服务界面的通用组件 | `src/renderer/src/components/` | 不放业务规则；只服务单一域的放该域 `renderer/` |
+| 域内回归 / 跨域回归 / 外部驱动的界面自检 | 该域 `test/` / `scripts/test/` / `scripts/qa/qa-<流程>.mjs` | 新测试要进 package.json |
 | 库结构 | `db/migrations/NNNN_<动词>_<对象>.sql` | 只增不改 |
 | 给 `db:verify` 直跑的查询 | `db/lib/queries/<领域>.mjs` | 只放 SQL 与说明，不放业务规则 |
 | 设计记录 | 按 `docs/README.md` 的分工 | 不新增 docs 子目录 |
 | 组合根（IPC 注册、窗口创建、自检调度） | `src/main/` | 唯一允许同时认识所有域的地方 |
-| 界面自检流程（进程内） | `src/qa/` | 外部驱动仍放 `scripts/qa/`，两边不混用 |
+| 界面自检流程（进程内） | `src/qa/qa.ts` 的 `run<流程>Qa` | 外部驱动脚本另放 `scripts/qa/qa-<流程>.mjs`，两边不混用 |
 
 默认不做：新增顶层目录；建空目录占位；同一个能力在两个域各存一份；把业务规则放进 platform。
 

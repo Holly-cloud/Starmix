@@ -16,7 +16,7 @@
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { updateVersion } from '../../src/platform/version.mjs';
+import { updateVersion } from '../../src/platform/updater/version.mjs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');

@@ -1,7 +1,7 @@
 // 重置本机数据：把业务数据清到「刚装完」的状态。
 //
 // 这里只做「Electron 相关的那部分」：收集路径、收起正在用文件的服务、清渲染层存储、重启。
-// 删哪些、怎么删、删不掉怎么回报，都放在 shared/reset.mjs —— 那部分能用临时目录单测。
+// 删哪些、怎么删、删不掉怎么回报，都放在 reset-plan.mjs —— 那部分能用临时目录单测。
 //
 // 为什么不整目录删 userData：那里混着 Chromium 的缓存与运行时文件，整目录删在 Windows 上
 // 常因占用失败；删一半比不删更糟，用户会以为干净了，其实库还在。
@@ -14,10 +14,10 @@ import { userDataRoot } from './app-paths';
 import { mediaRoot } from './media-paths';
 import { updaterCacheDir, shutdownUpdater } from '../updater/updater';
 import { stopTunnel } from '../comfy/comfy-tunnel';
-import { applyPlan, planReset } from '../reset.mjs';
-import type { ResetReport, ResetTarget } from '../reset.mjs';
+import { applyPlan, planReset } from './reset-plan.mjs';
+import type { ResetReport, ResetTarget } from './reset-plan.mjs';
 
-export { RESET_WORD } from '../reset.mjs';
+export { RESET_WORD } from './reset-plan.mjs';
 export type { ResetReport, ResetTarget };
 
 export function resetTargets(): ResetTarget[] {

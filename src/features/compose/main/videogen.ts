@@ -40,7 +40,7 @@ import { durationSetsOf, pickDuration, pickSet, segmentSetsOf } from '../../spli
 import { videoBackendOf } from '../../../platform/video/videobackend-registry';
 import type { VideoBackendContext, VideoRequest } from '../../../platform/video/videobackends';
 import { chooseReferenceRows } from './video-references.mjs';
-import { BOUND_ASSET_VERSIONS_SQL, REFERENCE_ROWS_SQL } from '../../../../db/lib/canvas-queries.mjs';
+import { BOUND_ASSET_VERSIONS_SQL, REFERENCE_ROWS_SQL } from '../../../../db/lib/queries/shots.mjs';
 
 const CANCEL_MESSAGE = '已取消生成，没有写入任何文件';
 

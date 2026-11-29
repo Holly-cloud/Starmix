@@ -25,8 +25,8 @@ import type { UpdateLanState, UpdateSourceTest, UpdateState } from '../contract'
 import { userDataRoot } from '../core/app-paths';
 import { serverState, shutdownUpdateServer, startUpdateServer, stopUpdateServer, updateServerState } from './upserver';
 import { normalizeLanUrl } from './update-url';
-import { writeLatestYml } from '../latest-yml.mjs';
-import { releaseVersion } from '../version.mjs';
+import { writeLatestYml } from './latest-yml.mjs';
+import { releaseVersion } from './version.mjs';
 
 export type UpdatePhase = 'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'ready' | 'error' | 'unsupported';
 

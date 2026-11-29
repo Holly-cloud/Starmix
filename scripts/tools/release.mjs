@@ -20,8 +20,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkVersion, explain } from './check-version.mjs';
-import { writeLatestYml } from '../../src/platform/latest-yml.mjs';
-import { updateVersion } from '../../src/platform/version.mjs';
+import { writeLatestYml } from '../../src/platform/updater/latest-yml.mjs';
+import { updateVersion } from '../../src/platform/updater/version.mjs';
 import semver from 'semver';
 import { extractFile } from '@electron/asar';
 import { openDatabase, applyMigrations } from '../../db/migrate.mjs';

@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { Trash2 } from 'lucide-react';
 import type { EdgeProps, EdgeTypes } from '@xyflow/react';
 import { Button } from '@/components/ui/button';
-import { ButtonEdge } from '@/components/button-edge';
+import { ButtonEdge } from '../components/button-edge';
 import { useCreationCanvas } from '../CreationCanvasContext';
 
 export function CreationEdge(props: EdgeProps): JSX.Element {

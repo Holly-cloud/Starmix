@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { existsSync } from 'node:fs';
-import { releaseVersion } from '../platform/version.mjs';
+import { releaseVersion } from '../platform/updater/version.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type {

@@ -10,7 +10,7 @@ import {
   type Connection,
   type Viewport,
 } from '@xyflow/react';
-import { ZoomSlider } from '@/components/zoom-slider';
+import { ZoomSlider } from '../components/zoom-slider';
 import type {
   CreationCanvasAssetOption,
   CreationCanvasDocument,
