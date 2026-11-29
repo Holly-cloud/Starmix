@@ -3156,6 +3156,9 @@ export function dropQaProviders(): void {
  * - mode 'cancel'：假服务一直不出片 → 点取消 → 确认没有落库、任务标 cancelled
  */
 export async function runCanvasQa(window: BrowserWindow, mode: 'generate' | 'cancel' = 'generate'): Promise<void> {
+  // 上一次自检被强杀会留下同名服务；先清掉，免得下面按名字/旧 id 认错服务
+  dropQaProviders();
+
   const server = mockVideoServer(mode === 'cancel' ? { stallAtPoll: 1 } : {});
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   const address = server.address();
@@ -3165,6 +3168,9 @@ export async function runCanvasQa(window: BrowserWindow, mode: 'generate' | 'can
     n: number;
   };
 
+  // 清完残留后再记原来的当前视频服务，恢复时才不会指向已删的 id
+  const previousVideoId = getConfigView().videoProviderId;
+  const beforeIds = new Set(getConfigView().providers.map((item) => item.id));
   const mockSaved = saveProvider({
     kind: 'video',
     name: '本地模拟视频',
@@ -3173,9 +3179,9 @@ export async function runCanvasQa(window: BrowserWindow, mode: 'generate' | 'can
     apiKey: 'sk-mock',
   });
   // 必须把它设成当前视频服务：生成走 config.videoProviderId，
-  // 不设的话画页会用用户真正的 ComfyUI 服务，自检就打到真机上去了
-  const mockId = mockSaved.providers.find((item) => item.name === '本地模拟视频')?.id ?? null;
-  const previousVideoId = getConfigView().videoProviderId;
+  // 不设的话画页会用用户真正的 ComfyUI 服务，自检就打到真机上去了。
+  // 用前后 id 差集认新服务，不按名字找——残留的同名旧服务会让 find 命中错的那条。
+  const mockId = mockSaved.providers.find((item) => !beforeIds.has(item.id))?.id ?? null;
   if (mockId) setVideoProvider(mockId);
   console.log('[qa] 模拟服务 id =', mockId, '· 原当前视频服务 =', previousVideoId);
 
@@ -3291,8 +3297,11 @@ export async function runCanvasQa(window: BrowserWindow, mode: 'generate' | 'can
     // 自检建的服务要连记录一起删掉：只关端口会留下一条指向死地址的服务，
     // 下次点生成就是「连不上 …」——2026-11-06 用户正是这么踩到的。
     if (mockId) deleteProvider(mockId);
-    // 删完再还回去，顺序反了会被 deleteProvider 的兜底逻辑改到别的服务上
-    if (previousVideoId) setVideoProvider(previousVideoId);
+    // 删完再还回去，顺序反了会被 deleteProvider 的兜底逻辑改到别的服务上；
+    // 原服务可能已被用户删掉，确认还在才恢复，否则只会抛「选择的服务不存在」
+    if (previousVideoId && getConfigView().providers.some((item) => item.id === previousVideoId)) {
+      setVideoProvider(previousVideoId);
+    }
   }
 }
 
