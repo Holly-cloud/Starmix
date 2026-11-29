@@ -1,6 +1,6 @@
 import type { ProviderKind, ProviderParams } from '../contract';
 
-export interface ProviderPreset {
+interface ProviderPreset {
   id: string;
   label: string;
   kind: ProviderKind;

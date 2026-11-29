@@ -600,7 +600,7 @@ export function getConfigView(): ConfigView {
  * 内部写入入口：界面不再直接拼这些字段，只有预设与更新流程会调它。
  * 测试与自检也用它造模拟服务。
  */
-export interface SaveProviderInput {
+interface SaveProviderInput {
   /** 有 id 是更新，没有是新建 */
   id?: string;
   kind: ProviderKind;
@@ -612,13 +612,13 @@ export interface SaveProviderInput {
   apiKey?: string;
 }
 
-export interface AddProviderPresetInput {
+interface AddProviderPresetInput {
   presetId: string;
   name?: string;
   apiKey?: string;
 }
 
-export interface UpdateProviderInput {
+interface UpdateProviderInput {
   id: string;
   name?: string;
   apiKey?: string;
