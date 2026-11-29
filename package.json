@@ -1,6 +1,6 @@
 {
   "name": "starmix",
-  "version": "0.1.4-0.hotfix.9",
+  "version": "0.1.4-0.hotfix.10",
   "private": true,
   "description": "织星 Starmix · AI 短剧生产工作台",
   "main": "./out/main/index.js",
@@ -76,5 +76,5 @@
     "vite": "^8.3.5"
   },
   "author": "织星 Starmix",
-  "releaseVersion": "0.1.3.9"
+  "releaseVersion": "0.1.3.10"
 }
