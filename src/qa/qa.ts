@@ -571,14 +571,34 @@ export async function runRailAnimQa(window: BrowserWindow): Promise<void> {
   if (nav.labels.join(',') !== '项目,生产,导航') {
     throw new Error(`侧栏分组不对：${JSON.stringify(nav.labels)}`);
   }
-  // 有选中集时四枚模块入口必须可点
-  const moduleDisabled = nav.items
+  // 启动落在项目列表：没进项目时四枚模块入口本来就是禁用态（2026-11-29 起）。
+  // 进一个项目再验它们必须可点——这条断言守的是「有集却点不进去」，不是「启动就可点」。
+  const entered = Boolean(
+    await window.webContents.executeJavaScript(`(() => {
+      const card = document.querySelector('.projcard__open');
+      if (!card) return false;
+      card.click();
+      return true;
+    })()`),
+  );
+  if (!entered) throw new Error('项目列表里没有可进入的项目，自检数据没建好');
+  await delay(800);
+  const navAfterEnter = JSON.parse(
+    (await window.webContents.executeJavaScript(`JSON.stringify(
+      [...document.querySelectorAll('.rail .navitem')].map((el) => ({
+        page: el.getAttribute('data-page'),
+        disabled: el.disabled,
+      })),
+    )`)) as string,
+  ) as Array<{ page: string | null; disabled: boolean }>;
+  const moduleDisabled = navAfterEnter
     .slice(0, 4)
     .filter((item) => item.disabled)
     .map((item) => item.page);
   if (moduleDisabled.length > 0) {
     throw new Error(`有集时这些入口不该是禁用态：${moduleDisabled.join(',')}`);
   }
+  console.log('[qa] 进项目后四枚模块入口均可点');
 
   // 换页不该动侧栏（用户 2026-11-06 明确要求：只有点按钮才收起）
   const railWidth = async (): Promise<number> =>
