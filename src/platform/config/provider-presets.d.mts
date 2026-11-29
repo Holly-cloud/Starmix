@@ -20,6 +20,11 @@ export declare function presetsOf(kind: ProviderKind): ProviderPreset[];
 
 export declare function presetById(id: string | null | undefined): ProviderPreset | null;
 
+export declare function presetOfProvider(provider: {
+  baseUrl: string;
+  model: string;
+}): ProviderPreset | null;
+
 export declare function presetInUse(
   preset: ProviderPreset,
   providers: Array<{ baseUrl: string; model: string }>,

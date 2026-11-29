@@ -14,7 +14,9 @@ import type {
   UpdateCacheInfo,
 } from '../../../platform/contract';
 import { BACKUP_RESTORE_WORD } from '../../../platform/contract';
-import { ProviderDialog } from '../components/ProviderDialog';
+import { ProviderPresetDialog } from '../components/ProviderPresetDialog';
+import { ProviderEditDialog } from '../components/ProviderEditDialog';
+import { presetOfProvider, presetsOf } from '../../../platform/config/provider-presets.mjs';
 import { UpdatePane } from './UpdatePane';
 import { messageOf } from '../lib/errors';
 import { comfyConnectionMode } from '../../../platform/comfy/comfy-connection';
@@ -33,7 +35,7 @@ const PAGE_LABEL: Record<Page, string> = {
 /** 模型服务按类型分开摆，每种一组；组内空着也给一行提示，不留大片空白 */
 const KIND_GROUPS: Array<{ kind: ProviderKind; title: string; empty: string }> = [
   { kind: 'llm', title: '语言模型', empty: '还没有语言模型' },
-  { kind: 'image', title: '图像模型', empty: '还没有图像模型' },
+  { kind: 'image', title: '图像模型', empty: '图像模型暂无可用预设，暂不能添加' },
   { kind: 'video', title: '视频模型', empty: '还没有视频模型' },
 ];
 
@@ -68,17 +70,18 @@ function buildDrafts(config: ConfigView): Record<string, BindingDraft> {
 export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
   const [config, setConfig] = useState<ConfigView | null>(null);
   const [tab, setTab] = useState<Page>('home');
-  /** 添加服务时预选的类型：从哪个分组点的「添加」，弹窗就落在那一种 */
-  const [addingKind, setAddingKind] = useState<ProviderKind>('llm');
+  /** 添加服务时预选的类型：从哪个分组点的「添加」，弹窗就落在那一种；null = 没开 */
+  const [addingKind, setAddingKind] = useState<ProviderKind | null>(null);
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  const [editing, setEditing] = useState<{ provider: ProviderView | null } | null>(null);
+  const [editing, setEditing] = useState<ProviderView | null>(null);
 
   const openAdd = (kind: ProviderKind): void => {
+    // 没有预设的类型不给入口；按钮已置灰，这里再挡一次
+    if (presetsOf(kind).length === 0) return;
     setAddingKind(kind);
-    setEditing({ provider: null });
   };
   const [tests, setTests] = useState<Record<string, ProviderTestResult>>({});
   const [testing, setTesting] = useState<string | null>(null);
@@ -397,7 +400,13 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
                         <span>{group.title}</span>
                         <span className="providergroup__count">{list.length}</span>
                       </div>
-                      <button type="button" className="btn btn--small btn--ghost" onClick={() => openAdd(group.kind)}>
+                      <button
+                        type="button"
+                        className="btn btn--small btn--ghost"
+                        disabled={presetsOf(group.kind).length === 0}
+                        title={presetsOf(group.kind).length === 0 ? `${group.title}暂无可用预设` : undefined}
+                        onClick={() => openAdd(group.kind)}
+                      >
                         + 添加
                       </button>
                     </div>
@@ -423,6 +432,8 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
                         {list.map((provider) => {
                           const test = tests[provider.id];
                           const isComfy = provider.kind === 'video' && provider.params.videoBackend === 'comfy';
+                          // 命中预设就标预设名；存量手填服务没有来源，统一标「手动配置」
+                          const source = presetOfProvider(provider)?.label ?? (isComfy ? '本地 ComfyUI' : '手动配置');
                           return (
                             <article
                         className={`provider${config.videoProviderId === provider.id ? ' provider--active' : ''}`}
@@ -431,19 +442,15 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
                         <div className="provider__head">
                           <span className={`kind kind--${provider.kind}`}>{KIND_LABEL[provider.kind]}</span>
                           <span className="provider__name">{provider.name}</span>
-                          {provider.kind === 'llm' && (
-                            <span className={`dot ${provider.hasKey ? 'dot--ok' : 'dot--warn'}`} />
-                          )}
+                          <span className="tag tag--muted">{source}</span>
                           <span className="provider__key">
-                            {provider.kind === 'llm'
-                              ? provider.hasKey
+                            {isComfy
+                              ? comfyConnectionMode(provider.params.comfySshHost) === 'http'
+                                ? 'HTTP 直连'
+                                : 'SSH 隧道'
+                              : provider.hasKey
                                 ? `密钥 ${provider.keyHint}`
-                                : '未配密钥'
-                              : isComfy
-                                ? comfyConnectionMode(provider.params.comfySshHost) === 'http' ? 'HTTP 直连' : 'SSH 隧道'
-                                : provider.hasKey
-                                  ? `密钥 ${provider.keyHint}`
-                                  : '未配密钥'}
+                                : '未配密钥'}
                           </span>
                         </div>
 
@@ -472,7 +479,7 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
                           <button
                             type="button"
                             className="btn btn--small"
-                            onClick={() => setEditing({ provider })}
+                            onClick={() => setEditing(provider)}
                           >
                             编辑
                           </button>
@@ -532,7 +539,7 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
                               .filter((provider) => provider.kind === 'llm')
                               .map((provider) => (
                                 <option key={provider.id} value={provider.id}>
-                                  {provider.name}
+                                  {provider.name} · {provider.model}
                                 </option>
                               ))}
                           </select>
@@ -770,11 +777,23 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
         </div>
       )}
 
-      {editing && (
-        <ProviderDialog
-          provider={editing.provider}
-          initialKind={addingKind}
+      {addingKind && (
+        <ProviderPresetDialog
+          kind={addingKind}
           providers={config?.providers ?? []}
+          onClose={() => setAddingKind(null)}
+          onSaved={(next, message) => {
+            setConfig(next);
+            setDrafts(buildDrafts(next));
+            setAddingKind(null);
+            setToast(message);
+          }}
+        />
+      )}
+
+      {editing && (
+        <ProviderEditDialog
+          provider={editing}
           onClose={() => setEditing(null)}
           onSaved={(next, message) => {
             setConfig(next);

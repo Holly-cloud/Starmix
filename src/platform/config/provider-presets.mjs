@@ -79,6 +79,22 @@ export function presetById(id) {
 }
 
 /**
+ * 这条服务是不是由某条预设加的：是就返回预设，界面据此标出来源。
+ * 手动配置与本地 ComfyUI 服务不会命中，返回 null。
+ * @param {{ baseUrl: string; model: string }} provider
+ * @returns {ProviderPreset | null}
+ */
+export function presetOfProvider(provider) {
+  const baseUrl = String(provider.baseUrl ?? '').replace(/\/+$/, '');
+  return (
+    PROVIDER_PRESETS.find(
+      (preset) =>
+        preset.baseUrl.replace(/\/+$/, '') === baseUrl && preset.model === provider.model,
+    ) ?? null
+  );
+}
+
+/**
  * 现有服务里有没有同地址同模型的。只用于界面提示「已添加」，不拦保存——
  * 同一条 Key 想建两个不同名字的服务是合法的。
  * @param {ProviderPreset} preset

@@ -14,8 +14,6 @@ import type {
   ParsedNovelInfo,
   ProjectDeleteResult,
   ProjectSummary,
-  ProviderInput,
-  ProviderKind,
   RevealTarget,
   SaveScriptResult,
   SegmentSaveInput,
@@ -78,7 +76,7 @@ import { createAssetUsagePort } from '../features/split/main/shot-assets';
 import { isPackagedRuntime, userDataRoot } from '../platform/core/app-paths';
 import { mediaRoot } from '../platform/core/media-paths';
 import { RESET_WORD, relaunchApp, resetAppData } from '../platform/core/reset';
-import { deleteProvider, getConfigView, saveComfySettings, saveProvider, saveUpdateSettings, setBinding, setVideoProvider } from '../platform/config/config';
+import { addProviderFromPreset, deleteProvider, getConfigView, saveComfySettings, saveUpdateSettings, setBinding, setVideoProvider, updateProvider } from '../platform/config/config';
 import {
   checkForUpdate,
   clearUpdaterCache,
@@ -178,11 +176,6 @@ const asDialogueMode = (value: unknown): DialogueMode => {
   if (value === undefined || value === null) return 'locked';
   if (isDialogueMode(value)) return value;
   throw new Error('台词模式不合法');
-};
-
-const asProviderKind = (value: unknown): ProviderKind => {
-  if (value === 'llm' || value === 'image' || value === 'video') return value;
-  throw new Error('服务类型不合法');
 };
 
 const asTask = (value: unknown): LlmTask => {
@@ -849,19 +842,23 @@ export function registerIpcHandlers(): void {
     return result.filePaths[0];
   });
 
-  ipcMain.handle(IPC.configSaveProvider, (_event, input: unknown) => {
+  ipcMain.handle(IPC.configAddProviderPreset, (_event, input: unknown) => {
     const payload = (input ?? {}) as Record<string, unknown>;
-    return saveProvider({
-      id: typeof payload.id === 'string' && payload.id ? payload.id : undefined,
-      kind: asProviderKind(payload.kind),
-      name: asString(payload.name, 'name'),
-      baseUrl: asString(payload.baseUrl, 'baseUrl'),
-      model: asString(payload.model, 'model'),
-      params:
-        payload.params && typeof payload.params === 'object'
-          ? (payload.params as ProviderInput['params'])
-          : undefined,
+    return addProviderFromPreset({
+      presetId: asString(payload.presetId, 'presetId'),
+      name: payload.name === undefined ? undefined : asString(payload.name, 'name'),
       apiKey: payload.apiKey === undefined ? undefined : asString(payload.apiKey, 'apiKey'),
+    });
+  });
+
+  ipcMain.handle(IPC.configUpdateProvider, (_event, input: unknown) => {
+    const payload = (input ?? {}) as Record<string, unknown>;
+    return updateProvider({
+      id: asString(payload.id, 'id'),
+      name: payload.name === undefined ? undefined : asString(payload.name, 'name'),
+      apiKey: payload.apiKey === undefined ? undefined : asString(payload.apiKey, 'apiKey'),
+      comfyTarget:
+        payload.comfyTarget === undefined ? undefined : asString(payload.comfyTarget, 'comfyTarget'),
     });
   });
 

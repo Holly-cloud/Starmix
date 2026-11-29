@@ -12,7 +12,6 @@ import type {
   ComfySettings,
   ConfigView,
   LlmTask,
-  ProviderInput,
   ProviderKind,
   ProviderParams,
   ProviderView,
@@ -29,6 +28,7 @@ import { hintKey, loadSecrets, saveSecrets, secretsPath } from './secrets';
 import { normalizeLanUrl } from '../updater/update-url';
 import { publishableFiles } from '../updater/upserver';
 import { normalizeComfyConnection } from '../comfy/comfy-connection';
+import { presetById } from './provider-presets.mjs';
 
 export interface Provider {
   id: string;
@@ -596,7 +596,36 @@ export function getConfigView(): ConfigView {
 
 // ------------------------------------------------------------ 变更
 
-export function saveProvider(input: ProviderInput): ConfigView {
+/**
+ * 内部写入入口：界面不再直接拼这些字段，只有预设与更新流程会调它。
+ * 测试与自检也用它造模拟服务。
+ */
+export interface SaveProviderInput {
+  /** 有 id 是更新，没有是新建 */
+  id?: string;
+  kind: ProviderKind;
+  name: string;
+  baseUrl: string;
+  model: string;
+  params?: Partial<ProviderParams>;
+  /** undefined = 不改；空字符串 = 清除 */
+  apiKey?: string;
+}
+
+export interface AddProviderPresetInput {
+  presetId: string;
+  name?: string;
+  apiKey?: string;
+}
+
+export interface UpdateProviderInput {
+  id: string;
+  name?: string;
+  apiKey?: string;
+  comfyTarget?: string;
+}
+
+export function saveProvider(input: SaveProviderInput): ConfigView {
   const config = loadConfig();
   const existing = input.id ? config.providers.find((item) => item.id === input.id) : undefined;
   if (input.id && !existing) throw new Error('这个服务不存在，可能已被删除');
@@ -633,6 +662,55 @@ export function saveProvider(input: ProviderInput): ConfigView {
     config.providers.push(provider);
   }
 
+  writeConfig(config);
+  return getConfigView();
+}
+
+/** 从预设新增：地址、模型与参数都由预设决定，界面只给名称与密钥 */
+export function addProviderFromPreset(input: AddProviderPresetInput): ConfigView {
+  const preset = presetById(input.presetId);
+  if (!preset) throw new Error('预设不存在，请刷新后重试');
+  const name = typeof input.name === 'string' && input.name.trim() ? input.name : preset.name;
+  return saveProvider({
+    kind: preset.kind,
+    name,
+    baseUrl: preset.baseUrl,
+    model: preset.model,
+    params: preset.params,
+    apiKey: typeof input.apiKey === 'string' ? input.apiKey : undefined,
+  });
+}
+
+/** 编辑已有服务：名称、密钥，以及本地 ComfyUI 的连接地址；其余字段保持原样 */
+export function updateProvider(input: UpdateProviderInput): ConfigView {
+  const config = loadConfig();
+  const existing = config.providers.find((item) => item.id === input.id);
+  if (!existing) throw new Error('这个服务不存在，可能已被删除');
+
+  let params = existing.params;
+  if (input.comfyTarget !== undefined) {
+    if (!isComfyService(existing.kind, existing.params)) {
+      throw new Error('只有本地 ComfyUI 服务可以修改连接地址');
+    }
+    params = { ...params, comfySshHost: normalizeComfyConnection(input.comfyTarget) };
+  }
+
+  const provider: Provider = {
+    ...existing,
+    name: input.name === undefined ? existing.name : cleanText(input.name, '服务名称', 40),
+    params,
+    updatedAt: Date.now(),
+  };
+
+  if (input.apiKey !== undefined) {
+    const items = loadSecrets();
+    const key = input.apiKey.trim();
+    if (key) items[provider.id] = key;
+    else delete items[provider.id];
+    saveSecrets(items);
+  }
+
+  config.providers = config.providers.map((item) => (item.id === provider.id ? provider : item));
   writeConfig(config);
   return getConfigView();
 }

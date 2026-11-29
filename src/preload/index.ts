@@ -187,7 +187,8 @@ const api: StarmixApi = {
     return () => ipcRenderer.removeListener(IPC.updateState, listener);
   },
   getConfig: () => ipcRenderer.invoke(IPC.configGet),
-  saveProvider: (input) => ipcRenderer.invoke(IPC.configSaveProvider, input),
+  addProviderPreset: (input) => ipcRenderer.invoke(IPC.configAddProviderPreset, input),
+  updateProvider: (input) => ipcRenderer.invoke(IPC.configUpdateProvider, input),
   deleteProvider: (providerId: string) => ipcRenderer.invoke(IPC.configDeleteProvider, providerId),
   testProvider: (providerId: string) => ipcRenderer.invoke(IPC.configTestProvider, providerId),
   setBinding: (input) => ipcRenderer.invoke(IPC.configSetBinding, input),

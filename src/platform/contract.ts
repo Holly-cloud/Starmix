@@ -156,7 +156,8 @@ export const IPC = {
   creationCanvasWindowOpen: 'creation-canvas:window-open',
   creationCanvasWindowProject: 'creation-canvas:window-project',
   configGet: 'config:get',
-  configSaveProvider: 'config:save-provider',
+  configAddProviderPreset: 'config:add-provider-preset',
+  configUpdateProvider: 'config:update-provider',
   configDeleteProvider: 'config:delete-provider',
   configTestProvider: 'config:test-provider',
   configSetBinding: 'config:set-binding',
@@ -1215,16 +1216,22 @@ export interface ConfigView {
   warnings: string[];
 }
 
-export interface ProviderInput {
-  /** 有 id 是更新，没有是新建 */
-  id?: string;
-  kind: ProviderKind;
-  name: string;
-  baseUrl: string;
-  model: string;
-  params?: Partial<ProviderParams>;
+/** 新增服务只认预设：其余字段由主进程按预设组装，界面不传 */
+export interface ProviderPresetInput {
+  presetId: string;
+  /** 留空沿用预设里的默认名称 */
+  name?: string;
+  apiKey?: string;
+}
+
+/** 编辑已有服务：只能改名称、密钥与本地 ComfyUI 连接地址 */
+export interface ProviderUpdateInput {
+  id: string;
+  name?: string;
   /** undefined = 不改；空字符串 = 清除 */
   apiKey?: string;
+  /** 仅本地 ComfyUI 服务：新的连接地址（HTTP 直连或 SSH 目标）；undefined = 不改 */
+  comfyTarget?: string;
 }
 
 export interface ProviderTestResult {
@@ -1748,7 +1755,8 @@ export interface StarmixApi {
   /** 主进程推送的状态变化（检查中 / 有新版 / 下载进度 / 可安装） */
   onUpdateState(handler: (state: UpdateState) => void): () => void;
   getConfig(): Promise<ConfigView>;
-  saveProvider(input: ProviderInput): Promise<ConfigView>;
+  addProviderPreset(input: ProviderPresetInput): Promise<ConfigView>;
+  updateProvider(input: ProviderUpdateInput): Promise<ConfigView>;
   deleteProvider(providerId: string): Promise<ConfigView>;
   testProvider(providerId: string): Promise<ProviderTestResult>;
   setBinding(input: {

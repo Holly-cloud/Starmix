@@ -5,6 +5,7 @@ import {
   PROVIDER_PRESETS,
   presetById,
   presetInUse,
+  presetOfProvider,
   presetsOf,
 } from '../../src/platform/config/provider-presets.mjs';
 import { videoModelOf } from '../../src/platform/video/models.mjs';
@@ -91,6 +92,15 @@ check('按 id 取预设，未知 id 返回 null', () => {
   eq(presetById('不存在'), null, '未知 id');
   eq(presetById(null), null, '空 id');
   eq(presetById('  '), null, '空白 id');
+});
+
+check('由预设添加的服务能认出预设来源', () => {
+  eq(
+    presetOfProvider({ baseUrl: 'https://api.deepseek.com/', model: 'deepseek-flash' })?.id,
+    'deepseek-flash',
+    '尾斜杠不同也应认出 DeepSeek 预设',
+  );
+  eq(presetOfProvider({ baseUrl: 'http://127.0.0.1:19998', model: 'mock' }), null, '手动配置没有来源预设');
 });
 
 check('判断「已添加」：同地址同模型才算', () => {

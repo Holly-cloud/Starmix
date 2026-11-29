@@ -692,12 +692,10 @@ export async function runSettingsTabQa(window: BrowserWindow, label: string): Pr
 }
 
 /**
- * 添加服务自检：走一遍「视频 → 本地 ComfyUI」的保存。
+ * 添加服务自检：预设新增、编辑已有服务、图像分组置灰。
  *
- * 这条路径踩过坑：ComfyUI 走 SSH，没有「接口地址」这回事，
- * 但保存时被接口地址的校验挡住了（「必须以 http:// 或 https:// 开头」）。
- * 所以这里连界面带保存一起验：不该出现的字段别出现，该能存下来的要存下来，
- * 重读配置也还在。
+ * 自定义入口已经移除，服务只能从预设添加——这里验三件事：
+ * 不该出现的字段别出现、预设把地址与模型带对、编辑只改名称与密钥。
  */
 export async function runSettingsAddQa(window: BrowserWindow): Promise<void> {
   const problems: string[] = [];
@@ -718,254 +716,252 @@ export async function runSettingsAddQa(window: BrowserWindow): Promise<void> {
     await writeFileSync(path.join(shotDir, name), image.toPNG());
   };
 
-  const fillByLabel = async (label: string, value: string): Promise<boolean> =>    (await window.webContents.executeJavaScript(
+  const exec = async <T>(script: string): Promise<T> =>
+    (await window.webContents.executeJavaScript(script)) as T;
+
+  const fillByLabel = async (label: string, value: string): Promise<boolean> =>
+    exec<boolean>(
       `(() => {
         const hit = [...document.querySelectorAll('.dialog label.formrow')].find(
-          (el) => (el.querySelector('span')?.textContent ?? '').trim() === '${label}'
+          (el) => (el.querySelector('span')?.textContent ?? '').trim() === ${JSON.stringify(label)}
         );
         const input = hit?.querySelector('input');
         if (!input) return false;
         const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
         input.focus();
-        setter.call(input, '${value}');
+        setter.call(input, ${JSON.stringify(value)});
         input.dispatchEvent(new Event('input', { bubbles: true }));
         input.blur();
         return true;
       })()`,
-    )) as boolean;
+    );
 
-  const NAME = '自检 ComfyUI';
-  const SSH = 'holly@127.0.0.1';
-  let createdId: string | null = null;
+  const dialogLabels = async (): Promise<string[]> =>
+    exec<string[]>(
+      `[...document.querySelectorAll('.dialog label.formrow > span')].map((el) => el.textContent ?? '')`,
+    );
+
+  const clickPreset = async (text: string): Promise<boolean> =>
+    exec<boolean>(
+      `(() => {
+        const card = [...document.querySelectorAll('.dialog .presetcard')].find((el) =>
+          (el.textContent ?? '').includes(${JSON.stringify(text)})
+        );
+        if (!card) return false;
+        card.click();
+        return true;
+      })()`,
+    );
+
+  const clickGroupAdd = async (groupText: string): Promise<boolean> =>
+    exec<boolean>(
+      `(() => {
+        const group = [...document.querySelectorAll('.providergroup')].find((el) =>
+          (el.textContent ?? '').includes(${JSON.stringify(groupText)})
+        );
+        const button = group
+          ? [...group.querySelectorAll('button')].find((el) => (el.textContent ?? '').includes('添加'))
+          : null;
+        if (!button || button.disabled) return false;
+        button.click();
+        return true;
+      })()`,
+    );
+
+  const clickCardAction = async (name: string, action: string): Promise<boolean> =>
+    exec<boolean>(
+      `(() => {
+        const card = [...document.querySelectorAll('.provider')].find(
+          (el) => el.querySelector('.provider__name')?.textContent === ${JSON.stringify(name)}
+        );
+        const btn = card
+          ? [...card.querySelectorAll('button')].find((el) => (el.textContent ?? '').includes(${JSON.stringify(action)}))
+          : null;
+        if (!btn) return false;
+        btn.click();
+        return true;
+      })()`,
+    );
+
+  const saveDialog = async (): Promise<void> => {
+    await exec(
+      `(() => { document.querySelector('.dialog__foot .btn--primary')?.click(); return true; })()`,
+    );
+  };
+
+  const deleteQuietly = (id: string | null): void => {
+    if (!id) return;
+    try {
+      deleteProvider(id);
+    } catch {
+      // 删不掉也别让自检结果变红：下一次读配置会暴露
+    }
+  };
+
+  let videoPresetId: string | null = null;
+  let llmPresetId: string | null = null;
+  let comfyId: string | null = null;
 
   try {
     await waitFor(window, `Boolean(document.querySelector('.settings__home'))`, 8000);
-    // 设置改成了「首页 + 子页」：先进模型服务，再点视频分组里的「+ 添加」
     await clickByText(window, '模型服务');
     await waitFor(window, `Boolean(document.querySelector('.providergroup'))`, 6000);
-    const openedVideoAdd = (await window.webContents.executeJavaScript(`(() => {
-      const group = [...document.querySelectorAll('.providergroup')].find((el) => el.textContent.includes('视频'));
-      const button = group ? [...group.querySelectorAll('button')].find((el) => el.textContent.includes('添加')) : null;
-      if (!button) return false;
-      button.click();
-      return true;
-    })()`)) as boolean;
-    await waitFor(window, `Boolean(document.querySelector('.dialog--wide'))`, 6000);
-    check(openedVideoAdd, '从视频分组打开「添加服务」');
-    await delay(400);
 
-    // 类型由入口分组固定，弹窗内不再出现 LLM / 图像 / 视频切换
-    const kindSwitch = (await window.webContents.executeJavaScript(
-      `[...document.querySelectorAll('.dialog .kindpick__item')].some(
-        (el) => ['LLM', '图像', '视频'].includes((el.textContent ?? '').trim())
-      )`,
-    )) as boolean;
-    check(!kindSwitch, '弹窗内不再有类型切换');
-
-    // 有预设时自定义表单默认收起，先看到预设卡
-    const presetShown = (await window.webContents.executeJavaScript(
-      `Boolean(document.querySelector('.dialog .presetcard'))`,
-    )) as boolean;
-    check(presetShown, '视频分组先显示预设卡');
-    const collapsedHasBaseUrl = (await window.webContents.executeJavaScript(
-      `[...document.querySelectorAll('.dialog label.formrow > span')].some((el) => el.textContent === '接口地址')`,
-    )) as boolean;
-    check(!collapsedHasBaseUrl, '自定义表单默认收起');
-    const openedCustom = (await window.webContents.executeJavaScript(`(() => {
-      const btn = [...document.querySelectorAll('.dialog button')].find(
-        (el) => (el.textContent ?? '').includes('自定义配置')
-      );
-      if (!btn) return false;
-      btn.click();
-      return true;
-    })()`)) as boolean;
-    check(openedCustom, '展开自定义配置');
-    await delay(300);
-
-    // ── 选本地 ComfyUI ──
-    // 按文字点 .kindpick__item：页面别处也有「视频」字样，用全局找会点错
-    const pick = async (label: string): Promise<boolean> =>
-      (await window.webContents.executeJavaScript(
-        `(() => {
-          const btn = [...document.querySelectorAll('.dialog .kindpick__item')].find(
-            (el) => (el.textContent ?? '').trim() === '${label}'
-          );
-          if (!btn) return false;
-          btn.click();
-          return true;
-        })()`,
-      )) as boolean;
-
-    check(await pick('本地 ComfyUI'), '切到「本地 ComfyUI」');
-    await delay(300);
-    // 默认是 HTTP 直连，这条自检要验 SSH 隧道的字段与落盘
-    const sshMode = (await window.webContents.executeJavaScript(`(() => {
-      const select = document.querySelector('select[aria-label="ComfyUI 连接方式"]');
-      if (!select) return false;
-      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
-      setter.call(select, 'ssh');
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-      return true;
-    })()`)) as boolean;
-    check(sshMode, '连接方式切到「SSH 隧道」');
-    await delay(300);
-
-    const fields = JSON.parse(
-      (await window.webContents.executeJavaScript(
-        `JSON.stringify({
-          labels: [...document.querySelectorAll('.dialog label.formrow > span')].map((el) => el.textContent),
-          hasSsh: [...document.querySelectorAll('.dialog label.formrow > span')].some((el) => el.textContent === 'SSH 地址'),
-          hasBaseUrl: [...document.querySelectorAll('.dialog label.formrow > span')].some((el) => el.textContent === '接口地址'),
-          hasKey: [...document.querySelectorAll('.dialog label.formrow > span')].some((el) => el.textContent === 'API Key'),
-        })`,
-      )) as string,
-    ) as { labels: string[]; hasSsh: boolean; hasBaseUrl: boolean; hasKey: boolean };
-
-    check(fields.hasSsh, `有「SSH 地址」一栏（${fields.labels.join('、')}）`);
-    check(!fields.hasBaseUrl, '没有「接口地址」一栏');
-    check(!fields.hasKey, '没有「API Key」一栏');
-
-    // ── 单次最长秒数：只在该显的时候显 ──
-    const hasDurationField = async (): Promise<boolean> =>
-      (await window.webContents.executeJavaScript(
-        `[...document.querySelectorAll('.dialog label.formrow > span')].some((el) => el.textContent === '单次最长秒数')`,
-      )) as boolean;
-
-    check(await hasDurationField(), 'ComfyUI 有「单次最长秒数」');
-    check(await pick('线上 API'), '切到「线上 API」');
-    await delay(250);
-    check(await fillByLabel('模型名称', 'minimax-h3'), '填了已登记模型 minimax-h3');
-    await delay(300);
-    check(!(await hasDurationField()), '已登记模型不显示「单次最长秒数」');
-    check(await fillByLabel('模型名称', 'some-video-v9'), '改成未登记模型');
-    await delay(300);
-    check(await hasDurationField(), '未登记模型仍显示「单次最长秒数」');
-    check(await pick('本地 ComfyUI'), '切回「本地 ComfyUI」');
-    await delay(250);
-    check(await hasDurationField(), 'ComfyUI 恢复显示「单次最长秒数」');
-
-    // ── 填名字与地址，保存 ──
-    check(await fillByLabel('名称', NAME), '填了服务名称');
-    check(await fillByLabel('SSH 地址', SSH), '填了 SSH 地址');
-    await delay(200);
-    await shoot('settings-add-comfy.png');
-    await window.webContents.executeJavaScript(
-      `(() => { document.querySelector('.dialog__foot .btn--primary')?.click(); return true; })()`,
+    // ── 图像分组：没有预设，入口置灰并说明原因 ──
+    const imageState = await exec<{ disabled: boolean | null; empty: string } | null>(
+      `(() => {
+        const group = [...document.querySelectorAll('.providergroup')].find((el) =>
+          (el.textContent ?? '').includes('图像')
+        );
+        if (!group) return null;
+        const button = [...group.querySelectorAll('button')].find((el) => (el.textContent ?? '').includes('添加'));
+        return {
+          disabled: button ? button.disabled : null,
+          empty: group.querySelector('.providergroup__empty')?.textContent ?? '',
+        };
+      })()`,
     );
+    check(imageState?.disabled === true, '图像分组的「+ 添加」置灰');
+    check((imageState?.empty ?? '').includes('暂无可用预设'), `图像空态说明原因（${imageState?.empty}）`);
 
-    const closed = await waitFor(window, `!document.querySelector('.dialog--wide')`, 8000);
-    check(closed, '保存后对话框关上了');
-
-    const listed = JSON.parse(
-      (await window.webContents.executeJavaScript(
-        `JSON.stringify({
-          names: [...document.querySelectorAll('.provider__name')].map((el) => el.textContent),
-          addresses: [...document.querySelectorAll('.provider__meta code')].map((el) => el.textContent),
-          alert: document.querySelector('.alert')?.textContent ?? '',
-        })`,
-      )) as string,
-    ) as { names: string[]; addresses: string[]; alert: string };
-
-    check(!listed.alert, `没有报错（${listed.alert || '无'}）`);
-    check(listed.names.includes(NAME), `列表里出现了这条服务（${listed.names.join('、')}）`);
-    check(listed.addresses.includes(SSH), `卡片上显示的是 SSH 地址（${listed.addresses.join('、')}）`);
-
-    // ── 读回来的配置也对 ──
-    const saved = getConfigView().providers.find((item) => item.name === NAME);
-    createdId = saved?.id ?? null;
-    check(Boolean(saved), '配置里能读到这条服务');
-    check(saved?.kind === 'video', `类型是视频（${saved?.kind}）`);
-    check(saved?.params.videoBackend === 'comfy', `生成方式是本地 ComfyUI（${saved?.params.videoBackend}）`);
-    check(saved?.baseUrl === '', `接口地址是空的（实际「${saved?.baseUrl}」）`);
-    check(saved?.params.comfySshHost === SSH, `SSH 地址存对了（${saved?.params.comfySshHost}）`);
-  } finally {
-    // 这条是自检造出来的，别留在用户配置里
-    if (createdId) {
-      try {
-        deleteProvider(createdId);
-      } catch {
-        // 删不掉也别让自检结果变红：删除失败会由下一次读配置暴露
-      }
-    }
-  }
-
-  // 删完之后「当前视频服务」不能还指着这条已经不存在的服务
-  check(
-    !createdId || getConfigView().videoProviderId !== createdId,
-    '删掉服务后当前视频服务不再指向它',
-  );
-
-  // ── 预设添加：选预设 → 只填 Key → 保存 ──
-  // 预设的价值就是「不用记地址和模型名」，所以这里连界面上少没少字段一起验。
-  let presetCreatedId: string | null = null;
-  const beforeIds = new Set(getConfigView().providers.map((item) => item.id));
-  try {
-    const reopened = (await window.webContents.executeJavaScript(`(() => {
-      const group = [...document.querySelectorAll('.providergroup')].find((el) => el.textContent.includes('视频'));
-      const button = group ? [...group.querySelectorAll('button')].find((el) => el.textContent.includes('添加')) : null;
-      if (!button) return false;
-      button.click();
-      return true;
-    })()`)) as boolean;
-    await waitFor(window, `Boolean(document.querySelector('.dialog--wide'))`, 6000);
-    check(reopened, '再次打开「添加服务」');
+    // ── 视频预设：只填 Key ──
+    check(await clickGroupAdd('视频模型'), '从视频分组打开「添加服务」');
+    await waitFor(window, `Boolean(document.querySelector('.dialog--provider'))`, 6000);
     await delay(300);
 
-    const clickedPreset = (await window.webContents.executeJavaScript(`(() => {
-      const card = [...document.querySelectorAll('.dialog .presetcard')].find(
-        (el) => (el.textContent ?? '').includes('Grsai')
-      );
-      if (!card) return false;
-      card.click();
-      return true;
-    })()`)) as boolean;
-    check(clickedPreset, '选中预设「Grsai · MiniMax H3」');
+    const videoDialog = await exec<{ title: string; cards: string[]; custom: number; kindSwitch: number }>(
+      `(() => ({
+        title: document.querySelector('.dialog__title')?.textContent ?? '',
+        cards: [...document.querySelectorAll('.dialog .presetcard')].map((el) => el.textContent ?? ''),
+        custom: [...document.querySelectorAll('.dialog button')].filter((el) => (el.textContent ?? '').includes('自定义')).length,
+        kindSwitch: document.querySelectorAll('.dialog .kindpick__item').length,
+      }))()`,
+    );
+    check(videoDialog.title.includes('添加视频模型'), `标题是「添加视频模型」（${videoDialog.title}）`);
+    check(videoDialog.cards.some((item) => item.includes('Grsai')), '视频分组显示 Grsai 预设卡');
+    check(videoDialog.custom === 0, '没有自定义入口');
+    check(videoDialog.kindSwitch === 0, '弹窗内没有类型切换');
+
+    check(await clickPreset('Grsai'), '选中预设「Grsai · MiniMax H3」');
     await delay(300);
+    const videoLabels = await dialogLabels();
+    const videoSummary = await exec<string>(`document.querySelector('.presetpick--done')?.textContent ?? ''`);
+    const prefilledName = await exec<string>(`document.querySelector('.dialog label.formrow input')?.value ?? ''`);
+    check(!videoLabels.includes('接口地址'), '预设下不再手填接口地址');
+    check(!videoLabels.includes('模型名称'), '预设下不再手填模型名称');
+    check(videoLabels.includes('API Key'), '预设下只剩 API Key 要填');
+    check(
+      videoSummary.includes('https://grsaiapi.com') && videoSummary.includes('minimax-h3'),
+      '摘要写明地址与模型',
+    );
+    check(prefilledName === 'Grsai MiniMax H3', `服务名称已预填（${prefilledName}）`);
 
-    const presetView = JSON.parse(
-      (await window.webContents.executeJavaScript(
-        `JSON.stringify({
-          labels: [...document.querySelectorAll('.dialog label.formrow > span')].map((el) => el.textContent),
-          summary: document.querySelector('.presetpick--done')?.textContent ?? '',
-          name: document.querySelector('.dialog label.formrow input')?.value ?? '',
-        })`,
-      )) as string,
-    ) as { labels: string[]; summary: string; name: string };
-
-    check(!presetView.labels.includes('接口地址'), '预设下不再手填接口地址');
-    check(!presetView.labels.includes('模型名称'), '预设下不再手填模型名称');
-    check(presetView.labels.includes('API Key'), '预设下只剩 API Key 要填');
-    check(presetView.summary.includes('https://grsaiapi.com'), '摘要写明接口地址');
-    check(presetView.summary.includes('minimax-h3'), '摘要写明模型');
-    check(presetView.name === 'Grsai MiniMax H3', `服务名称已预填（${presetView.name}）`);
-
-    const PRESET_KEY = 'sk-qa-preset-minimax-h3';
-    check(await fillByLabel('API Key', PRESET_KEY), '只填了 API Key');
+    const beforeVideo = new Set(getConfigView().providers.map((item) => item.id));
+    check(await fillByLabel('API Key', 'sk-qa-video-preset'), '只填了 API Key');
     await shoot('settings-add-preset-dialog.png');
-    await window.webContents.executeJavaScript(
-      `(() => { document.querySelector('.dialog__foot .btn--primary')?.click(); return true; })()`,
-    );
-    const presetClosed = await waitFor(window, `!document.querySelector('.dialog--wide')`, 8000);
-    check(presetClosed, '预设保存后对话框关上了');
+    await saveDialog();
+    check(await waitFor(window, `!document.querySelector('.dialog--provider')`, 8000), '预设保存后对话框关上了');
 
-    const created = getConfigView().providers.find((item) => !beforeIds.has(item.id));
-    presetCreatedId = created?.id ?? null;
-    check(Boolean(created), '配置里多出一条预设服务');
-    check(created?.name === 'Grsai MiniMax H3', `名称是预设的（${created?.name}）`);
-    check(created?.kind === 'video', `类型是视频（${created?.kind}）`);
-    check(created?.baseUrl === 'https://grsaiapi.com', `接口地址存对了（${created?.baseUrl}）`);
-    check(created?.model === 'minimax-h3', `模型名称存对了（${created?.model}）`);
-    check(created?.params.videoBackend === 'api', `生成方式是线上 API（${created?.params.videoBackend}）`);
-    check(created?.params.videoMaxSeconds === null, '单次最长秒数留空，交给能力表');
-    check(created?.hasKey === true, 'API Key 已保存');
-  } finally {
-    if (presetCreatedId) {
-      try {
-        deleteProvider(presetCreatedId);
-      } catch {
-        // 同上面：删不掉交给下一次读配置暴露
-      }
+    const videoCreated = getConfigView().providers.find((item) => !beforeVideo.has(item.id));
+    videoPresetId = videoCreated?.id ?? null;
+    check(Boolean(videoCreated), '配置里多出一条视频预设服务');
+    check(videoCreated?.kind === 'video', `类型是视频（${videoCreated?.kind}）`);
+    check(videoCreated?.baseUrl === 'https://grsaiapi.com', `接口地址存对了（${videoCreated?.baseUrl}）`);
+    check(videoCreated?.model === 'minimax-h3', `模型名称存对了（${videoCreated?.model}）`);
+    check(videoCreated?.params.videoBackend === 'api', '生成方式是线上 API');
+    check(videoCreated?.params.videoMaxSeconds === null, '单次最长秒数留空，交给能力表');
+    check(videoCreated?.hasKey === true, 'API Key 已保存');
+
+    // ── 语言模型预设 ──
+    const beforeLlm = new Set(getConfigView().providers.map((item) => item.id));
+    check(await clickGroupAdd('语言模型'), '从语言分组打开「添加服务」');
+    await waitFor(window, `Boolean(document.querySelector('.dialog--provider'))`, 6000);
+    await delay(300);
+    check(await clickPreset('DeepSeek'), '选中预设「DeepSeek · Flash」');
+    await delay(300);
+    const llmSummary = await exec<string>(`document.querySelector('.presetpick--done')?.textContent ?? ''`);
+    check(
+      llmSummary.includes('https://api.deepseek.com') && llmSummary.includes('deepseek-flash'),
+      'DeepSeek 摘要写明地址与模型',
+    );
+    check(await fillByLabel('API Key', 'sk-qa-llm-preset'), 'DeepSeek 只填 API Key');
+    await saveDialog();
+    check(await waitFor(window, `!document.querySelector('.dialog--provider')`, 8000), 'DeepSeek 保存后对话框关上了');
+
+    const llmCreated = getConfigView().providers.find((item) => !beforeLlm.has(item.id));
+    llmPresetId = llmCreated?.id ?? null;
+    check(Boolean(llmCreated), '配置里多出一条语言模型预设服务');
+    check(llmCreated?.baseUrl === 'https://api.deepseek.com', `地址是官方接口（${llmCreated?.baseUrl}）`);
+    check(llmCreated?.model === 'deepseek-flash', `模型是 deepseek-flash（${llmCreated?.model}）`);
+
+    // ── 编辑：只能改名称与 Key，地址与模型只读 ──
+    const editedName = '自检 DeepSeek 改名';
+    check(await clickCardAction('DeepSeek Flash', '编辑'), '打开已有服务的编辑弹窗');
+    await waitFor(window, `Boolean(document.querySelector('.dialog--provider'))`, 6000);
+    await delay(300);
+    const editLabels = await dialogLabels();
+    check(
+      editLabels.includes('类型') && editLabels.includes('模型') && editLabels.includes('接口地址'),
+      `只读项齐全（${editLabels.join('、')}）`,
+    );
+    const readonly = await exec<boolean>(
+      `(() => {
+        const rows = [...document.querySelectorAll('.dialog label.formrow')];
+        const pick = (label) => rows.find((el) => (el.querySelector('span')?.textContent ?? '').trim() === label)?.querySelector('input');
+        const type = pick('类型');
+        const url = pick('接口地址');
+        return Boolean(type?.readOnly && url?.readOnly);
+      })()`,
+    );
+    check(readonly, '类型与接口地址只读');
+    check(await fillByLabel('名称', editedName), '改了服务名称');
+    await saveDialog();
+    check(await waitFor(window, `!document.querySelector('.dialog--provider')`, 8000), '编辑保存后对话框关上了');
+    const edited = getConfigView().providers.find((item) => item.id === llmPresetId);
+    check(edited?.name === editedName, `名称已更新（${edited?.name}）`);
+    check(
+      edited?.baseUrl === 'https://api.deepseek.com' && edited?.model === 'deepseek-flash',
+      '地址与模型没被改动',
+    );
+
+    // ── 清空密钥：空字符串表示清除 ──
+    const cleared = await exec<{ providers: Array<{ id: string; hasKey: boolean }> }>(
+      `window.starmix.updateProvider({ id: ${JSON.stringify(llmPresetId)}, apiKey: '' })`,
+    );
+    check(cleared.providers.find((item) => item.id === llmPresetId)?.hasKey === false, '清空 API Key 生效');
+
+    // ── 本地 ComfyUI：连接地址只能给 comfy 服务改 ──
+    const comfyConfig = saveProvider({
+      kind: 'video',
+      name: '自检 ComfyUI',
+      baseUrl: '',
+      model: 'comfyui',
+      params: { videoBackend: 'comfy', comfySshHost: 'http://127.0.0.1:8188' },
+    });
+    comfyId = comfyConfig.providers.find((item) => item.name === '自检 ComfyUI')?.id ?? null;
+    check(Boolean(comfyId), '造出一条本地 ComfyUI 服务');
+    await exec(
+      `window.starmix.updateProvider({ id: ${JSON.stringify(comfyId)}, name: '自检 ComfyUI', comfyTarget: 'holly@127.0.0.1' })`,
+    );
+    const comfyAfter = getConfigView().providers.find((item) => item.id === comfyId);
+    check(
+      comfyAfter?.params.comfySshHost === 'holly@127.0.0.1',
+      `ComfyUI 地址已更新（${comfyAfter?.params.comfySshHost}）`,
+    );
+    let blocked = false;
+    try {
+      await exec(
+        `window.starmix.updateProvider({ id: ${JSON.stringify(llmPresetId)}, comfyTarget: 'holly@127.0.0.1' })`,
+      );
+    } catch {
+      blocked = true;
     }
+    check(blocked, '线上服务拒绝修改 ComfyUI 地址');
+  } finally {
+    // 这些是自检造出来的，别留在用户配置里
+    deleteQuietly(videoPresetId);
+    deleteQuietly(llmPresetId);
+    deleteQuietly(comfyId);
   }
 
   if (problems.length) {
