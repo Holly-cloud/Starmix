@@ -774,6 +774,7 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
         <ProviderDialog
           provider={editing.provider}
           initialKind={addingKind}
+          providers={config?.providers ?? []}
           onClose={() => setEditing(null)}
           onSaved={(next, message) => {
             setConfig(next);

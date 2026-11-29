@@ -869,6 +869,79 @@ export async function runSettingsAddQa(window: BrowserWindow): Promise<void> {
     '删掉服务后当前视频服务不再指向它',
   );
 
+  // ── 预设添加：选预设 → 只填 Key → 保存 ──
+  // 预设的价值就是「不用记地址和模型名」，所以这里连界面上少没少字段一起验。
+  let presetCreatedId: string | null = null;
+  const beforeIds = new Set(getConfigView().providers.map((item) => item.id));
+  try {
+    const reopened = (await window.webContents.executeJavaScript(`(() => {
+      const group = [...document.querySelectorAll('.providergroup')].find((el) => el.textContent.includes('视频'));
+      const button = group ? [...group.querySelectorAll('button')].find((el) => el.textContent.includes('添加')) : null;
+      if (!button) return false;
+      button.click();
+      return true;
+    })()`)) as boolean;
+    await waitFor(window, `Boolean(document.querySelector('.dialog--wide'))`, 6000);
+    check(reopened, '再次打开「添加服务」');
+    await delay(300);
+
+    const clickedPreset = (await window.webContents.executeJavaScript(`(() => {
+      const card = [...document.querySelectorAll('.dialog .presetcard')].find(
+        (el) => (el.textContent ?? '').includes('Grsai')
+      );
+      if (!card) return false;
+      card.click();
+      return true;
+    })()`)) as boolean;
+    check(clickedPreset, '选中预设「Grsai · MiniMax H3」');
+    await delay(300);
+
+    const presetView = JSON.parse(
+      (await window.webContents.executeJavaScript(
+        `JSON.stringify({
+          labels: [...document.querySelectorAll('.dialog label.formrow > span')].map((el) => el.textContent),
+          summary: document.querySelector('.presetpick--done')?.textContent ?? '',
+          name: document.querySelector('.dialog label.formrow input')?.value ?? '',
+        })`,
+      )) as string,
+    ) as { labels: string[]; summary: string; name: string };
+
+    check(!presetView.labels.includes('接口地址'), '预设下不再手填接口地址');
+    check(!presetView.labels.includes('模型名称'), '预设下不再手填模型名称');
+    check(presetView.labels.includes('API Key'), '预设下只剩 API Key 要填');
+    check(presetView.summary.includes('https://grsaiapi.com'), '摘要写明接口地址');
+    check(presetView.summary.includes('minimax-h3'), '摘要写明模型');
+    check(presetView.name === 'Grsai MiniMax H3', `服务名称已预填（${presetView.name}）`);
+
+    const PRESET_KEY = 'sk-qa-preset-minimax-h3';
+    check(await fillByLabel('API Key', PRESET_KEY), '只填了 API Key');
+    await shoot('settings-add-preset-dialog.png');
+    await window.webContents.executeJavaScript(
+      `(() => { document.querySelector('.dialog__foot .btn--primary')?.click(); return true; })()`,
+    );
+    const presetClosed = await waitFor(window, `!document.querySelector('.dialog--wide')`, 8000);
+    check(presetClosed, '预设保存后对话框关上了');
+
+    const created = getConfigView().providers.find((item) => !beforeIds.has(item.id));
+    presetCreatedId = created?.id ?? null;
+    check(Boolean(created), '配置里多出一条预设服务');
+    check(created?.name === 'Grsai MiniMax H3', `名称是预设的（${created?.name}）`);
+    check(created?.kind === 'video', `类型是视频（${created?.kind}）`);
+    check(created?.baseUrl === 'https://grsaiapi.com', `接口地址存对了（${created?.baseUrl}）`);
+    check(created?.model === 'minimax-h3', `模型名称存对了（${created?.model}）`);
+    check(created?.params.videoBackend === 'api', `生成方式是线上 API（${created?.params.videoBackend}）`);
+    check(created?.params.videoMaxSeconds === null, '单次最长秒数留空，交给能力表');
+    check(created?.hasKey === true, 'API Key 已保存');
+  } finally {
+    if (presetCreatedId) {
+      try {
+        deleteProvider(presetCreatedId);
+      } catch {
+        // 同上面：删不掉交给下一次读配置暴露
+      }
+    }
+  }
+
   if (problems.length) {
     throw new Error(`添加服务自检 ${problems.length} 项没过：${problems.join('；')}`);
   }

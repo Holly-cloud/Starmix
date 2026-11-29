@@ -9,6 +9,8 @@ import type {
 import { messageOf } from '../lib/errors';
 import { DEFAULT_COMFY_URL, comfyConnectionMode } from '../../../platform/comfy/comfy-connection';
 import type { ComfyConnectionMode } from '../../../platform/comfy/comfy-connection';
+import { presetById, presetInUse, presetsOf } from '../../../platform/config/provider-presets.mjs';
+import type { ProviderPreset } from '../../../platform/config/provider-presets.mjs';
 import { videoModelOf } from '../../../platform/video/models.mjs';
 
 const KINDS: Array<{ value: ProviderKind; label: string }> = [
@@ -26,12 +28,15 @@ const VIDEO_BACKENDS: Array<{ value: VideoBackend; label: string; hint: string }
 export function ProviderDialog({
   provider,
   initialKind,
+  providers = [],
   onClose,
   onSaved,
 }: {
   provider: ProviderView | null;
   /** 从哪个分组点的「添加」——弹窗里类型就预选哪一种 */
   initialKind?: ProviderKind;
+  /** 现有服务：只用来在预设卡上标「已添加」，不影响保存 */
+  providers?: ProviderView[];
   onClose: () => void;
   onSaved: (config: ConfigView, message: string) => void;
 }): JSX.Element {
@@ -71,6 +76,26 @@ export function ProviderDialog({
   const [advanced, setAdvanced] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** 添加模式下选中的预设；null = 自定义。编辑已有服务时不出现预设 */
+  const [presetId, setPresetId] = useState<string | null>(null);
+  const preset = provider ? null : presetById(presetId);
+
+  const changeKind = (next: ProviderKind): void => {
+    setKind(next);
+    if (preset && preset.kind !== next) setPresetId(null);
+  };
+
+  /** 预设把「怎么连」一次填满，留下名称与 API Key */
+  const applyPreset = (item: ProviderPreset): void => {
+    setPresetId(item.id);
+    setKind(item.kind);
+    setName(item.name);
+    setBaseUrl(item.baseUrl);
+    setModel(item.model);
+    setVideoBackend(item.params.videoBackend ?? 'api');
+    setAdvanced(false);
+    setError(null);
+  };
 
   /**
    * 本地 ComfyUI 不用接口地址，也没有线上模型名——
@@ -132,22 +157,71 @@ export function ProviderDialog({
             </div>
           )}
 
-          <div className="kindpick">
-            {KINDS.map((item) => (
+          {!preset && (
+            <div className="kindpick">
+              {KINDS.map((item) => (
+                <button
+                  key={item.value}
+                  type="button"
+                  className={`kindpick__item${kind === item.value ? ' kindpick__item--active' : ''}`}
+                  disabled={busy}
+                  onClick={() => changeKind(item.value)}
+                >
+                  <span className="kindpick__label">{item.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {!preset && !provider && presetsOf(kind).length > 0 && (
+            <div className="presetpick">
+              <div className="presetpick__head">
+                <strong>从预设添加</strong>
+                <span>选完只填 API Key，也可以直接在下面自己填</span>
+              </div>
+              <div className="presetpick__list">
+                {presetsOf(kind).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="presetcard"
+                    disabled={busy}
+                    onClick={() => applyPreset(item)}
+                  >
+                    <span className="presetcard__title">
+                      {item.label}
+                      {presetInUse(item, providers) && (
+                        <span className="presetcard__added">已添加</span>
+                      )}
+                    </span>
+                    <span className="presetcard__meta">{item.summary}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {preset && (
+            <div className="presetpick presetpick--done">
+              <span className="presetpick__main">
+                <span className="presetpick__title">{preset.label}</span>
+                <span className="presetpick__meta">
+                  {preset.baseUrl} · {preset.model} · 线上 API
+                </span>
+              </span>
               <button
-                key={item.value}
                 type="button"
-                className={`kindpick__item${kind === item.value ? ' kindpick__item--active' : ''}`}
+                className="linkbtn"
                 disabled={busy}
-                onClick={() => setKind(item.value)}
+                onClick={() => setPresetId(null)}
               >
-                <span className="kindpick__label">{item.label}</span>
+                改用自定义
               </button>
-            ))}
-          </div>
+            </div>
+          )}
 
           <div className="formgrid">
-            <label className={`formrow${comfy ? ' formrow--wide' : ''}`}>
+            <label className={`formrow${comfy || preset ? ' formrow--wide' : ''}`}>
               <span>名称</span>
               <input
                 value={name}
@@ -157,7 +231,7 @@ export function ProviderDialog({
               />
             </label>
 
-            {!comfy && (
+            {!comfy && !preset && (
               <label className="formrow">
                 <span>模型名称</span>
                 <input
@@ -170,7 +244,7 @@ export function ProviderDialog({
             )}
           </div>
 
-          {!comfy && (
+          {!comfy && !preset && (
             <label className="formrow">
               <span>接口地址</span>
               <input
@@ -181,7 +255,7 @@ export function ProviderDialog({
               />
             </label>
           )}
-          {kind === 'video' && (
+          {kind === 'video' && !preset && (
             <>
               <div className="formrow">
                 <span>生成方式</span>
@@ -233,7 +307,7 @@ export function ProviderDialog({
             </>
           )}
           {/* 已登记的模型按能力表定上限，这一项填了也不生效——只给没档位可依的情况露面 */}
-          {kind === 'video' && (comfy || !knownVideoModel) && (
+          {kind === 'video' && !preset && (comfy || !knownVideoModel) && (
             <label className="formrow">
               <span>单次最长秒数</span>
               <input
@@ -277,40 +351,44 @@ export function ProviderDialog({
             </>
           ) : null}
 
-          <button type="button" className="linkbtn formrow__toggle" onClick={() => setAdvanced((v) => !v)}>
-            {advanced ? '收起高级参数' : '高级参数（温度、最大输出、超时）'}
-          </button>
+          {!preset && (
+            <>
+              <button type="button" className="linkbtn formrow__toggle" onClick={() => setAdvanced((v) => !v)}>
+                {advanced ? '收起高级参数' : '高级参数（温度、最大输出、超时）'}
+              </button>
 
-          {advanced && (
-            <div className="formgrid formgrid--three">
-              <label className="formrow">
-                <span>温度</span>
-                <input
-                  value={temperature}
-                  onChange={(event) => setTemperature(event.target.value)}
-                  placeholder="0.2"
-                  inputMode="decimal"
-                />
-              </label>
-              <label className="formrow">
-                <span>最大输出（tokens）</span>
-                <input
-                  value={maxTokens}
-                  onChange={(event) => setMaxTokens(event.target.value)}
-                  placeholder="留空使用任务默认值"
-                  inputMode="numeric"
-                />
-              </label>
-              <label className="formrow">
-                <span>超时（毫秒）</span>
-                <input
-                  value={timeoutMs}
-                  onChange={(event) => setTimeoutMs(event.target.value)}
-                  placeholder="180000"
-                  inputMode="numeric"
-                />
-              </label>
-            </div>
+              {advanced && (
+                <div className="formgrid formgrid--three">
+                  <label className="formrow">
+                    <span>温度</span>
+                    <input
+                      value={temperature}
+                      onChange={(event) => setTemperature(event.target.value)}
+                      placeholder="0.2"
+                      inputMode="decimal"
+                    />
+                  </label>
+                  <label className="formrow">
+                    <span>最大输出（tokens）</span>
+                    <input
+                      value={maxTokens}
+                      onChange={(event) => setMaxTokens(event.target.value)}
+                      placeholder="留空使用任务默认值"
+                      inputMode="numeric"
+                    />
+                  </label>
+                  <label className="formrow">
+                    <span>超时（毫秒）</span>
+                    <input
+                      value={timeoutMs}
+                      onChange={(event) => setTimeoutMs(event.target.value)}
+                      placeholder="180000"
+                      inputMode="numeric"
+                    />
+                  </label>
+                </div>
+              )}
+            </>
           )}
 
           {!comfy && (

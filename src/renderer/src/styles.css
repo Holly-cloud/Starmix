@@ -3013,6 +3013,102 @@ button {
   font-weight: 500;
 }
 
+/* 服务预设：选一条把「怎么连」收起，只剩名称与 API Key */
+.presetpick {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.presetpick__head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.presetpick__head strong {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.presetpick__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.presetcard {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.presetcard:hover {
+  border-color: var(--accent);
+}
+
+.presetcard__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.presetcard__added {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10px;
+}
+
+.presetcard__meta {
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+.presetpick--done {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 9px;
+  background: var(--accent-soft);
+}
+
+.presetpick__main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.presetpick__title {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.presetpick__meta {
+  overflow: hidden;
+  font-size: 11.5px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .formgrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
