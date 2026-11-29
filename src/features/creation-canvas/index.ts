@@ -11,3 +11,4 @@ export {
   saveCreationCanvasVideo,
 } from './main/canvas';
 export { downloadCreationCanvasNode } from './main/download';
+export { openCreationCanvasWindow } from './main/window';

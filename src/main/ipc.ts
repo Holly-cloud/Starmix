@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { existsSync } from 'node:fs';
-import { releaseVersion } from '../version.mjs';
+import { releaseVersion } from '../platform/version.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type {
@@ -25,14 +25,14 @@ import type {
   ExtractionResult,
   BackupExportResult,
   BackupPickResult,
-} from '../contract';
-import { BACKUP_RESTORE_WORD, IPC } from '../contract';
-import { exportBackup, inspectBackup, restoreBackup } from './backup';
-import { resolveDatabasePath } from './db';
-import { listEpisodes, listProjects, schemaStats } from '../../features/project/main/queries';
-import { createProject, deleteProject, renameProject, updateProjectDefaults } from '../../features/project/main/projects';
-import { getEpisodeDetail, saveEpisodeScript } from '../../features/project/main/episodes';
-import { applyImport, parseDraft, planImport } from '../../features/project/main/importer';
+} from '../platform/contract';
+import { BACKUP_RESTORE_WORD, IPC } from '../platform/contract';
+import { exportBackup, inspectBackup, restoreBackup } from '../platform/core/backup';
+import { resolveDatabasePath } from '../platform/core/db';
+import { listEpisodes, listProjects, schemaStats } from '../features/project/main/queries';
+import { createProject, deleteProject, renameProject, updateProjectDefaults } from '../features/project/main/projects';
+import { getEpisodeDetail, saveEpisodeScript } from '../features/project/main/episodes';
+import { applyImport, parseDraft, planImport } from '../features/project/main/importer';
 import {
   addAssetAlias,
   addAssetImages,
@@ -62,13 +62,13 @@ import {
   setPrimaryAssetImage,
   updateAssetVersion,
   updateProjectAssetStyle,
-} from '../../features/asset';
-import { flaggedMissingNames } from '../../features/split';
-import { createAssetUsagePort } from '../../features/canvas/main/asset-usage';
-import { userDataRoot } from './app-paths';
-import { mediaRoot } from './media-paths';
-import { RESET_WORD, relaunchApp, resetAppData } from './reset';
-import { deleteProvider, getConfigView, saveComfySettings, saveProvider, saveUpdateSettings, setBinding, setVideoProvider } from '../config/config';
+} from '../features/asset';
+import { flaggedMissingNames } from '../features/split';
+import { createAssetUsagePort } from '../features/canvas/main/asset-usage';
+import { userDataRoot } from '../platform/core/app-paths';
+import { mediaRoot } from '../platform/core/media-paths';
+import { RESET_WORD, relaunchApp, resetAppData } from '../platform/core/reset';
+import { deleteProvider, getConfigView, saveComfySettings, saveProvider, saveUpdateSettings, setBinding, setVideoProvider } from '../platform/config/config';
 import {
   checkForUpdate,
   clearUpdaterCache,
@@ -79,8 +79,8 @@ import {
   testUpdateSource,
   updateState,
   updaterCache,
-} from '../updater/updater';
-import { testProvider } from '../render/providers';
+} from '../platform/updater/updater';
+import { testProvider } from '../platform/render/providers';
 import {
   buildShotsMarkdown,
   createSegment,
@@ -92,10 +92,10 @@ import {
   saveSegment,
   setActiveSegmentSet,
   setShotAssets,
-} from '../../features/canvas/main/shots';
-import { applySplitChecked } from '../../features/split';
-import { getSplitPreparation, splitSegment } from '../../features/split';
-import { convertScreenplay, getScreenplay, saveScreenplay } from '../../features/script/main/screenplay';
+} from '../features/canvas/main/shots';
+import { applySplitChecked } from '../features/split';
+import { getSplitPreparation, splitSegment } from '../features/split';
+import { convertScreenplay, getScreenplay, saveScreenplay } from '../features/script/main/screenplay';
 import {
   cancelSegmentVideo,
   deleteCanvasOutput,
@@ -108,9 +108,9 @@ import {
   setSegmentReferenceSkip,
   readOutputWorkflow,
   selectCanvasOutput,
-} from '../../features/canvas/main/videogen';
-import { activateSkill, listSkills, readSkill, resetSkillFile, saveSkillFile, skillsOverrideDir } from '../render/skills';
-import { cancelTask, listTasks } from '../render/tasks';
+} from '../features/canvas/main/videogen';
+import { activateSkill, listSkills, readSkill, resetSkillFile, saveSkillFile, skillsOverrideDir } from '../platform/render/skills';
+import { cancelTask, listTasks } from '../platform/render/tasks';
 import {
   addCreationCanvasImagesFromDialog,
   cancelCreationCanvasRun,
@@ -118,20 +118,20 @@ import {
   getCreationCanvas,
   listCreationCanvasAssets,
   listCreationCanvasSegments,
+  openCreationCanvasWindow,
   runCreationCanvasNode,
   saveCreationCanvas,
   saveCreationCanvasImage,
   saveCreationCanvasVideo,
-} from '../../features/creation-canvas';
-import { openCreationCanvasWindow } from '../../features/creation-canvas/main/window';
-import type { CreationCanvasDocument } from '../contract';
-import { listLlmStreams, onLlmStreamEvent } from '../render/llm-streams';
-import { getSplitJob, getSplitJobRun, markSplitJobApplied, retrySplitJob, startSplitJob } from '../../features/split';
-import { cancelSplitSnapshot, prepareSplitSnapshot } from '../../features/split';
-import type { StartSplitJobInput } from '../contract';
-import type { AssetType } from '../contract';
-import type { DialogueMode, PerformanceMode } from '../../features/split/contract';
-import { isDialogueMode, isPerformanceMode } from '../../features/split/contract';
+} from '../features/creation-canvas';
+import type { CreationCanvasDocument } from '../platform/contract';
+import { listLlmStreams, onLlmStreamEvent } from '../platform/render/llm-streams';
+import { getSplitJob, getSplitJobRun, markSplitJobApplied, retrySplitJob, startSplitJob } from '../features/split';
+import { cancelSplitSnapshot, prepareSplitSnapshot } from '../features/split';
+import type { StartSplitJobInput } from '../platform/contract';
+import type { AssetType } from '../platform/contract';
+import type { DialogueMode, PerformanceMode } from '../features/split/contract';
+import { isDialogueMode, isPerformanceMode } from '../features/split/contract';
 
 const asString = (value: unknown, field: string): string => {
   if (typeof value !== 'string') throw new Error(`${field} 必须是字符串`);

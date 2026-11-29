@@ -129,7 +129,7 @@ try {
     plugins: [{ name: 'test-runtime',
       resolveId(id) { if (id === 'electron') return '\0fake-electron'; if (id === '\0split-test-entry') return id; },
       load(id) {
-        if (id === '\0fake-electron') return `export const app={isPackaged:false,getAppPath:()=>${JSON.stringify(root)},getPath:()=>${JSON.stringify(scratch)}};export const dialog={};export class BrowserWindow {}`;
+        if (id === '\0fake-electron') return `export const app={isPackaged:false,getAppPath:()=>${JSON.stringify(root)},getPath:()=>${JSON.stringify(scratch)}};export const dialog={};export const shell={};export class BrowserWindow {}`;
         if (id === '\0split-test-entry') return ['core/db', 'config/config', 'render/skills', 'split/preparation', 'split/splitplan', 'split/split-snapshots', 'split/splitjob', 'split/split-check', 'split/apply', 'shot/shots', 'render/videogen', 'project/queries', 'project/episodes', 'split/prior-context', 'render/providers', 'render/tasks', 'render/llm-streams', 'asset'].map(name => 'export * from ' + JSON.stringify(modPath(name)) + ';').join('\n');
       },
     }], logLevel: 'silent',

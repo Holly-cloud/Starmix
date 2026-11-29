@@ -72,7 +72,7 @@ try {
     plugins: [{ name: 'isolated-runtime',
       resolveId(id) { if (id === 'electron') return '\0electron-stub'; if (id === '\0asset-style-test') return id; },
       load(id) {
-        if (id === '\0electron-stub') return `export const app={isPackaged:false,getAppPath:()=>${JSON.stringify(root)},getPath:()=>${JSON.stringify(scratch)}}; export const dialog={};export class BrowserWindow {}`;
+        if (id === '\0electron-stub') return `export const app={isPackaged:false,getAppPath:()=>${JSON.stringify(root)},getPath:()=>${JSON.stringify(scratch)}}; export const dialog={}; export const shell={}; export class BrowserWindow {}`;
         if (id === '\0asset-style-test') return ['core/db', 'config/config', 'asset', 'canvas/asset-usage', 'split/read', 'project/projects', 'render/videogen'].map(name => 'export * from ' + JSON.stringify(modPath(name)) + ';').join('\n');
       },
     }], logLevel: 'silent',

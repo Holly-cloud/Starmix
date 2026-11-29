@@ -29,9 +29,9 @@
 | `src/features/project/` | 文 | 项目、集、导入与查询 |
 | `src/features/script/` | 文 | 小说 → 剧本稿转换与解析 |
 | `src/features/split/` | 镜 | 拆镜：切块、规划、任务、上下文、审阅、来源快照 |
-| `src/main/` | 支撑 | Electron 主进程入口 |
+| `src/main/` | 支撑 | Electron 主进程入口与组合根：窗口、IPC 注册、自检调度 |
 | `src/platform/` | 平台容器 | 跨域复用能力，不承载业务规则 |
-| `src/platform/core/` | 平台 | IPC 注册、路径、数据库、原子写、备份、输入清洗 |
+| `src/platform/core/` | 平台 | 路径、数据库、原子写、备份、输入清洗 |
 | `src/platform/config/` | 平台 | 配置与密钥（userData/config.json、secrets.json） |
 | `src/platform/comfy/` | 平台 | ComfyUI 适配层：连接、协议实现与内置工作流 |
 | `src/platform/video/` | 平台 | 视频后端接口与注册表 |
@@ -56,13 +56,11 @@
 
 这些是已经存在、还没处理的结构问题。新代码不要顺着它们继续长；处理掉一条就删一条，并同步删 `scripts/test/test-structure.mjs` 里对应的例外。
 
-- **D1 组合根在平台层**：`platform/core/ipc.ts` 汇总所有域，应搬到 `src/main/ipc.ts`。
-- **D2 自检编排在平台层**：`platform/qa/qa.ts` 应搬到 `src/qa/`，并消除与 `scripts/qa/` 的同名歧义。
-- **D3 域间成环**：split 与 canvas 互相依赖（`split/main/preparation.ts`、`split/main/apply.ts`、`split/renderer/SplitDialog.tsx` 与 `canvas/main/shots.ts`、`canvas/renderer/ShotsView.tsx`）。
-- **D4 跨环目录**：`src/features/canvas/` 同时装镜（`shots.ts` / `ShotsView`）与画（`videogen.ts` / `CanvasView`），且与 `creation-canvas` 名称混淆。
-- **D5 缺门面**：`project`、`script`、`canvas` 没有 `index.ts`，外部直接 import 它们的 `main/`。
-- **D6 共享查询位置**：`db/lib/canvas-queries.mjs` 未按领域归入 `queries/` 子目录。
-- **D7 外壳组件杂物间**：`renderer/src/components/` 混入只服务单域的组件（`base-node`、`button-edge`、`node-status-indicator`、`zoom-slider`、`Lightbox`）。
-- **D8 平台根部散模块**：`platform/reset.mjs`、`version.mjs`、`latest-yml.mjs` 不在能力子目录下。
-- **D9 门面漏口**：`platform/core/ipc.ts` 绕过 `creation-canvas/index.ts` 直接 import `main/window`（随 D1 一起处理）。
-- **D10 命名不一致**：`splitjob.ts`、`splitplan.ts`、`videogen.ts`、`imagegen.ts`、`nodeTypes.ts` 未用连字符，单独一轮处理。
+- **D1 自检编排在平台层**：`platform/qa/qa.ts` 应搬到 `src/qa/`，并消除与 `scripts/qa/` 的同名歧义。
+- **D2 域间成环**：split 与 canvas 互相依赖（`split/main/preparation.ts`、`split/main/apply.ts`、`split/renderer/SplitDialog.tsx` 与 `canvas/main/shots.ts`、`canvas/renderer/ShotsView.tsx`）。
+- **D3 跨环目录**：`src/features/canvas/` 同时装镜（`shots.ts` / `ShotsView`）与画（`videogen.ts` / `CanvasView`），且与 `creation-canvas` 名称混淆。
+- **D4 缺门面**：`project`、`script`、`canvas` 没有 `index.ts`，外部直接 import 它们的 `main/`。
+- **D5 共享查询位置**：`db/lib/canvas-queries.mjs` 未按领域归入 `queries/` 子目录。
+- **D6 外壳组件杂物间**：`renderer/src/components/` 混入只服务单域的组件（`base-node`、`button-edge`、`node-status-indicator`、`zoom-slider`、`Lightbox`）。
+- **D7 平台根部散模块**：`platform/reset.mjs`、`version.mjs`、`latest-yml.mjs` 不在能力子目录下。
+- **D8 命名不一致**：`splitjob.ts`、`splitplan.ts`、`videogen.ts`、`imagegen.ts`、`nodeTypes.ts` 未用连字符，单独一轮处理。
