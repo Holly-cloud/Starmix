@@ -2,10 +2,14 @@
 //
 // 三件事放在这里，保证主进程、界面、测试读的是同一份：
 // 1. 三个维度的合法取值；
-// 2. 模式规则的段落解析（规则正文在 skills/shot-split/modes.md，可改）；
+// 2. 模式规则的段落解析（实现在 platform/render/skill-sections，这里转出）；
 // 3. 表演风格尾（拼在视频提示词最后一行，画页要用）。
 //
 // 素材维度（自动 / 强制剧本稿 / 强制原文）没有做（COCO-33 否决），这里也就没有 sourceMode。
+
+import { parseModeSections } from '../../../platform/render/skill-sections.mjs';
+
+export { parseModeSections };
 
 export const PERFORMANCE_MODES = ['normal', 'chibi', 'rubberhose'];
 export const DIALOGUE_MODES = ['locked', 'adapt'];
@@ -34,44 +38,6 @@ export function isPerformanceMode(value) {
 
 export function isDialogueMode(value) {
   return DIALOGUE_MODES.includes(value);
-}
-
-/**
- * 按 `## 键名` 切段。键名只认小写字母、数字与连字符，避免把正文里的标题误当键。
- * 同名段落取第一次出现的那个。
- * @param {string} text
- * @returns {Record<string, string>}
- */
-export function parseModeSections(text) {
-  const source = String(text ?? '').replace(/\r\n?/g, '\n');
-  const sections = {};
-  let key = null;
-  let body = [];
-
-  const flush = () => {
-    if (!key) return;
-    const value = body.join('\n').trim();
-    if (!(key in sections)) sections[key] = value;
-    key = null;
-    body = [];
-  };
-
-  for (const line of source.split('\n')) {
-    const heading = line.match(/^##\s+([a-z][a-z0-9-]*)\s*$/);
-    if (heading) {
-      flush();
-      key = heading[1];
-      continue;
-    }
-    // 一级标题是文件说明，不属于任何模式段
-    if (/^#\s+/.test(line)) {
-      flush();
-      continue;
-    }
-    if (key) body.push(line);
-  }
-  flush();
-  return sections;
 }
 
 /**

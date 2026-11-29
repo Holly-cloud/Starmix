@@ -5,9 +5,21 @@
 
 import type { TaskBoard, TaskKind, TaskStatus, TaskView } from '../contract';
 import { getDatabase } from '../core/db';
-import { cancelSplitJob } from '../../features/split';
-import { cancelSegmentVideo } from '../../features/canvas/main/videogen';
-import { cancelCreationCanvasRun } from '../../features/creation-canvas';
+
+/** 业务域在组合根注册自己的取消函数；平台层不认识任何域。 */
+export type TaskCanceller = (id: string) => void;
+
+const cancellers = new Map<string, TaskCanceller>();
+
+export function registerTaskCanceller(kind: string, cancel: TaskCanceller): void {
+  cancellers.set(kind, cancel);
+}
+
+function cancellerOf(kind: string): TaskCanceller {
+  const cancel = cancellers.get(kind);
+  if (!cancel) throw new Error(`任务取消器未注册：${kind}`);
+  return cancel;
+}
 
 interface JobRow {
   id: string;
@@ -197,16 +209,16 @@ export function cancelTask(jobId: string): void {
   if (row.status !== 'running' && row.status !== 'queued') return;
 
   if (row.target_type === 'creation_canvas_node') {
-    cancelCreationCanvasRun(jobId);
+    cancellerOf('creation_canvas')(jobId);
     return;
   }
 
   if (row.kind === 'shot_split') {
-    cancelSplitJob(jobId);
+    cancellerOf('shot_split')(jobId);
     return;
   }
   if (row.kind === 'video_gen') {
-    if (row.target_id) cancelSegmentVideo(row.target_id);
+    if (row.target_id) cancellerOf('segment_video')(row.target_id);
     // 应用重启后主进程里没有 controller：直接收尾，避免任务页永远显示「生成中」
     getDatabase()
       .prepare(

@@ -11,6 +11,15 @@ import { registerIpcHandlers } from '../platform/core/ipc';
 import { initUpdater, setUpdaterWindow, shutdownUpdater } from '../platform/updater/updater';
 import { runComfyQa, runComfyRealQa, runH3SkillQa, runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runStudioQa, runWuxiQa, runProjectQa, runRailAnimQa, runSettingsAddQa, runSettingsTabQa, runResetQa, runResetCheckQa, runResetLiveQa, runShotsBindQa, runShotsExportQa, runSplitSetsQa, runSplitWriteQa, runVideoPlayQa, runVideoDiagQa, runVideoFramesQa, runVideoStallQa, dropQaProviders, runCanvasEmptyQa, runCanvasBriefQa, runCanvasQa, runHomeCanvasQa, runImageGenQa, runAssetBriefQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from '../platform/qa/qa';
 import { mediaRoot } from '../platform/core/media-paths';
+import { registerTaskCanceller } from '../platform/render/tasks';
+import { cancelSplitJob } from '../features/split';
+import { cancelSegmentVideo } from '../features/canvas/main/videogen';
+import { cancelCreationCanvasRun } from '../features/creation-canvas';
+
+// 组合根：业务域把自己的取消函数注册给平台任务队列，平台层不反向 import 域。
+registerTaskCanceller('shot_split', cancelSplitJob);
+registerTaskCanceller('segment_video', cancelSegmentVideo);
+registerTaskCanceller('creation_canvas', cancelCreationCanvasRun);
 
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({

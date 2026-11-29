@@ -36,23 +36,3 @@ export function chooseReferenceRows(rows) {
   }
   return result;
 }
-
-const MIME_BY_EXTENSION = {
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.gif': 'image/gif',
-  '.bmp': 'image/bmp',
-  '.avif': 'image/avif',
-};
-
-export function imageMimeType(filePath) {
-  const match = /\.[^.\\/]+$/.exec(String(filePath ?? '').toLowerCase());
-  return MIME_BY_EXTENSION[match?.[0] ?? ''] ?? 'application/octet-stream';
-}
-
-export function imageDataUrl(filePath, bytes) {
-  const buffer = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
-  return `data:${imageMimeType(filePath)};base64,${buffer.toString('base64')}`;
-}

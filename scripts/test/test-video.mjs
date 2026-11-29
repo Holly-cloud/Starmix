@@ -2,7 +2,8 @@
 // 用法：node scripts/test-video.mjs
 
 import { capsOf, comfyCapsOf, ratioOf, buildSegmentPrompt, buildH3Prompt, trimPrompt, PROMPT_LIMIT } from '../../src/features/canvas/main/video.mjs';
-import { chooseReferenceImages, imageDataUrl, imageMimeType } from '../../src/features/canvas/main/video-references.mjs';
+import { chooseReferenceImages } from '../../src/features/canvas/main/video-references.mjs';
+import { imageDataUrl, imageMimeType } from '../../src/platform/core/data-url.mjs';
 
 let pass = 0;
 const failures = [];

@@ -19,7 +19,7 @@ import { resetAppData, resetTargets } from '../core/reset';
 import { deleteProvider, getConfigView, loadConfig, saveProvider, setBinding, setVideoProvider, writeConfig } from '../config/config';
 import { testProvider } from '../render/providers';
 import { activateSkill, activeSkillId, listSkills, skillForTask } from '../render/skills';
-import { parseModeSections } from '../../features/split/contract';
+import { parseModeSections } from '../render/skill-sections.mjs';
 import { buildShotsMarkdown, deleteSegmentSet, getShotsBoard } from '../../features/canvas/main/shots';
 import assert from 'node:assert/strict';
 import { applySplit } from '../../features/split';

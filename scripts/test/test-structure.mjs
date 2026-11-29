@@ -29,7 +29,7 @@ function documented() {
   return [...text.slice(begin, end).matchAll(/^\|\s*`([^`]+)`/gm)].map((hit) => hit[1]);
 }
 
-// 已知债 D6：这三个域还没有 index.ts 门面。补上后从这里删掉，并删文档里的 D6。
+// 已知债 D5：这三个域还没有 index.ts 门面。补上后从这里删掉，并删文档里的 D5。
 const FACADE_EXCEPTIONS = new Set([
   'src/features/project/',
   'src/features/script/',

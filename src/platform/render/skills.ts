@@ -19,10 +19,10 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import type { SkillDetail, SkillFileDetail, SkillSaveResult, SkillSummary } from '../contract';
-import { parseModeSections } from '../../features/split/contract';
+import { parseModeSections } from './skill-sections.mjs';
 import { userDataRoot } from '../core/app-paths';
 import { writeFileAtomic } from '../core/atomic';
-import { KNOWN_CHECKS as CHECK_TYPES } from '../../features/split/contract';
+import { KNOWN_CHECKS as CHECK_TYPES } from './skill-checks.mjs';
 import { loadConfig, writeConfig } from '../config/config';
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;

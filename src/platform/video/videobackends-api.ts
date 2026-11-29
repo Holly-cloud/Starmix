@@ -10,7 +10,7 @@
 import { extOf, submitTask, waitForTask } from '../render/grsai';
 import type { GrsaiTarget } from '../render/grsai';
 import { readFile } from 'node:fs/promises';
-import { imageDataUrl } from '../../features/canvas/main/video-references.mjs';
+import { imageDataUrl } from '../core/data-url.mjs';
 import { sanitize } from '../core/sanitize';
 import type {
   VideoBackend,
