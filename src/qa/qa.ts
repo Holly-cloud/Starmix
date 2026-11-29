@@ -33,7 +33,7 @@ import {
   updateState,
   updaterCache,
 } from '../platform/updater/updater';
-import { userDataRoot } from '../platform/core/app-paths';
+import { isPackagedRuntime, userDataRoot } from '../platform/core/app-paths';
 import { startSplitJob } from '../features/split';
 import { convertScreenplay } from '../features/script';
 import { applyImport, parseDraft, listProjects } from '../features/project';
@@ -2432,7 +2432,7 @@ export async function runUpdateQa(window: BrowserWindow): Promise<void> {
   const phase = updateState().phase;
   console.log(`[qa] 检查更新 = ${phase}`);
 
-  if (!app.isPackaged) {
+  if (!isPackagedRuntime()) {
     // 开发模式没有 autoUpdater，只能验到界面与线路；下载与坏包在打包版自检里跑
     await snapshot('update-3-dev.png');
     return;

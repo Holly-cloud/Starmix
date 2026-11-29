@@ -6,7 +6,7 @@ import { app } from 'electron';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { resourceRoots } from './app-paths';
+import { isPackagedRuntime, resourceRoots } from './app-paths';
 
 let connection: Database.Database | null = null;
 let openedPath = '';
@@ -15,7 +15,7 @@ let openedPath = '';
 export function resolveDatabasePath(): string {
   const override = process.env.STARMIX_DB;
   if (override) return path.resolve(override);
-  if (app.isPackaged) return path.join(app.getPath('userData'), 'starmix.db');
+  if (isPackagedRuntime()) return path.join(app.getPath('userData'), 'starmix.db');
   return path.join(app.getAppPath(), 'data', 'starmix.db');
 }
 

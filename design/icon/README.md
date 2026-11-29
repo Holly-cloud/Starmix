@@ -88,7 +88,7 @@ electron-builder 写 exe 图标用的 rcedit **只认 DIB**：给它 PNG 条目�
 ## 九、接进应用
 
 `electron-builder.yml` 的 `win.icon` 指向 `design/icon/starmix.ico`，安装包与程序 exe 共用这一个文件；
-开发态窗口图标在 `src/main/index.ts` 里按 `app.isPackaged` 取 `starmix-icon-512.png`。
+开发态窗口图标在 `src/main/index.ts` 里按 `design/icon/starmix-icon-512.png` 是否存在来取。
 
 验证必须在用户自己的终端里做，而且四个尺寸全读（`small`/`normal`/`large`/`very-large`）：
 只读 32/48 会漏掉 16px 的问题——上一版就因此让一条黑杠进了安装包。

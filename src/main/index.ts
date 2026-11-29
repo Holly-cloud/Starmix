@@ -22,6 +22,7 @@ registerTaskCanceller('segment_video', cancelSegmentVideo);
 registerTaskCanceller('creation_canvas', cancelCreationCanvasRun);
 
 function createWindow(): BrowserWindow {
+  const iconPath = path.join(app.getAppPath(), 'design', 'icon', 'starmix-icon-512.png');
   const window = new BrowserWindow({
     // 初始窗口大小
     // width: 1280,
@@ -34,11 +35,9 @@ function createWindow(): BrowserWindow {
     backgroundColor: '#FAF8F4',
     autoHideMenuBar: true,
     title: '织星 Starmix',
-    // 开发态从项目里取图标；打包后窗口图标由 exe 内嵌资源提供，
-    // 再传一个 asar 里的路径反而可能读不到。
-    ...(app.isPackaged
-      ? {}
-      : { icon: path.join(app.getAppPath(), 'design', 'icon', 'starmix-icon-512.png') }),
+    // 开发态从项目里取图标；打包后项目里没有 design/icon，
+    // 图标由 exe 内嵌资源提供，传 asar 里的路径反而可能读不到。
+    ...(existsSync(iconPath) ? { icon: iconPath } : {}),
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -178,7 +177,7 @@ function createWindow(): BrowserWindow {
   initUpdater();
 
   const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
-  if (!app.isPackaged && devServerUrl) {
+  if (devServerUrl) {
     void window.loadURL(`${devServerUrl}${query}`);
   } else {
     void window.loadFile(path.join(__dirname, '../renderer/index.html'), query ? { query: { view: initialView! } } : undefined);

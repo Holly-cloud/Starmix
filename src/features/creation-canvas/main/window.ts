@@ -1,4 +1,5 @@
 import { BrowserWindow, app, shell } from 'electron';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { IPC } from '../../../platform/contract';
 
@@ -6,7 +7,7 @@ let canvasWindow: BrowserWindow | null = null;
 
 function loadCanvasWindow(window: BrowserWindow, projectId: string): void {
   const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
-  if (!app.isPackaged && devServerUrl) {
+  if (devServerUrl) {
     const base = devServerUrl.replace(/\/+$/, '');
     void window.loadURL(`${base}/creation.html?projectId=${encodeURIComponent(projectId)}`);
     return;
@@ -39,6 +40,7 @@ export function openCreationCanvasWindow(projectId: string): void {
     return;
   }
 
+  const iconPath = path.join(app.getAppPath(), 'design', 'icon', 'starmix-icon-512.png');
   const window = new BrowserWindow({
     show: false,
     width: 1440,
@@ -48,9 +50,7 @@ export function openCreationCanvasWindow(projectId: string): void {
     backgroundColor: '#FAF8F4',
     autoHideMenuBar: true,
     title: '创作画布 · 织星 Starmix',
-    ...(app.isPackaged
-      ? {}
-      : { icon: path.join(app.getAppPath(), 'design', 'icon', 'starmix-icon-512.png') }),
+    ...(existsSync(iconPath) ? { icon: iconPath } : {}),
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,

@@ -3,6 +3,7 @@
 // 避免测试写坏真实配置与密钥。
 
 import { app } from 'electron';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 
 export function userDataRoot(): string {
@@ -22,4 +23,17 @@ export function userDataRoot(): string {
 export function resourceRoots(): string[] {
   const roots = [process.resourcesPath, app.getAppPath(), process.cwd()];
   return [...new Set(roots.filter((root): root is string => Boolean(root)))];
+}
+
+/**
+ * 是否安装版运行时：安装包把应用代码打进 resources/app.asar；
+ * 开发态 resources 下只有 Electron 自带的 default_app.asar。
+ *
+ * 用文件存在性而不是 app.isPackaged：`electron <目录或脚本>` 启动时（npm run
+ * 的 Electron 自检正是这样）Electron 也会返回 isPackaged=true，按它判断会误认。
+ */
+export function isPackagedRuntime(): boolean {
+  const resources = process.resourcesPath;
+  if (!resources) return false;
+  return existsSync(path.join(resources, 'app.asar')) || existsSync(path.join(resources, 'app'));
 }

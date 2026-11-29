@@ -75,7 +75,7 @@ import {
 } from '../features/asset';
 import { flaggedMissingNames } from '../features/split';
 import { createAssetUsagePort } from '../features/split/main/shot-assets';
-import { userDataRoot } from '../platform/core/app-paths';
+import { isPackagedRuntime, userDataRoot } from '../platform/core/app-paths';
 import { mediaRoot } from '../platform/core/media-paths';
 import { RESET_WORD, relaunchApp, resetAppData } from '../platform/core/reset';
 import { deleteProvider, getConfigView, saveComfySettings, saveProvider, saveUpdateSettings, setBinding, setVideoProvider } from '../platform/config/config';
@@ -907,7 +907,7 @@ export function registerIpcHandlers(): void {
       data: path.dirname(resolveDatabasePath()),
       media: mediaRoot(),
       // 程序目录：安装版是安装目录，开发态是项目根（__dirname 指到 out/main）
-      app: app.isPackaged ? path.dirname(app.getPath('exe')) : app.getAppPath(),
+      app: isPackagedRuntime() ? path.dirname(app.getPath('exe')) : app.getAppPath(),
       cache: updaterCache().dir,
     };
     const targetPath = paths[resolved];

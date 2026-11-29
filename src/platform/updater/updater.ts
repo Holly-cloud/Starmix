@@ -22,7 +22,7 @@ import { loadConfig } from '../config/config';
 import { DEFAULT_LAN_PORT } from '../contract';
 import type { UpdateSettings } from '../config/config';
 import type { UpdateLanState, UpdateSourceTest, UpdateState } from '../contract';
-import { userDataRoot } from '../core/app-paths';
+import { isPackagedRuntime, userDataRoot } from '../core/app-paths';
 import { serverState, shutdownUpdateServer, startUpdateServer, stopUpdateServer, updateServerState } from './upserver';
 import { normalizeLanUrl } from './update-url';
 import { writeLatestYml } from './latest-yml.mjs';
@@ -46,7 +46,7 @@ const state: UpdateState = {
 };
 
 /** 开发模式下没有安装包，autoUpdater 会抛错；统一降级成「不支持」 */
-const packaged = app.isPackaged;
+const packaged = isPackagedRuntime();
 
 let mainWindow: BrowserWindow | null = null;
 let eventsBound = false;
