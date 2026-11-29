@@ -1,5 +1,5 @@
 // 拆镜域 main 侧唯一门面。域外（src/main/ipc、src/qa 等）只 import 这里，
-// 不 import 域内实现；域内实现也不反向 import 域外业务，存储原语经 shot 域仓库接口注入。
+// 不 import 域内实现；域内实现也不反向 import 域外业务，存储原语收在 shots.ts。
 export * from './read';
 export { applySplit } from './main/apply';
 export { applySplitChecked } from './main/split-check';

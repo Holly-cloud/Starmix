@@ -1,5 +1,5 @@
 // 拆镜落库：把确认后的草稿写成分镜套并绑定资产版本。
-// 属于拆镜域；段/镜头的存储原语由 shot 域以仓库接口提供（见 shots.ts 导出）。
+// 属于拆镜域；段/镜头的存储原语见同域的 shots.ts。
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import path from "node:path";
@@ -7,7 +7,7 @@ import type { SplitApplyInput, SplitApplyResult, SplitCheckResult, SplitItemInpu
 import { getDatabase } from "../../../platform/core/db";
 import { mediaRoot } from '../../../platform/core/media-paths';
 import { appendAliasInTransaction, buildAliasIndex, hasAliasHit, listAliasAssets, resolveAlias } from '../../asset';
-import { asNameList, createSet, insertShot, normalizeShots, pickSet, recomputeSegmentHash, segmentSetsOf, textOrNull } from "../../canvas/main/shots";
+import { asNameList, createSet, insertShot, normalizeShots, pickSet, recomputeSegmentHash, segmentSetsOf, textOrNull } from "./shots";
 import { TARGETS, expectedShots } from "./split.mjs";
 import { isDialogueMode, isPerformanceMode } from "./modes.mjs";
 import { runChecks } from "./validate.mjs";

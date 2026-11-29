@@ -11,13 +11,12 @@ import { assetVersionHash, hashText } from '../../../../db/lib/hash.mjs';
 const root = process.cwd();
 const modPath = (name) => {
   if (name === 'asset') return path.join(root, 'src/features/asset/index.ts');
-  if (name === 'canvas/asset-usage') return path.join(root, 'src/features/canvas/main/asset-usage.ts');
   if (name === 'split/read') return path.join(root, 'src/features/split/read.ts');
   if (name.startsWith('split/')) return path.join(root, 'src/features/split/main', name.slice(6) + '.ts');
   if (name === 'render/videogen') return path.join(root, 'src/features/canvas/main/videogen.ts');
   if (name === 'project/screenplay') return path.join(root, 'src/features/script/main/screenplay.ts');
   const [head, ...rest] = name.split('/');
-  const bases = { core: 'src/platform/core', config: 'src/platform/config', updater: 'src/platform/updater', backend: 'src/platform/comfy', qa: 'src/qa', render: 'src/platform/render', shot: 'src/features/canvas/main', project: 'src/features/project/main' };
+  const bases = { core: 'src/platform/core', config: 'src/platform/config', updater: 'src/platform/updater', backend: 'src/platform/comfy', qa: 'src/qa', render: 'src/platform/render', project: 'src/features/project/main' };
   return path.join(root, bases[head], rest.join('/') + '.ts');
 };
 
@@ -73,7 +72,7 @@ try {
       resolveId(id) { if (id === 'electron') return '\0electron-stub'; if (id === '\0asset-style-test') return id; },
       load(id) {
         if (id === '\0electron-stub') return `export const app={isPackaged:false,getAppPath:()=>${JSON.stringify(root)},getPath:()=>${JSON.stringify(scratch)}}; export const dialog={}; export const shell={}; export class BrowserWindow {}`;
-        if (id === '\0asset-style-test') return ['core/db', 'config/config', 'asset', 'canvas/asset-usage', 'split/read', 'project/projects', 'render/videogen'].map(name => 'export * from ' + JSON.stringify(modPath(name)) + ';').join('\n');
+        if (id === '\0asset-style-test') return ['core/db', 'config/config', 'asset', 'split/shot-assets', 'split/read', 'project/projects', 'render/videogen'].map(name => 'export * from ' + JSON.stringify(modPath(name)) + ';').join('\n');
       },
     }], logLevel: 'silent',
   });

@@ -1,7 +1,7 @@
 // 准备页的只读信息：剧本统计与写入目标，不预先划分生成段落。
 import type { SplitPreparation } from '../../../platform/contract';
 import { getDatabase } from '../../../platform/core/db';
-import { pickSet, segmentSetsOf } from '../../canvas/main/shots';
+import { pickSet, segmentSetsOf } from './shots';
 import { readSplitSource } from './split-source';
 
 export function getSplitPreparation(episodeId: string, durationTarget: number): SplitPreparation {

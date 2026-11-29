@@ -1,4 +1,4 @@
-import { SplitPriorContextView } from '../../split/renderer/SplitPriorContext';
+import { SplitPriorContextView } from './SplitPriorContext';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import type {
@@ -9,9 +9,9 @@ import type {
   ShotView,
 } from '../../../platform/contract';
 import { AssetBindDialog } from '../../asset/renderer/AssetBindDialog';
-import { SplitDialog } from '../../split/renderer/SplitDialog';
-import { isDefaultModes, modeSummary } from '../../split/contract';
-import { expectedShots, TARGETS } from '../../split/contract';
+import { SplitDialog } from './SplitDialog';
+import { isDefaultModes, modeSummary } from '../contract';
+import { expectedShots, TARGETS } from '../contract';
 import { messageOf } from '../../../renderer/src/lib/errors';
 
 interface ShotDraft {

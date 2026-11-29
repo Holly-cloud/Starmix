@@ -26,7 +26,8 @@ import type {
   CanvasWorkflowSnapshot,
   ShotAssetRole,
 } from '../../../platform/contract';
-import { capsOf, comfyCapsOf, buildSegmentPrompt, buildH3Prompt, ratioOf } from './video.mjs';
+import { buildSegmentPrompt, buildH3Prompt } from './video.mjs';
+import { capsOf, comfyCapsOf, ratioOf } from '../../../platform/video/caps.mjs';
 import { mediaRoot, toMediaUrl } from '../../../platform/core/media-paths';
 import { loadConfig } from '../../../platform/config/config';
 import type { Provider } from '../../../platform/config/config';
@@ -35,7 +36,7 @@ import { getProjectAssetStyle } from '../../asset';
 import { assertSegmentSnapshotCurrent, loadSplitSnapshot, splitSourceStaleness } from '../../split/read';
 import { loadSecrets } from '../../../platform/config/secrets';
 import { skillForTask } from '../../../platform/render/skills';
-import { durationSetsOf, pickDuration, pickSet, segmentSetsOf } from './shots';
+import { durationSetsOf, pickDuration, pickSet, segmentSetsOf } from '../../split/main/shots';
 import { videoBackendOf } from '../../../platform/video/videobackend-registry';
 import type { VideoBackendContext, VideoRequest } from '../../../platform/video/videobackends';
 import { chooseReferenceRows } from './video-references.mjs';

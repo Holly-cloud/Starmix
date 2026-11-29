@@ -19,7 +19,7 @@ import {
   PERFORMANCE_MODES,
 } from '../main/modes.mjs';
 import { expectedShots, isDraftWritable, SHOT_LINE_BUDGET, TARGETS } from '../main/split.mjs';
-import { capsOf, comfyCapsOf } from '../../canvas/main/video.mjs';
+import { capsOf, comfyCapsOf } from '../../../platform/video/caps.mjs';
 import { messageOf } from '../../../renderer/src/lib/errors';
 import { SplitFactEditor } from './SplitFactEditor';
 import { SplitRunPanel } from './SplitRunPanel';

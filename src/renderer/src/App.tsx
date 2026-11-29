@@ -14,7 +14,7 @@ import { HomeView } from '../../features/project/renderer/HomeView';
 import { ScriptView } from '../../features/script/renderer/ScriptView';
 import { AssetWorkspace } from '../../features/asset/renderer/AssetWorkspace';
 import { SettingsView } from './views/SettingsView';
-import { ShotsView } from '../../features/canvas/renderer/ShotsView';
+import { ShotsView } from '../../features/split/renderer/ShotsView';
 import { ImportView } from '../../features/project/renderer/ImportView';
 import { CanvasView } from '../../features/canvas/renderer/CanvasView';
 import { TasksView } from './views/TasksView';

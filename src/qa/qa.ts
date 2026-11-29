@@ -20,7 +20,7 @@ import { deleteProvider, getConfigView, loadConfig, saveProvider, setBinding, se
 import { testProvider } from '../platform/render/providers';
 import { activateSkill, activeSkillId, listSkills, skillForTask } from '../platform/render/skills';
 import { parseModeSections } from '../platform/render/skill-sections.mjs';
-import { buildShotsMarkdown, deleteSegmentSet, getShotsBoard } from '../features/canvas/main/shots';
+import { buildShotsMarkdown, deleteSegmentSet, getShotsBoard } from '../features/split/main/shots';
 import assert from 'node:assert/strict';
 import { applySplit } from '../features/split';
 import { getSplitPreparation, splitSegment } from '../features/split';

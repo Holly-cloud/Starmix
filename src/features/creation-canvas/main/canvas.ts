@@ -21,7 +21,7 @@ import { getProjectAssetStyle, addCanvasImageToVersion } from '../../asset';
 import { imageDataUrl } from '../../asset/generate';
 import { extOf, submitTask, waitForTask } from '../../../platform/render/grsai';
 import { sanitize } from '../../../platform/render/providers';
-import { capsOf, comfyCapsOf, ratioOf } from '../../canvas/main/video.mjs';
+import { capsOf, comfyCapsOf, ratioOf } from '../../../platform/video/caps.mjs';
 import { videoBackendOf } from '../../../platform/video/videobackend-registry';
 import type { VideoRequest } from '../../../platform/video/videobackends';
 

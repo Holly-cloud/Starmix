@@ -64,7 +64,7 @@ import {
   updateProjectAssetStyle,
 } from '../features/asset';
 import { flaggedMissingNames } from '../features/split';
-import { createAssetUsagePort } from '../features/canvas/main/asset-usage';
+import { createAssetUsagePort } from '../features/split/main/shot-assets';
 import { userDataRoot } from '../platform/core/app-paths';
 import { mediaRoot } from '../platform/core/media-paths';
 import { RESET_WORD, relaunchApp, resetAppData } from '../platform/core/reset';
@@ -92,7 +92,7 @@ import {
   saveSegment,
   setActiveSegmentSet,
   setShotAssets,
-} from '../features/canvas/main/shots';
+} from '../features/split/main/shots';
 import { applySplitChecked } from '../features/split';
 import { getSplitPreparation, splitSegment } from '../features/split';
 import { convertScreenplay, getScreenplay, saveScreenplay } from '../features/script/main/screenplay';

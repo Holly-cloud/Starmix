@@ -1,4 +1,4 @@
-import { selectedPriorContext } from '../../split/read';
+import { selectedPriorContext } from '../read';
 // 「镜」：段落与镜头。
 //
 // 两条底线：
@@ -26,7 +26,7 @@ import type {
 import { getDatabase } from '../../../platform/core/db';
 import { mediaRoot } from '../../../platform/core/media-paths';
 import { effectiveScriptHash } from '../../script/main/screenplay';
-import { isDefaultModes, modeSummary } from '../../split/contract';
+import { isDefaultModes, modeSummary } from '../contract';
 import {
   CAMERA_MAX,
   MAX_CAST_PER_SHOT,
@@ -34,9 +34,9 @@ import {
   SHOT_LIGHTING_MAX,
   SHOT_MOOD_MAX,
   TARGETS,
-} from '../../split/contract';
+} from '../contract';
 import { hashFields, segmentHash } from '../../../../db/lib/hash.mjs';
-import { loadSplitSnapshot, snapshotIssue, splitSourceStaleness } from '../../split/read';
+import { loadSplitSnapshot, snapshotIssue, splitSourceStaleness } from '../read';
 
 const ROLES: ShotAssetRole[] = ['subject', 'prop', 'scene'];
 

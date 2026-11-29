@@ -9,7 +9,7 @@
 |---|---|---|---|
 | 文 | 剧本稿 | `src/features/project/` `src/features/script/` `src/features/split/` | `HomeView` `ImportView` `ScriptView` |
 | 图 | 资产 | `src/features/asset/extract/` `src/features/asset/generate/` | `AssetWorkspace` |
-| 镜 | 分镜 | `src/features/split/` `src/features/canvas/` | `ShotsView` `SplitDialog` |
+| 镜 | 分镜 | `src/features/split/` | `ShotsView` `SplitDialog` |
 | 画 | 成片 | `src/features/canvas/` `src/platform/render/` `src/platform/video/` `src/platform/comfy/` | `CanvasView` |
 
 ## 目录清单
@@ -24,18 +24,18 @@
 | `src/features/asset/` | 图 | 资产域组合根：contract 与门面 index |
 | `src/features/asset/extract/` | 图 | 资产档案、别名与提取 |
 | `src/features/asset/generate/` | 图 | 项目全局风格、提示词、出图 |
-| `src/features/canvas/` | 镜 + 画 | 段落镜头、视频生成、成片画布（跨两环，见已知债务） |
+| `src/features/canvas/` | 画 | 视频提示词拼装、参考图与成片界面 |
 | `src/features/creation-canvas/` | 画（傍支） | 创作画布独立窗口：节点、连线、编辑浮层、本地持久化 |
 | `src/features/project/` | 文 | 项目、集、导入与查询 |
 | `src/features/script/` | 文 | 小说 → 剧本稿转换与解析 |
-| `src/features/split/` | 镜 | 拆镜：切块、规划、任务、上下文、审阅、来源快照 |
+| `src/features/split/` | 镜 | 拆镜 + 段落/镜头 CRUD、分镜板、资产绑定、审阅 |
 | `src/main/` | 支撑 | Electron 主进程入口与组合根：窗口、IPC 注册、自检调度 |
 | `src/qa/` | 支撑 | 进程内界面自检流程（`STARMIX_QA`）；外部驱动仍在 `scripts/qa/` |
 | `src/platform/` | 平台容器 | 跨域复用能力，不承载业务规则 |
 | `src/platform/core/` | 平台 | 路径、数据库、原子写、备份、输入清洗 |
 | `src/platform/config/` | 平台 | 配置与密钥（userData/config.json、secrets.json） |
 | `src/platform/comfy/` | 平台 | ComfyUI 适配层：连接、协议实现与内置工作流 |
-| `src/platform/video/` | 平台 | 视频后端接口与注册表 |
+| `src/platform/video/` | 平台 | 视频后端接口、注册表与模型能力档位 |
 | `src/platform/render/` | 平台 | LLM、图像/视频任务队列、技能装载 |
 | `src/platform/updater/` | 平台 | 更新检查、局域网发布、地址归一 |
 | `src/preload/` | 支撑 | contextBridge 暴露的 IPC 面 |
@@ -56,10 +56,8 @@
 
 这些是已经存在、还没处理的结构问题。新代码不要顺着它们继续长；处理掉一条就删一条，并同步删 `scripts/test/test-structure.mjs` 里对应的例外。
 
-- **D1 域间成环**：split 与 canvas 互相依赖（`split/main/preparation.ts`、`split/main/apply.ts`、`split/renderer/SplitDialog.tsx` 与 `canvas/main/shots.ts`、`canvas/renderer/ShotsView.tsx`）。
-- **D2 跨环目录**：`src/features/canvas/` 同时装镜（`shots.ts` / `ShotsView`）与画（`videogen.ts` / `CanvasView`），且与 `creation-canvas` 名称混淆。
-- **D3 缺门面**：`project`、`script`、`canvas` 没有 `index.ts`，外部直接 import 它们的 `main/`。
-- **D4 共享查询位置**：`db/lib/canvas-queries.mjs` 未按领域归入 `queries/` 子目录。
-- **D5 外壳组件杂物间**：`renderer/src/components/` 混入只服务单域的组件（`base-node`、`button-edge`、`node-status-indicator`、`zoom-slider`、`Lightbox`）。
-- **D6 平台根部散模块**：`platform/reset.mjs`、`version.mjs`、`latest-yml.mjs` 不在能力子目录下。
-- **D7 命名不一致**：`splitjob.ts`、`splitplan.ts`、`videogen.ts`、`imagegen.ts`、`nodeTypes.ts` 未用连字符，单独一轮处理。
+- **D1 缺门面**：`project`、`script`、`canvas` 没有 `index.ts`，外部直接 import 它们的 `main/`。
+- **D2 共享查询位置**：`db/lib/canvas-queries.mjs` 未按领域归入 `queries/` 子目录。
+- **D3 外壳组件杂物间**：`renderer/src/components/` 混入只服务单域的组件（`base-node`、`button-edge`、`node-status-indicator`、`zoom-slider`、`Lightbox`）。
+- **D4 平台根部散模块**：`platform/reset.mjs`、`version.mjs`、`latest-yml.mjs` 不在能力子目录下。
+- **D5 命名不一致**：`splitjob.ts`、`splitplan.ts`、`videogen.ts`、`imagegen.ts`、`nodeTypes.ts` 未用连字符，单独一轮处理。
