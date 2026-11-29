@@ -6,6 +6,7 @@ import { app } from 'electron';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
+import { resourceRoots } from './app-paths';
 
 let connection: Database.Database | null = null;
 let openedPath = '';
@@ -19,9 +20,7 @@ export function resolveDatabasePath(): string {
 }
 
 function resolveMigrationsDir(): string {
-  const candidates = app.isPackaged
-    ? [path.join(process.resourcesPath, 'db', 'migrations')]
-    : [path.join(app.getAppPath(), 'db', 'migrations'), path.join(process.cwd(), 'db', 'migrations')];
+  const candidates = resourceRoots().map((root) => path.join(root, 'db', 'migrations'));
   const found = candidates.find((candidate) => existsSync(candidate));
   if (!found) throw new Error(`找不到迁移目录，已尝试：${candidates.join('、')}`);
   return found;

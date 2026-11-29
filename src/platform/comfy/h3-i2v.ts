@@ -19,9 +19,9 @@
 // 另外两件事不能碰：MiniMaxH3ImageToVideo 的 width/height/length 是连线，
 // 想改只能改上游；关掉加速时走的是 switch 的 on_false（另一路步数）。
 
-import { app } from 'electron';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { resourceRoots } from '../core/app-paths';
 import type { ApiWorkflow, ObjectInfo } from './comfy-ui-to-api';
 
 export const H3_WORKFLOW_ID = 'minimax_h3_i2v';
@@ -88,15 +88,12 @@ function broken(what: string, hint: string): Error {
  * 打包后是 process.resourcesPath/comfy-workflows，开发态在仓库 resources/ 下。
  */
 export function builtinWorkflowPath(): string {
-  const packaged = app?.isPackaged ?? false;
-  const appPath = app?.getAppPath?.() ?? process.cwd();
-  const dirs = packaged
-    ? [path.join(process.resourcesPath, 'comfy-workflows')]
-    : [
-        path.join(appPath, 'resources', 'comfy-workflows'),
-        path.join(process.cwd(), 'resources', 'comfy-workflows'),
-      ];
-  const file = dirs.map((dir) => path.join(dir, `${H3_WORKFLOW_ID}.json`)).find((item) => existsSync(item));
+  // 打包后是 resources/comfy-workflows；开发态在仓库的 resources/comfy-workflows。
+  const rels = ['comfy-workflows', path.join('resources', 'comfy-workflows')];
+  const candidates = resourceRoots().flatMap((root) =>
+    rels.map((rel) => path.join(root, rel, `${H3_WORKFLOW_ID}.json`)),
+  );
+  const file = candidates.find((item) => existsSync(item));
   if (!file) {
     throw new Error(`找不到内置视频工作流（${H3_WORKFLOW_ID}.json），安装包可能不完整`);
   }

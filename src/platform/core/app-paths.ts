@@ -10,3 +10,16 @@ export function userDataRoot(): string {
   if (override && override.trim()) return path.resolve(override.trim());
   return app.getPath('userData');
 }
+
+/**
+ * 随应用发布的只读资源（迁移、技能、内置工作流）可能所在的根，按优先级排列。
+ *
+ * 不能只看 app.isPackaged：用 `electron <目录或脚本>` 启动时（npm run 的 Electron
+ * 自检正是这样），Electron 返回 isPackaged=true，但资源其实还在仓库里。所以固定
+ * 把三个根都列出来，由调用方拼相对路径后取第一个存在的：打包时 process.resourcesPath
+ * 排第一，行为不变；开发/自检靠 appPath 与 cwd 兜底。
+ */
+export function resourceRoots(): string[] {
+  const roots = [process.resourcesPath, app.getAppPath(), process.cwd()];
+  return [...new Set(roots.filter((root): root is string => Boolean(root)))];
+}

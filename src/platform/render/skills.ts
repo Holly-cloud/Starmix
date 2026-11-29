@@ -14,13 +14,12 @@
 // 版本号 = 生效内容的 sha256 前 8 位（含 manifest 与所有文件）。
 // 换一套提示词，版本就变；产物里记的是这个号，旧产物仍能说清用了哪版。
 
-import { app } from 'electron';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import type { SkillDetail, SkillFileDetail, SkillSaveResult, SkillSummary } from '../contract';
 import { parseModeSections } from './skill-sections.mjs';
-import { userDataRoot } from '../core/app-paths';
+import { resourceRoots, userDataRoot } from '../core/app-paths';
 import { writeFileAtomic } from '../core/atomic';
 import { KNOWN_CHECKS as CHECK_TYPES } from './skill-checks.mjs';
 import { loadConfig, writeConfig } from '../config/config';
@@ -65,17 +64,18 @@ export interface LoadedSkill {
 
 /** 技能随域存放：全局 skills 与拆镜域 skills 都是内置根，用户覆盖目录优先 */
 function skillsRoots(): string[] {
-  const bases = app.isPackaged ? [process.resourcesPath] : [app.getAppPath(), process.cwd()];
-  const rels = app.isPackaged
-    ? ['skills', 'split-skills', 'asset-extract-skills', 'asset-generate-skills']
-    : [
-        'skills',
-        path.join('src', 'features', 'split', 'skills'),
-        path.join('src', 'features', 'asset', 'extract', 'skills'),
-        path.join('src', 'features', 'asset', 'generate', 'skills'),
-      ];
+  // 打包后是 resources 下的扁平目录；开发态在 src/features 里。两套都列，按存在取。
+  const rels = [
+    'skills',
+    path.join('src', 'features', 'split', 'skills'),
+    path.join('src', 'features', 'asset', 'extract', 'skills'),
+    path.join('src', 'features', 'asset', 'generate', 'skills'),
+    'split-skills',
+    'asset-extract-skills',
+    'asset-generate-skills',
+  ];
   const roots: string[] = [];
-  for (const base of bases) for (const rel of rels) {
+  for (const base of resourceRoots()) for (const rel of rels) {
     const dir = path.join(base, rel);
     if (existsSync(dir) && !roots.includes(dir)) roots.push(dir);
   }
