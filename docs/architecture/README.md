@@ -54,9 +54,16 @@
 
 ## 已知债务
 
-这些是已经存在、还没处理的结构问题。新代码不要顺着它们继续长；处理掉一条就从这里删一条（`test:structure` 里有对应的例外清单，同步删）。
+这些是已经存在、还没处理的结构问题。新代码不要顺着它们继续长；处理掉一条就删一条，并同步删 `scripts/test/test-structure.mjs` 里对应的例外。
 
-- **空目录**：`src/features/asset/main/`、`src/features/asset/extract/test/`、`src/features/creation-canvas/renderer/inspector/` 建了但没内容。
-- **缺门面**：`project`、`script`、`canvas` 三个域没有 `index.ts`，`src/platform/core/ipc.ts` 直接 import 它们的 `main/`。
-- **跨两环**：`src/features/canvas/` 同时装镜（`ShotsView` / `shots.ts`）与画（`CanvasView` / `video*`）。
-- **平台根部散模块**：`src/platform/reset.mjs`、`src/platform/version.mjs`、`src/platform/latest-yml.mjs` 不在任何子目录下。
+- **D1 平台反向引用**：`platform/video/videobackends-api.ts` 引用画域的参考图编码；`platform/render/skills.ts` 引用镜域的段落解析与检查器；`platform/render/tasks.ts` 引用三个域的取消函数。
+- **D2 组合根在平台层**：`platform/core/ipc.ts` 汇总所有域，应搬到 `src/main/ipc.ts`。
+- **D3 自检编排在平台层**：`platform/qa/qa.ts` 应搬到 `src/qa/`，并消除与 `scripts/qa/` 的同名歧义。
+- **D4 域间成环**：split 与 canvas 互相依赖（`split/main/preparation.ts`、`split/main/apply.ts`、`split/renderer/SplitDialog.tsx` 与 `canvas/main/shots.ts`、`canvas/renderer/ShotsView.tsx`）。
+- **D5 跨环目录**：`src/features/canvas/` 同时装镜（`shots.ts` / `ShotsView`）与画（`videogen.ts` / `CanvasView`），且与 `creation-canvas` 名称混淆。
+- **D6 缺门面**：`project`、`script`、`canvas` 没有 `index.ts`，外部直接 import 它们的 `main/`。
+- **D7 共享查询位置**：`db/lib/canvas-queries.mjs` 未按领域归入 `queries/` 子目录。
+- **D8 外壳组件杂物间**：`renderer/src/components/` 混入只服务单域的组件（`base-node`、`button-edge`、`node-status-indicator`、`zoom-slider`、`Lightbox`）。
+- **D9 平台根部散模块**：`platform/reset.mjs`、`version.mjs`、`latest-yml.mjs` 不在能力子目录下。
+- **D10 门面漏口**：`platform/core/ipc.ts` 绕过 `creation-canvas/index.ts` 直接 import `main/window`（随 D2 一起处理）。
+- **D11 命名不一致**：`splitjob.ts`、`splitplan.ts`、`videogen.ts`、`imagegen.ts`、`nodeTypes.ts` 未用连字符，单独一轮处理。

@@ -29,18 +29,11 @@ function documented() {
   return [...text.slice(begin, end).matchAll(/^\|\s*`([^`]+)`/gm)].map((hit) => hit[1]);
 }
 
-// 已知债：这三个域还没有 index.ts 门面。补上后从这里删掉。
+// 已知债 D6：这三个域还没有 index.ts 门面。补上后从这里删掉，并删文档里的 D6。
 const FACADE_EXCEPTIONS = new Set([
   'src/features/project/',
   'src/features/script/',
   'src/features/canvas/',
-]);
-
-// 已知债：建了但没填的空目录。清掉后从这里删掉。
-const KNOWN_EMPTY = new Set([
-  'src/features/asset/main',
-  'src/features/asset/extract/test',
-  'src/features/creation-canvas/renderer/inspector',
 ]);
 
 function walkEmpty(dir) {
@@ -74,12 +67,9 @@ ok('每个域都有 index.ts 门面（例外清单除外）', () => {
   assert.deepEqual(missing, [], '域缺 index.ts，域外只能直接 import 它的 main/');
 });
 
-ok('src 下没有未登记的空目录', () => {
+ok('src 下没有空目录', () => {
   const empty = walkEmpty('src');
-  const unexpected = empty.filter((dir) => !KNOWN_EMPTY.has(dir));
-  const stale = [...KNOWN_EMPTY].filter((dir) => !empty.includes(dir));
-  assert.deepEqual(unexpected, [], '出现空目录：填内容、删掉，或写进 KNOWN_EMPTY 并记入已知债务');
-  assert.deepEqual(stale, [], 'KNOWN_EMPTY 里的目录已经不空或已删除，清掉这条例外');
+  assert.deepEqual(empty, [], '出现空目录：填内容或删掉，不留占位');
 });
 
 ok('每个技能目录都有 skill.json', () => {
