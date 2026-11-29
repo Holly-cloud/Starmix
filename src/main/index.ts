@@ -9,7 +9,7 @@ import { pendingResetDelay } from '../platform/core/reset';
 import { stopTunnel } from '../platform/comfy/comfy-tunnel';
 import { registerIpcHandlers } from './ipc';
 import { initUpdater, setUpdaterWindow, shutdownUpdater } from '../platform/updater/updater';
-import { runComfyQa, runComfyRealQa, runH3SkillQa, runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runStudioQa, runWuxiQa, runProjectQa, runRailAnimQa, runSettingsAddQa, runSettingsTabQa, runResetQa, runResetCheckQa, runResetLiveQa, runShotsBindQa, runShotsExportQa, runSplitSetsQa, runSplitWriteQa, runVideoPlayQa, runVideoDiagQa, runVideoFramesQa, runVideoStallQa, dropQaProviders, runCanvasEmptyQa, runCanvasBriefQa, runCanvasQa, runHomeCanvasQa, runImageGenQa, runAssetBriefQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from '../qa/qa';
+import { runComfyQa, runComfyRealQa, runH3SkillQa, runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runStudioQa, runWuxiQa, runProjectQa, runRailAnimQa, runSettingsAddQa, runSettingsTabQa, runResetQa, runResetCheckQa, runResetLiveQa, runShotsBindQa, runShotsExportQa, runSplitSetsQa, runSplitWriteQa, runVideoPlayQa, runVideoDiagQa, runVideoFramesQa, runVideoStallQa, dropQaProviders, runCanvasEmptyQa, runCanvasBriefQa, runCanvasH3Qa, runCanvasQa, runImageGenQa, runAssetBriefQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from '../qa/qa';
 import { mediaRoot } from '../platform/core/media-paths';
 import { registerTaskCanceller } from '../platform/render/tasks';
 import { cancelSplitJob } from '../features/split';
@@ -81,6 +81,8 @@ function createWindow(): BrowserWindow {
             await runCanvasQa(window, 'cancel');
           } else if (qaFlow === 'canvas-brief') {
             await runCanvasBriefQa(window);
+          } else if (qaFlow === 'canvas-h3') {
+            await runCanvasH3Qa();
           } else if (qaFlow === 'canvas-empty') {
             await runCanvasEmptyQa(window);
           } else if (qaFlow === 'video-play') {
@@ -91,8 +93,6 @@ function createWindow(): BrowserWindow {
             await runVideoFramesQa(window);
           } else if (qaFlow === 'video-stall') {
             await runVideoStallQa(window);
-          } else if (qaFlow === 'home-canvas') {
-            await runHomeCanvasQa(window);
           } else if (qaFlow === 'config-test') {
             await runConfigQa(window);
           } else if (qaFlow === 'prompt-edit' || qaFlow === 'studio') {

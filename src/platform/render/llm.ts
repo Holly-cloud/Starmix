@@ -49,6 +49,7 @@ const TASK_LABEL: Record<LlmTask, string> = {
   'script-adapt': '剧本转换',
   'asset-prompt': '视觉细节展开',
   'asset-brief': '参考图形象描述',
+  'h3-prompt': 'H3 提示词转化',
 };
 
 const DEFAULT_TIMEOUT = 180_000;

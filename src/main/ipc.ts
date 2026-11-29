@@ -133,6 +133,7 @@ import {
   saveCreationCanvas,
   saveCreationCanvasImage,
   saveCreationCanvasVideo,
+  transformCreationCanvasPrompt,
 } from '../features/creation-canvas';
 import type { CreationCanvasDocument } from '../platform/contract';
 import { listLlmStreams, onLlmStreamEvent } from '../platform/render/llm-streams';
@@ -715,6 +716,9 @@ export function registerIpcHandlers(): void {
     return runCreationCanvasNode(asString(projectId, 'projectId'), asString(canvasId, 'canvasId'), asString(nodeId, 'nodeId'), acknowledge, (progress) => {
       if (!sender.isDestroyed()) sender.send(IPC.creationCanvasRunProgress, progress);
     });
+  });
+  ipcMain.handle(IPC.creationCanvasTransformPrompt, async (_event, projectId: unknown, canvasId: unknown, nodeId: unknown) => {
+    return transformCreationCanvasPrompt(asString(projectId, 'projectId'), asString(canvasId, 'canvasId'), asString(nodeId, 'nodeId'));
   });
   ipcMain.handle(IPC.creationCanvasRunCancel, (_event, jobId: unknown) => cancelCreationCanvasRun(asString(jobId, 'jobId')));
   ipcMain.handle(IPC.creationCanvasSaveImage, async (_event, projectId: unknown, canvasId: unknown, nodeId: unknown, runId: unknown, versionId: unknown) => {

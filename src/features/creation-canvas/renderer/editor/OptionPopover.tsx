@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { JSX } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { Check } from 'lucide-react';
@@ -8,12 +9,17 @@ import { cn } from '@/lib/utils';
 export interface PopoverOption {
   value: string;
   label: string;
+  /** 该模型不支持时置灰；disabled 的项仍显示，避免让人以为选项没了 */
+  disabled?: boolean;
+  /** 置灰的原因，鼠标悬停可见 */
+  hint?: string;
 }
 
 /**
  * 底部图标栏里的单选参数：图标 + 当前值，点开是一列选项。
  *
- * 比例、尺寸、时长、分辨率、生成服务都用它，避免为每种参数各写一份弹层。
+ * 比例、尺寸、分辨率、服务与模型都用它。选完自动收起——参数栏本来就是一排开关，
+ * 选完还开着只会挡住下一个要点的图标。
  */
 export function OptionPopover({
   icon: Icon,
@@ -32,8 +38,9 @@ export function OptionPopover({
   onSelect: (value: string) => void;
   align?: 'start' | 'center' | 'end';
 }): JSX.Element {
+  const [open, setOpen] = useState(false);
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
           variant="ghost"
@@ -52,11 +59,19 @@ export function OptionPopover({
             type="button"
             role="menuitemradio"
             aria-checked={option.value === value}
+            aria-disabled={option.disabled || undefined}
+            disabled={option.disabled}
+            title={option.hint}
             className={cn(
               'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs hover:bg-accent hover:text-accent-foreground',
               option.value === value && 'bg-accent/60',
+              option.disabled && 'cursor-not-allowed opacity-50 hover:bg-transparent hover:text-inherit',
             )}
-            onClick={() => onSelect(option.value)}
+            onClick={() => {
+              if (option.disabled) return;
+              onSelect(option.value);
+              setOpen(false);
+            }}
           >
             <span className="min-w-0 flex-1 truncate">{option.label}</span>
             {option.value === value && <Check className="size-3.5 shrink-0" />}

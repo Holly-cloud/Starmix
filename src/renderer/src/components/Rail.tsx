@@ -182,7 +182,7 @@ type NavItem = { label: string; page: RailPage } | { label: string; action: 'cre
 
 const NAV_ITEMS: NavItem[] = [
   { label: '创作画布', action: 'creation' },
-  { label: '首页', page: 'home' },
+  { label: '项目', page: 'home' },
   { label: '工作台', page: 'studio' },
 ];
 
@@ -250,10 +250,10 @@ export function Rail({
           type="button"
           className="rail__projectbtn"
           onClick={onOpenProjects}
-          title={project ? `${project.name} · 切换或新建项目` : '新建项目'}
+          title={project ? `${project.name} · 切换项目` : '选择项目'}
         >
-          <span className="rail__projmark">{project ? project.name.slice(0, 1) : '＋'}</span>
-          <span className="rail__project">{project?.name ?? '新建项目'}</span>
+          <span className="rail__projmark">{project ? project.name.slice(0, 1) : '项'}</span>
+          <span className="rail__project">{project?.name ?? '选择项目'}</span>
           <span className="rail__count">{project ? `${episodeCount} 集` : ''}</span>
           <svg className="rail__projectchev" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
             <path d="M8 10l4 4 4-4" />

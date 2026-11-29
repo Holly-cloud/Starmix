@@ -146,6 +146,8 @@ const api: StarmixApi = {
   addCreationCanvasImages: (projectId, canvasId) => ipcRenderer.invoke(IPC.creationCanvasAddImages, projectId, canvasId),
   runCreationCanvasNode: (projectId, canvasId, nodeId, acknowledge) =>
     ipcRenderer.invoke(IPC.creationCanvasRun, projectId, canvasId, nodeId, acknowledge),
+  transformCreationCanvasPrompt: (projectId, canvasId, nodeId) =>
+    ipcRenderer.invoke(IPC.creationCanvasTransformPrompt, projectId, canvasId, nodeId),
   cancelCreationCanvasRun: (jobId) => ipcRenderer.invoke(IPC.creationCanvasRunCancel, jobId),
   saveCreationCanvasImage: (projectId, canvasId, nodeId, runId, versionId) =>
     ipcRenderer.invoke(IPC.creationCanvasSaveImage, projectId, canvasId, nodeId, runId, versionId),

@@ -2,6 +2,15 @@
 // 用法：node scripts/test-video.mjs
 
 import { capsOf, comfyCapsOf, ratioOf } from '../../src/platform/video/caps.mjs';
+import { knownVideoModels, normalizeVideoSettings, videoInputProblems, videoModelOf } from '../../src/platform/video/models.mjs';
+import { buildMinimaxH3Body, isMinimaxH3 } from '../../src/platform/video/h3-request.mjs';
+import {
+  cleanH3Prompt,
+  h3ModeOf,
+  h3SourceKey,
+  isH3PromptModel,
+  parseH3TransformOutput,
+} from '../../src/platform/video/h3-prompt-state.mjs';
 import { buildSegmentPrompt, buildH3Prompt, trimPrompt, PROMPT_LIMIT } from '../../src/features/compose/main/video.mjs';
 import { chooseReferenceImages } from '../../src/features/compose/main/video-references.mjs';
 import { imageDataUrl, imageMimeType } from '../../src/platform/core/data-url.mjs';
@@ -405,6 +414,160 @@ check('H3：中文句号后不再补英文句号', () => {
     shots: [{ durationMs: 2000, shotSize: '近景', camera: '', action: '剑光划开流云。', dialogue: null, sfx: null }],
   });
   assert(!text.includes('流云。.'), '不应出现中文句号接英文句号');
+});
+
+console.log('\n[7] minimax-h3 能力表');
+check('能力表登记了 h3 的画幅、分辨率、时长与素材上限', () => {
+  const model = videoModelOf('minimax-h3');
+  assert(model, '应能找到 minimax-h3');
+  eq(model.id, 'minimax-h3', 'id');
+  eq(model.ratios.join(','), '16:9,9:16', '没有 1:1');
+  eq(model.resolutions.join(','), '480p,768p,1080p', '三档分辨率');
+  eq(model.defaultResolution, '768p', '默认 768p');
+  eq(model.maxSeconds, 15, '单次上限');
+  eq(model.resolutionMaxSeconds['1080p'], 10, '1080p 收紧到 10 秒');
+  eq(model.inputs.images, 9, '参考图上限');
+  eq(model.inputs.audios, 3, '参考音频上限');
+  eq(model.promptSkill, false, '提示词不二次优化');
+});
+check('带后缀的模型名也能认出来，未登记的不乱猜', () => {
+  eq(videoModelOf('minimax-h3-2.0').id, 'minimax-h3', '按前缀族匹配');
+  eq(videoModelOf('wan-3.0'), null, '未登记');
+  eq(videoModelOf(''), null, '空名');
+  assert(knownVideoModels().some((item) => item.id === 'minimax-h3'), '界面可选清单里应包含 h3');
+});
+
+console.log('\n[8] 参数收敛');
+check('720p 不是 h3 的档位，按 768p 生成并说明', () => {
+  const result = normalizeVideoSettings(videoModelOf('minimax-h3'), { durationSeconds: 8, resolution: '720p', aspectRatio: '16:9' });
+  eq(result.resolution, '768p', '落到 768p');
+  eq(result.problems.length, 0, '不算错误');
+  assert(result.notes.some((note) => note.includes('768p')), '要说明改了分辨率');
+});
+check('1:1 落到横屏并说明', () => {
+  const result = normalizeVideoSettings(videoModelOf('minimax-h3'), { durationSeconds: 5, resolution: '768p', aspectRatio: '1:1' });
+  eq(result.aspectRatio, '16:9', '按横屏');
+  assert(result.notes.some((note) => note.includes('16:9')), '要说明画幅被改');
+});
+check('1080p 最多 10 秒，15 秒要拦住', () => {
+  const result = normalizeVideoSettings(videoModelOf('minimax-h3'), { durationSeconds: 15, resolution: '1080p', aspectRatio: '16:9' });
+  eq(result.problems.length, 1, '应有一条问题');
+  assert(result.problems[0].includes('1080p 最多 10 秒'), '要写清是哪一档');
+});
+check('768p 下 15 秒合法，超过 15 秒拦住', () => {
+  eq(normalizeVideoSettings(videoModelOf('minimax-h3'), { durationSeconds: 15, resolution: '768p', aspectRatio: '16:9' }).problems.length, 0, '15 秒合法');
+  const over = normalizeVideoSettings(videoModelOf('minimax-h3'), { durationSeconds: 20, resolution: '768p', aspectRatio: '16:9' });
+  assert(over.problems[0].includes('15 秒'), '上限 15 秒');
+});
+check('未登记模型不套用 h3 的规则', () => {
+  const result = normalizeVideoSettings(null, { durationSeconds: 20, resolution: '', aspectRatio: '1:1' });
+  eq(result.problems.length, 0, '不拦');
+  eq(result.resolution, '720p', '空分辨率按旧默认');
+  eq(result.aspectRatio, '1:1', '画幅原样');
+});
+
+console.log('\n[9] 素材拦截');
+const h3 = videoModelOf('minimax-h3');
+check('图片超过 9 张、音频超过 3 段都拦住', () => {
+  eq(videoInputProblems(h3, { images: 10, audios: 0, firstFrame: false, lastFrame: false })[0].includes('9 张'), true, '图上限');
+  eq(videoInputProblems(h3, { images: 0, audios: 4, firstFrame: false, lastFrame: false })[0].includes('3 段'), true, '音频上限');
+  eq(videoInputProblems(h3, { images: 9, audios: 3, firstFrame: false, lastFrame: false }).length, 0, '刚好上限可通过');
+});
+check('首尾帧必须成对，且与参考图/音频互斥', () => {
+  assert(videoInputProblems(h3, { images: 0, audios: 0, firstFrame: true, lastFrame: false })[0].includes('成对'), '只给首帧要拦');
+  const mixed = videoInputProblems(h3, { images: 1, audios: 0, firstFrame: true, lastFrame: true });
+  assert(mixed.some((item) => item.includes('不能同时使用')), '首尾帧与图互斥');
+  eq(videoInputProblems(h3, { images: 0, audios: 0, firstFrame: true, lastFrame: true }).length, 0, '成对可用');
+});
+
+console.log('\n[10] minimax-h3 请求体');
+const H3_BASE = {
+  prompt: '夜巡，巷口，灯笼暖光。',
+  aspectRatio: '9:16',
+  resolution: '768p',
+  durationSeconds: 10,
+};
+check('必填字段与画幅写法正确，promptSkill 关掉', () => {
+  const body = buildMinimaxH3Body({ ...H3_BASE, images: ['data:image/jpeg;base64,AA'] });
+  eq(body.model, 'minimax-h3', '模型');
+  eq(body.aspectRatio, 'portrait', '竖屏写 portrait');
+  eq(body.replyType, 'async', '异步');
+  eq(body.promptSkill, false, '不二次改写提示词');
+  eq(body.duration, 10, '时长取整');
+  eq(body.images.length, 1, '带一张参考图');
+  assert(!('audios' in body), '没有音频就不出现该字段');
+});
+check('首尾帧模式不带图音；给一半直接报错', () => {
+  const body = buildMinimaxH3Body({ ...H3_BASE, firstFrame: 'data:f', lastFrame: 'data:l' });
+  eq(body.firstFrame, 'data:f', '首帧');
+  assert(!('images' in body), '首尾帧模式不带参考图');
+  let failed = false;
+  try {
+    buildMinimaxH3Body({ ...H3_BASE, firstFrame: 'data:f' });
+  } catch {
+    failed = true;
+  }
+  assert(failed, '只给首帧应抛错');
+});
+check('首尾帧与参考图同传要抛错', () => {
+  let failed = false;
+  try {
+    buildMinimaxH3Body({ ...H3_BASE, images: ['data:i'], firstFrame: 'data:f', lastFrame: 'data:l' });
+  } catch {
+    failed = true;
+  }
+  assert(failed, '两种模式互斥');
+});
+check('seed 只在给了数字时才出现在请求体里', () => {
+  eq(buildMinimaxH3Body({ ...H3_BASE }).seed, undefined, '没给就不带');
+  eq(buildMinimaxH3Body({ ...H3_BASE, seed: 42 }).seed, 42, '给了就带');
+});
+check('isMinimaxH3 只认 h3 族', () => {
+  eq(isMinimaxH3('minimax-h3'), true, 'h3');
+  eq(isMinimaxH3('wan-3.0'), false, '别的模型');
+});
+
+console.log('\n[11] H3 提示词转化');
+check('按素材判断改写模式', () => {
+  eq(h3ModeOf({ images: 0, firstFrame: false, lastFrame: false }), 'T2VA', '纯文本');
+  eq(h3ModeOf({ images: 2, firstFrame: false, lastFrame: false }), 'Ref2VA', '参考图');
+  eq(h3ModeOf({ images: 0, firstFrame: true, lastFrame: true }), 'FL2VA', '首尾帧');
+  eq(h3ModeOf({ images: 3, firstFrame: true, lastFrame: true }), 'FL2VA', '首尾帧优先');
+});
+check('来源指纹随原文、时长、素材变化', () => {
+  const base = { prompt: '雨夜巷口', durationSeconds: 10, resolution: '768p', aspectRatio: '16:9', images: 2, audios: 0, firstFrame: false, lastFrame: false };
+  const key = h3SourceKey(base);
+  eq(h3SourceKey({ ...base }), key, '同输入同指纹');
+  assert(h3SourceKey({ ...base, prompt: '雨夜巷口 ' }) !== key, '原文变了');
+  assert(h3SourceKey({ ...base, durationSeconds: 8 }) !== key, '时长变了');
+  assert(h3SourceKey({ ...base, images: 3 }) !== key, '素材数变了');
+});
+check('输出清洗：去围栏、认结构、拒空', () => {
+  const body = 'integrated_multimodal_description: [Shot 1] ...\n\noverall_soundscape: rain\n\nnon_diegetic_music: N/A';
+  eq(cleanH3Prompt('```text\n' + body + '\n```'), body, '去掉代码围栏');
+  eq(cleanH3Prompt('提示词：' + body), body, '去掉行首标签');
+  eq(cleanH3Prompt('这就是一段普通说明'), null, '不像 H3 提示词就拒绝');
+  eq(cleanH3Prompt('   '), null, '空输出拒绝');
+  const ref = 'subject_definitions: ...\ndetailed_description: ...';
+  eq(cleanH3Prompt(ref), ref, '全参考六段也接受');
+});
+check('转化输出按 JSON 契约解析，坏 JSON 退回纯文本', () => {
+  const body = 'integrated_multimodal_description: [Shot 1] ...\n\noverall_soundscape: rain\n\nnon_diegetic_music: N/A';
+  const wrapped = '```json\n' + JSON.stringify({ prompt: body, references: [{ label: '<Picture 1>', description: 'a woman in a blue cardigan' }] }) + '\n```';
+  const parsed = parseH3TransformOutput(wrapped);
+  eq(parsed.prompt, body, '取 prompt 字段');
+  eq(parsed.references.length, 1, '带一条逐图描述');
+  eq(parsed.references[0].label, 'Picture 1', '标签去掉尖括号');
+  eq(parseH3TransformOutput(body).prompt, body, '模型没给 JSON 时按纯文本收下');
+  eq(parseH3TransformOutput(body).references.length, 0, '纯文本没有逐图描述');
+  eq(parseH3TransformOutput('这不是提示词'), null, '两边都不像就拒绝');
+  eq(parseH3TransformOutput(JSON.stringify({ prompt: '随便一段' })), null, 'prompt 字段不是 H3 结构也拒绝');
+});
+
+check('只有 h3 族需要转化', () => {
+  eq(isH3PromptModel('minimax-h3'), true, 'h3');
+  eq(isH3PromptModel('minimax-hailuo'), false, '别家 minimax 不算');
+  eq(isH3PromptModel(''), false, '空名');
 });
 
 console.log(`\n${pass} 项通过，${failures.length} 项失败`);

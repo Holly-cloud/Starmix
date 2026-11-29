@@ -22,8 +22,17 @@ export interface VideoRequest {
   aspectRatio: string;
   /** 分辨率档位，如 '1080P' */
   resolution: string;
+  /** 本次用哪个模型；null / 空 = 用服务里填的模型名 */
+  model?: string | null;
   /** 参考图的本地绝对路径 */
   referenceImages: string[];
+  /** 参考音频的本地绝对路径；minimax-h3 最多 3 段 */
+  referenceAudios?: string[];
+  /** 首尾帧模式：与参考图、参考音频互斥，且必须成对 */
+  firstFrame?: string | null;
+  lastFrame?: string | null;
+  /** 随机种子，不填由服务决定 */
+  seed?: number | null;
 }
 
 /** 一次视频生成的产出 */

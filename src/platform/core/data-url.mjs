@@ -11,12 +11,41 @@ const MIME_BY_EXTENSION = {
   '.avif': 'image/avif',
 };
 
+const AUDIO_MIME_BY_EXTENSION = {
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.m4a': 'audio/mp4',
+  '.aac': 'audio/aac',
+  '.flac': 'audio/flac',
+  '.ogg': 'audio/ogg',
+};
+
+function extOf(filePath) {
+  return /\.[^.\\/]+$/.exec(String(filePath ?? '').toLowerCase())?.[0] ?? '';
+}
+
 export function imageMimeType(filePath) {
-  const match = /\.[^.\\/]+$/.exec(String(filePath ?? '').toLowerCase());
-  return MIME_BY_EXTENSION[match?.[0] ?? ''] ?? 'application/octet-stream';
+  return MIME_BY_EXTENSION[extOf(filePath)] ?? 'application/octet-stream';
+}
+
+export function audioMimeType(filePath) {
+  return AUDIO_MIME_BY_EXTENSION[extOf(filePath)] ?? 'application/octet-stream';
+}
+
+function toDataUrl(mime, bytes) {
+  const buffer = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
+  return `data:${mime};base64,${buffer.toString('base64')}`;
 }
 
 export function imageDataUrl(filePath, bytes) {
-  const buffer = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
-  return `data:${imageMimeType(filePath)};base64,${buffer.toString('base64')}`;
+  return toDataUrl(imageMimeType(filePath), bytes);
+}
+
+export function audioDataUrl(filePath, bytes) {
+  return toDataUrl(audioMimeType(filePath), bytes);
+}
+
+/** 已经知道 MIME 时直接用；上传前压过图的情况走这条 */
+export function dataUrlOf(mime, bytes) {
+  return toDataUrl(mime, bytes);
 }

@@ -4,8 +4,7 @@
 //
 // 用法：STARMIX_QA=import STARMIX_SHOT=out.png npx electron .
 
-import type { BrowserWindow } from 'electron';
-import { app, net } from 'electron';
+import { app, net, BrowserWindow } from 'electron';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
@@ -36,7 +35,8 @@ import {
 import { isPackagedRuntime, userDataRoot } from '../platform/core/app-paths';
 import { startSplitJob } from '../features/split';
 import { convertScreenplay } from '../features/script';
-import { applyImport, parseDraft, listProjects } from '../features/project';
+import { applyImport, createProject, deleteProject, parseDraft, listProjects } from '../features/project';
+import { getCreationCanvas, openCreationCanvasWindow, runCreationCanvasNode, transformCreationCanvasPrompt } from '../features/creation-canvas';
 import { startFakeComfy } from '../platform/comfy/fake-comfy';
 import { comfyVideoBackend } from '../platform/comfy/videobackends-comfy';
 import { applyH3Values, loadH3Workflow, resolveH3Targets } from '../platform/comfy/h3-i2v';
@@ -186,7 +186,7 @@ const EXTRACT_SAMPLE = {
   ],
 };
 
-/** 抽取落库自检：直接调 applyExtraction（跳过网络），再回首页重新进入资产页验证刷新 */
+/** 抽取落库自检：直接调 applyExtraction（跳过网络），再离开资产页重新进入，验证列表真的刷新 */
 export async function runExtractQa(window: BrowserWindow): Promise<void> {
   const ready = await waitFor(window, `Boolean(document.querySelector('.assetlist'))`);
   if (!ready) return;
@@ -199,10 +199,9 @@ export async function runExtractQa(window: BrowserWindow): Promise<void> {
   const result = applyExtraction(episode.id, EXTRACT_SAMPLE, 'asset-extract@qa');
   console.log('[qa] extraction', JSON.stringify(result));
 
-  await clickByText(window, '← 首页');
-  await waitFor(window, `Boolean(document.querySelector('.steps'))`);
+  await window.webContents.executeJavaScript(`document.querySelector('.navitem[data-page="script"]')?.click()`);
   await delay(300);
-  await clickByText(window, '角色 · 道具 · 场景');
+  await window.webContents.executeJavaScript(`document.querySelector('.navitem[data-page="assets"]')?.click()`);
   await waitFor(window, `Boolean(document.querySelector('.assetlist'))`);
   await delay(500);
 }
@@ -720,9 +719,19 @@ export async function runSettingsAddQa(window: BrowserWindow): Promise<void> {
   let createdId: string | null = null;
 
   try {
-    await waitFor(window, `Boolean(document.querySelector('.settings__tabs'))`, 8000);
-    await clickByText(window, '添加服务');
+    await waitFor(window, `Boolean(document.querySelector('.settings__home'))`, 8000);
+    // 设置改成了「首页 + 子页」：先进模型服务，再点视频分组里的「+ 添加」
+    await clickByText(window, '模型服务');
+    await waitFor(window, `Boolean(document.querySelector('.providergroup'))`, 6000);
+    const openedVideoAdd = (await window.webContents.executeJavaScript(`(() => {
+      const group = [...document.querySelectorAll('.providergroup')].find((el) => el.textContent.includes('视频'));
+      const button = group ? [...group.querySelectorAll('button')].find((el) => el.textContent.includes('添加')) : null;
+      if (!button) return false;
+      button.click();
+      return true;
+    })()`)) as boolean;
     await waitFor(window, `Boolean(document.querySelector('.dialog--wide'))`, 6000);
+    check(openedVideoAdd, '从视频分组打开「添加服务」');
     await delay(400);
 
     // ── 选视频 + 本地 ComfyUI ──
@@ -743,6 +752,17 @@ export async function runSettingsAddQa(window: BrowserWindow): Promise<void> {
     await delay(300);
     check(await pick('本地 ComfyUI'), '切到「本地 ComfyUI」');
     await delay(300);
+    // 默认是 HTTP 直连，这条自检要验 SSH 隧道的字段与落盘
+    const sshMode = (await window.webContents.executeJavaScript(`(() => {
+      const select = document.querySelector('select[aria-label="ComfyUI 连接方式"]');
+      if (!select) return false;
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+      setter.call(select, 'ssh');
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`)) as boolean;
+    check(sshMode, '连接方式切到「SSH 隧道」');
+    await delay(300);
 
     const fields = JSON.parse(
       (await window.webContents.executeJavaScript(
@@ -758,6 +778,25 @@ export async function runSettingsAddQa(window: BrowserWindow): Promise<void> {
     check(fields.hasSsh, `有「SSH 地址」一栏（${fields.labels.join('、')}）`);
     check(!fields.hasBaseUrl, '没有「接口地址」一栏');
     check(!fields.hasKey, '没有「API Key」一栏');
+
+    // ── 单次最长秒数：只在该显的时候显 ──
+    const hasDurationField = async (): Promise<boolean> =>
+      (await window.webContents.executeJavaScript(
+        `[...document.querySelectorAll('.dialog label.formrow > span')].some((el) => el.textContent === '单次最长秒数')`,
+      )) as boolean;
+
+    check(await hasDurationField(), 'ComfyUI 有「单次最长秒数」');
+    check(await pick('线上 API'), '切到「线上 API」');
+    await delay(250);
+    check(await fillByLabel('模型名称', 'minimax-h3'), '填了已登记模型 minimax-h3');
+    await delay(300);
+    check(!(await hasDurationField()), '已登记模型不显示「单次最长秒数」');
+    check(await fillByLabel('模型名称', 'some-video-v9'), '改成未登记模型');
+    await delay(300);
+    check(await hasDurationField(), '未登记模型仍显示「单次最长秒数」');
+    check(await pick('本地 ComfyUI'), '切回「本地 ComfyUI」');
+    await delay(250);
+    check(await hasDurationField(), 'ComfyUI 恢复显示「单次最长秒数」');
 
     // ── 填名字与地址，保存 ──
     check(await fillByLabel('名称', NAME), '填了服务名称');
@@ -3325,28 +3364,540 @@ export async function runCanvasEmptyQa(window: BrowserWindow): Promise<void> {
   await delay(300);
 }
 
-/** 首页第 4 张卡（画）应当直接打开成片页 */
-export async function runHomeCanvasQa(window: BrowserWindow): Promise<void> {
-  const ready = await waitFor(window, `Boolean(document.querySelector('.steps'))`, 8000);
-  if (!ready) return;
-  await delay(300);
-  const clicked = (await window.webContents.executeJavaScript(`(() => {
-    const buttons = [...document.querySelectorAll('.step')];
-    const target = buttons.find((el) => (el.textContent || '').trim().startsWith('画'));
-    if (!target) return 'no-card';
-    if (target.disabled) return 'disabled';
-    target.click();
-    return 'clicked';
-  })()`)) as string;
-  const opened = await waitFor(window, `Boolean(document.querySelector('.canvas__panel'))`, 6000);
-  console.log('[qa] 首页第 4 张卡 →', clicked, '· 打开画页 =', opened);
-  await delay(300);
+/** 假 Grsai：记录提交体，两次轮询后给一条 mock 片 */
+function mockGrsaiServer(state: { body: Record<string, unknown> | null; base: string }): ReturnType<typeof createServer> {
+  let polls = 0;
+  return createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    if (req.method === 'POST' && url.pathname === '/v1/api/generate') {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
+      req.on('end', () => {
+        try {
+          state.body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
+        } catch {
+          state.body = null;
+        }
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ id: 'mock-h3-1', status: 'running' }));
+      });
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/v1/api/result') {
+      polls += 1;
+      const done = polls >= 2;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify(
+          done
+            ? { id: 'mock-h3-1', status: 'succeeded', progress: 100, results: [{ url: `${state.base}/mock.mp4` }] }
+            : { id: 'mock-h3-1', status: 'running', progress: 40 },
+        ),
+      );
+      return;
+    }
+    if (url.pathname === '/mock.mp4') {
+      const file = readFileSync(path.join(process.cwd(), 'scripts', 'fixtures', 'mock-clip.mp4'));
+      res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': file.length });
+      res.end(file);
+      return;
+    }
+    res.writeHead(404, { 'content-type': 'text/plain' });
+    res.end('not found');
+  });
 }
 
 /**
- * 新建项目自检：装完第一次打开就是这个场景。
- * 空库 → 建 A（20 秒 / 竖屏）→ 改名 → 再建 B（30 秒 / 横屏）→ 切回 A
- * → 导入时用 A 的默认值 → 删 A 并确认媒体文件一起清掉。
+ * minimax-h3 全链路自检：素材位 → 组包 → 轮询 → 落库，外加画布窗口截图。
+ *
+ * 只在隔离目录跑（三个环境变量缺一不可），否则宁可失败也不碰真实库。
+ * 用法：STARMIX_DB=… STARMIX_CONFIG_DIR=… STARMIX_MEDIA_DIR=… \
+ *       STARMIX_QA=canvas-h3 STARMIX_SHOT=.tmp/qa/canvas-h3.png npx electron .
+ */
+export async function runCanvasH3Qa(): Promise<void> {
+  const needed = ['STARMIX_DB', 'STARMIX_CONFIG_DIR', 'STARMIX_MEDIA_DIR'];
+  const missing = needed.filter((key) => !process.env[key]);
+  if (missing.length > 0) throw new Error(`canvas-h3 自检必须指向隔离目录，缺少 ${missing.join(', ')}`);
+
+  const problems: string[] = [];
+  const check = (ok: boolean, message: string): void => {
+    if (ok) console.log(`[qa] ✓ ${message}`);
+    else {
+      problems.push(message);
+      console.log(`[qa] ✗ ${message}`);
+    }
+  };
+
+  const state: { body: Record<string, unknown> | null; base: string } = { body: null, base: '' };
+  const server = mockGrsaiServer(state);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const address = server.address();
+  state.base = `http://127.0.0.1:${address && typeof address === 'object' ? address.port : 0}`;
+  console.log('[qa] 假 Grsai 在', state.base);
+
+  const project = createProject({ name: 'h3 自检', durationTarget: 15, aspectRatio: '16:9' });
+  const doc = getCreationCanvas(project.id);
+  const db = getDatabase();
+  const videoNode = doc.nodes.find((node) => node.kind === 'video');
+  if (!videoNode) throw new Error('画布没有默认视频节点');
+
+  const previousVideoId = getConfigView().videoProviderId;
+  const beforeIds = new Set(getConfigView().providers.map((item) => item.id));
+  const saved = saveProvider({
+    kind: 'video',
+    name: '本地模拟视频',
+    baseUrl: state.base,
+    model: 'minimax-h3',
+    apiKey: 'sk-mock',
+  });
+  const providerId = saved.providers.find((item) => !beforeIds.has(item.id))?.id ?? null;
+  if (providerId) setVideoProvider(providerId);
+
+  // 假语言模型：固定返回一份合法的 H3 提示词，转化链路用它验证
+  const H3_QA_PROMPT =
+    'integrated_multimodal_description: [Shot 1] QA-TRANSFORMED live-action, a rain-soaked alley at night; two figures move along the wall as the camera pushes in with small amplitude at slow speed. [Shot 2] At 00:06.000, the camera cuts to a close-up of a paper lantern swinging in the rain.\n\noverall_soundscape: Rain hisses on stone while footsteps splash through shallow water.\n\nnon_diegetic_music: Sparse low strings at a slow tempo, fading out at the end.';
+  const H3_QA_BRIEF =
+    'A narrow rain-soaked alley with wet brick walls; two figures in dark coats stand close to the left wall under a warm paper lantern.';
+  const llmReply = JSON.stringify({
+    prompt: H3_QA_PROMPT,
+    references: [
+      { label: 'Picture 1', description: H3_QA_BRIEF },
+      { label: 'Picture 2', description: 'The same alley seen from a lower angle, with a swinging lantern in the foreground.' },
+      { label: 'Picture 3', description: 'Two figures near the alley entrance, lit from the left, cobblestones reflecting the lantern.' },
+    ],
+  });
+  let llmBody = '';
+  const llmServer = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    if (req.method === 'POST' && url.pathname === '/chat/completions') {
+      let body = '';
+      req.on('data', (chunk) => {
+        body += String(chunk);
+      });
+      req.on('end', () => {
+        llmBody = body;
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ choices: [{ message: { content: llmReply }, finish_reason: 'stop' }] }));
+      });
+      return;
+    }
+    res.writeHead(404, { 'content-type': 'text/plain' });
+    res.end('not found');
+  });
+  await new Promise<void>((resolve) => llmServer.listen(0, '127.0.0.1', () => resolve()));
+  const llmAddress = llmServer.address();
+  const llmBase = `http://127.0.0.1:${llmAddress && typeof llmAddress === 'object' ? llmAddress.port : 0}`;
+  const llmSaved = saveProvider({ kind: 'llm', name: '本地模拟文本', baseUrl: llmBase, model: 'mock-text', apiKey: 'sk-mock' });
+  const llmId = llmSaved.providers.find((item) => item.baseUrl === llmBase)?.id ?? null;
+  if (llmId) setBinding({ task: 'h3-prompt', providerId: llmId, model: null, temperature: null });
+
+  const inputDir = path.join(mediaRoot(), 'creation-canvas', doc.id, 'inputs');
+  mkdirSync(inputDir, { recursive: true });
+  const imageFile = path.join(inputDir, 'h3-qa.png');
+  writeFileSync(
+    imageFile,
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    ),
+  );
+  const relativeImage = path.join('creation-canvas', doc.id, 'inputs', 'h3-qa.png').split(path.sep).join('/');
+  const now = Date.now();
+  const imageIds = ['ccn_h3_img1', 'ccn_h3_img2'];
+  imageIds.forEach((id, index) => {
+    db.prepare(`INSERT INTO creation_canvas_nodes (id, canvas_id, kind, position_x, position_y, data_json, created_at, updated_at)
+      VALUES (?, ?, 'local_image', ?, ?, ?, ?, ?)`)
+      .run(id, doc.id, 40, 80 + index * 200, JSON.stringify({ title: `素材 ${index + 1}`, filePath: relativeImage }), now, now);
+    db.prepare(`INSERT INTO creation_canvas_edges (id, canvas_id, source_node_id, target_node_id, position, slot, created_at)
+      VALUES (?, ?, ?, ?, ?, 'image', ?)`)
+      .run(`ce_h3_${index}`, doc.id, id, videoNode.id, index, now);
+  });
+  // 资产库图：验证「看过的描述存回资产库」
+  const assetId = 'asset_h3_qa';
+  const assetVersionId = 'av_h3_qa';
+  const assetImageId = 'ai_h3_qa';
+  db.prepare(`INSERT INTO assets (id, project_id, asset_type, name, canonical_key, description, created_at, updated_at)
+    VALUES (?, ?, 'character', ?, ?, ?, ?, ?)`)
+    .run(assetId, project.id, '雨夜旅人', 'h3-qa-traveler', '雨夜里贴墙前行的旅人', now, now);
+  db.prepare(`INSERT INTO asset_versions (id, asset_id, label, seq, description, content_hash, created_at, updated_at)
+    VALUES (?, ?, '默认', 1, ?, ?, ?, ?)`)
+    .run(assetVersionId, assetId, '雨夜里贴墙前行的旅人', 'hash-h3-qa', now, now);
+  db.prepare('UPDATE assets SET active_version_id = ? WHERE id = ?').run(assetVersionId, assetId);
+  db.prepare(`INSERT INTO asset_images (id, asset_version_id, role, file_path, source, is_primary, version_content_hash, created_at)
+    VALUES (?, ?, 'front', ?, 'uploaded', 1, ?, ?)`)
+    .run(assetImageId, assetVersionId, relativeImage, 'hash-h3-qa', now);
+  db.prepare(`INSERT INTO creation_canvas_nodes (id, canvas_id, kind, position_x, position_y, data_json, created_at, updated_at)
+    VALUES ('ccn_h3_asset', ?, 'asset_image', 40, 500, ?, ?, ?)`)
+    .run(doc.id, JSON.stringify({ title: '资产参考图', imageId: assetImageId }), now, now);
+  db.prepare(`INSERT INTO creation_canvas_edges (id, canvas_id, source_node_id, target_node_id, position, slot, created_at)
+    VALUES ('ce_h3_asset', ?, 'ccn_h3_asset', ?, 2, 'image', ?)`)
+    .run(doc.id, videoNode.id, now);
+
+  db.prepare('UPDATE creation_canvas_nodes SET position_y = 120, data_json = ? WHERE id = ?').run(
+    JSON.stringify({
+      title: '视频生成',
+      prompt: '雨夜巷口，灯笼暖光从左侧照来，两人贴着墙根前行。',
+      aspectRatio: '16:9',
+      durationSeconds: 10,
+      resolution: '768p',
+      model: 'minimax-h3',
+    }),
+    videoNode.id,
+  );
+
+  try {
+    // ── 画布窗口：先验「转化」入口，再跑生成 ──
+    openCreationCanvasWindow(project.id);
+    let canvasWindow: BrowserWindow | null = null;
+    for (let wait = 0; wait < 40; wait += 1) {
+      canvasWindow = BrowserWindow.getAllWindows().find((item) => item.getTitle().includes('创作画布')) ?? null;
+      if (canvasWindow) break;
+      await delay(250);
+    }
+    if (!canvasWindow) throw new Error('画布窗口没有打开');
+    const nodeReady = await waitFor(canvasWindow, `document.querySelectorAll('.creation-node-card').length >= 5`, 15_000);
+    check(nodeReady, '画布窗口里节点已渲染');
+    await canvasWindow.webContents.executeJavaScript(
+      `(() => { const node = document.querySelector('.creation-node-card[data-node-kind="video"]'); if (node) node.click(); return Boolean(node); })()`,
+    );
+    const panelReady = await waitFor(canvasWindow, `Boolean(document.querySelector('[data-testid="creation-node-panel"]'))`, 5000);
+    check(panelReady, '选中视频节点后参数面板出现');
+
+    const clickedTransform = (await canvasWindow.webContents.executeJavaScript(`(() => {
+      const button = [...document.querySelectorAll('[data-testid="creation-node-panel"] button')].find((el) => el.textContent.trim() === '转化');
+      if (!button) return false;
+      button.click();
+      return true;
+    })()`)) as boolean;
+    check(clickedTransform, '视频节点有「转化」按钮');
+
+    let h3Stored = '';
+    for (let wait = 0; wait < 80; wait += 1) {
+      const row = db.prepare('SELECT data_json FROM creation_canvas_nodes WHERE id = ?').get(videoNode.id) as { data_json: string };
+      const storedData = JSON.parse(row.data_json) as { h3Prompt?: string };
+      if (storedData.h3Prompt) {
+        h3Stored = storedData.h3Prompt;
+        break;
+      }
+      await delay(250);
+    }
+    check(Boolean(h3Stored), '转化结果写回节点');
+    check(h3Stored.includes('QA-TRANSFORMED'), '写回的是模型输出（含校验标记）');
+    const llmRequest = JSON.parse(llmBody) as { messages: Array<{ content: unknown }> };
+    const imageParts = (JSON.stringify(llmRequest.messages).match(/"type":"image_url"/g) ?? []).length;
+    check(imageParts === 3, `转化时把 3 张参考图发给了模型（实际 ${imageParts}）`);
+    const savedBrief = (db.prepare('SELECT h3_brief FROM asset_images WHERE id = ?').get(assetImageId) as { h3_brief: string }).h3_brief;
+    check(savedBrief.includes('alley entrance'), `资产图描述已存回资产库（${savedBrief.slice(0, 24)}…）`);
+
+    // 再转化一次：这次应把资产库里存下的描述作为参考交给模型
+    await transformCreationCanvasPrompt(project.id, doc.id, videoNode.id);
+    check(llmBody.includes('上次看图写下的描述'), '第二次转化带上了历史描述');
+    check(llmBody.includes('alley entrance'), '历史描述内容确实交给了模型');
+    check(llmBody.includes('目标时长：10 秒'), '转化请求带上了目标时长');
+    check(llmBody.includes('Ref2VA'), '有参考图时按全参考模式改写');
+
+    let previewText = '';
+    let transformLabel = '';
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await delay(500);
+      transformLabel = (await canvasWindow.webContents.executeJavaScript(`(() => {
+        const panel = document.querySelector('[data-testid="creation-node-panel"]');
+        const button = panel ? [...panel.querySelectorAll('button')].find((el) => el.textContent.includes('转化')) : null;
+        return button ? button.textContent.trim() : 'none';
+      })()`)) as string;
+      if (transformLabel.includes('已转化')) {
+        await canvasWindow.webContents.executeJavaScript(`(() => {
+          const button = [...document.querySelectorAll('[data-testid="creation-node-panel"] button')].find((el) => el.textContent.includes('已转化'));
+          if (button) button.click();
+          return Boolean(button);
+        })()`);
+        await delay(500);
+        previewText = (await canvasWindow.webContents.executeJavaScript('document.body.innerText')) as string;
+        if (previewText.includes('实际提交的提示词')) break;
+      }
+    }
+    check(previewText.includes('实际提交的提示词') && previewText.includes('QA-TRANSFORMED'), `能预览转化结果（按钮「${transformLabel}」）`);
+    const previewBox = (await canvasWindow.webContents.executeJavaScript(`(() => {
+      const wrapper = [...document.querySelectorAll('[data-radix-popper-content-wrapper]')].pop();
+      if (!wrapper) return null;
+      const r = wrapper.getBoundingClientRect();
+      return { x: Math.max(0, Math.round(r.x) - 8), y: Math.max(0, Math.round(r.y) - 8), width: Math.round(r.width) + 16, height: Math.round(r.height) + 16 };
+    })()`)) as { x: number; y: number; width: number; height: number } | null;
+    if (previewBox && previewBox.width > 0) {
+      await writeFile(path.join(qaArtifactDir(), 'canvas-h3-preview.png'), (await canvasWindow.webContents.capturePage(previewBox)).toPNG());
+    }
+    await canvasWindow.webContents.executeJavaScript('document.body.click()');
+    await delay(250);
+
+    const started = Date.now();
+    await runCreationCanvasNode(project.id, doc.id, videoNode.id, false);
+    const run = db
+      .prepare('SELECT status, file_path, error_message FROM creation_canvas_runs WHERE node_id = ? ORDER BY created_at DESC LIMIT 1')
+      .get(videoNode.id) as { status: string; file_path: string | null; error_message: string | null };
+    check(run.status === 'succeeded', `生成成功（${run.status}${run.error_message ? `：${run.error_message}` : ''}，${Math.round((Date.now() - started) / 1000)} 秒）`);
+    check(Boolean(run.file_path && existsSync(path.join(mediaRoot(), run.file_path))), '产物已落盘');
+
+    const body = state.body ?? {};
+    check(body.model === 'minimax-h3', `提交的模型是 minimax-h3（${String(body.model)}）`);
+    check(body.resolution === '768p', `分辨率 ${String(body.resolution)}`);
+    check(body.duration === 10, `时长 ${String(body.duration)}`);
+    check(body.aspectRatio === 'landscape', `画幅 ${String(body.aspectRatio)}`);
+    check(body.replyType === 'async', '走异步轮询');
+    check(body.promptSkill === false, 'promptSkill 已关闭');
+    const images = Array.isArray(body.images) ? (body.images as string[]) : [];
+    check(images.length === 3, `带上了 3 张参考图（实际 ${images.length}）`);
+    check(images.every((item) => item.startsWith('data:image/')), '参考图是 data URL');
+    check(!('audios' in body) && !('firstFrame' in body), '没有多余的音频/首尾帧字段');
+    check(body.prompt === h3Stored, '提交时用的是转化后的提示词');
+    check(!String(body.prompt).includes('雨夜巷口，灯笼暖光'), '原文没有混进去');
+
+    // 生成是主进程直接跑的，窗口里的文档还是旧的：刷新一次再看产物
+    canvasWindow.reload();
+    const previewReady = await waitFor(canvasWindow, `Boolean(document.querySelector('.creation-node-card[data-node-kind="video"] button[aria-label^="播放"]'))`, 10_000);
+    check(previewReady, '生成后卡片上出现可点击的产物');
+
+    // 点产物应打开播放器；Esc 关掉
+    const openedPlayer = (await canvasWindow.webContents.executeJavaScript(`(() => {
+      const button = document.querySelector('.creation-node-card[data-node-kind="video"] button[aria-label^="播放"]');
+      if (!button) return false;
+      button.click();
+      return true;
+    })()`)) as boolean;
+    check(openedPlayer, '视频卡片可点击');
+    const playerReady = openedPlayer && (await waitFor(canvasWindow, `Boolean(document.querySelector('[data-testid="canvas-video-player"]'))`, 5000));
+    check(playerReady, '点开后有播放器');
+    const playerSrc = (await canvasWindow.webContents.executeJavaScript(
+      `document.querySelector('[data-testid="canvas-video-player"]')?.getAttribute('src') ?? ''`,
+    )) as string;
+    check(playerSrc.includes('creation-canvas'), `播放器加载的是这条产物（${playerSrc.slice(0, 48)}…）`);
+    check((await canvasWindow.webContents.executeJavaScript(
+      `document.querySelector('[data-testid="canvas-video-player"]')?.hasAttribute('controls') ?? false`,
+    )) === true, '播放器带控制条');
+    await delay(800);
+    const playback = (await canvasWindow.webContents.executeJavaScript(`(() => {
+      const el = document.querySelector('[data-testid="canvas-video-player"]');
+      return el ? JSON.stringify({ paused: el.paused, readyState: el.readyState, duration: Number.isFinite(el.duration) ? Math.round(el.duration * 10) / 10 : null }) : 'none';
+    })()`)) as string;
+    console.log('[qa] 播放器状态 →', playback);
+    const playerBox = (await canvasWindow.webContents.executeJavaScript(`(() => {
+      const el = document.querySelector('[data-testid="canvas-video-player"]');
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: Math.max(0, Math.round(r.x) - 12), y: Math.max(0, Math.round(r.y) - 12), width: Math.round(r.width) + 24, height: Math.round(r.height) + 24 };
+    })()`)) as { x: number; y: number; width: number; height: number } | null;
+    if (playerBox && playerBox.width > 0) {
+      await writeFile(path.join(qaArtifactDir(), 'canvas-h3-player.png'), (await canvasWindow.webContents.capturePage(playerBox)).toPNG());
+    }
+    await canvasWindow.webContents.executeJavaScript(
+      `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`,
+    );
+    const playerClosed = await waitFor(canvasWindow, `!document.querySelector('[data-testid="canvas-video-player"]')`, 4000);
+    check(playerClosed, 'Esc 能关掉播放器');
+
+    // 1080p + 15 秒：必须在本机就拦下，不消耗额度
+    db.prepare('UPDATE creation_canvas_nodes SET data_json = ? WHERE id = ?').run(
+      JSON.stringify({
+        title: '视频生成',
+        prompt: '雨夜巷口',
+        aspectRatio: '16:9',
+        durationSeconds: 15,
+        resolution: '1080p',
+        model: 'minimax-h3',
+      }),
+      videoNode.id,
+    );
+    let blocked = '';
+    try {
+      await runCreationCanvasNode(project.id, doc.id, videoNode.id, false);
+    } catch (cause) {
+      blocked = cause instanceof Error ? cause.message : String(cause);
+    }
+    check(blocked.includes('1080p 最多 10 秒'), `1080p + 15 秒被拦下（${blocked || '没有报错'}）`);
+
+    // 截图前把节点挪到上半屏并还原成合法参数，面板才不会被窗口底边切掉
+    db.prepare('UPDATE creation_canvas_nodes SET position_y = 120, data_json = ? WHERE id = ?').run(
+      JSON.stringify({
+        title: '视频生成',
+        prompt: '雨夜巷口，灯笼暖光从左侧照来，两人贴着墙根前行。',
+        aspectRatio: '16:9',
+        durationSeconds: 10,
+        resolution: '768p',
+        model: 'minimax-h3',
+      }),
+      videoNode.id,
+    );
+
+    if (canvasWindow) {
+      const ready = await waitFor(canvasWindow, `document.querySelectorAll('.creation-node-card').length >= 5`, 15_000);
+      check(ready, '画布窗口里节点已渲染');
+      if (ready) {
+        await canvasWindow.webContents.executeJavaScript(
+          `(() => { const node = document.querySelector('.creation-node-card[data-node-kind="video"]'); if (node) node.click(); return Boolean(node); })()`,
+        );
+        const panel = await waitFor(canvasWindow, `Boolean(document.querySelector('[data-testid="creation-node-panel"]'))`, 5000);
+        check(panel, '选中视频节点后参数面板出现');
+        const geom = (await canvasWindow.webContents.executeJavaScript(`(() => {
+          const node = document.querySelector('.creation-node-card[data-node-kind="video"]');
+          const box = document.querySelector('[data-testid="creation-node-panel"]');
+          if (!node || !box) return 'none';
+          const a = node.getBoundingClientRect();
+          const b = box.getBoundingClientRect();
+          return JSON.stringify({ nodeBottom: Math.round(a.bottom), panelTop: Math.round(b.top), panelBottom: Math.round(b.bottom), innerHeight: window.innerHeight });
+        })()`)) as string;
+        console.log('[qa] 节点与面板几何 →', geom);
+        const fits = (await canvasWindow.webContents.executeJavaScript(
+          `(() => { const p = document.querySelector('[data-testid="creation-node-panel"]'); return p ? p.scrollWidth <= p.clientWidth + 1 : false; })()`,
+        )) as boolean;
+        check(fits, '参数栏没有撑出面板');
+
+        // 时长是滑块：768p 上限 15；换 1080p 后上限收到 10，并把手上的 15 秒压到 10
+        const openDuration = `document.querySelector('button[title="视频时长"]')?.click()`;
+        await canvasWindow.webContents.executeJavaScript(`(() => { ${openDuration}; return true; })()`);
+        await delay(300);
+        const rangeAt768 = (await canvasWindow.webContents.executeJavaScript(
+          `(() => { const el = document.querySelector('input[type="range"]'); return el ? JSON.stringify({ min: el.min, max: el.max, value: el.value }) : 'none'; })()`,
+        )) as string;
+        check(rangeAt768.includes('"max":"15"'), `768p 滑块上限 15（${rangeAt768}）`);
+        const durBox = (await canvasWindow.webContents.executeJavaScript(`(() => {
+          const wrapper = [...document.querySelectorAll('[data-radix-popper-content-wrapper]')].pop();
+          if (!wrapper) return null;
+          const r = wrapper.getBoundingClientRect();
+          return { x: Math.max(0, Math.round(r.x) - 8), y: Math.max(0, Math.round(r.y) - 8), width: Math.round(r.width) + 16, height: Math.round(r.height) + 16 };
+        })()`)) as { x: number; y: number; width: number; height: number } | null;
+        if (durBox && durBox.width > 0) {
+          await writeFile(path.join(qaArtifactDir(), 'canvas-h3-duration.png'), (await canvasWindow.webContents.capturePage(durBox)).toPNG());
+        }
+
+        await canvasWindow.webContents.executeJavaScript(`(() => {
+          const el = document.querySelector('input[type="range"]');
+          if (!el) return false;
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+          setter.call(el, '15');
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+          return true;
+        })()`);
+        await delay(300);
+        await canvasWindow.webContents.executeJavaScript(
+          `(() => { document.querySelector('button[title="分辨率"]')?.click(); return true; })()`,
+        );
+        await delay(250);
+        const picked1080 = (await canvasWindow.webContents.executeJavaScript(`(() => {
+          const option = [...document.querySelectorAll('[role="menuitemradio"]')].find((el) => el.textContent.trim() === '1080p');
+          if (!option) return false;
+          option.click();
+          return true;
+        })()`)) as boolean;
+        check(picked1080, '能切到 1080p');
+        await delay(300);
+        await canvasWindow.webContents.executeJavaScript(`(() => { ${openDuration}; return true; })()`);
+        await delay(300);
+        const rangeAt1080 = (await canvasWindow.webContents.executeJavaScript(
+          `(() => { const el = document.querySelector('input[type="range"]'); return el ? JSON.stringify({ max: el.max, value: el.value }) : 'none'; })()`,
+        )) as string;
+        check(rangeAt1080.includes('"max":"10"'), `1080p 滑块上限收到 10（${rangeAt1080}）`);
+        check(rangeAt1080.includes('"value":"10"'), `越界的 15 秒被压到 10（${rangeAt1080}）`);
+
+        // 还原到 768p / 10 秒再截图
+        await canvasWindow.webContents.executeJavaScript(
+          `(() => { document.querySelector('button[title="分辨率"]')?.click(); return true; })()`,
+        );
+        await delay(250);
+        await canvasWindow.webContents.executeJavaScript(`(() => {
+          const option = [...document.querySelectorAll('[role="menuitemradio"]')].find((el) => el.textContent.trim() === '768p');
+          if (option) option.click();
+          document.body.click();
+          return true;
+        })()`);
+        await delay(300);
+        await writeFile(path.join(qaArtifactDir(), 'canvas-h3.png'), (await canvasWindow.webContents.capturePage()).toPNG());
+
+        // 素材面板按槽位分组：h3 应显示「参考图 2/9」「首帧 0/1」「尾帧 0/1」
+        await canvasWindow.webContents.executeJavaScript(
+          `(() => { const button = document.querySelector('button[title="输入素材"]'); if (button) button.click(); return Boolean(button); })()`,
+        );
+        await delay(500);
+        const slotsText = (await canvasWindow.webContents.executeJavaScript(`document.body.innerText`)) as string;
+        check(slotsText.includes('参考图 3/9'), `素材面板显示参考图用量（${slotsText.includes('参考图 3/9') ? '2/9' : '未找到'}）`);
+        check(slotsText.includes('首帧 0/1') && slotsText.includes('尾帧 0/1'), '首尾帧槽位与上限都在');
+        check(!slotsText.includes('参考音频 0/3'), '音频节点还没做，参考音频槽位不提前露出');
+        await writeFile(path.join(qaArtifactDir(), 'canvas-h3-slots.png'), (await canvasWindow.webContents.capturePage()).toPNG());
+        const box = (await canvasWindow.webContents.executeJavaScript(`(() => {
+          const panel = document.querySelector('[data-testid="creation-node-panel"]');
+          const popover = [...document.querySelectorAll('[data-radix-popper-content-wrapper]')].pop();
+          const el = popover ?? panel;
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { x: Math.max(0, Math.round(r.x) - 8), y: Math.max(0, Math.round(r.y) - 8), width: Math.round(r.width) + 16, height: Math.round(r.height) + 16 };
+        })()`)) as { x: number; y: number; width: number; height: number } | null;
+        if (box && box.width > 0 && box.height > 0) {
+          await writeFile(path.join(qaArtifactDir(), 'canvas-h3-slots-crop.png'), (await canvasWindow.webContents.capturePage(box)).toPNG());
+        }
+
+        // 输入框打字回显：一次按键只应落一个字符（用户报过「一个逗号变两个」）
+        await canvasWindow.webContents.executeJavaScript('document.body.click()');
+        await delay(250);
+        await canvasWindow.webContents.executeJavaScript(`(() => {
+          const t = document.querySelector('[data-testid="creation-node-panel"] textarea');
+          if (!t) return false;
+          t.focus();
+          t.setSelectionRange(t.value.length, t.value.length);
+          return true;
+        })()`);
+        await delay(200);
+        canvasWindow.webContents.sendInputEvent({ type: 'char', keyCode: ',' });
+        await delay(600);
+        const typedPrompt = (JSON.parse(
+          (db.prepare('SELECT data_json FROM creation_canvas_nodes WHERE id = ?').get(videoNode.id) as { data_json: string }).data_json,
+        ) as { prompt?: string }).prompt ?? '';
+        const commaCount = (typedPrompt.match(/,/g) ?? []).length;
+        check(commaCount === 1, `一次按键只落一个逗号（实际 ${commaCount} 个，尾部「${typedPrompt.slice(-8)}」）`);
+
+        // 中文输入法路径：组合中 → 提交，检查不会多出一份
+        try {
+          const dbg = canvasWindow.webContents.debugger;
+          dbg.attach('1.3');
+          await dbg.sendCommand('Input.imeSetComposition', { text: '，', selectionStart: 1, selectionEnd: 1, replacementStart: 0, replacementEnd: 0 });
+          await dbg.sendCommand('Input.insertText', { text: '，' });
+          dbg.detach();
+        } catch (error) {
+          console.log('[qa] IME 模拟失败', error instanceof Error ? error.message : String(error));
+        }
+        await delay(600);
+        const imePrompt = (JSON.parse(
+          (db.prepare('SELECT data_json FROM creation_canvas_nodes WHERE id = ?').get(videoNode.id) as { data_json: string }).data_json,
+        ) as { prompt?: string }).prompt ?? '';
+        const fullWidth = (imePrompt.match(/，/g) ?? []).length;
+        check(fullWidth === 3, `输入法提交只多一个全角逗号（原文 2 个，实际 ${fullWidth} 个）`);
+        const textareas = (await canvasWindow.webContents.executeJavaScript(
+          `document.querySelectorAll('[data-testid="creation-node-panel"] textarea').length`,
+        )) as number;
+        check(textareas === 1, `面板里只有一个提示词输入框（实际 ${textareas} 个）`);
+        canvasWindow.close();
+      }
+    } else {
+      check(false, '画布窗口没有打开');
+    }
+  } finally {
+    server.close();
+    await deleteProject(project.id).catch(() => undefined);
+    if (providerId) deleteProvider(providerId);
+    setBinding({ task: 'h3-prompt', providerId: null, model: null, temperature: null });
+    if (llmId) deleteProvider(llmId);
+    llmServer.close();
+    if (previousVideoId && getConfigView().providers.some((item) => item.id === previousVideoId)) {
+      setVideoProvider(previousVideoId);
+    }
+  }
+
+  if (problems.length > 0) throw new Error(`canvas-h3 自检失败 ${problems.length} 项：\n- ${problems.join('\n- ')}`);
+  console.log('[qa] canvas-h3 全部通过');
+}
+
+/**
+ * 项目列表自检：装完第一次打开就是这个场景。
+ * 空库 → 首页就地建 A（20 秒 / 竖屏）→ 卡片上改名 → 再建 B（30 秒 / 横屏）
+ * → 点空项目直接进导入 → 导入时用 A 的默认值 → 卡片上删 A 并确认媒体文件一起清掉。
  * 截图留在 .tmp/qa/project/。
  */
 export async function runProjectQa(window: BrowserWindow): Promise<void> {
@@ -3359,11 +3910,6 @@ export async function runProjectQa(window: BrowserWindow): Promise<void> {
     await writeFile(path.join(shotDir, name), image.toPNG());
   };
 
-  const crumb = async (): Promise<string> =>
-    (await window.webContents.executeJavaScript(
-      `document.querySelector('.topbar .crumb--btn')?.textContent ?? ''`,
-    )) as string;
-
   const fillName = async (selector: string, value: string): Promise<boolean> =>
     (await window.webContents.executeJavaScript(`(() => {
       const input = document.querySelector(${JSON.stringify(selector)});
@@ -3374,18 +3920,22 @@ export async function runProjectQa(window: BrowserWindow): Promise<void> {
       return true;
     })()`)) as boolean;
 
-  const openDialog = async (): Promise<void> => {
-    await window.webContents.executeJavaScript(`document.querySelector('.rail__projectbtn')?.click()`);
-    await delay(400);
-  };
+  const clickCardButton = async (projectName: string, label: string): Promise<boolean> =>
+    (await window.webContents.executeJavaScript(`(() => {
+      const card = [...document.querySelectorAll('.projcard')].find((el) => el.textContent.includes(${JSON.stringify(projectName)}));
+      if (!card) return false;
+      const button = [...card.querySelectorAll('button')].find((el) => el.textContent.trim() === ${JSON.stringify(label)});
+      if (!button) return false;
+      button.click();
+      return true;
+    })()`)) as boolean;
 
-  // 1. 空库首页：主按钮必须是「新建项目」，不能是终端命令
+  // 1. 空库首页：首页就是项目列表，零项目时直接把新建表单摊开
   const empty = await waitFor(
     window,
     `(() => {
-      const title = document.querySelector('.empty__title');
-      const button = [...document.querySelectorAll('.empty .btn')].find((el) => el.textContent.includes('新建项目'));
-      return Boolean(title && title.textContent.includes('还没有项目') && button);
+      const title = document.querySelector('.projects__title');
+      return Boolean(title && title.textContent.includes('第一个项目') && document.querySelector('.projnew input'));
     })()`,
     8000,
   );
@@ -3394,81 +3944,66 @@ export async function runProjectQa(window: BrowserWindow): Promise<void> {
   await shoot('project-1-empty.png');
 
   // 2. 建第一个项目：20 秒 / 竖屏
-  await clickByText(window, '新建项目');
-  const formOpen = await waitFor(window, `Boolean(document.querySelector('.projcreate input'))`, 4000);
+  const filled = await fillName('.projnew input', '长夜难明');
+  await window.webContents.executeJavaScript(`(() => {
+    const items = [...document.querySelectorAll('.projnew .segdur__item')];
+    items.find((el) => el.textContent.trim() === '20 秒')?.click();
+    items.find((el) => el.textContent.includes('竖屏'))?.click();
+    return true;
+  })()`);
   await delay(200);
   await shoot('project-2-create.png');
 
-  const filled = (await window.webContents.executeJavaScript(`(() => {
-    const input = document.querySelector('.projcreate input');
-    if (!input) return false;
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-    setter.call(input, '长夜难明');
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    const items = [...document.querySelectorAll('.projcreate .segdur__item')];
-    const duration = items.find((el) => el.textContent.trim() === '20 秒');
-    const aspect = items.find((el) => el.textContent.includes('竖屏'));
-    if (!duration || !aspect) return false;
-    duration.click();
-    aspect.click();
-    return true;
-  })()`)) as boolean;
-  await delay(200);
-  await shoot('project-3-filled.png');
-
   await clickByText(window, '创建项目');
-  await waitFor(window, `!document.querySelector('.projdlg')`, 6000);
-  await delay(500);
+  const cardAppeared = await waitFor(window, `Boolean(document.querySelector('.projcard'))`, 6000);
+  await delay(400);
   const created = getDatabase()
     .prepare("SELECT duration_default, aspect_default FROM projects WHERE name = '长夜难明'")
     .get() as { duration_default: number; aspect_default: string } | undefined;
-  console.log('[qa] 建 A', formOpen && filled, JSON.stringify({
+  console.log('[qa] 建 A', filled && cardAppeared, JSON.stringify({
     defaults: created ? `${created.duration_default}s/${created.aspect_default}` : null,
-    crumb: await crumb(),
     projects: listProjects().length,
   }));
-  await shoot('project-4-created.png');
+  await shoot('project-3-created.png');
 
-  // 3. 改名
-  await openDialog();
-  await waitFor(window, `Boolean(document.querySelector('.projrow'))`, 4000);
-  await clickByText(window, '改名');
-  await waitFor(window, `Boolean(document.querySelector('.projrow__rename input'))`, 2000);
-  await fillName('.projrow__rename input', '长夜难明 · 第一季');
+  // 3. 在卡片上改名，不弹窗
+  await clickCardButton('长夜难明', '改名');
+  await waitFor(window, `Boolean(document.querySelector('.projcard__panel--row input'))`, 2000);
+  await fillName('.projcard__panel--row input', '长夜难明 · 第一季');
   await clickByText(window, '保存');
   await delay(600);
   console.log('[qa] 改名 →', (getDatabase().prepare('SELECT name FROM projects').get() as { name: string }).name);
-  await shoot('project-5-dialog.png');
 
   // 4. 再建一个项目：30 秒 / 横屏
   await clickByText(window, '新建项目');
-  await waitFor(window, `Boolean(document.querySelector('.projcreate input'))`, 3000);
-  await fillName('.projcreate input', '第二部');
+  await waitFor(window, `Boolean(document.querySelector('.projnew input'))`, 3000);
+  await fillName('.projnew input', '第二部');
   await window.webContents.executeJavaScript(`(() => {
-    const items = [...document.querySelectorAll('.projcreate .segdur__item')];
+    const items = [...document.querySelectorAll('.projnew .segdur__item')];
     items.find((el) => el.textContent.trim() === '30 秒')?.click();
     items.find((el) => el.textContent.includes('横屏'))?.click();
     return true;
   })()`);
   await clickByText(window, '创建项目');
-  await waitFor(window, `!document.querySelector('.projdlg')`, 6000);
-  await delay(500);
-  console.log('[qa] 建 B', JSON.stringify({ crumb: await crumb(), projects: listProjects().length }));
+  await waitFor(window, `document.querySelectorAll('.projcard').length === 2`, 6000);
+  await delay(400);
+  console.log('[qa] 建 B', JSON.stringify({ projects: listProjects().length }));
+  await shoot('project-4-two-projects.png');
 
-  // 5. 打开对话框切回 A
-  await openDialog();
-  await waitFor(window, `Boolean(document.querySelectorAll('.projrow').length === 2)`, 4000);
-  await delay(250);
-  await shoot('project-6-two-projects.png');
-  const switched = (await window.webContents.executeJavaScript(`(() => {
-    const row = [...document.querySelectorAll('.projrow__main')].find((el) => el.textContent.includes('长夜难明'));
-    if (!row) return false;
-    row.click();
+  // 5. 点卡片进空项目：一集都没有时直接开导入页
+  const entered = (await window.webContents.executeJavaScript(`(() => {
+    const card = [...document.querySelectorAll('.projcard')].find((el) => el.textContent.includes('长夜难明'));
+    if (!card) return false;
+    card.querySelector('.projcard__open')?.click();
     return true;
   })()`)) as boolean;
-  await waitFor(window, `!document.querySelector('.projdlg')`, 4000);
-  await delay(400);
-  console.log('[qa] 切回 A', switched, '→', await crumb());
+  const importOpen = await waitFor(window, `Boolean(document.querySelector('.sheet__title'))`, 6000);
+  await delay(300);
+  await shoot('project-5-enter-import.png');
+  console.log('[qa] 空项目 → 导入页', entered && importOpen);
+  await clickByText(window, '关闭');
+  await waitFor(window, `Boolean(document.querySelector('.projects__title'))`, 4000);
+  await delay(300);
 
   // 6. 导入时用 A 的默认值：新集应当是 20 秒 / 9:16
   const projectA = getDatabase().prepare("SELECT id FROM projects WHERE name LIKE '长夜难明%'").get() as
@@ -3501,11 +4036,14 @@ export async function runProjectQa(window: BrowserWindow): Promise<void> {
   writeFileSync(path.join(dir, 'probe.mp4'), 'qa');
   writeFileSync(path.join(assetDir, 'probe.png'), 'qa');
 
-  await openDialog();
-  await clickByText(window, '删除');
-  const confirming = await waitFor(window, `Boolean(document.querySelector('.projrow__confirm'))`, 2000);
+  // 导入是直接写库的，列表上的计数还是旧的，先刷一次再删
+  await clickByText(window, '刷新');
+  await delay(700);
+
+  const askedDelete = await clickCardButton('长夜难明', '删除');
+  const confirming = await waitFor(window, `Boolean(document.querySelector('.projcard__confirm'))`, 2000);
   await delay(200);
-  await shoot('project-7-confirm.png');
+  await shoot('project-6-confirm.png');
   await clickByText(window, '确认删除');
   await delay(900);
 
@@ -3522,13 +4060,9 @@ export async function runProjectQa(window: BrowserWindow): Promise<void> {
   const toast = (await window.webContents.executeJavaScript(
     `document.querySelector('.toast')?.textContent ?? ''`,
   )) as string;
-  console.log('[qa] 删 A', confirming, JSON.stringify(after), '·', toast);
+  console.log('[qa] 删 A', askedDelete && confirming, JSON.stringify(after), '·', toast);
   await delay(300);
-  await shoot('project-8-after-delete.png');
-
-  await clickByText(window, '关闭');
-  await delay(400);
-  await shoot('project-9-remaining.png');
+  await shoot('project-7-after-delete.png');
 }
 
 /**

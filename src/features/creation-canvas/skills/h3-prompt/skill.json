@@ -1,0 +1,23 @@
+{
+  "id": "h3-prompt",
+  "label": "H3 提示词转化",
+  "task": "h3-prompt",
+  "version": "1.0.0",
+  "kind": "text",
+  "system": "system.md",
+  "prompt": "prompt.md",
+  "files": [
+    "system.md",
+    "prompt.md"
+  ],
+  "vars": [
+    "duration",
+    "mode",
+    "references",
+    "prompt"
+  ],
+  "requires": [],
+  "provides": [
+    "prompt"
+  ]
+}

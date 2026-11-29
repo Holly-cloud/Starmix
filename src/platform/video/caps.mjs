@@ -2,6 +2,8 @@
 // 拆镜、成片、创作画布三处都要用，与提示词拼装无关，故归平台。
 // 不依赖 Electron 与数据库，node scripts/test/test-video.mjs 可以直接测。
 
+import { videoModelOf } from './models.mjs';
+
 /**
  * 各家视频模型的单次时长上限与分辨率叫法不一样，这里只登记「确定知道的」。
  * 不知道的模型按 10 秒保守处理，用户可以在服务设置里用「单次最长秒数」覆盖。
@@ -21,9 +23,16 @@ export const DEFAULT_CAPS = { maxSeconds: 10, resolution: '720p', ratioMode: 'ra
  * @param {number | null | undefined} override 服务设置里的单次最长秒数
  */
 export function capsOf(model, override) {
-  const found = CAPS.find((item) => item.match.test(String(model ?? '')));
-  const base = found ?? DEFAULT_CAPS;
   const limit = Number(override);
+  const known = videoModelOf(model);
+  if (known) {
+    return {
+      maxSeconds: Number.isFinite(limit) && limit > 0 ? Math.round(limit) : known.maxSeconds,
+      resolution: known.defaultResolution,
+      ratioMode: 'word',
+    };
+  }
+  const base = CAPS.find((item) => item.match.test(String(model ?? ''))) ?? DEFAULT_CAPS;
   return {
     maxSeconds: Number.isFinite(limit) && limit > 0 ? Math.round(limit) : base.maxSeconds,
     resolution: base.resolution,

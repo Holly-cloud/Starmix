@@ -6,6 +6,7 @@ import type {
   CreationCanvasAssetOption,
   CreationCanvasDocument,
   CreationCanvasEdge,
+  CreationCanvasEdgeSlot,
   CreationCanvasNode,
   CreationCanvasNodeKind,
   CreationCanvasProgress,
@@ -22,6 +23,9 @@ import { imageDataUrl } from '../../asset/generate';
 import { extOf, submitTask, waitForTask } from '../../../platform/render/grsai';
 import { sanitize } from '../../../platform/render/providers';
 import { capsOf, comfyCapsOf, ratioOf } from '../../../platform/video/caps.mjs';
+import { normalizeVideoSettings, videoModelOf } from '../../../platform/video/models.mjs';
+import { h3SourceKey } from '../../../platform/video/h3-prompt-state.mjs';
+import { EDGE_SLOTS, defaultSlotOf, validateEdgeStructure } from '../../../platform/canvas/edge-rules.mjs';
 import { videoBackendOf } from '../../../platform/video/videobackend-registry';
 import type { VideoRequest } from '../../../platform/video/videobackends';
 
@@ -30,8 +34,11 @@ const activeRuns = new Map<string, Promise<void>>();
 const POLL_INTERVAL_MS = 2500;
 const IMAGE_WAIT_MS = 5 * 60_000;
 
-type CanvasNodeRow = { id: string; kind: CreationCanvasNodeKind; position_x: number; position_y: number; data_json: string; created_at: number };
+export type CanvasNodeRow = { id: string; kind: CreationCanvasNodeKind; position_x: number; position_y: number; data_json: string; created_at: number };
+type CanvasEdgeRow = { id: string; source: string; target: string; position: number; slot: string | null };
 type CanvasRunRow = { id: string; job_id: string; node_id: string; kind: 'image' | 'video'; status: CreationCanvasNode['runs'][number]['status']; progress: number; prompt: string; input_json: string; file_path: string | null; error_message: string | null; created_at: number; provider: string };
+type CanvasUpstream = { nodeId: string; runId?: string; filePath: string; kind: string; imageId?: string; slot: CreationCanvasEdgeSlot };
+export type CanvasInputs = { images: string[]; audios: string[]; firstFrame: string | null; lastFrame: string | null; upstream: CanvasUpstream[] };
 
 function jsonOf(raw: string | null | undefined): Record<string, unknown> {
   try { const value = JSON.parse(raw ?? '{}'); return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; }
@@ -47,7 +54,7 @@ function ensureProject(projectId: string): void {
   if (!getDatabase().prepare('SELECT 1 FROM projects WHERE id = ?').get(projectId)) throw new Error('项目不存在');
 }
 
-function canvasOf(projectId: string): { id: string; name: string; updated_at: number } {
+export function canvasOf(projectId: string): { id: string; name: string; updated_at: number } {
   ensureProject(projectId);
   const db = getDatabase();
   let row = db.prepare('SELECT id, name, updated_at FROM creation_canvases WHERE project_id = ?').get(projectId) as { id: string; name: string; updated_at: number } | undefined;
@@ -109,7 +116,7 @@ function previewPath(kind: CreationCanvasNodeKind, data: Record<string, unknown>
   return { path: run.file_path, stale };
 }
 
-function readDocument(projectId: string): CreationCanvasDocument {
+export function readDocument(projectId: string): CreationCanvasDocument {
   const canvas = canvasOf(projectId);
   const db = getDatabase();
   const nodeRows = db.prepare('SELECT id, kind, position_x, position_y, data_json, created_at FROM creation_canvas_nodes WHERE canvas_id = ? ORDER BY created_at, id').all(canvas.id) as CanvasNodeRow[];
@@ -135,7 +142,18 @@ function readDocument(projectId: string): CreationCanvasDocument {
       runs: runs.map((run) => ({ id: run.id, jobId: run.job_id, status: run.status, progress: run.progress, prompt: run.prompt, createdAt: run.created_at, fileUrl: fileExists(run.file_path) ? toMediaUrl(run.file_path!) : null, missing: Boolean(run.file_path && !fileExists(run.file_path)), error: run.error_message, provider: run.provider })),
     };
   });
-  const edges = db.prepare('SELECT id, source_node_id AS source, target_node_id AS target, position FROM creation_canvas_edges WHERE canvas_id = ? ORDER BY position, id').all(canvas.id) as CreationCanvasEdge[];
+  const kindById = new Map(nodes.map((node) => [node.id, node.kind]));
+  const edgeRows = db.prepare('SELECT id, source_node_id AS source, target_node_id AS target, position, slot FROM creation_canvas_edges WHERE canvas_id = ? ORDER BY position, id').all(canvas.id) as CanvasEdgeRow[];
+  // 老数据 slot 为空：按来源类型兜底成 image / audio，不回写历史行
+  const edges: CreationCanvasEdge[] = edgeRows.map((row) => ({
+    id: row.id,
+    source: row.source,
+    target: row.target,
+    position: row.position,
+    slot: (EDGE_SLOTS as string[]).includes(row.slot ?? '')
+      ? (row.slot as CreationCanvasEdgeSlot)
+      : (defaultSlotOf(kindById.get(row.source) ?? '') as CreationCanvasEdgeSlot),
+  }));
   return { id: canvas.id, projectId, name: canvas.name, updatedAt: canvas.updated_at, nodes, edges };
 }
 
@@ -175,24 +193,18 @@ function validateDocument(projectId: string, input: CreationCanvasDocument): voi
     }
   }
   const pairs = new Set<string>();
-  const incoming = new Map<string, number>();
   const adjacency = new Map<string, string[]>();
+  const kindById = new Map(input.nodes.map((node) => [node.id, cleanNodeKind(node.kind)]));
   for (const edge of input.edges) {
     if (!ids.has(edge.source) || !ids.has(edge.target) || edge.source === edge.target) throw new Error('连线节点不在当前画布中');
     const key = `${edge.source}\0${edge.target}`;
     if (pairs.has(key)) throw new Error('画布中存在重复连线');
     pairs.add(key);
-    const source = input.nodes.find((node) => node.id === edge.source)!;
-    const target = input.nodes.find((node) => node.id === edge.target)!;
-    const from = cleanNodeKind(source.kind);
-    const to = cleanNodeKind(target.kind);
-    const valid = (to === 'image' && (from === 'asset_image' || from === 'local_image')) || (to === 'video' && (from === 'asset_image' || from === 'local_image' || from === 'image'));
-    if (!valid) throw new Error('素材与生成节点类型不兼容');
-    const count = (incoming.get(edge.target) ?? 0) + 1;
-    incoming.set(edge.target, count);
-    if (to === 'video' && count > 1) throw new Error('视频节点只支持一个明确的图片首帧输入');
     adjacency.set(edge.source, [...(adjacency.get(edge.source) ?? []), edge.target]);
   }
+  // 结构规则与界面共用一份：类型兼容、槽位合法、首尾帧与参考图互斥
+  const edgeProblem = validateEdgeStructure(input.edges, (nodeId) => kindById.get(nodeId) ?? null);
+  if (edgeProblem) throw new Error(edgeProblem);
   const visiting = new Set<string>();
   const visited = new Set<string>();
   const walk = (id: string): void => {
@@ -271,8 +283,8 @@ export function saveCreationCanvas(input: CreationCanvasDocument): CreationCanva
       upsert.run(node.id, current.id, cleanNodeKind(node.kind), normalizePosition(node.x), normalizePosition(node.y), JSON.stringify(node.data ?? {}), now, now);
     }
     db.prepare('DELETE FROM creation_canvas_edges WHERE canvas_id = ?').run(current.id);
-    const insertEdge = db.prepare('INSERT INTO creation_canvas_edges (id, canvas_id, source_node_id, target_node_id, position, created_at) VALUES (?, ?, ?, ?, ?, ?)');
-    input.edges.forEach((edge, index) => insertEdge.run(edge.id || `ce_${randomUUID()}`, current.id, edge.source, edge.target, index, now));
+    const insertEdge = db.prepare('INSERT INTO creation_canvas_edges (id, canvas_id, source_node_id, target_node_id, position, slot, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    input.edges.forEach((edge, index) => insertEdge.run(edge.id || `ce_${randomUUID()}`, current.id, edge.source, edge.target, index, edge.slot ?? null, now));
     const name = typeof input.name === 'string' && input.name.trim() ? input.name.trim().slice(0, 120) : '创作画布';
     db.prepare('UPDATE creation_canvases SET name = ?, viewport_json = ?, updated_at = ? WHERE id = ?').run(name, '{}', now, current.id);
   });
@@ -324,18 +336,19 @@ export async function addCreationCanvasImages(projectId: string, canvasId: strin
   return readDocument(projectId);
 }
 
-function nodeFrom(db: Database.Database, canvasId: string, nodeId: string): CanvasNodeRow {
+export function nodeFrom(db: Database.Database, canvasId: string, nodeId: string): CanvasNodeRow {
   const row = db.prepare('SELECT id, kind, position_x, position_y, data_json, created_at FROM creation_canvas_nodes WHERE id = ? AND canvas_id = ?').get(nodeId, canvasId) as CanvasNodeRow | undefined;
   if (!row) throw new Error('生成节点不在当前画布中');
   return row;
 }
 
-function inputFiles(canvasId: string, node: CanvasNodeRow): { files: string[]; upstream: Array<{ nodeId: string; runId?: string; filePath: string; kind: string; imageId?: string }> } {
-  const edges = getDatabase().prepare('SELECT source_node_id FROM creation_canvas_edges WHERE canvas_id = ? AND target_node_id = ? ORDER BY position, id').all(canvasId, node.id) as Array<{ source_node_id: string }>;
-  const files: string[] = [];
-  const upstream: Array<{ nodeId: string; runId?: string; filePath: string; kind: string; imageId?: string }> = [];
+export function inputFiles(canvasId: string, node: CanvasNodeRow): CanvasInputs {
+  const edges = getDatabase()
+    .prepare('SELECT source_node_id AS source, slot FROM creation_canvas_edges WHERE canvas_id = ? AND target_node_id = ? ORDER BY position, id')
+    .all(canvasId, node.id) as Array<{ source: string; slot: string | null }>;
+  const inputs: CanvasInputs = { images: [], audios: [], firstFrame: null, lastFrame: null, upstream: [] };
   for (const edge of edges) {
-    const source = nodeFrom(getDatabase(), canvasId, edge.source_node_id);
+    const source = nodeFrom(getDatabase(), canvasId, edge.source);
     const sourceData = jsonOf(source.data_json);
     let relative: string | null = null;
     let runId: string | null = null;
@@ -359,10 +372,14 @@ function inputFiles(canvasId: string, node: CanvasNodeRow): { files: string[]; u
     }
     if (!relative || !fileExists(relative)) throw new Error(`「${titleOf(source.kind, sourceData)}」的图片文件不可用`);
     const absolute = path.resolve(mediaRoot(), relative);
-    files.push(absolute);
-    upstream.push({ nodeId: source.id, ...(runId ? { runId } : {}), filePath: relative, kind: source.kind, ...(imageId ? { imageId } : {}) });
+    const slot = ((EDGE_SLOTS as string[]).includes(edge.slot ?? '') ? edge.slot : defaultSlotOf(source.kind)) as CreationCanvasEdgeSlot;
+    if (slot === 'first') inputs.firstFrame = absolute;
+    else if (slot === 'last') inputs.lastFrame = absolute;
+    else if (slot === 'audio') inputs.audios.push(absolute);
+    else inputs.images.push(absolute);
+    inputs.upstream.push({ nodeId: source.id, ...(runId ? { runId } : {}), filePath: relative, kind: source.kind, ...(imageId ? { imageId } : {}), slot });
   }
-  return { files, upstream };
+  return inputs;
 }
 
 function imageProvider(providerId: string | null): { provider: Provider; apiKey: string } {
@@ -375,7 +392,7 @@ function imageProvider(providerId: string | null): { provider: Provider; apiKey:
   return { provider, apiKey };
 }
 
-function videoProvider(providerId: string | null): { provider: Provider; apiKey: string } {
+export function videoProvider(providerId: string | null): { provider: Provider; apiKey: string } {
   const config = loadConfig();
   const provider = (providerId ? config.providers.find((item) => item.id === providerId) : config.providers.find((item) => item.id === config.videoProviderId) ?? config.providers.find((item) => item.kind === 'video')) as Provider | undefined;
   if (!provider || provider.kind !== 'video') throw new Error('还没有视频服务。打开「设置 → 模型服务」添加并选择视频服务');
@@ -391,19 +408,20 @@ function reportProgress(canvasId: string, nodeId: string, jobId: string, kind: '
   emit?.({ canvasId, nodeId, jobId, kind, progress: value, note });
 }
 
-async function runImage(input: { canvasId: string; projectId: string; node: CanvasNodeRow; files: string[]; upstream: Array<{ nodeId: string; runId?: string; filePath: string; kind: string; imageId?: string }>; ack: boolean; emit?: (payload: CreationCanvasProgress) => void }): Promise<void> {
+async function runImage(input: { canvasId: string; projectId: string; node: CanvasNodeRow; inputs: CanvasInputs; ack: boolean; emit?: (payload: CreationCanvasProgress) => void }): Promise<void> {
   const data = jsonOf(input.node.data_json);
   const { provider, apiKey } = imageProvider(typeof data.providerId === 'string' ? data.providerId : null);
-  if (input.files.length && !input.ack) throw new Error('图像服务的多图参考能力尚未核实。请确认当前模型支持参考图片后再运行');
+  const referenceFiles = input.inputs.images;
+  if (referenceFiles.length && !input.ack) throw new Error('图像服务的多图参考能力尚未核实。请确认当前模型支持参考图片后再运行');
   const prompt = String(data.prompt ?? '').trim();
   if (!prompt) throw new Error('请先填写图片提示词');
   const style = getProjectAssetStyle(input.projectId);
   const fullPrompt = [prompt, style.prompt].filter(Boolean).join('\n\n');
   const aspectRatio = String(data.aspectRatio ?? '16:9');
   const imageSize = String(data.imageSize ?? '1K');
-  const snapshot = { providerName: provider.name, providerId: provider.id, model: provider.model, prompt: fullPrompt, userPrompt: prompt, aspectRatio, imageSize, references: input.files.length, upstream: input.upstream, projectStyleHash: style.hash, projectStyle: style.profile };
-  await executeRun({ ...input, kind: 'image', prompt: fullPrompt, providerName: provider.name, snapshot }, async (jobId, signal, progress) => {
-    const images = await Promise.all(input.files.map(async (file) => imageDataUrl(file)));
+  const snapshot = { providerName: provider.name, providerId: provider.id, model: provider.model, prompt: fullPrompt, userPrompt: prompt, aspectRatio, imageSize, references: referenceFiles.length, upstream: input.inputs.upstream, projectStyleHash: style.hash, projectStyle: style.profile };
+  await executeRun({ ...input, upstream: input.inputs.upstream, kind: 'image', prompt: fullPrompt, providerName: provider.name, snapshot }, async (jobId, signal, progress) => {
+    const images = await Promise.all(referenceFiles.map(async (file) => imageDataUrl(file)));
     progress(8, images.length ? `已准备 ${images.length} 张参考图` : '正在提交图像任务');
     const taskId = await submitTask({ providerId: provider.id, providerName: provider.name, baseUrl: provider.baseUrl.replace(/\/+$/, ''), apiKey, model: provider.model }, { model: provider.model, prompt: fullPrompt, images, aspectRatio, imageSize, replyType: 'async' });
     getDatabase().prepare('UPDATE creation_canvas_runs SET provider_task_id = ? WHERE job_id = ?').run(taskId, jobId);
@@ -423,26 +441,103 @@ async function runImage(input: { canvasId: string; projectId: string; node: Canv
   });
 }
 
-async function runVideo(input: { canvasId: string; projectId: string; node: CanvasNodeRow; files: string[]; upstream: Array<{ nodeId: string; runId?: string; filePath: string; kind: string; imageId?: string }>; ack: boolean; emit?: (payload: CreationCanvasProgress) => void }): Promise<void> {
+async function runVideo(input: { canvasId: string; projectId: string; node: CanvasNodeRow; inputs: CanvasInputs; ack: boolean; emit?: (payload: CreationCanvasProgress) => void }): Promise<void> {
   const data = jsonOf(input.node.data_json);
   const { provider, apiKey } = videoProvider(typeof data.providerId === 'string' ? data.providerId : null);
-  if (input.files.length > 1) throw new Error('目前视频生成只接收一个明确的视频首帧');
   const prompt = String(data.prompt ?? '').trim();
   if (!prompt) throw new Error('请先填写视频提示词');
   const backendId = provider.params.videoBackend ?? 'api';
-  if (backendId === 'api' && input.files.length && !input.ack) throw new Error('运行前请确认当前视频服务支持图片首帧输入');
-  const caps = backendId === 'comfy' ? comfyCapsOf(provider.params.videoMaxSeconds) : capsOf(provider.model, provider.params.videoMaxSeconds);
-  const ratio = ratioOf(String(data.aspectRatio ?? '16:9'), caps.ratioMode);
-  const durationSeconds = Number(data.durationSeconds ?? 5);
-  if (!Number.isFinite(durationSeconds) || durationSeconds > caps.maxSeconds) throw new Error(`当前服务单次最多支持 ${caps.maxSeconds} 秒`);
+  // 节点级模型优先；选了模型就按模型的能力算档位，没选跟随服务
+  const modelName = (typeof data.model === 'string' ? data.model.trim() : '') || provider.model || '';
+  const knownModel = backendId === 'api' ? videoModelOf(modelName) : null;
+
+  let durationSeconds: number;
+  let ratio: string;
+  let resolution: string;
+  let notes: string[] = [];
+  if (knownModel) {
+    const normalized = normalizeVideoSettings(knownModel, {
+      durationSeconds: data.durationSeconds ?? 5,
+      resolution: data.resolution,
+      aspectRatio: data.aspectRatio,
+    });
+    if (normalized.problems.length > 0) throw new Error(normalized.problems[0]);
+    durationSeconds = normalized.durationSeconds;
+    // 能力表里的画幅是画布词表（16:9），由组包层翻成接口要的 landscape
+    ratio = normalized.aspectRatio;
+    resolution = normalized.resolution;
+    notes = normalized.notes;
+  } else {
+    const caps = backendId === 'comfy' ? comfyCapsOf(provider.params.videoMaxSeconds) : capsOf(modelName, provider.params.videoMaxSeconds);
+    const raw = ratioOf(String(data.aspectRatio ?? '16:9'), caps.ratioMode);
+    ratio = raw.value;
+    resolution = String(data.resolution ?? caps.resolution);
+    durationSeconds = Number(data.durationSeconds ?? 5);
+    if (!Number.isFinite(durationSeconds) || durationSeconds > caps.maxSeconds) throw new Error(`当前服务单次最多支持 ${caps.maxSeconds} 秒`);
+    if (raw.note) notes = [raw.note];
+  }
+
+  if (backendId === 'api' && !knownModel && input.inputs.images.length && !input.ack) {
+    throw new Error('运行前请确认当前视频服务支持图片首帧输入');
+  }
+
   const style = getProjectAssetStyle(input.projectId);
-  const fullPrompt = [prompt, style.prompt].filter(Boolean).join('\n\n');
-  const request: VideoRequest = { prompt: fullPrompt, durationSeconds, aspectRatio: ratio.value, resolution: String(data.resolution ?? caps.resolution), referenceImages: input.files };
+  const transformed = knownModel?.id === 'minimax-h3' && typeof data.h3Prompt === 'string' ? data.h3Prompt.trim() : '';
+  let fullPrompt: string;
+  if (transformed) {
+    // 转化结果只在来源没变时可用：改了原文、时长、画幅或素材，就得重新转化
+    const expected = h3SourceKey({
+      prompt,
+      durationSeconds,
+      resolution,
+      aspectRatio: ratio,
+      images: input.inputs.images.length,
+      audios: input.inputs.audios.length,
+      firstFrame: Boolean(input.inputs.firstFrame),
+      lastFrame: Boolean(input.inputs.lastFrame),
+    });
+    if (data.h3PromptFrom !== expected) {
+      throw new Error('转化结果已失效：提示词、时长或素材有变化，请重新转化或清除');
+    }
+    fullPrompt = transformed;
+  } else {
+    fullPrompt = [prompt, style.prompt].filter(Boolean).join('\n\n');
+  }
+  const request: VideoRequest = {
+    prompt: fullPrompt,
+    durationSeconds,
+    aspectRatio: ratio,
+    resolution,
+    model: modelName,
+    referenceImages: input.inputs.images,
+    referenceAudios: backendId === 'api' ? input.inputs.audios : [],
+    firstFrame: backendId === 'api' ? input.inputs.firstFrame : null,
+    lastFrame: backendId === 'api' ? input.inputs.lastFrame : null,
+  };
   const backend = videoBackendOf(backendId);
   const blocked = backend.check(request);
   if (blocked) throw new Error(blocked);
-  const snapshot = { providerName: provider.name, providerId: provider.id, model: provider.model, backend: backendId, prompt: fullPrompt, userPrompt: prompt, durationSeconds, aspectRatio: ratio.value, resolution: request.resolution, references: input.files.length, upstream: input.upstream, projectStyleHash: style.hash, projectStyle: style.profile };
-  await executeRun({ ...input, kind: 'video', prompt: fullPrompt, providerName: provider.name, snapshot }, async (jobId, signal, progress) => {
+  const snapshot = {
+    providerName: provider.name,
+    providerId: provider.id,
+    model: modelName,
+    backend: backendId,
+    prompt: fullPrompt,
+    userPrompt: prompt,
+    promptSource: transformed ? 'h3-transform' : 'original',
+    durationSeconds,
+    aspectRatio: ratio,
+    resolution,
+    references: input.inputs.images.length,
+    audios: input.inputs.audios.length,
+    firstFrame: Boolean(input.inputs.firstFrame),
+    lastFrame: Boolean(input.inputs.lastFrame),
+    notes,
+    upstream: input.inputs.upstream,
+    projectStyleHash: style.hash,
+    projectStyle: style.profile,
+  };
+  await executeRun({ ...input, upstream: input.inputs.upstream, kind: 'video', prompt: fullPrompt, providerName: provider.name, snapshot }, async (jobId, signal, progress) => {
     const controllerContext = { providerId: provider.id, providerName: provider.name, baseUrl: provider.baseUrl.replace(/\/+$/, ''), apiKey, model: provider.model, params: provider.params, signal };
     const result = await backend.generate(controllerContext, request, (value) => progress(10 + Math.round(value.percent * .8), value.note), {
       onAccepted: (taskId) => {
@@ -458,7 +553,7 @@ async function runVideo(input: { canvasId: string; projectId: string; node: Canv
   });
 }
 
-async function executeRun(input: { canvasId: string; projectId: string; node: CanvasNodeRow; kind: 'image' | 'video'; prompt: string; providerName: string; snapshot: Record<string, unknown>; upstream: Array<{ nodeId: string; runId?: string; filePath: string; kind: string; imageId?: string }>; emit?: (payload: CreationCanvasProgress) => void }, work: (jobId: string, signal: AbortSignal, progress: (value: number, note: string | null) => void) => Promise<{ filePath: string; providerTaskId: string; output: Record<string, unknown> }>): Promise<void> {
+async function executeRun(input: { canvasId: string; projectId: string; node: CanvasNodeRow; kind: 'image' | 'video'; prompt: string; providerName: string; snapshot: Record<string, unknown>; upstream: CanvasUpstream[]; emit?: (payload: CreationCanvasProgress) => void }, work: (jobId: string, signal: AbortSignal, progress: (value: number, note: string | null) => void) => Promise<{ filePath: string; providerTaskId: string; output: Record<string, unknown> }>): Promise<void> {
   const db = getDatabase();
   const jobId = `job_${randomUUID()}`;
   const runId = `ccr_${randomUUID()}`;
@@ -518,9 +613,9 @@ export async function runCreationCanvasNode(projectId: string, canvasId: string,
   if (canvas.id !== canvasId) throw new Error('画布不存在');
   const node = nodeFrom(getDatabase(), canvasId, nodeId);
   if (node.kind !== 'image' && node.kind !== 'video') throw new Error('请选择图片或视频生成节点');
-  const { files, upstream } = inputFiles(canvasId, node);
-  if (node.kind === 'image') await runImage({ canvasId, projectId, node, files, upstream, ack: acknowledgeImageReferences, emit });
-  else await runVideo({ canvasId, projectId, node, files, upstream, ack: acknowledgeImageReferences, emit });
+  const inputs = inputFiles(canvasId, node);
+  if (node.kind === 'image') await runImage({ canvasId, projectId, node, inputs, ack: acknowledgeImageReferences, emit });
+  else await runVideo({ canvasId, projectId, node, inputs, ack: acknowledgeImageReferences, emit });
   return readDocument(projectId);
 }
 

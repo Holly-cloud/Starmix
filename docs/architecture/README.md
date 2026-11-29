@@ -7,7 +7,7 @@
 
 | 环 | 产出 | 主进程 | 界面 |
 |---|---|---|---|
-| 文 | 剧本稿 | `src/features/project/` `src/features/script/` `src/features/split/` | `HomeView` `ImportView` `ScriptView` |
+| 文 | 剧本稿 | `src/features/project/` `src/features/script/` `src/features/split/` | `ProjectsView` `ImportView` `ScriptView` |
 | 图 | 资产 | `src/features/asset/extract/` `src/features/asset/generate/` | `AssetWorkspace` |
 | 镜 | 分镜 | `src/features/split/` | `ShotsView` `SplitDialog` |
 | 画 | 成片 | `src/features/compose/` `src/platform/render/` `src/platform/video/` `src/platform/comfy/` | `CanvasView` |
@@ -33,6 +33,7 @@
 | `src/qa/` | 支撑 | 进程内界面自检流程（`qa.ts` 的 `run*Qa`，由 `STARMIX_QA` 触发）；外部驱动在 `scripts/qa/qa-<流程>.mjs` |
 | `src/platform/` | — | 平台容器：跨域复用能力，不承载业务规则 |
 | `src/platform/core/` | 平台 | 路径、数据库、原子写、备份、输入清洗、重置清单 |
+| `src/platform/canvas/` | 平台 | 画布连线结构规则：素材位、类型兼容、存盘校验（界面与主进程共用） |
 | `src/platform/config/` | 平台 | 配置与密钥（userData/config.json、secrets.json） |
 | `src/platform/comfy/` | 平台 | ComfyUI 适配层：连接、协议实现与内置工作流 |
 | `src/platform/video/` | 平台 | 视频后端接口、注册表与模型能力档位 |

@@ -200,7 +200,7 @@ export function StudioView({ onBack }: { onBack: () => void }): JSX.Element {
         </div>
         <div className="studio__headactions">
           <button type="button" className="btn btn--small" onClick={() => onBack()}>
-            返回首页
+            返回项目
           </button>
           <button
             type="button"

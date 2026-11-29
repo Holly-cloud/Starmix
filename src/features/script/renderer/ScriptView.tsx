@@ -189,7 +189,7 @@ export function ScriptView({
         <div className="empty__title">这一集不存在</div>
         <p className="empty__text">可能已被覆盖导入删除。</p>
         <button type="button" className="btn" onClick={onBack}>
-          返回首页
+          返回项目
         </button>
       </div>
     );
@@ -202,7 +202,7 @@ export function ScriptView({
     <div className="view">
       <div className="view__head">
         <button type="button" className="btn btn--ghost" onClick={onBack}>
-          ← 首页
+          ← 项目
         </button>
         <div className="view__title">
           <div className="view__eyebrow">

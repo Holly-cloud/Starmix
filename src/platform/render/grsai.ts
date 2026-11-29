@@ -26,14 +26,18 @@ export interface GrsaiPoll {
 const SUBMIT_TIMEOUT = 30_000;
 const POLL_TIMEOUT = 30_000;
 
-export async function submitTask(target: GrsaiTarget, body: Record<string, unknown>): Promise<string> {
+export async function submitTask(
+  target: GrsaiTarget,
+  body: Record<string, unknown>,
+  timeoutMs = SUBMIT_TIMEOUT,
+): Promise<string> {
   let response: Response;
   try {
     response = await fetch(`${target.baseUrl}/v1/api/generate`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${target.apiKey}` },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(SUBMIT_TIMEOUT),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);

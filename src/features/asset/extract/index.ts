@@ -16,6 +16,8 @@ export {
   renameAsset,
   saveAssetSettingNote,
   saveImageBrief,
+  saveImageH3Brief,
+  h3BriefsOf,
   deleteAsset,
   createAssetVersion,
   updateAssetVersionFacts,

@@ -42,6 +42,9 @@ extraResources:
     to: asset-extract-skills
   - from: src/features/asset/generate/skills
     to: asset-generate-skills
+  # 创作画布技能（H3 提示词转化）
+  - from: src/features/creation-canvas/skills
+    to: creation-canvas-skills
   # ComfyUI 工作流模板：内置几份，用户目录可覆盖
   - from: resources/comfy-workflows
     to: comfy-workflows

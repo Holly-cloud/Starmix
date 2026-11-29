@@ -9,6 +9,7 @@ import type {
 import { messageOf } from '../lib/errors';
 import { DEFAULT_COMFY_URL, comfyConnectionMode } from '../../../platform/comfy/comfy-connection';
 import type { ComfyConnectionMode } from '../../../platform/comfy/comfy-connection';
+import { videoModelOf } from '../../../platform/video/models.mjs';
 
 const KINDS: Array<{ value: ProviderKind; label: string }> = [
   { value: 'llm', label: 'LLM' },
@@ -76,6 +77,8 @@ export function ProviderDialog({
    * 它跑的是工作流，地址由 HTTP 直连或 SSH 隧道填写。
    */
   const comfy = kind === 'video' && videoBackend === 'comfy';
+  // 已登记的模型有明确档位（如 minimax-h3），秒数由能力表决定，不再让手填覆盖
+  const knownVideoModel = kind === 'video' && videoBackend === 'api' ? videoModelOf(model) : null;
 
   const save = async (): Promise<void> => {
     setBusy(true);
@@ -93,7 +96,8 @@ export function ProviderDialog({
           temperature: toNumber(temperature),
           maxTokens: toNumber(maxTokens),
           timeoutMs: toNumber(timeoutMs),
-          videoMaxSeconds: toNumber(videoMaxSeconds),
+          videoMaxSeconds:
+            kind === 'video' && (comfy || !knownVideoModel) ? toNumber(videoMaxSeconds) : null,
           videoBackend: kind === 'video' ? videoBackend : null,
           comfySshHost: comfy ? comfyTarget.trim() : null,
         },
@@ -228,14 +232,15 @@ export function ProviderDialog({
               )}
             </>
           )}
-          {kind === 'video' && (
+          {/* 已登记的模型按能力表定上限，这一项填了也不生效——只给没档位可依的情况露面 */}
+          {kind === 'video' && (comfy || !knownVideoModel) && (
             <label className="formrow">
               <span>单次最长秒数</span>
               <input
                 value={videoMaxSeconds}
                 onChange={(event) => setVideoMaxSeconds(event.target.value)}
-                // 线上按模型档位自动判断；本地 ComfyUI 没档位可依，留空按 30 秒
-                placeholder={comfy ? '按工作流能跑的长度填，留空 30' : '按模型自动判断'}
+                // ComfyUI 没档位可依，留空按 30 秒；线上未登记模型留空按 10 秒
+                placeholder={comfy ? '按工作流能跑的长度填，留空 30' : '未登记模型，留空按 10 秒'}
                 inputMode="numeric"
               />
             </label>

@@ -7,6 +7,7 @@ import { openDatabase, applyMigrations } from './migrate.mjs';
 import { seedDemo } from './seed.mjs';
 import { hashText, assetVersionHash, segmentHash } from './lib/hash.mjs';
 import { BOUND_ASSET_VERSIONS_SQL, REFERENCE_ROWS_SQL } from './lib/queries/shots.mjs';
+import { PROJECT_LIST_SQL } from './lib/queries/projects.mjs';
 
 const db = openDatabase(':memory:');
 applyMigrations(db);
@@ -94,6 +95,34 @@ check('项目级画布任务可独立运行并随项目级联清理', () => {
     ['creation_canvases', 'id', canvasId], ['creation_canvas_nodes', 'id', nodeId],
     ['creation_canvas_runs', 'id', 'ccr_creation_canvas_verify'], ['jobs', 'id', jobId],
   ]) eq(one(`SELECT COUNT(*) AS n FROM ${table} WHERE ${idColumn} = ?`, id).n, 0, `${table} 级联删除`);
+});
+
+check('画布连线可记录素材位，老数据留空', () => {
+  const projectId = 'prj_canvas_slot_verify';
+  const canvasId = 'cc_canvas_slot_verify';
+  const now = Date.now();
+  run('INSERT INTO projects (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)', projectId, '画布槽位验证', now, now);
+  run('INSERT INTO creation_canvases (id, project_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)', canvasId, projectId, '创作画布', now, now);
+  for (const [id, kind] of [['ccn_slot_src', 'local_image'], ['ccn_slot_vid', 'video'], ['ccn_slot_vid2', 'video']]) {
+    run(`INSERT INTO creation_canvas_nodes (id, canvas_id, kind, position_x, position_y, created_at, updated_at)
+         VALUES (?, ?, ?, 0, 0, ?, ?)`, id, canvasId, kind, now, now);
+  }
+  run(`INSERT INTO creation_canvas_edges (id, canvas_id, source_node_id, target_node_id, position, slot, created_at)
+       VALUES ('ce_slot_first', ?, 'ccn_slot_src', 'ccn_slot_vid', 0, 'first', ?)`, canvasId, now);
+  run(`INSERT INTO creation_canvas_edges (id, canvas_id, source_node_id, target_node_id, position, created_at)
+       VALUES ('ce_slot_legacy', ?, 'ccn_slot_src', 'ccn_slot_vid2', 1, ?)`, canvasId, now);
+  eq(one("SELECT slot FROM creation_canvas_edges WHERE id = 'ce_slot_first'").slot, 'first', '新边写入素材位');
+  eq(one("SELECT slot FROM creation_canvas_edges WHERE id = 'ce_slot_legacy'").slot, null, '老边允许为空');
+  run('DELETE FROM projects WHERE id = ?', projectId);
+});
+
+check('资产参考图可保存 H3 描述（默认空）', () => {
+  const cols = all('PRAGMA table_info(asset_images)').map((row) => row.name);
+  for (const name of ['h3_brief', 'h3_brief_model', 'h3_brief_at']) {
+    assert(cols.includes(name), `asset_images 缺少 ${name}`);
+  }
+  const ddl = one("SELECT sql FROM sqlite_master WHERE type='table' AND name='asset_images'").sql;
+  assert(ddl.includes("h3_brief TEXT NOT NULL DEFAULT ''"), 'h3_brief 应非空且默认空串');
 });
 
 check('指纹算法对换行与全角差异稳定', () => {
@@ -552,6 +581,15 @@ check('清空剧本稿 → 从它拆的段落与资产标黄（上游没了）',
   run(`UPDATE assets SET source_script_hash = ? WHERE origin_episode_id = 'ep_demo_01'`, ORIGINAL_SCRIPT_HASH);
   eq(one('SELECT COUNT(*) n FROM v_stale_segments').n, 0, '重拆后转绿');
   eq(one('SELECT COUNT(*) n FROM v_stale_assets').n, 0, '资产重抽后转绿');
+});
+
+check('首页项目列表查询能真跑：带 updated_at、计数与倒序', () => {
+  const rows = all(PROJECT_LIST_SQL);
+  assert(rows.length > 0, '演示数据里应当至少有一个项目');
+  assert(typeof rows[0].updated_at === 'number', 'updated_at 必须是数字（首页卡片要拿它排「最近编辑」）');
+  assert(typeof rows[0].episode_count === 'number' && typeof rows[0].asset_count === 'number', '两项计数应在同一个查询里带出来');
+  const sorted = [...rows].sort((a, b) => b.updated_at - a.updated_at || b.created_at - a.created_at);
+  eq(rows.map((r) => r.id).join(','), sorted.map((r) => r.id).join(','), '应按最近编辑倒序');
 });
 
 check('删除项目 → 全库级联清空（被镜头引用的资产版本不阻塞）', () => {

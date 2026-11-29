@@ -147,6 +147,7 @@ export const IPC = {
   creationCanvasSave: 'creation-canvas:save',
   creationCanvasAddImages: 'creation-canvas:add-images',
   creationCanvasRun: 'creation-canvas:run',
+  creationCanvasTransformPrompt: 'creation-canvas:transform-prompt',
   creationCanvasRunCancel: 'creation-canvas:run-cancel',
   creationCanvasRunProgress: 'creation-canvas:run-progress',
   creationCanvasSaveImage: 'creation-canvas:save-image',
@@ -179,6 +180,8 @@ export interface ProjectSummary {
   /** 资产是项目级的，删项目前要让人知道会带走多少个 */
   assetCount: number;
   createdAt: number;
+  /** 最近一次改动（改名、改默认值、导入新集）；项目列表按它倒序 */
+  updatedAt: number;
   /** 导入小说时新建的集用这套默认值；改它不动已有集 */
   defaults: {
     durationTarget: number;
@@ -1095,7 +1098,7 @@ export type ProviderKind = 'llm' | 'image' | 'video';
 export type VideoBackend = 'api' | 'comfy';
 
 /** 会用到大模型的三个用途。任务名是稳定标识，不进界面。 */
-export type LlmTask = 'asset-extract' | 'shot-split' | 'script-check' | 'script-adapt' | 'asset-prompt' | 'asset-brief';
+export type LlmTask = 'asset-extract' | 'shot-split' | 'script-check' | 'script-adapt' | 'asset-prompt' | 'asset-brief' | 'h3-prompt';
 
 export type LlmStreamStatus = 'running' | 'succeeded' | 'failed' | 'cancelled';
 
@@ -1540,7 +1543,12 @@ export interface CreationCanvasEdge {
   source: string;
   target: string;
   position: number;
+  /** 素材位：首帧 / 尾帧 / 参考图 / 参考音频；老数据为 null，按来源类型兜底 */
+  slot: CreationCanvasEdgeSlot | null;
 }
+
+/** 视频节点上的素材位；模型能收多少在生成前按能力表另判 */
+export type CreationCanvasEdgeSlot = 'first' | 'last' | 'image' | 'audio';
 
 export interface CreationCanvasDocument {
   id: string;
@@ -1680,6 +1688,8 @@ export interface StarmixApi {
   saveCreationCanvas(document: CreationCanvasDocument): Promise<CreationCanvasDocument>;
   addCreationCanvasImages(projectId: string, canvasId: string): Promise<CreationCanvasDocument>;
   runCreationCanvasNode(projectId: string, canvasId: string, nodeId: string, acknowledgeImageReferences: boolean): Promise<CreationCanvasDocument>;
+  /** 把视频节点的提示词改写成 H3 规范结构；同一节点已有结果时会被覆盖 */
+  transformCreationCanvasPrompt(projectId: string, canvasId: string, nodeId: string): Promise<CreationCanvasDocument>;
   cancelCreationCanvasRun(jobId: string): Promise<void>;
   onCreationCanvasProgress(handler: (progress: CreationCanvasProgress) => void): () => void;
   saveCreationCanvasImage(projectId: string, canvasId: string, nodeId: string, runId: string, versionId: string): Promise<void>;

@@ -34,7 +34,7 @@ function cleanDefaults(durationTarget: number, aspectRatio: string): { duration:
 function summaryOf(id: string): ProjectSummary {
   const row = getDatabase()
     .prepare(
-      `SELECT p.id, p.name, p.created_at, p.duration_default, p.aspect_default,
+      `SELECT p.id, p.name, p.created_at, p.updated_at, p.duration_default, p.aspect_default,
               (SELECT COUNT(*) FROM episodes e WHERE e.project_id = p.id) AS episode_count,
               (SELECT COUNT(*) FROM assets a WHERE a.project_id = p.id) AS asset_count
          FROM projects p WHERE p.id = ?`,
@@ -44,6 +44,7 @@ function summaryOf(id: string): ProjectSummary {
         id: string;
         name: string;
         created_at: number;
+        updated_at: number;
         duration_default: number;
         aspect_default: string;
         episode_count: number;
@@ -57,6 +58,7 @@ function summaryOf(id: string): ProjectSummary {
     episodeCount: row.episode_count,
     assetCount: row.asset_count,
     createdAt: row.created_at,
+    updatedAt: row.updated_at,
     defaults: { durationTarget: row.duration_default, aspectRatio: row.aspect_default },
   };
 }

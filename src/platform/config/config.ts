@@ -121,6 +121,7 @@ export const TASK_META: TaskMeta[] = [
   { task: 'script-check', label: '切集校验', implemented: false },
   { task: 'asset-prompt', label: '生图提示词', implemented: true },
   { task: 'asset-brief', label: '参考图形象描述', implemented: true },
+  { task: 'h3-prompt', label: 'H3 提示词转化', implemented: true },
 ];
 
 const KINDS: ProviderKind[] = ['llm', 'image', 'video'];
@@ -154,6 +155,7 @@ function emptyConfig(): AppConfig {
       'script-check': emptyBinding(),
       'asset-prompt': emptyBinding(),
       'asset-brief': emptyBinding(),
+      'h3-prompt': emptyBinding(),
     },
     videoProviderId: null,
     general: { concurrency: DEFAULT_CONCURRENCY },

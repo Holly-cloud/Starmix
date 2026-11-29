@@ -25,7 +25,6 @@ export const CreationNode = memo(function CreationNode({
   const actions = useCreationCanvas();
   const { node, progress, running } = data;
   const generator = isGeneratorKind(node.kind);
-  const incoming = actions.incomingEdges(node.id).length;
   const status = nodeStatus(node, running);
   const Icon = KIND_ICON[node.kind];
   const indicator = running ? 'loading' : status === 'done' ? 'success' : status === 'failed' ? 'error' : 'initial';
@@ -46,12 +45,7 @@ export const CreationNode = memo(function CreationNode({
           data-node-kind={node.kind}
         >
           {generator && (
-            <Handle
-              type="target"
-              position={Position.Left}
-              isConnectable={node.kind !== 'video' || incoming === 0}
-              aria-label={`${node.title}输入端`}
-            />
+            <Handle type="target" position={Position.Left} aria-label={`${node.title}输入端`} />
           )}
           {node.kind !== 'video' && (
             <Handle type="source" position={Position.Right} aria-label={`${node.title}输出端`} />

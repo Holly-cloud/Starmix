@@ -33,6 +33,7 @@ export function useCanvasPersistence(projectId: string) {
   const [versions, setVersions] = useState<AssetVersionOption[]>([]);
   const [segments, setSegments] = useState<CreationCanvasSegmentOption[]>([]);
   const [providers, setProviders] = useState<ProviderView[]>([]);
+  const [videoProviderId, setVideoProviderId] = useState<string | null>(null);
   const [progress, setProgress] = useState<Record<string, CreationCanvasProgress>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -65,6 +66,7 @@ export function useCanvasPersistence(projectId: string) {
       setVersions(assetVersions);
       setSegments(projectSegments);
       setProviders(config.providers);
+      setVideoProviderId(config.videoProviderId);
       initializedRef.current = true;
     } catch (cause) {
       if (activeRef.current && sequence === loadSeq.current) fail(cause);
@@ -211,6 +213,7 @@ export function useCanvasPersistence(projectId: string) {
     versions,
     segments,
     providers,
+    videoProviderId,
     progress,
     loading,
     error,

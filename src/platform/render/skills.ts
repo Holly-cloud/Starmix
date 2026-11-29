@@ -70,9 +70,11 @@ function skillsRoots(): string[] {
     path.join('src', 'features', 'split', 'skills'),
     path.join('src', 'features', 'asset', 'extract', 'skills'),
     path.join('src', 'features', 'asset', 'generate', 'skills'),
+    path.join('src', 'features', 'creation-canvas', 'skills'),
     'split-skills',
     'asset-extract-skills',
     'asset-generate-skills',
+    'creation-canvas-skills',
   ];
   const roots: string[] = [];
   for (const base of resourceRoots()) for (const rel of rels) {

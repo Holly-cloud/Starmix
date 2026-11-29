@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
-import type { CreationCanvasNode } from '../../../../platform/contract';
+import type { CreationCanvasEdge, CreationCanvasNode } from '../../../../platform/contract';
 import { messageOf } from '@/lib/errors';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -13,6 +13,8 @@ import { useCanvasPersistence } from '../hooks/useCanvasPersistence';
 import { applyPositions } from '../model/adapter';
 import { canConnect } from '../model/graph';
 import { layoutCreationNodes } from '../model/layout';
+import { validateEdgeStructure } from '../../../../platform/canvas/edge-rules.mjs';
+import { videoModelOf } from '../../../../platform/video/models.mjs';
 import {
   EDGE_LIMIT,
   GENERATOR_NODE_HEIGHT,
@@ -70,6 +72,7 @@ export function CreationCanvasWindow({
     versions,
     segments,
     providers,
+    videoProviderId,
     progress,
     reload,
     refreshAssets,
@@ -273,9 +276,27 @@ export function CreationCanvasWindow({
             source,
             target,
             position: Math.max(-1, ...current.edges.map((edge) => edge.position)) + 1,
+            slot: check.slot,
           },
         ],
       });
+    },
+    [commit, documentRef, setError],
+  );
+
+  const setEdgeSlot = useCallback(
+    (edgeId: string, slot: CreationCanvasEdge['slot']): void => {
+      const current = documentRef.current;
+      if (!current) return;
+      if (!current.edges.some((edge) => edge.id === edgeId)) return;
+      const edges = current.edges.map((edge) => (edge.id === edgeId ? { ...edge, slot } : edge));
+      const kindOf = (id: string): string | null => current.nodes.find((node) => node.id === id)?.kind ?? null;
+      const problem = validateEdgeStructure(edges, kindOf);
+      if (problem) {
+        setError(problem);
+        return;
+      }
+      commit({ ...current, edges });
     },
     [commit, documentRef, setError],
   );
@@ -305,10 +326,20 @@ export function CreationCanvasWindow({
       const current = documentRef.current;
       if (!current || busyNodes.has(node.id)) return;
       const hasInput = current.edges.some((edge) => edge.target === node.id);
+      // 视频节点的模型已在能力表里核实过就不再打扰；图片节点与未登记的模型仍要确认
+      const provider =
+        providers.find((item) => item.id === textData(node, 'providerId')) ??
+        providers.find((item) => item.id === videoProviderId) ??
+        providers.find((item) => item.kind === 'video');
+      const knownVideoModel =
+        node.kind === 'video' &&
+        (provider?.params.videoBackend ?? 'api') === 'api' &&
+        Boolean(videoModelOf(textData(node, 'model') || provider?.model || ''));
       const acknowledge =
         hasInput &&
+        !knownVideoModel &&
         window.confirm('当前服务的图片参考能力可能因模型而异。请确认你已核实当前服务支持这些输入图片，再继续生成。');
-      if (hasInput && !acknowledge) return;
+      if (hasInput && !knownVideoModel && !acknowledge) return;
       setError(null);
       setBusyNodes((existing) => new Set(existing).add(node.id));
       try {
@@ -322,6 +353,33 @@ export function CreationCanvasWindow({
         } catch {
           // 保留原始生成错误
         }
+      } finally {
+        setBusyNodes((existing) => {
+          const next = new Set(existing);
+          next.delete(node.id);
+          return next;
+        });
+      }
+    },
+    [busyNodes, documentRef, fail, flush, projectId, providers, replace, setError, videoProviderId],
+  );
+
+  const transformPrompt = useCallback(
+    async (node: CreationCanvasNode): Promise<string | null> => {
+      const current = documentRef.current;
+      if (!current || busyNodes.has(node.id)) return null;
+      setError(null);
+      setBusyNodes((existing) => new Set(existing).add(node.id));
+      try {
+        await flush();
+        const updated = await window.starmix.transformCreationCanvasPrompt(projectId, current.id, node.id);
+        replace(updated);
+        const fresh = updated.nodes.find((item) => item.id === node.id);
+        const text = fresh && typeof nodeData(fresh).h3Prompt === 'string' ? String(nodeData(fresh).h3Prompt) : '';
+        return text || null;
+      } catch (cause) {
+        fail(cause);
+        return null;
       } finally {
         setBusyNodes((existing) => {
           const next = new Set(existing);
@@ -428,17 +486,20 @@ export function CreationCanvasWindow({
       versions,
       segments,
       providers,
+      videoProviderId,
       progress,
       busyNodes,
       editNode,
       removeNode,
       runNode,
+      transformPrompt,
       cancelRun,
       selectRun,
       saveImage,
       saveVideo,
       downloadNode,
       removeEdge,
+      setEdgeSlot,
       incomingEdges: (nodeId) => (document?.edges ?? []).filter((edge) => edge.target === nodeId),
     }),
     [
@@ -447,17 +508,20 @@ export function CreationCanvasWindow({
       versions,
       segments,
       providers,
+      videoProviderId,
       progress,
       busyNodes,
       editNode,
       removeNode,
       runNode,
+      transformPrompt,
       cancelRun,
       selectRun,
       saveImage,
       saveVideo,
       downloadNode,
       removeEdge,
+      setEdgeSlot,
     ],
   );
 

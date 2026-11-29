@@ -418,6 +418,35 @@ export function saveImageBrief(imageId: string, text: string, modelLabel?: strin
   if (result.changes === 0) throw new Error('这张参考图不存在');
 }
 
+/**
+ * H3 转化时模型看图后写的逐图描述。
+ * 只作下次转化的参考文本，不直接进提示词；换图后随图片一起删除。
+ */
+export function saveImageH3Brief(imageId: string, text: string, modelLabel?: string): void {
+  const brief = String(text ?? '').trim();
+  if (brief.length > 800) throw new Error('参考图描述最多 800 字');
+  const db = getDatabase();
+  const result = db
+    .prepare('UPDATE asset_images SET h3_brief = ?, h3_brief_model = ?, h3_brief_at = ? WHERE id = ?')
+    .run(brief, brief ? modelLabel ?? null : null, brief ? Date.now() : null, imageId);
+  if (result.changes === 0) throw new Error('这张参考图不存在');
+}
+
+/** 批量取 H3 参考图描述；没有的不会出现在结果里 */
+export function h3BriefsOf(imageIds: string[]): Record<string, string> {
+  const ids = [...new Set(imageIds.filter((id) => typeof id === 'string' && id))];
+  if (ids.length === 0) return {};
+  const rows = getDatabase()
+    .prepare(`SELECT id, h3_brief FROM asset_images WHERE id IN (${ids.map(() => '?').join(',')})`)
+    .all(...ids) as Array<{ id: string; h3_brief: string | null }>;
+  const out: Record<string, string> = {};
+  for (const row of rows) {
+    const brief = String(row.h3_brief ?? '').trim();
+    if (brief) out[row.id] = brief;
+  }
+  return out;
+}
+
 /** 生成形象描述要的上下文；不存在时直接报错，别让模型对着一张空图瞎猜 */
 export function briefSubjectOf(imageId: string): BriefSubject {
   const row = getDatabase()
