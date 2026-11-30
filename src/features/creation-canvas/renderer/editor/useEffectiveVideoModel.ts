@@ -1,5 +1,5 @@
 import type { CreationCanvasNode } from '../../../../platform/contract';
-import { videoModelOf } from '../../../../platform/video/models.mjs';
+import { modelSupportsBackend, videoModelOf } from '../../../../platform/video/models.mjs';
 import { useCreationCanvas } from '../CreationCanvasContext';
 import { nodeData } from '../model/types';
 
@@ -18,9 +18,11 @@ export function useEffectiveVideoModel(node: CreationCanvasNode) {
     providers.find((item) => item.id === providerId) ??
     providers.find((item) => item.id === actions.videoProviderId) ??
     null;
-  const nodeModel = typeof data.model === 'string' && data.model.trim() ? data.model : null;
-  const modelName = nodeModel ?? provider?.model ?? '';
   const backend = provider?.params.videoBackend ?? 'api';
-  const settings = backend === 'api' ? videoModelOf(modelName) : null;
+  // 节点上残留的模型若不属于当前后端（换过服务），按「跟随服务」处理
+  const rawModel = typeof data.model === 'string' && data.model.trim() ? data.model : null;
+  const nodeModel = rawModel && modelSupportsBackend(rawModel, backend) ? rawModel : null;
+  const modelName = nodeModel ?? provider?.model ?? '';
+  const settings = backend === 'comfy' ? null : videoModelOf(modelName);
   return { provider, providerId, nodeModel, modelName, backend, settings, isComfy: backend === 'comfy' };
 }

@@ -54,7 +54,10 @@ check('视频预设指向已登记的模型，且不覆盖能力档位', () => {
     const registered = videoModelOf(preset.model);
     assert(registered, `「${preset.model}」没有在能力表登记`);
     eq(registered.id, preset.model, `能力表命中的应是 ${preset.model}`);
-    eq(preset.params.videoBackend, 'api', '线上模型的生成方式应是 api');
+    assert(
+      preset.params.videoBackend === 'api' || preset.params.videoBackend === 'newapi',
+      '线上模型的生成方式应是 api 或 newapi',
+    );
     eq(preset.params.videoMaxSeconds, null, '秒数应交给能力表，不写进预设');
     eq(preset.params.comfySshHost, null, '线上模型不应带 ComfyUI 地址');
   }
@@ -66,6 +69,18 @@ check('grsai 预设用文档里的全球节点', () => {
   eq(preset.baseUrl, 'https://grsaiapi.com', '接口地址');
   eq(preset.model, 'minimax-h3', '模型名称');
   eq(preset.kind, 'video', '服务类型');
+});
+
+check('Seedance 2.5 预设走 New API 网关', () => {
+  const preset = presetById('meinianda-sd25-720p');
+  assert(preset, '缺少 meinianda-sd25-720p');
+  eq(preset.kind, 'video', '服务类型');
+  eq(preset.baseUrl, 'https://meinianda.top', '接口地址只存域名');
+  eq(preset.model, 'sd2.5-720p-official-nsfw', '模型名称');
+  eq(preset.params.videoBackend, 'newapi', '生成方式是 New API');
+  eq(preset.params.videoMaxSeconds, null, '秒数交给能力表');
+  eq(preset.params.comfySshHost, null, '不应带 ComfyUI 地址');
+  assert(preset.summary.includes('720p'), '摘要应写明 720p');
 });
 
 check('DeepSeek 预设用官方地址，参数留给任务默认', () => {

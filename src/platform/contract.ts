@@ -1096,7 +1096,7 @@ export type ProviderKind = 'llm' | 'image' | 'video';
  * 加新的线上厂商不用改这里——那是 `api` 的一种参数差异；
  * 只有协议本身换了（比如要跑本地工作流）才新增一个值。
  */
-export type VideoBackend = 'api' | 'comfy';
+export type VideoBackend = 'api' | 'comfy' | 'newapi';
 
 /** 会用到大模型的三个用途。任务名是稳定标识，不进界面。 */
 export type LlmTask = 'asset-extract' | 'shot-split' | 'script-check' | 'script-adapt' | 'asset-prompt' | 'asset-brief' | 'h3-prompt';

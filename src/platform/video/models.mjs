@@ -1,4 +1,4 @@
-// 线上视频模型的能力表：同一个接口（Grsai）下，不同模型能收的参数不一样。
+// 线上视频模型的能力表：不同模型能收的参数不一样，与具体走哪套接口无关。
 //
 // 只登记「已经对过官方文档」的模型。没登记的模型一律按旧规则走，
 // 不猜——猜错的代价是提交后才报错，用户已经等了十几分钟。
@@ -17,6 +17,8 @@
  *   resolutionMaxSeconds: Record<string, number>;
  *   inputs: { images: number; audios: number; firstLastFrame: boolean };
  *   promptSkill: boolean;
+ *   ratioMode: 'word' | 'ratio';
+ *   backends: ('api' | 'newapi')[];
  * }} VideoModel
  */
 
@@ -37,6 +39,28 @@ export const VIDEO_MODELS = [
     // images ≤ 9、audios ≤ 3、首尾帧与图/音互斥；没有视频入参
     inputs: { images: 9, audios: 3, firstLastFrame: true },
     promptSkill: false,
+    ratioMode: 'word',
+    // Grsai 协议下的模型；New API 网关没有这条渠道
+    backends: ['api'],
+  },
+  {
+    // 第三方 New API 网关上的 Seedance 2.5 720p。
+    // 官方文档写 4–30 秒、多图/音频/视频参考、首尾帧，但网关渠道还没打通；
+    // 这里只登记「按公开契约能确定」的部分：720p、比例串、单图。
+    id: 'sd2.5-720p-official-nsfw',
+    label: 'Seedance 2.5 · 720p',
+    match: /sd2\.5|seedance[-_. ]?2\.5/i,
+    ratios: ['16:9', '9:16', '1:1'],
+    resolutions: ['720p'],
+    defaultResolution: '720p',
+    // 官方上限 30 秒；渠道未验，先按 10 秒保守，确认后再放开
+    maxSeconds: 10,
+    resolutionMaxSeconds: {},
+    inputs: { images: 1, audios: 0, firstLastFrame: false },
+    promptSkill: false,
+    ratioMode: 'ratio',
+    // 只在新 API 网关上提供；Grsai 没有这个模型
+    backends: ['newapi'],
   },
 ];
 
@@ -50,9 +74,31 @@ export function videoModelOf(name) {
     ?? null;
 }
 
-/** 界面上可选的模型：只列已核实的 */
-export function knownVideoModels() {
-  return VIDEO_MODELS.map((model) => ({ id: model.id, label: model.label }));
+/**
+ * 界面上可选的模型：只列已核实的。
+ *
+ * 传后端时只列该后端能用的模型，避免在 Grsai 服务下误选 New API 的模型。
+ * 不传则列全部（给需要总表的调用方）。
+ *
+ * @param {string} [backend]
+ */
+export function knownVideoModels(backend) {
+  const wanted = String(backend ?? '').trim();
+  return VIDEO_MODELS
+    .filter((model) => !wanted || model.backends.includes(/** @type {'api' | 'newapi'} */ (wanted)))
+    .map((model) => ({ id: model.id, label: model.label }));
+}
+
+/**
+ * 已登记模型只在自己的后端可用；未登记的模型不拦，旧服务照常跑。
+ *
+ * @param {string | null | undefined} name
+ * @param {string} backend
+ */
+export function modelSupportsBackend(name, backend) {
+  const model = videoModelOf(name);
+  if (!model) return true;
+  return model.backends.includes(/** @type {'api' | 'newapi'} */ (backend));
 }
 
 /** 画布词表的画幅 → 接口要的写法 */

@@ -142,6 +142,7 @@ export function GeneratorToolbar({ node }: { node: CreationCanvasNode }): JSX.El
           providers={providers}
           providerId={providerId}
           model={nodeModel}
+          backend={effective.backend}
           workflow={isComfy}
           onSelectProvider={(value) => {
             const next = actions.providers.find((item) => item.id === value);

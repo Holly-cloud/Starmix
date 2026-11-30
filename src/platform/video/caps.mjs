@@ -29,7 +29,7 @@ export function capsOf(model, override) {
     return {
       maxSeconds: Number.isFinite(limit) && limit > 0 ? Math.round(limit) : known.maxSeconds,
       resolution: known.defaultResolution,
-      ratioMode: 'word',
+      ratioMode: known.ratioMode,
     };
   }
   const base = CAPS.find((item) => item.match.test(String(model ?? ''))) ?? DEFAULT_CAPS;

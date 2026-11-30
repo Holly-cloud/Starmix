@@ -192,7 +192,7 @@ export function listTasks(limit = 60): TaskBoard {
         (row.target_type === 'creation_canvas_node' && row.creation_canvas_id !== null),
       canRecover: row.status === 'failed' && row.kind === 'video_gen'
         && row.segment_seq !== null && typeof output.providerTaskId === 'string'
-        && input.backend === 'api',
+        && (input.backend ?? 'api') !== 'comfy',
     };
   });
 

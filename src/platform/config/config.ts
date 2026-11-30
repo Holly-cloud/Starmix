@@ -282,8 +282,8 @@ function cleanParams(input: Partial<ProviderParams> | undefined, base?: Provider
 /** 视频后端类型；null 视为 'api'（老配置没这个字段） */
 function cleanVideoBackend(value: unknown): VideoBackend | null {
   if (value === null || value === undefined || value === '') return null;
-  if (value === 'api' || value === 'comfy') return value;
-  throw new Error('视频后端只能是「线上 API」或「本地 ComfyUI」');
+  if (value === 'api' || value === 'comfy' || value === 'newapi') return value;
+  throw new Error('视频后端只能是「线上 API」「New API」或「本地 ComfyUI」');
 }
 
 /** 可选文本：空串当 null，长度超限报错 */
