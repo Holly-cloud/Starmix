@@ -38,7 +38,7 @@ export function ProviderModelPopover({
     : current?.label ?? (model || provider?.model || provider?.name || '默认服务');
 
   const row =
-    'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs hover:bg-accent hover:text-accent-foreground';
+    'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs hover:bg-surface-hover hover:text-surface-hover-foreground';
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -59,7 +59,7 @@ export function ProviderModelPopover({
           type="button"
           role="menuitemradio"
           aria-checked={providerId === null}
-          className={cn(row, providerId === null && 'bg-accent/60')}
+          className={cn(row, providerId === null && 'bg-surface-hover/60')}
           onClick={() => { onSelectProvider(null); setOpen(false); }}
         >
           <span className="min-w-0 flex-1 truncate">默认服务</span>
@@ -71,7 +71,7 @@ export function ProviderModelPopover({
             type="button"
             role="menuitemradio"
             aria-checked={providerId === item.id}
-            className={cn(row, providerId === item.id && 'bg-accent/60')}
+            className={cn(row, providerId === item.id && 'bg-surface-hover/60')}
             onClick={() => { onSelectProvider(item.id); setOpen(false); }}
           >
             <span className="min-w-0 flex-1 truncate">
@@ -90,7 +90,7 @@ export function ProviderModelPopover({
               type="button"
               role="menuitemradio"
               aria-checked={model === null}
-              className={cn(row, model === null && 'bg-accent/60')}
+              className={cn(row, model === null && 'bg-surface-hover/60')}
               onClick={() => { onSelectModel(null); setOpen(false); }}
             >
               <span className="min-w-0 flex-1 truncate">跟随服务</span>
@@ -102,7 +102,7 @@ export function ProviderModelPopover({
                 type="button"
                 role="menuitemradio"
                 aria-checked={model === item.id}
-                className={cn(row, model === item.id && 'bg-accent/60')}
+                className={cn(row, model === item.id && 'bg-surface-hover/60')}
                 onClick={() => { onSelectModel(item.id); setOpen(false); }}
               >
                 <span className="min-w-0 flex-1 truncate">{item.label}</span>

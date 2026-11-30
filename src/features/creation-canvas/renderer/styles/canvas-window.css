@@ -8,8 +8,6 @@
 @source "../../../../renderer/src";
 @source "../";
 
-@custom-variant dark (&:is(.dark *));
-
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -23,8 +21,8 @@
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
+  --color-surface-hover: var(--surface-hover);
+  --color-surface-hover-foreground: var(--surface-hover-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
@@ -39,8 +37,8 @@
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-surface-hover: var(--sidebar-surface-hover);
+  --color-sidebar-surface-hover-foreground: var(--sidebar-surface-hover-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
   --radius-sm: calc(var(--radius) - 4px);
@@ -49,75 +47,42 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
+/* 深色是唯一主题（agent-rules/ui-design-spec.md §1），画布与主窗口共用同一套色值。 */
 :root {
   --radius: 0.75rem;
-  --background: #f6f3ee;
-  --foreground: #302a33;
-  --card: #ffffff;
-  --card-foreground: #302a33;
-  --popover: #ffffff;
-  --popover-foreground: #302a33;
-  --primary: #b2875b;
-  --primary-foreground: #ffffff;
-  --secondary: #efe9e2;
-  --secondary-foreground: #4b4249;
-  --muted: #f1ece6;
-  --muted-foreground: #7d737c;
-  --accent: #f1e5da;
-  --accent-foreground: #6d4d37;
-  --destructive: #b4564a;
-  --destructive-foreground: #ffffff;
-  --border: rgba(109, 79, 94, 0.16);
-  --input: rgba(109, 79, 94, 0.2);
-  --ring: #b2875b;
-  --chart-1: #789b89;
-  --chart-2: #9c81ac;
-  --chart-3: #d1a66e;
-  --chart-4: #b67f8e;
-  --chart-5: #8fa3b7;
-  --sidebar: #f9f6f2;
-  --sidebar-foreground: #302a33;
-  --sidebar-primary: #b2875b;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #f1e5da;
-  --sidebar-accent-foreground: #6d4d37;
-  --sidebar-border: rgba(109, 79, 94, 0.16);
-  --sidebar-ring: #b2875b;
-}
-
-.dark {
-  --background: #242026;
-  --foreground: #f2ecea;
-  --card: #2d282f;
-  --card-foreground: #f2ecea;
-  --popover: #2d282f;
-  --popover-foreground: #f2ecea;
-  --primary: #c79b6e;
-  --primary-foreground: #2a211b;
-  --secondary: #3a333b;
-  --secondary-foreground: #f2ecea;
-  --muted: #352f36;
-  --muted-foreground: #b9adb4;
-  --accent: #43352c;
-  --accent-foreground: #f0dcc8;
-  --destructive: #d27366;
-  --destructive-foreground: #2a1613;
-  --border: rgba(255, 255, 255, 0.12);
+  --background: #141216;
+  --foreground: #ece7ee;
+  --card: #1b181d;
+  --card-foreground: #ece7ee;
+  --popover: #221e25;
+  --popover-foreground: #ece7ee;
+  --primary: #c69a6a;
+  --primary-foreground: #1a1209;
+  --secondary: #221e25;
+  --secondary-foreground: #ece7ee;
+  --muted: #100e12;
+  --muted-foreground: #8b8391;
+  --surface-hover: #2a252d;
+  --surface-hover-foreground: #ece7ee;
+  --destructive: #d4777f;
+  --destructive-foreground: #1a1209;
+  --border: rgba(255, 255, 255, 0.08);
   --input: rgba(255, 255, 255, 0.16);
-  --ring: #c79b6e;
-  --chart-1: #8fb7a2;
-  --chart-2: #b69cc6;
-  --chart-3: #e0b782;
-  --chart-4: #cfa0ad;
-  --chart-5: #a8bdd1;
-  --sidebar: #2a252c;
-  --sidebar-foreground: #f2ecea;
-  --sidebar-primary: #c79b6e;
-  --sidebar-primary-foreground: #2a211b;
-  --sidebar-accent: #43352c;
-  --sidebar-accent-foreground: #f0dcc8;
-  --sidebar-border: rgba(255, 255, 255, 0.12);
-  --sidebar-ring: #c79b6e;
+  --ring: #c69a6a;
+  --chart-1: #7fb79b;
+  --chart-2: #dcb083;
+  --chart-3: #d9a441;
+  --chart-4: #d4777f;
+  --chart-5: #8b8391;
+  --sidebar: #141216;
+  --sidebar-foreground: #ece7ee;
+  --sidebar-primary: #c69a6a;
+  --sidebar-primary-foreground: #1a1209;
+  --sidebar-surface-hover: #221e25;
+  --sidebar-surface-hover-foreground: #ece7ee;
+  --sidebar-border: rgba(255, 255, 255, 0.08);
+  --sidebar-ring: #c69a6a;
+  color-scheme: dark;
 }
 
 @layer base {
@@ -141,30 +106,33 @@
   }
 
   ::selection {
-    background: var(--accent);
-    color: var(--accent-foreground);
+    background: var(--primary);
+    color: var(--primary-foreground);
   }
 }
 
-/* 画布节点按类型着色；只用 CSS 变量，节点组件里不写死颜色。 */
+/* 画布节点按类型着色；节点组件里不写死颜色，浅底由类型色混合得出。 */
 .creation-kind-image {
-  --kind-color: #789b89;
-  --kind-soft: #e8f0eb;
+  --kind-color: #7fb79b;
 }
 
 .creation-kind-video {
-  --kind-color: #9c81ac;
-  --kind-soft: #f0eaf3;
+  --kind-color: #a77cc4;
 }
 
 .creation-kind-asset_image {
-  --kind-color: #c69a62;
-  --kind-soft: #f7eddf;
+  --kind-color: #c69a6a;
 }
 
 .creation-kind-local_image {
-  --kind-color: #8fa3b7;
-  --kind-soft: #ecf1f5;
+  --kind-color: #6ea0c8;
+}
+
+.creation-kind-image,
+.creation-kind-video,
+.creation-kind-asset_image,
+.creation-kind-local_image {
+  --kind-soft: color-mix(in srgb, var(--kind-color) 18%, transparent);
 }
 
 .creation-canvas-surface .react-flow__attribution {

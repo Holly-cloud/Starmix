@@ -47,7 +47,7 @@ export function openCreationCanvasWindow(projectId: string): void {
     height: 900,
     minWidth: 1024,
     minHeight: 700,
-    backgroundColor: '#FAF8F4',
+    backgroundColor: '#141216',
     autoHideMenuBar: true,
     title: '创作画布 · 织星 Starmix',
     ...(existsSync(iconPath) ? { icon: iconPath } : {}),

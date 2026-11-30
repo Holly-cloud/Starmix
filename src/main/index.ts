@@ -32,7 +32,7 @@ function createWindow(): BrowserWindow {
     minWidth: 1040,
     minHeight: 700,
     show: false,
-    backgroundColor: '#FAF8F4',
+    backgroundColor: '#141216',
     autoHideMenuBar: true,
     title: '织星 Starmix',
     // 开发态从项目里取图标；打包后项目里没有 design/icon，

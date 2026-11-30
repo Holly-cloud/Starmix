@@ -75,7 +75,7 @@ export function ReferenceInputsPopover({
                   {edges.map((edge) => {
                     const source = actions.document.nodes.find((item) => item.id === edge.source);
                     return (
-                      <div key={edge.id} className="flex items-center gap-2 rounded-sm px-2 py-1.5 hover:bg-accent">
+                      <div key={edge.id} className="flex items-center gap-2 rounded-sm px-2 py-1.5 hover:bg-surface-hover">
                         <span className="size-8 shrink-0 overflow-hidden rounded bg-muted">
                           {source?.previewUrl && (
                             <img className="size-full object-cover" src={source.previewUrl} alt="" />

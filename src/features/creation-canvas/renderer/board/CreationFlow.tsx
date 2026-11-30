@@ -25,10 +25,10 @@ import { nodeTypes } from '../nodes/node-types';
 import { CanvasContextMenu } from './CanvasContextMenu';
 
 const MINIMAP_COLORS: Record<string, string> = {
-  image: '#789b89',
-  video: '#9c81ac',
-  asset_image: '#d1a66e',
-  local_image: '#8fa3b7',
+  image: '#7fb79b',
+  video: '#a77cc4',
+  asset_image: '#c69a6a',
+  local_image: '#6ea0c8',
 };
 
 export function CreationFlow({
@@ -186,20 +186,20 @@ export function CreationFlow({
         nodesConnectable
         nodesDraggable
         elementsSelectable
-        connectionLineStyle={{ stroke: '#9a7a58', strokeWidth: 2 }}
+        connectionLineStyle={{ stroke: '#c69a6a', strokeWidth: 2 }}
       >
-        <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} color="#c7bdb0" />
+        <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} color="#2a252d" />
         <ZoomSlider
           position="bottom-left"
           className="!m-3 !rounded-md !border !border-border !bg-card/90 !p-1 shadow-sm"
         />
         <MiniMap
           className="!m-3 !rounded-md !border !border-border !bg-card/90 shadow-sm"
-          nodeColor={(node) => MINIMAP_COLORS[node.type ?? ''] ?? '#b0a79b'}
+          nodeColor={(node) => MINIMAP_COLORS[node.type ?? ''] ?? '#8b8391'}
           pannable={false}
           zoomable={false}
           style={{ width: 170, height: 110 }}
-          maskColor="rgba(246, 243, 238, 0.72)"
+          maskColor="rgba(20, 18, 22, 0.72)"
         />
       </ReactFlow>
       {empty}

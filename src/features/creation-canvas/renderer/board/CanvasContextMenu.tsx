@@ -30,7 +30,7 @@ export function CanvasContextMenu({
   const top = Math.max(8, Math.min(position.y, window.innerHeight - 210));
 
   const item =
-    'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs hover:bg-accent hover:text-accent-foreground';
+    'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs hover:bg-surface-hover hover:text-surface-hover-foreground';
 
   return (
     <>
