@@ -456,51 +456,25 @@ check('能力表登记了 sd2.5 的保守档位', () => {
   eq(model.ratioMode, 'ratio', '比例串');
   eq(model.backends.join(','), 'newapi', '只在 New API 后端');
 });
-check('标准版与 NSFW 版是两个型号，能力参数共用一套', () => {
-  const standard = videoModelOf('sd2.5-720p-official');
-  const nsfw = videoModelOf('sd2.5-720p-official-nsfw');
-  assert(standard && nsfw, '两个型号都应能命中');
-  eq(standard.id, 'sd2.5-720p-official', '标准版 id');
-  eq(nsfw.id, 'sd2.5-720p-official-nsfw', 'NSFW 版 id');
-  for (const key of [
-    'ratios',
-    'resolutions',
-    'defaultResolution',
-    'maxSeconds',
-    'resolutionMaxSeconds',
-    'inputs',
-    'promptSkill',
-    'ratioMode',
-    'backends',
-  ]) {
-    eq(JSON.stringify(standard[key]), JSON.stringify(nsfw[key]), `能力字段 ${key} 应一致`);
-  }
-});
 check('带后缀的模型名也能认出来，未登记的不乱猜', () => {
   eq(videoModelOf('minimax-h3-2.0').id, 'minimax-h3', '按前缀族匹配');
-  eq(videoModelOf('sd2.5-720p-official-v2').id, 'sd2.5-720p-official', 'sd2.5 族匹配');
+  eq(videoModelOf('sd2.5-720p-official').id, 'sd2.5-720p-official-nsfw', 'sd2.5 族匹配');
   eq(videoModelOf('wan-3.0'), null, '未登记');
   eq(videoModelOf(''), null, '空名');
   assert(knownVideoModels().some((item) => item.id === 'minimax-h3'), '界面可选清单里应包含 h3');
-  assert(knownVideoModels().some((item) => item.id === 'sd2.5-720p-official'), '界面可选清单里应包含标准版');
-  assert(knownVideoModels().some((item) => item.id === 'sd2.5-720p-official-nsfw'), '界面可选清单里应包含 NSFW 版');
+  assert(knownVideoModels().some((item) => item.id === 'sd2.5-720p-official-nsfw'), '界面可选清单里应包含 sd2.5');
 });
-check('模型清单按后端过滤：Grsai 只列 h3，New API 列两个 sd2.5 型号', () => {
+check('模型清单按后端过滤：Grsai 只列 h3，New API 只列 sd2.5', () => {
   eq(knownVideoModels('api').map((item) => item.id).join(','), 'minimax-h3', 'Grsai');
-  eq(
-    knownVideoModels('newapi').map((item) => item.id).join(','),
-    'sd2.5-720p-official,sd2.5-720p-official-nsfw',
-    'New API',
-  );
+  eq(knownVideoModels('newapi').map((item) => item.id).join(','), 'sd2.5-720p-official-nsfw', 'New API');
   eq(knownVideoModels('comfy').length, 0, '本地 ComfyUI 不列线上模型');
-  eq(knownVideoModels().length, 3, '不传后端时列全部');
+  eq(knownVideoModels().length, 2, '不传后端时列全部');
 });
 check('模型只在自己的后端可用，未登记的不拦', () => {
   eq(modelSupportsBackend('minimax-h3', 'api'), true, 'h3 在 Grsai');
   eq(modelSupportsBackend('minimax-h3', 'newapi'), false, 'h3 不在 New API');
-  eq(modelSupportsBackend('sd2.5-720p-official', 'newapi'), true, '标准版在 New API');
-  eq(modelSupportsBackend('sd2.5-720p-official-nsfw', 'newapi'), true, 'NSFW 版在 New API');
-  eq(modelSupportsBackend('sd2.5-720p-official', 'api'), false, '标准版不认 Grsai');
+  eq(modelSupportsBackend('sd2.5-720p-official-nsfw', 'newapi'), true, 'sd2.5 在 New API');
+  eq(modelSupportsBackend('sd2.5-720p-official', 'api'), false, 'sd2.5 族按族匹配后也不认 Grsai');
   eq(modelSupportsBackend('wan-3.0', 'api'), true, '未登记模型不拦');
   eq(modelSupportsBackend('', 'api'), true, '空名不拦');
 });

@@ -76,24 +76,6 @@ export const PROVIDER_PRESETS = [
       comfySshHost: null,
     },
   },
-  {
-    id: 'meinianda-sd25-720p-standard',
-    label: '美年达 · Seedance 2.5 720p（标准版）',
-    kind: 'video',
-    summary: '第三方网关 · 720p · 非 NSFW',
-    name: 'Seedance 2.5 720p（标准版）',
-    // 同一个网关、同一族模型，只是型号不带 nsfw；档位由能力表的共用参数决定
-    baseUrl: 'https://meinianda.top',
-    model: 'sd2.5-720p-official',
-    params: {
-      temperature: null,
-      maxTokens: null,
-      timeoutMs: null,
-      videoMaxSeconds: null,
-      videoBackend: 'newapi',
-      comfySshHost: null,
-    },
-  },
 ];
 
 /**
