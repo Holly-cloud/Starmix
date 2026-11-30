@@ -8,12 +8,7 @@ export function BaseNode({ className, ...props }: ComponentProps<"div">) {
       className={cn(
         "bg-card text-card-foreground relative rounded-md border",
         "hover:ring-1",
-        // React Flow displays node elements inside of a `NodeWrapper`
-        // component, which compiles down to a div with the class
-        // `react-flow__node`. When a node is selected, the class `selected` is
-        // added to the `react-flow__node` element. This allows us to style the
-        // node when it is selected.
-        "in-[.selected]:border-muted-foreground",
+        // React Flow 的节点外层带 selected 类；选中态由 canvas-window.css 统一画外圈
         "in-[.selected]:shadow-lg",
         className,
       )}

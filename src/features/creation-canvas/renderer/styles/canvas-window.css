@@ -54,7 +54,7 @@
   --foreground: #ece7ee;
   --card: #1b181d;
   --card-foreground: #ece7ee;
-  --popover: #221e25;
+  --popover: #2a252d;
   --popover-foreground: #ece7ee;
   --primary: #c69a6a;
   --primary-foreground: #1a1209;
@@ -158,9 +158,18 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--kind-color, var(--primary)) 22%, transparent);
 }
 
+.creation-canvas-surface .creation-node-card {
+  /* 类型色只落在 1px 描边、图标与连接点上 */
+  border-color: color-mix(in srgb, var(--kind-color, var(--primary)) 38%, transparent);
+}
+
+.creation-canvas-surface .creation-node-card:hover {
+  border-color: var(--input);
+}
+
+/* 选中：外圈 2px accent，内圈仍是类型色描边 */
 .creation-canvas-surface .react-flow__node.selected .creation-node-card {
-  border-color: var(--kind-color, var(--primary));
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--kind-color, var(--primary)) 20%, transparent);
+  box-shadow: 0 0 0 2px var(--primary);
 }
 
 .creation-canvas-surface .react-flow__edge-path {
@@ -199,5 +208,117 @@
   background: var(--primary);
   border: 2px solid var(--card);
   cursor: pointer;
+}
+
+/* ---------------- Phase 7 · 创作画布窗口 ---------------- */
+
+/* 顶栏：82% 页面底 + 模糊，滚动画布时内容不会从字缝里透出来 */
+.creation-header {
+  background: color-mix(in srgb, var(--background) 82%, transparent);
+  backdrop-filter: blur(18px) saturate(120%);
+  -webkit-backdrop-filter: blur(18px) saturate(120%);
+}
+
+/* 运行中的节点：只留中央 spinner，不再闪大圆点 */
+.creation-run-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--background) 50%, transparent);
+  backdrop-filter: blur(2px);
+}
+
+/* conic 旋转边：1.8s 一圈，颜色走 accent */
+.creation-border-spin {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 140%;
+  aspect-ratio: 1;
+  border-radius: 999px;
+  transform-origin: center;
+  background: conic-gradient(from 0deg at 50% 50%, var(--primary) 0deg, transparent 360deg);
+  animation: creation-border-spin 1.8s linear infinite;
+}
+
+@keyframes creation-border-spin {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+
+.creation-status--success {
+  border-color: var(--chart-1);
+}
+
+.creation-status--error {
+  border-color: var(--destructive);
+}
+
+/* 原文/参数已变的标记：深色底上的 warn 徽标，不再用浅黄 */
+.creation-node-stale {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--chart-3) 16%, transparent);
+  color: var(--chart-3);
+}
+
+/* 大图 / 播放器共用深遮罩，控制按钮浮在最高层 */
+.creation-preview-overlay {
+  background: color-mix(in srgb, #08060a 86%, transparent);
+  backdrop-filter: blur(6px);
+}
+
+.creation-preview-overlay--video {
+  background: color-mix(in srgb, #08060a 90%, transparent);
+}
+
+/* 窗口内确认浮层：替代原生 confirm，遮罩与弹窗都在画布窗口里 */
+.creation-confirm__overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--scrim, rgba(8, 6, 10, 0.66));
+  backdrop-filter: blur(4px);
+}
+
+.creation-confirm {
+  width: min(420px, 92vw);
+  padding: 18px 20px 14px;
+  border: 1px solid var(--input);
+  border-radius: 14px;
+  background: var(--popover);
+  box-shadow: 0 24px 60px -30px rgba(8, 6, 10, 0.7);
+}
+
+.creation-confirm__title {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.creation-confirm__msg {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--muted-foreground);
+}
+
+.creation-confirm__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .creation-border-spin {
+    animation: none;
+    opacity: 0.5;
+  }
 }
 

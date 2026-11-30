@@ -74,7 +74,7 @@ export function NodePreview({ node }: { node: CreationCanvasNode }): JSX.Element
       {zoomed &&
         createPortal(
           <div
-            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-10 backdrop-blur-sm"
+            className="creation-preview-overlay fixed inset-0 z-[100] flex items-center justify-center p-10"
             onClick={close}
           >
             <img className="max-h-[84vh] max-w-[88vw] rounded-lg shadow-2xl" src={zoomed} alt={node.title} />
@@ -93,7 +93,7 @@ export function NodePreview({ node }: { node: CreationCanvasNode }): JSX.Element
       {playing &&
         createPortal(
           <div
-            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-10 backdrop-blur-sm"
+            className="creation-preview-overlay creation-preview-overlay--video fixed inset-0 z-[100] flex items-center justify-center p-10"
             onClick={close}
           >
             <video

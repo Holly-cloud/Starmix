@@ -105,7 +105,7 @@ export const CreationNode = memo(function CreationNode({
               )}
             </div>
             {node.isStale && (
-              <span className="self-start rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-800">
+              <span className="creation-node-stale self-start px-1.5 py-0.5 text-[10px]">
                 上游已更新
               </span>
             )}

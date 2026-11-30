@@ -22,11 +22,8 @@ export const SpinnerLoadingIndicator = ({
     <div className="relative">
       <StatusBorder className="border-primary/40">{children}</StatusBorder>
 
-      <div className="bg-background/50 backdrop-blur-xs absolute inset-0 z-50 rounded-[9px]" />
-      <div className="absolute inset-0 z-50">
-        <span className="absolute left-[calc(50%-1.25rem)] top-[calc(50%-1.25rem)] inline-block h-10 w-10 animate-ping rounded-full bg-primary/20" />
-
-        <LoaderCircle className="absolute left-[calc(50%-0.75rem)] top-[calc(50%-0.75rem)] size-6 animate-spin text-primary" />
+      <div className="creation-run-overlay">
+        <LoaderCircle className="size-6 animate-spin text-primary" />
       </div>
     </div>
   );
@@ -40,25 +37,8 @@ export const BorderLoadingIndicator = ({
   return (
     <>
       <div className="absolute -left-px -top-px h-[calc(100%+2px)] w-[calc(100%+2px)]">
-        <style>
-          {`
-        @keyframes spin {
-          from { transform: translate(-50%, -50%) rotate(0deg); }
-          to { transform: translate(-50%, -50%) rotate(360deg); }
-        }
-        .spinner {
-          animation: spin 2s linear infinite;
-          position: absolute;
-          left: 50%;
-          top: 50%;
-          width: 140%;
-          aspect-ratio: 1;
-          transform-origin: center;
-        }
-      `}
-        </style>
         <div className="absolute inset-0 overflow-hidden rounded-[9px]">
-          <div className="spinner rounded-full bg-[conic-gradient(from_0deg_at_50%_50%,var(--primary)_0deg,transparent_360deg)]" />
+          <div className="creation-border-spin" />
         </div>
       </div>
       {children}
@@ -103,10 +83,10 @@ export const NodeStatusIndicator = ({
       }
     case "success":
       return (
-        <StatusBorder className="border-emerald-600">{children}</StatusBorder>
+        <StatusBorder className="creation-status--success">{children}</StatusBorder>
       );
     case "error":
-      return <StatusBorder className="border-red-400">{children}</StatusBorder>;
+      return <StatusBorder className="creation-status--error">{children}</StatusBorder>;
     default:
       return <>{children}</>;
   }

@@ -4012,11 +4012,19 @@ export async function runCanvasH3Qa(): Promise<void> {
     if (!canvasWindow) throw new Error('画布窗口没有打开');
     const nodeReady = await waitFor(canvasWindow, `document.querySelectorAll('.creation-node-card').length >= 5`, 15_000);
     check(nodeReady, '画布窗口里节点已渲染');
+    if (nodeReady) {
+      const shot = await canvasWindow.webContents.capturePage();
+      await writeFile(path.join(qaArtifactDir(), 'qa-canvas-window-nodes.png'), shot.toPNG());
+    }
     await canvasWindow.webContents.executeJavaScript(
       `(() => { const node = document.querySelector('.creation-node-card[data-node-kind="video"]'); if (node) node.click(); return Boolean(node); })()`,
     );
     const panelReady = await waitFor(canvasWindow, `Boolean(document.querySelector('[data-testid="creation-node-panel"]'))`, 5000);
     check(panelReady, '选中视频节点后参数面板出现');
+    if (panelReady) {
+      const shot = await canvasWindow.webContents.capturePage();
+      await writeFile(path.join(qaArtifactDir(), 'qa-canvas-window-panel.png'), shot.toPNG());
+    }
 
     const clickedTransform = (await canvasWindow.webContents.executeJavaScript(`(() => {
       const button = [...document.querySelectorAll('[data-testid="creation-node-panel"] button')].find((el) => el.textContent.trim() === '转化');

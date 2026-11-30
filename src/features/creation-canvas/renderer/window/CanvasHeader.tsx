@@ -27,7 +27,7 @@ export function CanvasHeader({
   const saveText = saving ? '保存中…' : dirty ? '有未保存修改' : '已保存';
 
   return (
-    <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-card/70 px-4 backdrop-blur">
+    <header className="creation-header flex h-14 shrink-0 items-center gap-3 border-b border-border px-4">
       <div className="flex min-w-0 items-center gap-2.5">
         <svg className="size-6 shrink-0" viewBox="0 0 32 32" aria-hidden="true">
           <path

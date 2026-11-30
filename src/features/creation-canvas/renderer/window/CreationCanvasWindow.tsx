@@ -81,7 +81,40 @@ export function CreationCanvasWindow({
   const [selection, setSelection] = useState<CanvasSelection>(null);
   const [busyNodes, setBusyNodes] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
+  /** 窗口内轻量确认浮层：替代两处原生 window.confirm */
+  const [confirmRequest, setConfirmRequest] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    danger?: boolean;
+  } | null>(null);
+  const confirmResolver = useRef<((ok: boolean) => void) | null>(null);
   const flowRef = useRef<CreationFlowInstance | null>(null);
+
+  const askConfirm = useCallback(
+    (request: { title: string; message: string; confirmLabel: string; danger?: boolean }): Promise<boolean> =>
+      new Promise((resolve) => {
+        confirmResolver.current = resolve;
+        setConfirmRequest(request);
+      }),
+    [],
+  );
+
+  const settleConfirm = useCallback((ok: boolean): void => {
+    const resolve = confirmResolver.current;
+    confirmResolver.current = null;
+    setConfirmRequest(null);
+    resolve?.(ok);
+  }, []);
+
+  useEffect(() => {
+    if (!confirmRequest) return undefined;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') settleConfirm(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [confirmRequest, settleConfirm]);
 
   const fail = useCallback((cause: unknown): void => setError(messageOf(cause)), [setError]);
 
@@ -311,15 +344,20 @@ export function CreationCanvasWindow({
     [commit, documentRef],
   );
 
-  const autoLayout = useCallback((): void => {
+  const autoLayout = useCallback(async (): Promise<void> => {
     const current = documentRef.current;
     if (!current || current.nodes.length < 2) return;
-    if (!window.confirm('按依赖关系重新排列所有节点？')) return;
+    const confirmed = await askConfirm({
+      title: '按依赖关系重新排列所有节点？',
+      message: '只调整节点位置与连线走向，不改动提示词、参数和已有结果。',
+      confirmLabel: '重新排列',
+    });
+    if (!confirmed) return;
     commit({ ...current, nodes: layoutCreationNodes(current.nodes, current.edges) });
     window.setTimeout(() => {
       void flowRef.current?.fitView({ padding: 0.2, duration: 300 });
     }, 0);
-  }, [commit, documentRef]);
+  }, [askConfirm, commit, documentRef]);
 
   const runNode = useCallback(
     async (node: CreationCanvasNode): Promise<void> => {
@@ -336,9 +374,13 @@ export function CreationCanvasWindow({
         (provider?.params.videoBackend ?? 'api') === 'api' &&
         Boolean(videoModelOf(textData(node, 'model') || provider?.model || ''));
       const acknowledge =
-        hasInput &&
-        !knownVideoModel &&
-        window.confirm('当前服务的图片参考能力可能因模型而异。请确认你已核实当前服务支持这些输入图片，再继续生成。');
+        hasInput && !knownVideoModel
+          ? await askConfirm({
+              title: '确认这些参考图能被当前服务接受？',
+              message: '图片参考能力因模型而异。请核实当前服务支持这些输入图片，再继续生成。',
+              confirmLabel: '已核实，开始生成',
+            })
+          : false;
       if (hasInput && !knownVideoModel && !acknowledge) return;
       setError(null);
       setBusyNodes((existing) => new Set(existing).add(node.id));
@@ -361,7 +403,7 @@ export function CreationCanvasWindow({
         });
       }
     },
-    [busyNodes, documentRef, fail, flush, projectId, providers, replace, setError, videoProviderId],
+    [askConfirm, busyNodes, documentRef, fail, flush, projectId, providers, replace, setError, videoProviderId],
   );
 
   const transformPrompt = useCallback(
@@ -606,6 +648,32 @@ export function CreationCanvasWindow({
               onAddAsset={addAsset}
             />
           </div>
+
+          {confirmRequest && (
+            <div
+              className="creation-confirm__overlay"
+              role="dialog"
+              aria-modal="true"
+              aria-label={confirmRequest.title}
+            >
+              <div className="creation-confirm">
+                <h2 className="creation-confirm__title">{confirmRequest.title}</h2>
+                <p className="creation-confirm__msg">{confirmRequest.message}</p>
+                <div className="creation-confirm__actions">
+                  <Button variant="ghost" size="sm" onClick={() => settleConfirm(false)}>
+                    取消
+                  </Button>
+                  <Button
+                    variant={confirmRequest.danger ? 'destructive' : 'default'}
+                    size="sm"
+                    onClick={() => settleConfirm(true)}
+                  >
+                    {confirmRequest.confirmLabel}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </CreationCanvasProvider>
     </ReactFlowProvider>

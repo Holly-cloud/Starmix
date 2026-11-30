@@ -83,7 +83,7 @@ export function H3PromptActions({ node, disabled }: { node: CreationCanvasNode; 
         <Button
           variant="ghost"
           size="sm"
-          className={`nodrag h-6 gap-1 px-1.5 text-[11px] font-normal hover:text-foreground ${stale ? 'text-amber-700' : 'text-muted-foreground'}`}
+          className={`nodrag h-6 gap-1 px-1.5 text-[11px] font-normal hover:text-foreground ${stale ? 'text-[var(--warning)]' : 'text-muted-foreground'}`}
           title={stale ? '提示词或参数变了，需要重新转化' : '查看转化后的提示词'}
         >
           {stale ? <Sparkles className="size-3" /> : <Check className="size-3" />}
@@ -100,7 +100,7 @@ export function H3PromptActions({ node, disabled }: { node: CreationCanvasNode; 
               </span>
             )}
           </span>
-          {stale && <span className="text-[11px] text-amber-700">原文或参数已变</span>}
+          {stale && <span className="text-[11px] text-[var(--warning)]">原文或参数已变</span>}
         </div>
         <div className="max-h-[260px] overflow-auto whitespace-pre-wrap break-words rounded-sm bg-muted/50 px-2 py-1.5 text-[11.5px] leading-relaxed">
           {transformed}
