@@ -22,6 +22,28 @@
  * }} VideoModel
  */
 
+/**
+ * 「Seedance 2.5 720p」标准版与 NSFW 版共用一套能力参数。
+ *
+ * 两个型号只是模型名不同，档位完全一致；官方文档写 4–30 秒、多图/音频/视频参考、
+ * 首尾帧，但网关渠道还没打通，这里只登记「按公开契约能确定」的部分：720p、比例串、单图。
+ *
+ * @type {Omit<VideoModel, 'id' | 'label' | 'match'>}
+ */
+const SD25_720P_CAPS = {
+  ratios: ['16:9', '9:16', '1:1'],
+  resolutions: ['720p'],
+  defaultResolution: '720p',
+  // 官方上限 30 秒；渠道未验，先按 10 秒保守，确认后再放开
+  maxSeconds: 10,
+  resolutionMaxSeconds: {},
+  inputs: { images: 1, audios: 0, firstLastFrame: false },
+  promptSkill: false,
+  ratioMode: 'ratio',
+  // 只在新 API 网关上提供；Grsai 没有这个模型
+  backends: ['newapi'],
+};
+
 /** @type {VideoModel[]} */
 export const VIDEO_MODELS = [
   {
@@ -44,23 +66,18 @@ export const VIDEO_MODELS = [
     backends: ['api'],
   },
   {
-    // 第三方 New API 网关上的 Seedance 2.5 720p。
-    // 官方文档写 4–30 秒、多图/音频/视频参考、首尾帧，但网关渠道还没打通；
-    // 这里只登记「按公开契约能确定」的部分：720p、比例串、单图。
-    id: 'sd2.5-720p-official-nsfw',
+    // 第三方 New API 网关上的 Seedance 2.5 720p 标准版
+    id: 'sd2.5-720p-official',
     label: 'Seedance 2.5 · 720p',
     match: /sd2\.5|seedance[-_. ]?2\.5/i,
-    ratios: ['16:9', '9:16', '1:1'],
-    resolutions: ['720p'],
-    defaultResolution: '720p',
-    // 官方上限 30 秒；渠道未验，先按 10 秒保守，确认后再放开
-    maxSeconds: 10,
-    resolutionMaxSeconds: {},
-    inputs: { images: 1, audios: 0, firstLastFrame: false },
-    promptSkill: false,
-    ratioMode: 'ratio',
-    // 只在新 API 网关上提供；Grsai 没有这个模型
-    backends: ['newapi'],
+    ...SD25_720P_CAPS,
+  },
+  {
+    // 同一族里的 NSFW 版，档位与标准版完全一致
+    id: 'sd2.5-720p-official-nsfw',
+    label: 'Seedance 2.5 · 720p（NSFW）',
+    match: /sd2\.5|seedance[-_. ]?2\.5/i,
+    ...SD25_720P_CAPS,
   },
 ];
 

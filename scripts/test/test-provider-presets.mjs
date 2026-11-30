@@ -83,6 +83,18 @@ check('Seedance 2.5 预设走 New API 网关', () => {
   assert(preset.summary.includes('720p'), '摘要应写明 720p');
 });
 
+check('Seedance 2.5 标准版预设：同地址、不同型号', () => {
+  const preset = presetById('meinianda-sd25-720p-standard');
+  assert(preset, '缺少 meinianda-sd25-720p-standard');
+  eq(preset.kind, 'video', '服务类型');
+  eq(preset.baseUrl, 'https://meinianda.top', '接口地址与 NSFW 版相同');
+  eq(preset.model, 'sd2.5-720p-official', '模型名称不带 nsfw');
+  eq(preset.params.videoBackend, 'newapi', '生成方式是 New API');
+  eq(preset.params.videoMaxSeconds, null, '秒数交给能力表');
+  eq(preset.params.comfySshHost, null, '不应带 ComfyUI 地址');
+  assert(preset.summary.includes('720p'), '摘要应写明 720p');
+});
+
 check('DeepSeek 预设用官方地址，参数留给任务默认', () => {
   const preset = presetById('deepseek-flash');
   assert(preset, '缺少 deepseek-flash');
