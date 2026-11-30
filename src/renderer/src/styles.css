@@ -550,18 +550,39 @@ button {
   position: absolute;
   top: calc(100% + 10px);
   right: 0;
-  z-index: 60;
+  z-index: 50;
   display: flex;
   flex-direction: column;
   width: min(560px, calc(100vw - 40px));
   max-height: min(620px, calc(100vh - 110px));
   padding: 12px;
   border: 1px solid var(--glass-border);
-  border-radius: 14px;
+  border-radius: 20px;
   background: var(--bg-elevated);
   box-shadow: 0 22px 52px -24px rgba(8, 6, 10, 0.4);
   backdrop-filter: blur(18px) saturate(118%);
   -webkit-backdrop-filter: blur(18px) saturate(118%);
+  clip-path: inset(0 0 0 0 round 20px);
+  transition: clip-path var(--dur-morph) var(--ease-fluid);
+}
+
+/* 内容先形后字：形变期间不抢视线，展开后延迟淡入 */
+.llmmon__morph {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  opacity: 0;
+  transition: opacity var(--dur-quick) var(--ease-standard) 200ms;
+}
+
+.llmmon__pop--open .llmmon__morph {
+  opacity: 1;
+}
+
+.llmmon__pop--out .llmmon__morph {
+  opacity: 0;
+  transition-delay: 0ms;
 }
 
 .llmmon__head {
@@ -730,6 +751,17 @@ button {
 
 @media (prefers-reduced-motion: reduce) {
   .llmmon__dot--live { animation: none; }
+
+  /* 减弱动效：不形变，只做 120ms 淡入 */
+  .llmmon__pop {
+    clip-path: inset(0 0 0 0 round 20px) !important;
+    transition: opacity var(--dur-instant) linear;
+  }
+
+  .llmmon__morph {
+    opacity: 1;
+    transition: none;
+  }
 }
 
 .picker {

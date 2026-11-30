@@ -664,6 +664,105 @@ export async function runRailAnimQa(window: BrowserWindow): Promise<void> {
 }
 
 /**
+ * LLM 监控胶囊形变自检：空闲 → 形变中 → 展开 → 收拢，三态留图。
+ * 只验证几何形变与 aria 状态，不依赖真实模型请求。
+ */
+export async function runLlmMonitorQa(window: BrowserWindow): Promise<void> {
+  const dir = qaArtifactDir();
+  const shoot = async (name: string): Promise<void> => {
+    await writeFile(path.join(dir, name), (await window.webContents.capturePage()).toPNG());
+  };
+  const click = async (selector: string): Promise<void> => {
+    await window.webContents.executeJavaScript(`document.querySelector('${selector}')?.click(); true`);
+  };
+
+  if (!(await waitFor(window, `Boolean(document.querySelector('.llmmon__trigger'))`, 8000))) {
+    throw new Error('顶栏 LLM 监控按钮没有渲染出来');
+  }
+
+  // 本机可能开了「减少动态效果」，自检里按需模拟两种媒体状态，确保形变本身可被验证
+  const dbg = window.webContents.debugger;
+  const emulateReduced = async (value: 'no-preference' | 'reduce'): Promise<void> => {
+    await dbg.sendCommand('Emulation.setEmulatedMedia', {
+      media: '',
+      features: [{ name: 'prefers-reduced-motion', value }],
+    });
+  };
+  let attached = false;
+  try {
+    if (!dbg.isAttached()) {
+      dbg.attach('1.3');
+      attached = true;
+    }
+    await emulateReduced('no-preference');
+    await delay(80);
+    await shoot('qa-llm-idle.png');
+
+    // 截图本身有延迟：临时放慢形变，才能留到真正的中间帧（只影响本次自检）
+    await window.webContents.executeJavaScript(`document.documentElement.style.setProperty('--dur-morph', '2400ms'); true`);
+    await click('.llmmon__trigger');
+    await delay(600);
+    await shoot('qa-llm-morph.png');
+
+    await delay(2200);
+    const state = (await window.webContents.executeJavaScript(`(() => {
+      const trigger = document.querySelector('.llmmon__trigger');
+      const pop = document.querySelector('.llmmon__pop');
+      const body = pop ? pop.querySelector('.llmmon__morph') : null;
+      return {
+        open: Boolean(pop),
+        expanded: trigger ? trigger.getAttribute('aria-expanded') : null,
+        clip: pop ? getComputedStyle(pop).clipPath : null,
+        bodyOpacity: body ? getComputedStyle(body).opacity : null,
+        reduced: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+      };
+    })()`)) as { open: boolean; expanded: string | null; clip: string | null; bodyOpacity: string | null; reduced: boolean };
+    console.log('[qa] LLM 胶囊', JSON.stringify(state));
+    assert.equal(state.open, true, '面板没有展开');
+    assert.equal(state.expanded, 'true', 'aria-expanded 没有同步');
+    assert.equal(state.bodyOpacity, '1', '内容没有完成淡入');
+    assert.equal(state.reduced, false, '未正确模拟 no-preference');
+    await shoot('qa-llm-open.png');
+
+    await click('.llmmon__close');
+    await delay(440);
+    const closed = (await window.webContents.executeJavaScript(`({
+      open: Boolean(document.querySelector('.llmmon__pop')),
+      expanded: document.querySelector('.llmmon__trigger')?.getAttribute('aria-expanded'),
+    })`)) as { open: boolean; expanded: string | null };
+    assert.equal(closed.open, false, '面板没有收拢');
+    assert.equal(closed.expanded, 'false', 'aria-expanded 没有复位');
+    await window.webContents.executeJavaScript(`document.documentElement.style.removeProperty('--dur-morph'); true`);
+
+    // 减弱动效：不做几何形变，直接落到完整面板 + 120ms 淡入
+    await emulateReduced('reduce');
+    await delay(80);
+    await click('.llmmon__trigger');
+    await delay(260);
+    const reduced = (await window.webContents.executeJavaScript(`(() => {
+      const pop = document.querySelector('.llmmon__pop');
+      const body = pop ? pop.querySelector('.llmmon__morph') : null;
+      return {
+        reduced: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+        clip: pop ? getComputedStyle(pop).clipPath : null,
+        bodyOpacity: body ? getComputedStyle(body).opacity : null,
+      };
+    })()`)) as { reduced: boolean; clip: string | null; bodyOpacity: string | null };
+    console.log('[qa] LLM 减弱动效', JSON.stringify(reduced));
+    assert.equal(reduced.reduced, true, '未正确模拟 reduce');
+    assert.equal(reduced.clip, 'inset(0px round 20px)', '减弱动效下不应有几何裁剪');
+    assert.equal(reduced.bodyOpacity, '1', '减弱动效下内容应直接可见');
+    await shoot('qa-llm-reduced.png');
+    await click('.llmmon__close');
+    await delay(300);
+
+    console.log('[qa] 通过：胶囊展开、收拢与减弱动效正常');
+  } finally {
+    if (attached) dbg.detach();
+  }
+}
+
+/**
  * 进设置的某个子页，用于截图核对布局。
  *
  * 设置已改成「首页 + 子页」：先等首页出来，再按标题点进目标页。

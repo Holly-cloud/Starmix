@@ -9,7 +9,7 @@ import { pendingResetDelay } from '../platform/core/reset';
 import { stopTunnel } from '../platform/comfy/comfy-tunnel';
 import { registerIpcHandlers } from './ipc';
 import { initUpdater, setUpdaterWindow, shutdownUpdater } from '../platform/updater/updater';
-import { runComfyQa, runComfyRealQa, runH3SkillQa, runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runStudioQa, runWuxiQa, runProjectQa, runRailAnimQa, runSettingsAddQa, runSettingsTabQa, runResetQa, runResetCheckQa, runResetLiveQa, runShotsBindQa, runShotsExportQa, runSplitSetsQa, runSplitWriteQa, runVideoPlayQa, runVideoDiagQa, runVideoFramesQa, runVideoStallQa, dropQaProviders, runCanvasEmptyQa, runCanvasBriefQa, runCanvasH3Qa, runCanvasQa, runImageGenQa, runAssetBriefQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from '../qa/qa';
+import { runComfyQa, runComfyRealQa, runH3SkillQa, runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runStudioQa, runWuxiQa, runProjectQa, runRailAnimQa, runLlmMonitorQa, runSettingsAddQa, runSettingsTabQa, runResetQa, runResetCheckQa, runResetLiveQa, runShotsBindQa, runShotsExportQa, runSplitSetsQa, runSplitWriteQa, runVideoPlayQa, runVideoDiagQa, runVideoFramesQa, runVideoStallQa, dropQaProviders, runCanvasEmptyQa, runCanvasBriefQa, runCanvasH3Qa, runCanvasQa, runImageGenQa, runAssetBriefQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from '../qa/qa';
 import { mediaRoot } from '../platform/core/media-paths';
 import { registerTaskCanceller } from '../platform/render/tasks';
 import { cancelSplitJob } from '../features/split';
@@ -151,6 +151,8 @@ function createWindow(): BrowserWindow {
             await runPromptRegenQa(window);
           } else if (qaFlow === 'rail-anim') {
             await runRailAnimQa(window);
+          } else if (qaFlow === 'llm-monitor') {
+            await runLlmMonitorQa(window);
           } else if (qaFlow === 'update-check') {
             await runUpdateQa(window);
           } else if (qaFlow === 'shots-split' || qaFlow === 'shots-split-apply') {

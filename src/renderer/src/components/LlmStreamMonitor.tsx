@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import type { LlmStreamEvent, LlmStreamSession, LlmStreamStatus, LlmStreamView } from '../../../platform/contract';
 import { messageOf } from '../lib/errors';
@@ -30,14 +30,43 @@ function rankOf(session: LlmStreamSession): number {
  */
 export function LlmStreamMonitor(): JSX.Element {
   const [open, setOpen] = useState(false);
+  const [morph, setMorph] = useState<'in' | 'open' | 'out'>('in');
+  const [origin, setOrigin] = useState({ w: 110, h: 34 });
   const [sessions, setSessions] = useState<Record<string, LlmStreamView>>({});
   const [selectedId, setSelectedId] = useState('');
   const [error, setError] = useState<string | null>(null);
   /** null = 自动：还没正文就先看思考，避免思考期界面一片空白 */
   const [channelOverride, setChannelOverride] = useState<'content' | 'reasoning' | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const closeTimer = useRef<number | null>(null);
   const outputRef = useRef<HTMLPreElement>(null);
   const stickToBottom = useRef(true);
+
+  /** 胶囊形变：从触发按钮的尺寸与圆角展开为面板（规范 §8）。 */
+  const openPanel = (): void => {
+    const rect = triggerRef.current?.getBoundingClientRect();
+    setOrigin({ w: rect?.width ?? 110, h: rect?.height ?? 34 });
+    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+    setOpen(true);
+    setMorph('in');
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => setMorph('open'));
+    });
+  };
+
+  const closePanel = useCallback((): void => {
+    setMorph('out');
+    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+    closeTimer.current = window.setTimeout(() => {
+      setOpen(false);
+      triggerRef.current?.focus();
+    }, 360);
+  }, []);
+
+  useEffect(() => () => {
+    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -139,10 +168,10 @@ export function LlmStreamMonitor(): JSX.Element {
   useEffect(() => {
     if (!open) return;
     const onDown = (event: MouseEvent): void => {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) closePanel();
     };
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key === 'Escape') closePanel();
     };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
@@ -150,7 +179,7 @@ export function LlmStreamMonitor(): JSX.Element {
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [open]);
+  }, [open, closePanel]);
 
   useEffect(() => {
     const element = outputRef.current;
@@ -162,11 +191,12 @@ export function LlmStreamMonitor(): JSX.Element {
     <div className="llmmon" ref={rootRef}>
       <button
         type="button"
+        ref={triggerRef}
         className={`btn btn--ghost llmmon__trigger${running > 0 ? ' llmmon__trigger--live' : ''}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         title="监控进行中的模型流式输出"
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => (open ? closePanel() : openPanel())}
       >
         <span className={`llmmon__dot${running > 0 ? ' llmmon__dot--live' : ''}`} aria-hidden="true" />
         LLM 输出
@@ -174,13 +204,25 @@ export function LlmStreamMonitor(): JSX.Element {
       </button>
 
       {open && (
-        <div className="llmmon__pop" role="dialog" aria-label="LLM 实时输出">
+        <div
+          className={`llmmon__pop llmmon__pop--${morph}`}
+          role="dialog"
+          aria-label="LLM 实时输出"
+          style={{
+            clipPath:
+              morph === 'open'
+                ? 'inset(0 0 0 0 round 20px)'
+                : `inset(0 0 calc(100% - ${origin.h}px) calc(100% - ${origin.w}px) round 999px)`,
+            transitionDuration: morph === 'out' ? 'var(--dur-morph-out)' : 'var(--dur-morph)',
+          }}
+        >
+          <div className="llmmon__morph">
           <div className="llmmon__head">
             <div>
               <strong>LLM 实时输出</strong>
               <span>{running > 0 ? `${running} 个任务生成中` : '暂无进行中的流式任务'}</span>
             </div>
-            <button type="button" className="llmmon__close" aria-label="关闭" onClick={() => setOpen(false)}>
+            <button type="button" className="llmmon__close" aria-label="关闭" onClick={closePanel}>
               ×
             </button>
           </div>
@@ -261,6 +303,7 @@ export function LlmStreamMonitor(): JSX.Element {
           )}
 
           {error && <div className="llmmon__error">{error}</div>}
+          </div>
         </div>
       )}
     </div>
