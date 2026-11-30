@@ -2396,7 +2396,7 @@ button {
   border: 1px solid var(--line);
   border-radius: 8px;
   outline: none;
-  background: var(--surface-2);
+  background: var(--bg-sunken);
   font: inherit;
   font-size: 13px;
   line-height: 1.7;
@@ -2405,9 +2405,18 @@ button {
 }
 
 .formrow input:focus,
-.formrow textarea:focus {
-  border-color: var(--ink-3);
-  background: var(--surface);
+.formrow textarea:focus,
+.formrow select:focus {
+  border-color: var(--accent);
+  background: var(--bg-sunken);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.formrow input:disabled,
+.formrow textarea:disabled,
+.formrow select:disabled {
+  color: var(--ink-disabled);
+  cursor: not-allowed;
 }
 
 .formrow--inline {
@@ -5795,12 +5804,13 @@ button {
 }
 
 .studio__item:hover {
-  background: var(--surface-2);
+  background: var(--bg-overlay);
 }
 
 .studio__item--active {
-  border-color: var(--ink-3);
-  background: var(--surface-2);
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .studio__itemname {
@@ -5909,7 +5919,7 @@ button {
   resize: none;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: var(--paper);
+  background: var(--bg-sunken);
   padding: 12px;
   font-family: var(--font-mono);
   font-size: 12.5px;
@@ -5919,7 +5929,8 @@ button {
 
 .studio__area:focus {
   outline: none;
-  border-color: var(--ink-3);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
 .studio__foot {
@@ -5953,9 +5964,9 @@ button {
 }
 
 .studio__var--bad {
-  border-color: var(--accent);
-  color: var(--accent-ink);
-  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+  color: var(--danger);
+  background: var(--danger-soft);
 }
 
 .studio__state {
@@ -6785,16 +6796,18 @@ button {
   padding: 16px 18px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: var(--surface);
+  background: var(--bg-raised);
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition:
+    border-color var(--dur-instant) var(--ease-standard),
+    background var(--dur-instant) var(--ease-standard);
 }
 
 .homecard:hover {
-  border-color: var(--ink-3);
-  background: var(--surface-2);
+  border-color: var(--line-strong);
+  background: var(--bg-overlay);
 }
 
 .homecard__title { font-size: 13.5px; font-weight: 600; color: var(--ink); }
@@ -7535,6 +7548,207 @@ button {
   }
 
   .canvas__gencap--out .canvas__gencap__morph {
+    transition: opacity 120ms linear;
+  }
+}
+
+/* ---------------- Phase 6 · 设置：测试连接 / 检查更新胶囊 ---------------- */
+
+.ptest {
+  position: relative;
+  display: inline-flex;
+}
+
+.ptestcap {
+  --morph-dur: var(--dur-morph);
+  --morph-dur-out: var(--dur-morph-out);
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 20;
+  width: min(340px, 62vw);
+  padding: 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: 20px;
+  background: var(--bg-elevated);
+  box-shadow: 0 18px 40px -26px rgba(8, 6, 10, 0.55);
+  overflow: hidden;
+  transition-property: left, top, width, height, border-radius;
+  transition-duration: var(--morph-dur);
+  transition-timing-function: var(--ease-fluid);
+}
+
+.ptestcap--measuring {
+  visibility: hidden;
+}
+
+.ptestcap--in {
+  transition: none;
+}
+
+.ptestcap--out {
+  transition-duration: var(--morph-dur-out);
+}
+
+.ptestcap__morph {
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  opacity: 0;
+  transform: translateY(5px);
+  transition:
+    opacity 160ms var(--ease-standard) 200ms,
+    transform 220ms var(--ease-fluid) 200ms;
+}
+
+.ptestcap--open .ptestcap__morph,
+.ptestcap--settled .ptestcap__morph {
+  opacity: 1;
+  transform: none;
+}
+
+.ptestcap--out .ptestcap__morph {
+  opacity: 0;
+  transition: opacity 100ms linear;
+}
+
+.ptestcap__pending {
+  padding: 8px 10px;
+  font-size: 11.5px;
+  color: var(--ink-2);
+}
+
+.upcheck {
+  position: relative;
+  display: inline-flex;
+}
+
+.upcheck .btn {
+  position: relative;
+}
+
+/* 收拢后按钮上留一个状态点，提示更新仍在进行 */
+.upcheck__dot {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg-raised);
+}
+
+.upcap {
+  --morph-dur: var(--dur-morph);
+  --morph-dur-out: var(--dur-morph-out);
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 20;
+  width: min(360px, 72vw);
+  border: 1px solid var(--line-strong);
+  border-radius: 20px;
+  background: var(--bg-elevated);
+  box-shadow: 0 18px 40px -26px rgba(8, 6, 10, 0.55);
+  overflow: hidden;
+  transition-property: left, top, width, height, border-radius;
+  transition-duration: var(--morph-dur);
+  transition-timing-function: var(--ease-fluid);
+}
+
+.upcap--measuring {
+  visibility: hidden;
+}
+
+.upcap--in {
+  transition: none;
+}
+
+.upcap--out {
+  transition-duration: var(--morph-dur-out);
+}
+
+.upcap__morph {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  opacity: 0;
+  transform: translateY(7px);
+  transition:
+    opacity 160ms var(--ease-standard) 200ms,
+    transform 260ms var(--ease-fluid) 200ms;
+}
+
+.upcap--open .upcap__morph,
+.upcap--settled .upcap__morph {
+  opacity: 1;
+  transform: none;
+}
+
+.upcap--out .upcap__morph {
+  opacity: 0;
+  transition: opacity 100ms linear;
+}
+
+.upcap__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.upcap__meta {
+  color: var(--ink-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.upcap__msg {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+
+.upcap__bar {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--bg-sunken);
+  overflow: hidden;
+}
+
+.upcap__bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 200ms linear;
+}
+
+.upcap__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ptestcap,
+  .upcap {
+    --morph-dur: 0ms;
+    --morph-dur-out: 0ms;
+  }
+
+  .ptestcap__morph,
+  .upcap__morph {
+    transform: none !important;
+    transition: opacity 120ms linear;
+  }
+
+  .ptestcap--out .ptestcap__morph,
+  .upcap--out .upcap__morph {
     transition: opacity 120ms linear;
   }
 }

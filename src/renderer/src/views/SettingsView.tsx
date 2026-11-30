@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import type {
   BindingView,
@@ -20,6 +20,7 @@ import { presetOfProvider, presetsOf } from '../../../platform/config/provider-p
 import { LocalModelPane } from './LocalModelPane';
 import { UpdatePane } from './UpdatePane';
 import { messageOf } from '../lib/errors';
+import { useCapsuleMorph } from '../components/useCapsuleMorph';
 import { comfyConnectionMode } from '../../../platform/comfy/comfy-connection';
 
 /** 设置首页 + 子页：用途绑定已经并进「模型服务」，不再是独立标签 */
@@ -73,6 +74,79 @@ function buildDrafts(config: ConfigView): Record<string, BindingDraft> {
   return drafts;
 }
 
+/**
+ * 测试连接：按钮形变成单行结果胶囊（成功 ok / 失败 danger），
+ * 结果停留 2.8s 后收拢，不再把结果塞进行内把整行顶开。
+ */
+function ProviderTestButton({ providerId, disabled }: { providerId: string; disabled: boolean }): JSX.Element {
+  const wrapRef = useRef<HTMLSpanElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const capsule = useCapsuleMorph({ openRef: wrapRef, triggerRef: buttonRef, panelRef });
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<ProviderTestResult | null>(null);
+
+  useEffect(() => {
+    if (!result || busy) return undefined;
+    const timer = window.setTimeout(() => capsule.closePanel(), 2800);
+    return () => window.clearTimeout(timer);
+    // 只按结果与忙碌变化起表；胶囊对象每次渲染都会变，不放进依赖
+  }, [result, busy]);
+
+  const run = async (): Promise<void> => {
+    setResult(null);
+    setBusy(true);
+    capsule.openPanel();
+    try {
+      setResult(await window.starmix.testProvider(providerId));
+    } catch (cause) {
+      setResult({ ok: false, latencyMs: null, message: messageOf(cause), detail: null });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <span className="ptest" ref={wrapRef}>
+      <button
+        ref={buttonRef}
+        type="button"
+        className="btn btn--small"
+        disabled={disabled || busy}
+        onClick={() => void run()}
+      >
+        {busy ? '测试中…' : '测试连接'}
+      </button>
+      {capsule.open && (
+        <div
+          ref={panelRef}
+          className={`ptestcap ptestcap--${capsule.phase}`}
+          style={capsule.geometry ? {
+            left: capsule.geometry.left,
+            top: capsule.geometry.top,
+            right: 'auto',
+            bottom: 'auto',
+            width: capsule.geometry.width,
+            height: capsule.geometry.height,
+            borderRadius: capsule.geometry.radius,
+          } : undefined}
+        >
+          <div className="ptestcap__morph">
+            {result ? (
+              <div className={`testresult ${result.ok ? 'testresult--ok' : 'testresult--bad'}`}>
+                <span>{result.message}</span>
+                {result.detail && <small>{result.detail}</small>}
+              </div>
+            ) : (
+              <span className="ptestcap__pending">正在测试连接…</span>
+            )}
+          </div>
+        </div>
+      )}
+    </span>
+  );
+}
+
 export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
   const [config, setConfig] = useState<ConfigView | null>(null);
   const [tab, setTab] = useState<Page>('home');
@@ -89,8 +163,6 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
     if (presetsOf(kind).length === 0) return;
     setAddingKind(kind);
   };
-  const [tests, setTests] = useState<Record<string, ProviderTestResult>>({});
-  const [testing, setTesting] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   /** 重置本机数据：确认词要与主进程 core/reset.ts 的 RESET_WORD 一致 */
   const RESET_WORD = '重置';
@@ -130,19 +202,6 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
     const timer = window.setTimeout(() => setToast(null), 3400);
     return () => window.clearTimeout(timer);
   }, [toast]);
-
-  const runTest = async (providerId: string): Promise<void> => {
-    setTesting(providerId);
-    setError(null);
-    try {
-      const result = await window.starmix.testProvider(providerId);
-      setTests((prev) => ({ ...prev, [providerId]: result }));
-    } catch (cause) {
-      fail(cause);
-    } finally {
-      setTesting(null);
-    }
-  };
 
   const videoProviders = config?.providers.filter((provider) => provider.kind === 'video') ?? [];
 
@@ -445,7 +504,6 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
                     ) : (
                       <div className="providers">
                         {list.map((provider) => {
-                          const test = tests[provider.id];
                           const isComfy = isComfyProvider(provider);
                           // 命中预设就标预设名；存量手填服务没有来源，统一标「手动配置」
                           const source = presetOfProvider(provider)?.label ?? (isComfy ? '本地 ComfyUI' : '手动配置');
@@ -475,22 +533,8 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
                           {!isComfy && <span className="provider__model">{provider.model}</span>}
                         </div>
 
-                        {test && (
-                          <div className={`testresult${test.ok ? ' testresult--ok' : ' testresult--bad'}`}>
-                            <span>{test.message}</span>
-                            {test.detail && <small>{test.detail}</small>}
-                          </div>
-                        )}
-
                         <div className="provider__actions">
-                          <button
-                            type="button"
-                            className="btn btn--small"
-                            disabled={testing === provider.id || provider.kind === 'image'}
-                            onClick={() => void runTest(provider.id)}
-                          >
-                            {testing === provider.id ? '测试中…' : '测试连接'}
-                          </button>
+                          <ProviderTestButton providerId={provider.id} disabled={provider.kind === 'image'} />
                           <button
                             type="button"
                             className="btn btn--small"

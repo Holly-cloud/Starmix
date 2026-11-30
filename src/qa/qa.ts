@@ -321,9 +321,15 @@ export async function runConfigQa(window: BrowserWindow): Promise<void> {
   await window.webContents.reload();
   await waitFor(window, `Boolean(document.querySelector('.settings__tabs'))`, 8000);
   await delay(400);
+  // 设置里的标签不跨刷新保留：回到「模型服务」再点测试连接
+  await clickByText(window, '模型服务');
+  await delay(400);
   await clickByText(window, '测试连接');
   await waitFor(window, `Boolean(document.querySelector('.testresult'))`, 8000);
   await delay(500);
+  // 结果胶囊停留期间留一张证据
+  const testShot = await window.webContents.capturePage();
+  await writeFile(path.join(qaArtifactDir(), 'qa-settings-test-capsule.png'), testShot.toPNG());
 
   server.close();
 }
@@ -331,6 +337,11 @@ export async function runConfigQa(window: BrowserWindow): Promise<void> {
 /** 提示词自检：进入提示词页 → 追加一行 → 保存 → 等提示 → 截图 */
 /** 工作台自检：切到「武戏版」那套拆镜技能，核对生效指针换了人 */
 export async function runStudioQa(window: BrowserWindow): Promise<void> {
+  // 工作台是全局页，但从首页进入需要先点侧栏
+  await waitFor(window, `Boolean(document.querySelector('.navitem[data-page="studio"]'))`, 8000);
+  await window.webContents.executeJavaScript(
+    `document.querySelector('.navitem[data-page="studio"]')?.click()`,
+  );
   const ready = await waitFor(window, `Boolean(document.querySelector('.studio__item'))`, 8000);
   if (!ready) return;
 
@@ -2890,8 +2901,16 @@ export async function runUpdateQa(window: BrowserWindow): Promise<void> {
   await delay(250);
   await clickByText(window, '更新');
   await delay(400);
+  // 更新卡片在下半页：滚到视野里，胶囊与状态才有截图证据
+  await window.webContents.executeJavaScript(
+    `document.querySelector('.updatepanel')?.scrollIntoView({ block: 'center' })`,
+  );
+  await delay(200);
   await clickByText(window, '检查更新');
-  await delay(1600);
+  await delay(1000);
+  const updateShot = await window.webContents.capturePage();
+  await writeFile(path.join(qaArtifactDir(), 'qa-update-capsule.png'), updateShot.toPNG());
+  await delay(600);
   const phase = updateState().phase;
   console.log(`[qa] 检查更新 = ${phase}`);
 

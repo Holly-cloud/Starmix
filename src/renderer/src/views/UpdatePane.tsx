@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import type { UpdateLanRole, UpdateSourceTest, UpdateState } from '../../../platform/contract';
 import { DEFAULT_LAN_PORT } from '../../../platform/contract';
 import { messageOf } from '../lib/errors';
+import { useCapsuleMorph } from '../components/useCapsuleMorph';
 
 const PHASE_TEXT: Record<UpdateState['phase'], string> = {
   idle: '还没检查',
@@ -56,6 +57,15 @@ export function UpdatePane({ showVersion = true }: { showVersion?: boolean } = {
   const [repo, setRepo] = useState('');
   const [autoDownload, setAutoDownload] = useState(false);
   const [busy, setBusy] = useState(false);
+  /** 检查更新胶囊：从按钮展开，承接版本、进度与下载入口；收拢后任务继续 */
+  const checkWrapRef = useRef<HTMLSpanElement>(null);
+  const checkBtnRef = useRef<HTMLButtonElement>(null);
+  const checkCapRef = useRef<HTMLDivElement>(null);
+  const checkCapsule = useCapsuleMorph({
+    openRef: checkWrapRef,
+    triggerRef: checkBtnRef,
+    panelRef: checkCapRef,
+  });
   const [installing, setInstalling] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<UpdateSourceTest | null>(null);
@@ -98,6 +108,13 @@ export function UpdatePane({ showVersion = true }: { showVersion?: boolean } = {
   useEffect(() => {
     return window.starmix.onUpdateState((next) => setState(next));
   }, []);
+
+  // 结果留在胶囊里 2.8s 再收拢；下载中不收，让进度一直可见
+  useEffect(() => {
+    if (!checkCapsule.open || busy) return undefined;
+    const timer = window.setTimeout(() => checkCapsule.closePanel(), 2800);
+    return () => window.clearTimeout(timer);
+  }, [checkCapsule.open, busy]);
 
   // 弹层开着时按 Esc 关掉，与项目对话框一致
   useEffect(() => {
@@ -256,6 +273,17 @@ export function UpdatePane({ showVersion = true }: { showVersion?: boolean } = {
     }
   };
 
+  /** 检查/下载都从按钮展开胶囊；结果与进度在胶囊里看，不再挤在行内 */
+  const checkFromCapsule = (): void => {
+    if (!checkCapsule.open) checkCapsule.openPanel();
+    void check();
+  };
+
+  const downloadFromCapsule = (): void => {
+    if (!checkCapsule.open) checkCapsule.openPanel();
+    void download();
+  };
+
   const install = (): void => {
     if (installing) return;
     setInstalling(true);
@@ -350,9 +378,57 @@ export function UpdatePane({ showVersion = true }: { showVersion?: boolean } = {
             </div>
 
             <div className="updatepanel__actions">
-              <button type="button" className="btn" disabled={busy} onClick={() => void check()}>
-                {busy ? '处理中…' : '检查更新'}
-              </button>
+              <span className="upcheck" ref={checkWrapRef}>
+                <button ref={checkBtnRef} type="button" className="btn" disabled={busy} onClick={checkFromCapsule}>
+                  {busy ? '处理中…' : '检查更新'}
+                  {!checkCapsule.open && (state.phase === 'available' || state.phase === 'downloading' || state.phase === 'ready') && (
+                    <span className="upcheck__dot" aria-hidden="true" />
+                  )}
+                </button>
+                {checkCapsule.open && (
+                  <div
+                    ref={checkCapRef}
+                    className={`upcap upcap--${checkCapsule.phase}`}
+                    style={checkCapsule.geometry ? {
+                      left: checkCapsule.geometry.left,
+                      top: checkCapsule.geometry.top,
+                      right: 'auto',
+                      bottom: 'auto',
+                      width: checkCapsule.geometry.width,
+                      height: checkCapsule.geometry.height,
+                      borderRadius: checkCapsule.geometry.radius,
+                    } : undefined}
+                  >
+                    <div className="upcap__morph">
+                      <div className="upcap__head">
+                        <span className={`updatepanel__phase updatepanel__phase--${state.phase}`}>
+                          {PHASE_TEXT[state.phase]}
+                          {state.nextVersion ? ` · ${state.nextVersion}` : ''}
+                        </span>
+                        <span className="upcap__meta">
+                          {state.phase === 'downloading' ? `${state.percent}%` : `当前 ${state.currentVersion}`}
+                        </span>
+                      </div>
+                      {state.message && <p className="upcap__msg">{state.message}</p>}
+                      {state.phase === 'downloading' && (
+                        <div className="upcap__bar">
+                          <span style={{ width: `${state.percent}%` }} />
+                        </div>
+                      )}
+                      <div className="upcap__actions">
+                        <button type="button" className="btn btn--small btn--ghost" onClick={() => checkCapsule.closePanel()}>
+                          收拢
+                        </button>
+                        {state.phase === 'available' && (
+                          <button type="button" className="btn btn--small btn--primary" disabled={busy} onClick={downloadFromCapsule}>
+                            下载这一版
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </span>
               {state.phase === 'available' && (
                 <button type="button" className="btn" disabled={busy} onClick={() => void download()}>
                   下载这一版
