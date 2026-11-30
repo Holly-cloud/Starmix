@@ -19,13 +19,13 @@ import${JSON.stringify(src('src/renderer/src/styles.css'))};
 let profile=normalizeAssetStyle(),hash='';
 const style=()=>({profile,hash,configured:isAssetStyleConfigured(profile),prompt:composeAssetStyle(profile)});
 const img='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270"><rect width="480" height="270" fill="#e2e5e4"/><circle cx="240" cy="78" r="30" fill="#697d7c"/><path d="M190 118 Q240 100 290 118 L310 250 L170 250 Z" fill="#697d7c"/><text x="20" y="30" fill="#334">模拟参考图</text></svg>');
-const asset={id:'hero',type:'character',name:'陆景行',description:'黑发，青灰色长衫，朴素布带。',versionCount:1,imageCount:1,isLocked:false,stale:false,originEpisodeId:'ep8'};
+const asset={id:'hero',type:'character',name:'陆景行',aliases:[],coverUrl:img,description:'黑发，青灰色长衫，朴素布带。',versionCount:1,imageCount:1,isLocked:false,stale:false,originEpisodeId:'ep8'};
 const version={id:'v1',label:'书院常服',seq:1,description:asset.description,genPrompt:'black hair, blue gray robe, cinematic portrait',contentHash:'original',isLocked:false,promptVersion:null,imageCount:1,staleImages:0};
-const image={id:'legacy',versionId:'v1',role:'sheet',url:img,filePath:'fixture.svg',isPrimary:true,createdAt:Date.now(),stale:false,styleStatus:'unconfigured'};
-const detail=()=>({...asset,sourceQuote:'陆景行身着青灰长衫，走进书院。',promptVersion:null,activeVersionId:'v1',updatedAt:Date.now(),versions:[version],images:[image]});
+const image={id:'legacy',versionId:'v1',versionLabel:'书院常服',brief:'',role:'sheet',url:img,filePath:'fixture.svg',isPrimary:true,createdAt:Date.now(),stale:false,styleStatus:'unconfigured'};
+const detail=()=>({...asset,settingNote:'',sourceQuote:'陆景行身着青灰长衫，走进书院。',promptVersion:null,activeVersionId:'v1',updatedAt:Date.now(),versions:[version],images:[image]});
 window.__generated=0;window.__previews=0;window.__confirmed=0;window.__expire=false;
 window.starmix={
- listAssets:async()=>[asset],listMissingAssets:async()=>[],getAssetDetail:async()=>detail(),getProjectAssetStyle:async()=>style(),
+ listAssets:async()=>[asset],listMissingAssets:async()=>[],getAssetDetail:async()=>detail(),getProjectAssetStyle:async()=>style(),getScreenplay:async()=>({episodeId:'ep8',text:'第一集原文。',hash:'qa',promptVersion:null,updatedAt:null,outdated:false,stats:{scenes:0,dialogueLines:0,dialogueChars:0,actionChars:0,dialogueRatio:0,avgLineChars:0,longestLineChars:0}}),
  updateProjectAssetStyle:async(id,p,expected)=>{if(expected!==hash)throw Error('项目风格已被修改，请重新载入后核对');profile=p;hash='style_'+Date.now();image.styleStatus='unverified';image.stale=true;version.staleImages=1;return style()},
  updateAssetVersion:async(id,v)=>{if(v.promptSourceFingerprint&&window.__staleDraft)throw Error('资产、原文、同类资产或全局风格已变化，请重新展开提示词后再保存');window.__savedPromptFingerprint=v.promptSourceFingerprint;Object.assign(version,v,{contentHash:'edited'});},
  previewAssetImage:async(id,mode)=>{window.__previews++;return{filteredStyleHints:assetPromptContent(version.genPrompt).removed,versionId:id,mode,prompt:buildAssetImagePrompt('character',asset.name,version.description,version.genPrompt,mode,profile),aspectRatio:mode==='portrait'?'3:4':'16:9',imageRole:mode==='portrait'?'front':'sheet',style:style(),fingerprint:hash+'_'+mode+'_'+version.contentHash}},

@@ -1,6 +1,6 @@
 # 界面全面重制方案：把视觉与动效语言落到产品
 
-状态：待批（本轮只出方案，不改代码）
+状态：已实施（Phase 0–8 分阶段提交，未推送；§8 分歧按推荐值定案）
 依据：[`agent-rules/ui-design-spec.md`](../../agent-rules/ui-design-spec.md)（下称「规范」）、[`AGENTS.md`](../../AGENTS.md) 准则 2「界面克制，布局先批」
 
 ---

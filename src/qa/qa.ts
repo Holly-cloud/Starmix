@@ -4580,7 +4580,7 @@ export async function runComfyRealQa(window: BrowserWindow): Promise<void> {
       (await window.webContents.executeJavaScript(
         `JSON.stringify({
           stage: document.querySelector('.canvas__empty div')?.textContent ?? '',
-          progress: document.querySelector('.splitprog__meta')?.textContent ?? '',
+          progress: document.querySelector('.canvas__gencap__meta')?.textContent ?? '',
           hasVideo: Boolean(document.querySelector('.canvas__video')),
           alert: document.querySelector('.alert')?.textContent ?? '',
           button: [...document.querySelectorAll('button')].find((el) => el.textContent.trim() === '取消生成')?.textContent ?? '',
