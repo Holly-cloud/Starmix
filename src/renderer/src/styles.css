@@ -4411,9 +4411,15 @@ button {
 }
 
 .canvas__actions {
+  position: relative;
   margin-left: auto;
   display: flex;
   gap: 6px;
+}
+
+/* 生成期间由胶囊接管，按钮只留占位，形变起点矩形才不会跑 */
+.canvas__genbtn--hold {
+  visibility: hidden;
 }
 
 .canvas__queue {
@@ -4435,12 +4441,24 @@ button {
 
 /* 定尺 16:9：宽度撑满，高度按比例且不超过半屏，播放器控件永远在可见范围内 */
 .canvas__stage {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   width: 100%;
   aspect-ratio: 16 / 9;
   max-height: min(46vh, 520px);
+  border-radius: 12px;
+}
+
+/* 描边、圆角与裁切落在内层，外层才能把光晕放出去 */
+.canvas__surface {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--bg-sunken);
@@ -4452,6 +4470,10 @@ button {
   align-items: center;
   gap: 8px;
   min-height: 28px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-elevated);
   font-variant-numeric: tabular-nums;
 }
 
@@ -4491,6 +4513,29 @@ button {
   color: var(--ink-3);
 }
 
+/* 生成中：舞台只留呼吸占位，阶段与取消都在生成胶囊里 */
+.canvas__empty--hold {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  background:
+    radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 62%),
+    linear-gradient(100deg, transparent 40%, color-mix(in srgb, var(--accent) 8%, transparent) 50%, transparent 60%);
+  background-size: auto, 220% 100%;
+  animation: canvas-hold 2.6s linear infinite;
+}
+
+@keyframes canvas-hold {
+  from { background-position: 0 0, 120% 0; }
+  to { background-position: 0 0, -120% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas__empty--hold {
+    animation: none;
+  }
+}
+
 .canvas__takes {
   display: flex;
   flex-direction: column;
@@ -4520,8 +4565,9 @@ button {
 }
 
 .canvas__take--active {
-  border-color: var(--ink-3);
-  background: var(--surface-2);
+  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .canvas__take--empty {
@@ -4978,8 +5024,7 @@ button {
 }
 
 .taskcard--running {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 32%, transparent);
 }
 
 .taskcard__kind {
@@ -5020,6 +5065,34 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
+.taskcard__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 进行中只给徽标加脉冲点，不整卡上色 */
+.taskcard__status--running::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: task-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes task-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .taskcard__status--running::before {
+    animation: none;
+    opacity: 1;
+  }
+}
+
 .taskcard__status--running {
   color: var(--accent);
 }
@@ -5050,7 +5123,7 @@ button {
   height: 100%;
   border-radius: inherit;
   background: var(--accent);
-  transition: width 0.4s ease;
+  transition: width 200ms linear;
 }
 
 /* 缺资产提示：模型要用但素材库里没有的名字，橙色但不是错误 */
@@ -7293,4 +7366,128 @@ button {
 .segitem__tag--danger {
   background: var(--danger-soft);
   color: var(--danger);
+}
+
+/* ---------------- Phase 4 · 画：生成胶囊 / 光晕 / 版本 ---------------- */
+
+.canvas__stage.glow {
+  border-radius: 12px;
+}
+
+.canvas__gencap {
+  --morph-dur: var(--dur-morph);
+  --morph-dur-out: var(--dur-morph-out);
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 10;
+  width: min(320px, 70vw);
+  border: 1px solid var(--line-strong);
+  border-radius: 20px;
+  background: var(--bg-elevated);
+  box-shadow: 0 18px 40px -26px rgba(8, 6, 10, 0.55);
+  overflow: hidden;
+  transition-property: left, top, width, height, border-radius;
+  transition-duration: var(--morph-dur);
+  transition-timing-function: var(--ease-fluid);
+}
+
+.canvas__gencap--measuring {
+  visibility: hidden;
+}
+
+.canvas__gencap--in {
+  transition: none;
+}
+
+.canvas__gencap--out {
+  transition-duration: var(--morph-dur-out);
+}
+
+.canvas__gencap__morph {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  opacity: 0;
+  transform: translateY(7px);
+  transition:
+    opacity 160ms var(--ease-standard) 200ms,
+    transform 260ms var(--ease-fluid) 200ms;
+}
+
+.canvas__gencap--open .canvas__gencap__morph,
+.canvas__gencap--settled .canvas__gencap__morph {
+  opacity: 1;
+  transform: none;
+}
+
+.canvas__gencap--out .canvas__gencap__morph {
+  opacity: 0;
+  transition: opacity 100ms linear;
+}
+
+.canvas__gencap__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.canvas__gencap__pct {
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-strong);
+}
+
+.canvas__gencap__bar {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--bg-sunken);
+  overflow: hidden;
+}
+
+.canvas__gencap__bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 200ms linear;
+}
+
+.canvas__gencap__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.canvas__gencap__note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+
+.canvas__gencap__morph .btn {
+  align-self: flex-start;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas__gencap {
+    --morph-dur: 0ms;
+    --morph-dur-out: 0ms;
+  }
+
+  .canvas__gencap__morph {
+    transform: none !important;
+    transition: opacity 120ms linear;
+  }
+
+  .canvas__gencap--out .canvas__gencap__morph {
+    transition: opacity 120ms linear;
+  }
 }

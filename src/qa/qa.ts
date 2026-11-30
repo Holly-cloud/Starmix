@@ -126,19 +126,24 @@ async function enterFirstProject(window: BrowserWindow): Promise<boolean> {
   })()`)) as boolean;
 }
 
-/** 分镜页自检入口：首页不再自动选项目，先进项目再切到「镜」。 */
-async function openShotsPage(window: BrowserWindow): Promise<boolean> {
+/** 功能页自检入口：首页不再自动选项目，先进项目再切到目标模块页。 */
+async function openModulePage(window: BrowserWindow, page: 'script' | 'assets' | 'shots' | 'canvas'): Promise<boolean> {
   if (!(await enterFirstProject(window))) return false;
-  // 进项目后剧集还在读，镜按钮先是禁用；等它能点再切页
+  // 进项目后剧集还在读，模块按钮先是禁用；等它能点再切页
   await waitFor(
     window,
-    `(() => { const el = document.querySelector('.navitem[data-page="shots"]'); return Boolean(el && !el.disabled); })()`,
+    `(() => { const el = document.querySelector('.navitem[data-page="${page}"]'); return Boolean(el && !el.disabled); })()`,
     8000,
   );
   await window.webContents.executeJavaScript(
-    `document.querySelector('.navitem[data-page="shots"]')?.click()`,
+    `document.querySelector('.navitem[data-page="${page}"]')?.click()`,
   );
   return true;
+}
+
+/** 分镜页自检入口 */
+async function openShotsPage(window: BrowserWindow): Promise<boolean> {
+  return openModulePage(window, 'shots');
 }
 
 export async function runImportQa(window: BrowserWindow, apply = false): Promise<void> {
@@ -3022,6 +3027,7 @@ export async function runSplitWriteQa(window: BrowserWindow): Promise<void> {
  * 逐秒记录 currentTime / buffered / readyState / 呈现帧数，看究竟停在哪一步。
  */
 export async function runVideoStallQa(window: BrowserWindow): Promise<void> {
+  if (!(await openModulePage(window, 'canvas'))) return;
   const NEEDLE = '飞剑云海间的一问一答';
   const ready = await waitFor(window, `Boolean(document.querySelector('.segitem'))`, 10_000);
   if (!ready) {
@@ -3147,6 +3153,7 @@ export async function runVideoStallQa(window: BrowserWindow): Promise<void> {
  * 用来判断「播到第 3 秒就停」是解码停了，还是画面本身从 3 秒起就不动了。
  */
 export async function runVideoFramesQa(window: BrowserWindow): Promise<void> {
+  if (!(await openModulePage(window, 'canvas'))) return;
   const ready = await waitFor(window, `Boolean(document.querySelector('.segitem'))`, 10_000);
   if (!ready) return;
   await delay(500);
@@ -3293,6 +3300,7 @@ export async function runVideoDiagQa(window: BrowserWindow): Promise<void> {
  * 拉到缓冲区边界就不动了——用户看到的是「每播到第 3 秒就停」。
  */
 export async function runVideoPlayQa(window: BrowserWindow): Promise<void> {
+  if (!(await openModulePage(window, 'canvas'))) return;
   const ready = await waitFor(window, `Boolean(document.querySelector('.segitem'))`, 10_000);
   if (!ready) {
     console.log('[qa] 画页没就绪');
@@ -3598,6 +3606,7 @@ export function dropQaProviders(): void {
  * - mode 'cancel'：假服务一直不出片 → 点取消 → 确认没有落库、任务标 cancelled
  */
 export async function runCanvasQa(window: BrowserWindow, mode: 'generate' | 'cancel' = 'generate'): Promise<void> {
+  if (!(await openModulePage(window, 'canvas'))) return;
   // 上一次自检被强杀会留下同名服务；先清掉，免得下面按名字/旧 id 认错服务
   dropQaProviders();
 
@@ -3657,17 +3666,21 @@ export async function runCanvasQa(window: BrowserWindow, mode: 'generate' | 'can
 
     const started = await clickByText(window, '生成这一段');
     console.log('[qa] 点「生成这一段」=', started);
-    // 进度条已被去掉：生成中的凭据是「生成中…」占位 ＋「取消生成」按钮
+    // 生成前确认参考图仍然是遮罩弹窗，确认后按钮才形变成生成胶囊
+    await delay(300);
+    const confirmed = await clickByText(window, '确认并生成');
+    console.log('[qa] 确认并生成 =', confirmed);
+    // 阶段、耗时、取消都在生成胶囊里，舞台只留占位
     const moving = await waitFor(
       window,
-      `Boolean([...document.querySelectorAll('.canvas__empty')].some((el) => el.textContent.includes('生成中')) &&
-             [...document.querySelectorAll('button')].some((el) => el.textContent.includes('取消生成')))`,
+      `Boolean(document.querySelector('.canvas__gencap')) &&
+             [...document.querySelectorAll('button')].some((el) => el.textContent.includes('取消生成'))`,
       8000,
     );
     await delay(600);
     const shot = await window.webContents.capturePage();
     await writeFile(path.join(qaArtifactDir(), 'qa-canvas-running.png'), shot.toPNG());
-    console.log('[qa] 进度条可见 =', moving);
+    console.log('[qa] 生成胶囊可见 =', moving);
 
     if (mode === 'cancel') {
       await clickByText(window, '取消生成');
@@ -3749,6 +3762,7 @@ export async function runCanvasQa(window: BrowserWindow, mode: 'generate' | 'can
 
 /** 没配视频服务时的画页：验证「为什么不能生成」说得清楚 */
 export async function runCanvasEmptyQa(window: BrowserWindow): Promise<void> {
+  if (!(await openModulePage(window, 'canvas'))) return;
   const ready = await waitFor(window, `Boolean(document.querySelector('.segitem'))`, 10_000);
   if (!ready) return;
   await delay(400);

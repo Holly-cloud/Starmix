@@ -4,6 +4,13 @@ import type { CanvasBoard, CanvasOutputView, CanvasProgress, CanvasReferencePrev
 import { PERFORMANCE_LABEL } from '../../split/contract';
 import { TARGETS } from '../../split/contract';
 import { messageOf } from '../../../renderer/src/lib/errors';
+import { useCapsuleMorph } from '../../../renderer/src/components/useCapsuleMorph';
+
+const GEN_PHASE_LABEL: Record<CanvasProgress['phase'], string> = {
+  submit: '排队提交',
+  render: '生成中',
+  download: '下载成片',
+};
 
 function bytesText(size: number | null): string {
   if (!size) return '—';
@@ -87,6 +94,15 @@ export function CanvasView({
   const referenceSelectionsRef = useRef<Record<string, string[]>>({});
   const [confirmGenerate, setConfirmGenerate] = useState(false);
   const [progress, setProgress] = useState<CanvasProgress | null>(null);
+  /** 生成胶囊：从段头按钮展开，承接阶段/已用时/取消；结束后收拢 */
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const genButtonRef = useRef<HTMLButtonElement>(null);
+  const genCapsuleRef = useRef<HTMLDivElement>(null);
+  const genCapsule = useCapsuleMorph({
+    openRef: actionsRef,
+    triggerRef: genButtonRef,
+    panelRef: genCapsuleRef,
+  });
   /** 打开着哪条片子的工作流快照 */
   const [snapshot, setSnapshot] = useState<CanvasWorkflowSnapshot | null>(null);
   const [snapshotOpen, setSnapshotOpen] = useState(false);
@@ -259,6 +275,15 @@ export function CanvasView({
   const runningId = progress?.segmentId ?? board?.runningSegmentId ?? null;
   const running = Boolean(runningId);
   const generatingThis = runningId !== null && runningId === activeId;
+
+  // 生成开始/结束与胶囊开合一一对应；收拢不打断任务，任务本身在后台继续
+  useEffect(() => {
+    if (generatingThis) {
+      if (!genCapsule.open) genCapsule.openPanel();
+    } else if (genCapsule.open && genCapsule.phase !== 'out') {
+      genCapsule.closePanel();
+    }
+  }, [generatingThis, genCapsule.open, genCapsule.phase]);
 
   const counts = useMemo(() => {
     if (!board) return { segments: 0, done: 0, stale: 0, minutes: 0 };
@@ -636,19 +661,48 @@ export function CanvasView({
                     {active.durationTarget} 秒 · {active.shotCount} 镜 · {board.aspectRatio}
                     {active.performanceMode !== 'normal' ? ` · ${PERFORMANCE_LABEL[active.performanceMode]}` : ''}
                   </span>
-                  <div className="canvas__actions">
-                    {generatingThis ? (
-                      <span className="canvas__meta">生成中…</span>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn btn--small btn--primary"
-                        disabled={busy || running || Boolean(active.blocked) || referencesLoading || !referencePreview || Boolean(referenceError)}
-                        title={active.blocked ?? referenceError ?? undefined}
-                        onClick={generate}
+                  <div className="canvas__actions" ref={actionsRef}>
+                    <button
+                      ref={genButtonRef}
+                      type="button"
+                      className={`btn btn--small btn--primary${generatingThis ? ' canvas__genbtn--hold' : ''}`}
+                      disabled={busy || running || Boolean(active.blocked) || referencesLoading || !referencePreview || Boolean(referenceError)}
+                      title={active.blocked ?? referenceError ?? undefined}
+                      onClick={generate}
+                    >
+                      {active.outputs.length > 0 ? '重新生成' : '生成这一段'}
+                    </button>
+                    {generatingThis && genCapsule.open && (
+                      <div
+                        ref={genCapsuleRef}
+                        className={`canvas__gencap canvas__gencap--${genCapsule.phase}`}
+                        style={genCapsule.geometry ? {
+                          left: genCapsule.geometry.left,
+                          top: genCapsule.geometry.top,
+                          right: 'auto',
+                          bottom: 'auto',
+                          width: genCapsule.geometry.width,
+                          height: genCapsule.geometry.height,
+                          borderRadius: genCapsule.geometry.radius,
+                        } : undefined}
                       >
-                        {active.outputs.length > 0 ? '重新生成' : '生成这一段'}
-                      </button>
+                        <div className="canvas__gencap__morph">
+                          <div className="canvas__gencap__head">
+                            <strong>{GEN_PHASE_LABEL[progress?.phase ?? 'submit']}</strong>
+                            <span className="canvas__gencap__pct">{Math.round(progress?.percent ?? 0)}%</span>
+                          </div>
+                          <div className="canvas__gencap__bar">
+                            <span style={{ width: `${Math.max(2, Math.min(100, progress?.percent ?? 0))}%` }} />
+                          </div>
+                          <div className="canvas__gencap__meta">
+                            <span>已用时 {Math.max(0, Math.round((progress?.elapsedMs ?? 0) / 1000))} 秒</span>
+                            {progress?.note && <span className="canvas__gencap__note">{progress.note}</span>}
+                          </div>
+                          <button type="button" className="btn btn--small btn--ghost" onClick={cancel}>
+                            取消生成
+                          </button>
+                        </div>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -821,7 +875,15 @@ export function CanvasView({
 
                 {/* 播放器：16:9 定尺 + 吸附在右栏顶部，滚到片子和提示词时也不消失 */}
                 <div className="canvas__player">
-                  <div className="canvas__stage">
+                <div className={`canvas__stage${active.selected && !active.selected.missing ? ' glow' : ''}`}>
+                  {active.selected && !active.selected.missing && (
+                    <>
+                      <div className="glow__halo" aria-hidden="true" />
+                      <div className="glow__bloom" aria-hidden="true"><span className="glow__spin" /></div>
+                      <div className="glow__ring" aria-hidden="true"><span className="glow__spin" /></div>
+                    </>
+                  )}
+                  <div className="canvas__surface">
                   {active.selected && !active.selected.missing ? (
                     // 本地片子只有几 MB，一次读完最稳；metadata 会贴着缓冲边缘边下边播，
                     // 机器一忙就容易在关键帧边界停住（2026-11-06 用户报「卡在第 3 秒」）。
@@ -834,9 +896,8 @@ export function CanvasView({
                       playsInline
                     />
                   ) : generatingThis ? (
-                    <div className="canvas__empty">
-                      <div>生成中…</div>
-                    </div>
+                    // 阶段与耗时都在生成胶囊里，舞台只留占位
+                    <div className="canvas__empty canvas__empty--hold" aria-label="视频生成中" />
                   ) : active.selected?.missing ? (
                     <div className="canvas__empty">
                       <div>文件缺失</div>
@@ -857,6 +918,7 @@ export function CanvasView({
                       )}
                     </div>
                   )}
+                  </div>
                 </div>
 
                   {takes.length > 0 && (
