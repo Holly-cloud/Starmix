@@ -119,9 +119,17 @@ async function enterFirstProject(window: BrowserWindow): Promise<boolean> {
   await window.webContents.executeJavaScript(`document.querySelector('.navitem[data-page="home"]')?.click()`);
   if (!(await waitFor(window, `Boolean(document.querySelector('.projcard__open'))`, 8000))) return false;
   return (await window.webContents.executeJavaScript(`(() => {
-    const card = document.querySelector('.projcard__open');
-    if (!card) return false;
-    card.click();
+    // 功能页需要剧集：优先选有集数的项目，避免点到刚建的空项目
+    const cards = [...document.querySelectorAll('.projcard')];
+    const withEpisodes = cards.find((card) => {
+      const meta = card.querySelector('.projcard__meta')?.textContent ?? '';
+      const count = meta.match(/(\\d+)\\s*集/);
+      return count ? Number(count[1]) > 0 : false;
+    });
+    const target = withEpisodes ?? cards[0];
+    const open = target?.querySelector('.projcard__open');
+    if (!open) return false;
+    open.click();
     return true;
   })()`)) as boolean;
 }
@@ -147,6 +155,12 @@ async function openShotsPage(window: BrowserWindow): Promise<boolean> {
 }
 
 export async function runImportQa(window: BrowserWindow, apply = false): Promise<void> {
+  // 直接落在导入浮层的前提是已选项目；没有的话先进项目、到「文」页再点导入
+  if (!(await waitFor(window, `Boolean(document.querySelector('.sheet__text'))`, 1500))) {
+    if (!(await openModulePage(window, 'script'))) return;
+    await delay(400);
+    await clickByText(window, '导入小说');
+  }
   const filled = await waitFor(
     window,
     `(() => {
@@ -179,6 +193,7 @@ export async function runImportQa(window: BrowserWindow, apply = false): Promise
 
 /** 剧本编辑自检：改一句话 → 保存 → 等待「已保存」→ 截图（验证下游标黄） */
 export async function runScriptQa(window: BrowserWindow): Promise<void> {
+  if (!(await openModulePage(window, 'script'))) return;
   const filled = await waitFor(
     window,
     `(() => {
@@ -2303,6 +2318,8 @@ export async function runScreenplayQa(
       )
       .run(episode.id);
     await window.webContents.reload();
+    await delay(800);
+    await openModulePage(window, 'script');
     await waitFor(window, `Boolean(document.querySelector('.segdur'))`, 8000);
     await delay(300);
     await clickByText(window, '剧本稿');
@@ -2376,6 +2393,8 @@ export async function runScreenplayQa(
   console.log('[qa] 剧本统计', preparation.screenplay);
 
   await window.webContents.reload();
+  await delay(800);
+  await openModulePage(window, 'script');
   await waitFor(window, `Boolean(document.querySelector('.segdur'))`, 8000);
   await clickByText(window, '剧本稿');
   await waitFor(window, `Boolean(document.querySelector('.editor__area--script'))`, 6000);

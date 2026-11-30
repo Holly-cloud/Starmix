@@ -148,9 +148,9 @@ export function ImportView({
             {plan ? (
               <div className="plan">
                 <div className="plan__summary">
-                  <span className="plan__num">新增 {plan.summary.added}</span>
-                  <span className="plan__num">覆盖 {plan.summary.replaced}</span>
-                  <span className="plan__num">删除 {plan.summary.deleted}</span>
+                  <span className="plan__num plan__num--add">新增 {plan.summary.added}</span>
+                  <span className="plan__num plan__num--cover">覆盖 {plan.summary.replaced}</span>
+                  <span className="plan__num plan__num--del">删除 {plan.summary.deleted}</span>
                 </div>
 
                 <div className="plan__list">

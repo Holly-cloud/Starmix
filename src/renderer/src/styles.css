@@ -1271,6 +1271,11 @@ button {
   color: var(--ink-3);
 }
 
+/* 保存成功只做 1.6s 的绿色勾选，不打断 */
+.savehint--ok {
+  color: var(--ok);
+}
+
 .editor {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 300px;
@@ -1290,11 +1295,14 @@ button {
 .editor__area {
   min-height: 54vh;
   height: calc(100vh - 320px);
+  width: 100%;
+  max-width: 76ch;
+  margin: 0 auto;
   resize: vertical;
   border: 0;
   outline: none;
   padding: 22px 26px;
-  background: var(--surface);
+  background: var(--bg-sunken);
   color: var(--ink);
   font-family: var(--font-read);
   font-size: 15px;
@@ -1472,7 +1480,7 @@ button {
   border: 1px solid var(--line);
   border-radius: 10px;
   outline: none;
-  background: var(--surface-2);
+  background: var(--bg-sunken);
   color: var(--ink);
   font-family: var(--font-mono);
   font-size: 12.5px;
@@ -1480,7 +1488,8 @@ button {
 }
 
 .sheet__text:focus {
-  border-color: var(--ink-3);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
 .sheet__right {
@@ -1575,6 +1584,25 @@ button {
   border-radius: 999px;
   background: var(--surface-2);
   font-variant-numeric: tabular-nums;
+}
+
+/* 计划汇总按动作分色：新增 / 覆盖 / 删除 */
+.plan__num--add {
+  border-color: color-mix(in srgb, var(--ok) 30%, transparent);
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.plan__num--cover {
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.plan__num--del {
+  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 
 .plan__list {
@@ -3340,7 +3368,7 @@ button {
   display: inline-flex;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--surface);
+  background: var(--bg-overlay);
   overflow: hidden;
 }
 
@@ -3352,11 +3380,15 @@ button {
   font-size: 12px;
   color: var(--ink-2);
   cursor: pointer;
+  transition:
+    background var(--dur-instant) var(--ease-standard),
+    color var(--dur-instant) var(--ease-standard);
 }
 
 .segdur__item--active {
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--accent-soft);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
 /* 段落编辑器里的段长：属于整档，不能在这一段上改 */
@@ -6899,13 +6931,14 @@ button {
 }
 
 .projcard:hover {
-  border-color: var(--ink-3);
-  background: var(--surface-2);
+  border-color: var(--line-strong);
+  background: var(--bg-overlay);
   box-shadow: 0 14px 32px rgba(8, 6, 10, 0.38);
 }
 
 .projcard--current {
-  border-color: var(--ink-3);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  box-shadow: inset 2px 0 0 var(--accent), 0 10px 28px rgba(8, 6, 10, 0.32);
 }
 
 .projcard__open {
@@ -6963,8 +6996,21 @@ button {
   flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
+  border-top: 1px solid var(--line);
   border-radius: 10px;
-  background: var(--surface-2);
+  background: var(--bg-base);
+  animation: projpanel-in var(--dur-base) var(--ease-standard);
+}
+
+@keyframes projpanel-in {
+  from { opacity: 0; transform: translateY(-3px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .projcard__panel {
+    animation: none;
+  }
 }
 
 .projcard__panel--row {
@@ -7005,9 +7051,10 @@ button {
   gap: 8px;
   flex-wrap: wrap;
   padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 28%, transparent);
   border-radius: 10px;
-  background: var(--accent-soft);
-  color: var(--accent-ink);
+  background: var(--danger-soft);
+  color: var(--danger);
   font-size: 12px;
   line-height: 1.6;
 }

@@ -4,6 +4,7 @@ import type { EpisodeDetail, ScreenplayProgress, ScreenplayView } from '../../..
 import { capacityOf, recommendSegments } from '../main/dialogue-capacity.mjs';
 import { parseScreenplay } from '../main/screenplay-parse.mjs';
 import { messageOf } from '../../../renderer/src/lib/errors';
+import { ConfirmDialog } from '../../../renderer/src/components/ConfirmDialog';
 
 type Tab = 'novel' | 'screenplay';
 
@@ -40,7 +41,15 @@ export function ScriptView({
   const [confirmRecast, setConfirmRecast] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [justSaved, setJustSaved] = useState(false);
   const [converted, setConverted] = useState<string | null>(null);
+
+  // 保存成功的勾选短暂出现 1.6s，不弹 Toast
+  useEffect(() => {
+    if (!justSaved) return;
+    const timer = window.setTimeout(() => setJustSaved(false), 1600);
+    return () => window.clearTimeout(timer);
+  }, [justSaved]);
 
   const load = useCallback(
     async (silent = false) => {
@@ -94,6 +103,7 @@ export function ScriptView({
         );
       }
       setSavedAt(Date.now());
+      setJustSaved(true);
       setError(null);
       onChanged();
     } catch (cause) {
@@ -211,14 +221,16 @@ export function ScriptView({
           <h2>{detail.title}</h2>
         </div>
         <div className="view__actions">
-          <span className="savehint">
+          <span className={`savehint${justSaved ? ' savehint--ok' : ''}`}>
             {saving
               ? '保存中…'
-              : dirty
-                ? '有未保存的改动'
-                : savedAt
-                  ? `已保存 ${formatTime(savedAt)}`
-                  : `最后保存 ${formatTime(detail.updatedAt)}`}
+              : justSaved
+                ? '已保存 ✓'
+                : dirty
+                  ? '有未保存的改动'
+                  : savedAt
+                    ? `已保存 ${formatTime(savedAt)}`
+                    : `最后保存 ${formatTime(detail.updatedAt)}`}
           </span>
           <div className="segdur">
             <button
@@ -239,20 +251,18 @@ export function ScriptView({
           {tab === 'screenplay' && (
             <button
               type="button"
-              className={`btn${confirmRecast ? ' btn--danger' : ' btn--ghost'}`}
+              className="btn btn--ghost"
               disabled={converting || !detail.scriptText.trim()}
               onClick={() => {
+                // 已有稿会被覆盖，先走统一确认弹窗（打断型确认）
                 if (hasScreenplay || screenplayDirty) {
-                  if (!confirmRecast) {
-                    setConfirmRecast(true);
-                    return;
-                  }
+                  setConfirmRecast(true);
+                  return;
                 }
                 void convert(true);
               }}
-              onBlur={() => setConfirmRecast(false)}
             >
-              {converting ? '转换中…' : confirmRecast ? '确认覆盖重转' : hasScreenplay ? '重新转换' : '转成剧本'}
+              {converting ? '转换中…' : hasScreenplay ? '重新转换' : '转成剧本'}
             </button>
           )}
           <button type="button" className="btn btn--primary" disabled={!dirty || saving} onClick={() => void save()}>
@@ -488,6 +498,19 @@ export function ScriptView({
           )}
         </aside>
       </div>
+
+      {confirmRecast && (
+        <ConfirmDialog
+          title="覆盖重转剧本稿？"
+          message="现有剧本稿会被重新生成的内容覆盖；原文与已拆分的分镜不受影响。"
+          confirmLabel="覆盖重转"
+          onConfirm={() => {
+            setConfirmRecast(false);
+            void convert(true);
+          }}
+          onCancel={() => setConfirmRecast(false)}
+        />
+      )}
     </div>
   );
 }
