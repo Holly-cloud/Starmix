@@ -17,7 +17,6 @@ export function ProviderModelPopover({
   providers,
   providerId,
   model,
-  backend,
   workflow = false,
   onSelectProvider,
   onSelectModel,
@@ -25,8 +24,6 @@ export function ProviderModelPopover({
   providers: ProviderView[];
   providerId: string | null;
   model: string | null;
-  /** 当前生效的后端：模型清单只列这个后端能用的模型，避免跨服务误选 */
-  backend: string;
   /** 本地 ComfyUI：没有模型可挑，也不该显示节点里残留的模型名 */
   workflow?: boolean;
   onSelectProvider: (value: string | null) => void;
@@ -34,11 +31,11 @@ export function ProviderModelPopover({
 }): JSX.Element {
   const [open, setOpen] = useState(false);
   const provider = providers.find((item) => item.id === providerId) ?? null;
-  const models = knownVideoModels(backend);
+  const models = knownVideoModels();
   const current = models.find((item) => item.id === model) ?? null;
   const display = workflow
     ? provider?.name || '本地 ComfyUI'
-    : current?.label ?? (provider?.model || provider?.name || '默认服务');
+    : current?.label ?? (model || provider?.model || provider?.name || '默认服务');
 
   const row =
     'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs hover:bg-accent hover:text-accent-foreground';

@@ -333,7 +333,7 @@ export function CreationCanvasWindow({
         providers.find((item) => item.kind === 'video');
       const knownVideoModel =
         node.kind === 'video' &&
-        (provider?.params.videoBackend ?? 'api') !== 'comfy' &&
+        (provider?.params.videoBackend ?? 'api') === 'api' &&
         Boolean(videoModelOf(textData(node, 'model') || provider?.model || ''));
       const acknowledge =
         hasInput &&

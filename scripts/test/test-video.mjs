@@ -2,14 +2,8 @@
 // 用法：node scripts/test-video.mjs
 
 import { capsOf, comfyCapsOf, ratioOf } from '../../src/platform/video/caps.mjs';
-import { knownVideoModels, modelSupportsBackend, normalizeVideoSettings, videoInputProblems, videoModelOf } from '../../src/platform/video/models.mjs';
+import { knownVideoModels, normalizeVideoSettings, videoInputProblems, videoModelOf } from '../../src/platform/video/models.mjs';
 import { buildMinimaxH3Body, isMinimaxH3 } from '../../src/platform/video/h3-request.mjs';
-import {
-  buildNewApiVideoBody,
-  newApiErrorMessage,
-  newApiPollState,
-  newApiTaskId,
-} from '../../src/platform/video/newapi-request.mjs';
 import {
   cleanH3Prompt,
   h3ModeOf,
@@ -97,12 +91,6 @@ check('wan-3.0：30 秒 / 720p / 比例串', () => {
 check('veo 与 agnes 的秒数各自不同', () => {
   eq(capsOf('veo3.1-fast').maxSeconds, 8, 'veo');
   eq(capsOf('agnes-video-2.5').maxSeconds, 12, 'agnes');
-});
-check('sd2.5：10 秒 / 720p / 比例串', () => {
-  const caps = capsOf('sd2.5-720p-official-nsfw');
-  eq(caps.maxSeconds, 10, '最长秒数');
-  eq(caps.resolution, '720p', '分辨率');
-  eq(caps.ratioMode, 'ratio', '画幅写法');
 });
 check('不认识的模型按 10 秒保守处理', () => {
   const caps = capsOf('some-video-v9');
@@ -441,42 +429,12 @@ check('能力表登记了 h3 的画幅、分辨率、时长与素材上限', () 
   eq(model.inputs.images, 9, '参考图上限');
   eq(model.inputs.audios, 3, '参考音频上限');
   eq(model.promptSkill, false, '提示词不二次优化');
-  eq(model.backends.join(','), 'api', '只在 Grsai 后端');
-});
-check('能力表登记了 sd2.5 的保守档位', () => {
-  const model = videoModelOf('sd2.5-720p-official-nsfw');
-  assert(model, '应能找到 sd2.5');
-  eq(model.id, 'sd2.5-720p-official-nsfw', 'id');
-  eq(model.ratios.join(','), '16:9,9:16,1:1', '画幅');
-  eq(model.resolutions.join(','), '720p', '只登记 720p');
-  eq(model.maxSeconds, 10, '渠道未通，先按 10 秒');
-  eq(model.inputs.images, 1, '先只支持单图');
-  eq(model.inputs.audios, 0, '不支持音频');
-  eq(model.inputs.firstLastFrame, false, '首尾帧暂不支持');
-  eq(model.ratioMode, 'ratio', '比例串');
-  eq(model.backends.join(','), 'newapi', '只在 New API 后端');
 });
 check('带后缀的模型名也能认出来，未登记的不乱猜', () => {
   eq(videoModelOf('minimax-h3-2.0').id, 'minimax-h3', '按前缀族匹配');
-  eq(videoModelOf('sd2.5-720p-official').id, 'sd2.5-720p-official-nsfw', 'sd2.5 族匹配');
   eq(videoModelOf('wan-3.0'), null, '未登记');
   eq(videoModelOf(''), null, '空名');
   assert(knownVideoModels().some((item) => item.id === 'minimax-h3'), '界面可选清单里应包含 h3');
-  assert(knownVideoModels().some((item) => item.id === 'sd2.5-720p-official-nsfw'), '界面可选清单里应包含 sd2.5');
-});
-check('模型清单按后端过滤：Grsai 只列 h3，New API 只列 sd2.5', () => {
-  eq(knownVideoModels('api').map((item) => item.id).join(','), 'minimax-h3', 'Grsai');
-  eq(knownVideoModels('newapi').map((item) => item.id).join(','), 'sd2.5-720p-official-nsfw', 'New API');
-  eq(knownVideoModels('comfy').length, 0, '本地 ComfyUI 不列线上模型');
-  eq(knownVideoModels().length, 2, '不传后端时列全部');
-});
-check('模型只在自己的后端可用，未登记的不拦', () => {
-  eq(modelSupportsBackend('minimax-h3', 'api'), true, 'h3 在 Grsai');
-  eq(modelSupportsBackend('minimax-h3', 'newapi'), false, 'h3 不在 New API');
-  eq(modelSupportsBackend('sd2.5-720p-official-nsfw', 'newapi'), true, 'sd2.5 在 New API');
-  eq(modelSupportsBackend('sd2.5-720p-official', 'api'), false, 'sd2.5 族按族匹配后也不认 Grsai');
-  eq(modelSupportsBackend('wan-3.0', 'api'), true, '未登记模型不拦');
-  eq(modelSupportsBackend('', 'api'), true, '空名不拦');
 });
 
 console.log('\n[8] 参数收敛');
@@ -501,17 +459,6 @@ check('768p 下 15 秒合法，超过 15 秒拦住', () => {
   const over = normalizeVideoSettings(videoModelOf('minimax-h3'), { durationSeconds: 20, resolution: '768p', aspectRatio: '16:9' });
   assert(over.problems[0].includes('15 秒'), '上限 15 秒');
 });
-check('sd2.5：1:1 可用，1080p 落到 720p，11 秒拦住', () => {
-  const model = videoModelOf('sd2.5-720p-official-nsfw');
-  const ok = normalizeVideoSettings(model, { durationSeconds: 10, resolution: '720p', aspectRatio: '1:1' });
-  eq(ok.problems.length, 0, '10 秒 720p 1:1 合法');
-  eq(ok.aspectRatio, '1:1', '1:1 保留');
-  const hd = normalizeVideoSettings(model, { durationSeconds: 5, resolution: '1080p', aspectRatio: '16:9' });
-  eq(hd.resolution, '720p', '落到 720p');
-  assert(hd.notes.some((note) => note.includes('720p')), '说明改了分辨率');
-  const over = normalizeVideoSettings(model, { durationSeconds: 11, resolution: '720p', aspectRatio: '16:9' });
-  assert(over.problems[0].includes('10 秒'), '上限 10 秒');
-});
 check('未登记模型不套用 h3 的规则', () => {
   const result = normalizeVideoSettings(null, { durationSeconds: 20, resolution: '', aspectRatio: '1:1' });
   eq(result.problems.length, 0, '不拦');
@@ -531,13 +478,6 @@ check('首尾帧必须成对，且与参考图/音频互斥', () => {
   const mixed = videoInputProblems(h3, { images: 1, audios: 0, firstFrame: true, lastFrame: true });
   assert(mixed.some((item) => item.includes('不能同时使用')), '首尾帧与图互斥');
   eq(videoInputProblems(h3, { images: 0, audios: 0, firstFrame: true, lastFrame: true }).length, 0, '成对可用');
-});
-
-check('sd2.5：图片超过 1 张、音频、首尾帧都拦住', () => {
-  const sd = videoModelOf('sd2.5-720p-official-nsfw');
-  assert(videoInputProblems(sd, { images: 2, audios: 0, firstFrame: false, lastFrame: false })[0].includes('1 张'), '图上限');
-  assert(videoInputProblems(sd, { images: 0, audios: 1, firstFrame: false, lastFrame: false })[0].includes('0 段'), '音频不支持');
-  assert(videoInputProblems(sd, { images: 0, audios: 0, firstFrame: true, lastFrame: true })[0].includes('首尾帧'), '首尾帧不支持');
 });
 
 console.log('\n[10] minimax-h3 请求体');
@@ -585,53 +525,6 @@ check('seed 只在给了数字时才出现在请求体里', () => {
 check('isMinimaxH3 只认 h3 族', () => {
   eq(isMinimaxH3('minimax-h3'), true, 'h3');
   eq(isMinimaxH3('wan-3.0'), false, '别的模型');
-});
-
-console.log('\n[10b] New API 视频请求体');
-const NEWAPI_BASE = {
-  model: 'sd2.5-720p-official-nsfw',
-  prompt: '雨夜巷口',
-  aspectRatio: '9:16',
-  resolution: '720p',
-  durationSeconds: 5,
-};
-check('最小请求体：时长取整，比例与清晰度进 metadata', () => {
-  const body = buildNewApiVideoBody(NEWAPI_BASE);
-  eq(body.model, 'sd2.5-720p-official-nsfw', '模型');
-  eq(body.duration, 5, '时长');
-  eq(body.metadata.aspect_ratio, '9:16', '画幅');
-  eq(body.metadata.resolution, '720p', '清晰度');
-  assert(!('image' in body), '没有图就不带 image');
-  assert(!('seed' in body), '没有 seed 就不带');
-});
-check('带图与 seed', () => {
-  const body = buildNewApiVideoBody({ ...NEWAPI_BASE, image: 'data:image/png;base64,AA', seed: 42.4 });
-  eq(body.image, 'data:image/png;base64,AA', '图片');
-  eq(body.seed, 42, 'seed 取整');
-  eq(buildNewApiVideoBody({ ...NEWAPI_BASE, seed: null }).seed, undefined, 'null 不带');
-});
-check('非法时长直接拒绝', () => {
-  let failed = false;
-  try {
-    buildNewApiVideoBody({ ...NEWAPI_BASE, durationSeconds: 0 });
-  } catch {
-    failed = true;
-  }
-  assert(failed, '0 秒应抛错');
-});
-check('任务号兼容 task_id / id / data 包装', () => {
-  eq(newApiTaskId({ task_id: 'a' }), 'a', 'task_id');
-  eq(newApiTaskId({ id: 'b' }), 'b', 'id');
-  eq(newApiTaskId({ data: { task_id: 'c' } }), 'c', 'data.task_id');
-  eq(newApiTaskId({}), null, '没有任务号');
-});
-check('轮询状态与错误信息', () => {
-  eq(newApiPollState({ status: 'SUCCEEDED', url: 'https://x/v.mp4' }).status, 'succeeded', '状态小写');
-  eq(newApiPollState({ status: 'succeeded', url: 'https://x/v.mp4' }).url, 'https://x/v.mp4', '地址');
-  eq(newApiPollState({ status: 'failed', error: { message: 'no channel' } }).message, 'no channel', '错误信息');
-  eq(newApiPollState({ data: { status: 'succeeded', url: 'https://x/d.mp4' } }).url, 'https://x/d.mp4', 'data 包装');
-  eq(newApiErrorMessage({ error: { message: 'bad' } }), 'bad', '对象错误');
-  eq(newApiErrorMessage('plain text'), 'plain text', '纯文本错误');
 });
 
 console.log('\n[11] H3 提示词转化');

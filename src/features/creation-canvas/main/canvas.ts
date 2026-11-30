@@ -23,7 +23,7 @@ import { imageDataUrl } from '../../asset/generate';
 import { extOf, submitTask, waitForTask } from '../../../platform/render/grsai';
 import { sanitize } from '../../../platform/render/providers';
 import { capsOf, comfyCapsOf, ratioOf } from '../../../platform/video/caps.mjs';
-import { modelSupportsBackend, normalizeVideoSettings, videoModelOf } from '../../../platform/video/models.mjs';
+import { normalizeVideoSettings, videoModelOf } from '../../../platform/video/models.mjs';
 import { h3SourceKey } from '../../../platform/video/h3-prompt-state.mjs';
 import { EDGE_SLOTS, defaultSlotOf, validateEdgeStructure } from '../../../platform/canvas/edge-rules.mjs';
 import { videoBackendOf } from '../../../platform/video/videobackend-registry';
@@ -397,7 +397,7 @@ export function videoProvider(providerId: string | null): { provider: Provider; 
   const provider = (providerId ? config.providers.find((item) => item.id === providerId) : config.providers.find((item) => item.id === config.videoProviderId) ?? config.providers.find((item) => item.kind === 'video')) as Provider | undefined;
   if (!provider || provider.kind !== 'video') throw new Error('还没有视频服务。打开「设置 → 模型服务」添加并选择视频服务');
   const apiKey = loadSecrets()[provider.id] ?? '';
-  if ((provider.params.videoBackend ?? 'api') !== 'comfy' && !apiKey) throw new Error(`「${provider.name}」还没有填 API Key`);
+  if ((provider.params.videoBackend ?? 'api') === 'api' && !apiKey) throw new Error(`「${provider.name}」还没有填 API Key`);
   return { provider, apiKey };
 }
 
@@ -447,13 +447,9 @@ async function runVideo(input: { canvasId: string; projectId: string; node: Canv
   const prompt = String(data.prompt ?? '').trim();
   if (!prompt) throw new Error('请先填写视频提示词');
   const backendId = provider.params.videoBackend ?? 'api';
-  // 节点级模型优先；选了模型就按模型的能力算档位，没选跟随服务。
-  // 节点上残留的模型若不属于当前后端（换过服务），忽略它，免得请求发到不支持的服务。
-  const rawModel = typeof data.model === 'string' ? data.model.trim() : '';
-  const modelName =
-    (backendId === 'comfy' || modelSupportsBackend(rawModel, backendId) ? rawModel : '') || provider.model || '';
-  // ComfyUI 跑工作流，不看模型能力表；线上 API 与 New API 都按模型档位收敛
-  const knownModel = backendId === 'comfy' ? null : videoModelOf(modelName);
+  // 节点级模型优先；选了模型就按模型的能力算档位，没选跟随服务
+  const modelName = (typeof data.model === 'string' ? data.model.trim() : '') || provider.model || '';
+  const knownModel = backendId === 'api' ? videoModelOf(modelName) : null;
 
   let durationSeconds: number;
   let ratio: string;
@@ -467,7 +463,7 @@ async function runVideo(input: { canvasId: string; projectId: string; node: Canv
     });
     if (normalized.problems.length > 0) throw new Error(normalized.problems[0]);
     durationSeconds = normalized.durationSeconds;
-    // 能力表决定画幅写法：word 模型在组包层翻成 landscape，ratio 模型保持 16:9
+    // 能力表里的画幅是画布词表（16:9），由组包层翻成接口要的 landscape
     ratio = normalized.aspectRatio;
     resolution = normalized.resolution;
     notes = normalized.notes;
@@ -481,7 +477,7 @@ async function runVideo(input: { canvasId: string; projectId: string; node: Canv
     if (raw.note) notes = [raw.note];
   }
 
-  if (backendId !== 'comfy' && !knownModel && input.inputs.images.length && !input.ack) {
+  if (backendId === 'api' && !knownModel && input.inputs.images.length && !input.ack) {
     throw new Error('运行前请确认当前视频服务支持图片首帧输入');
   }
 
@@ -514,9 +510,9 @@ async function runVideo(input: { canvasId: string; projectId: string; node: Canv
     resolution,
     model: modelName,
     referenceImages: input.inputs.images,
-    referenceAudios: backendId !== 'comfy' ? input.inputs.audios : [],
-    firstFrame: backendId !== 'comfy' ? input.inputs.firstFrame : null,
-    lastFrame: backendId !== 'comfy' ? input.inputs.lastFrame : null,
+    referenceAudios: backendId === 'api' ? input.inputs.audios : [],
+    firstFrame: backendId === 'api' ? input.inputs.firstFrame : null,
+    lastFrame: backendId === 'api' ? input.inputs.lastFrame : null,
   };
   const backend = videoBackendOf(backendId);
   const blocked = backend.check(request);
