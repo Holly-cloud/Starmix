@@ -12,7 +12,8 @@ const scratch = mkdtempSync(path.join(tmpRoot, 'asset-style-electron-'));
 const dbPath = path.join(scratch, 'test.db');
 const db = openDatabase(dbPath); applyMigrations(db); seedDemo(db); db.close();
 const bootstrap = path.join(scratch, 'bootstrap.cjs');
-writeFileSync(bootstrap, `const{app,BrowserWindow,dialog}=require('electron');app.setPath('userData',${JSON.stringify(path.join(scratch, 'profile'))});BrowserWindow.prototype.show=function(){};dialog.showErrorBox=(title,message)=>{console.error(title,message);app.exit(1)};require(${JSON.stringify(path.join(root, 'out/main/index.js'))});`);
+// 窗口保持可见：隐藏窗口不参与合成，capturePage 会拿到滞后的旧帧，截图对不上当前状态。
+writeFileSync(bootstrap, `const{app,dialog}=require('electron');app.setPath('userData',${JSON.stringify(path.join(scratch, 'profile'))});dialog.showErrorBox=(title,message)=>{console.error(title,message);app.exit(1)};require(${JSON.stringify(path.join(root, 'out/main/index.js'))});`);
 const env = { ...process.env, STARMIX_DB: dbPath, STARMIX_CONFIG_DIR: path.join(scratch, 'config'), STARMIX_MEDIA_DIR: path.join(scratch, 'media'), STARMIX_QA: 'asset-gen', STARMIX_QA_ARTIFACT_DIR: path.join(scratch, 'screenshots'), STARMIX_SHOT: path.join(scratch, 'final.png') };
 delete env.ELECTRON_RUN_AS_NODE;
 for (const flow of ['asset-gen', 'prompt-regen']) {

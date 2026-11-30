@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import type { LlmStreamEvent, LlmStreamSession, LlmStreamStatus, LlmStreamView } from '../../../platform/contract';
 import { messageOf } from '../lib/errors';
+import { useCapsuleMorph } from './useCapsuleMorph';
 
 const STATUS_LABEL: Record<LlmStreamStatus, string> = {
   running: '生成中',
@@ -29,9 +30,6 @@ function rankOf(session: LlmStreamSession): number {
  * 请求可能在任意页面发起，所以这里只听主进程广播，不依赖当前页面的状态。
  */
 export function LlmStreamMonitor(): JSX.Element {
-  const [open, setOpen] = useState(false);
-  const [morph, setMorph] = useState<'in' | 'open' | 'out'>('in');
-  const [origin, setOrigin] = useState({ w: 110, h: 34 });
   const [sessions, setSessions] = useState<Record<string, LlmStreamView>>({});
   const [selectedId, setSelectedId] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -39,34 +37,16 @@ export function LlmStreamMonitor(): JSX.Element {
   const [channelOverride, setChannelOverride] = useState<'content' | 'reasoning' | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const closeTimer = useRef<number | null>(null);
+  const popRef = useRef<HTMLDivElement>(null);
   const outputRef = useRef<HTMLPreElement>(null);
   const stickToBottom = useRef(true);
 
-  /** 胶囊形变：从触发按钮的尺寸与圆角展开为面板（规范 §8）。 */
-  const openPanel = (): void => {
-    const rect = triggerRef.current?.getBoundingClientRect();
-    setOrigin({ w: rect?.width ?? 110, h: rect?.height ?? 34 });
-    if (closeTimer.current) window.clearTimeout(closeTimer.current);
-    setOpen(true);
-    setMorph('in');
-    window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(() => setMorph('open'));
-    });
-  };
-
-  const closePanel = useCallback((): void => {
-    setMorph('out');
-    if (closeTimer.current) window.clearTimeout(closeTimer.current);
-    closeTimer.current = window.setTimeout(() => {
-      setOpen(false);
-      triggerRef.current?.focus();
-    }, 360);
-  }, []);
-
-  useEffect(() => () => {
-    if (closeTimer.current) window.clearTimeout(closeTimer.current);
-  }, []);
+  /** 胶囊形变：几何插值与「先形后字」时序按已认可的动效原型。 */
+  const { open, phase, geometry, openPanel, closePanel } = useCapsuleMorph({
+    openRef: rootRef,
+    triggerRef,
+    panelRef: popRef,
+  });
 
   useEffect(() => {
     let alive = true;
@@ -194,7 +174,7 @@ export function LlmStreamMonitor(): JSX.Element {
         ref={triggerRef}
         className={`btn btn--ghost llmmon__trigger${running > 0 ? ' llmmon__trigger--live' : ''}`}
         aria-haspopup="dialog"
-        aria-expanded={open}
+        aria-expanded={open && phase !== 'out'}
         title="监控进行中的模型流式输出"
         onClick={() => (open ? closePanel() : openPanel())}
       >
@@ -205,16 +185,23 @@ export function LlmStreamMonitor(): JSX.Element {
 
       {open && (
         <div
-          className={`llmmon__pop llmmon__pop--${morph}`}
+          ref={popRef}
+          className={`llmmon__pop llmmon__pop--${phase}`}
           role="dialog"
           aria-label="LLM 实时输出"
-          style={{
-            clipPath:
-              morph === 'open'
-                ? 'inset(0 0 0 0 round 20px)'
-                : `inset(0 0 calc(100% - ${origin.h}px) calc(100% - ${origin.w}px) round 999px)`,
-            transitionDuration: morph === 'out' ? 'var(--dur-morph-out)' : 'var(--dur-morph)',
-          }}
+          aria-hidden={phase === 'out'}
+          style={
+            geometry
+              ? {
+                  left: geometry.left,
+                  top: geometry.top,
+                  right: 'auto',
+                  width: geometry.width,
+                  height: phase === 'settled' ? undefined : geometry.height,
+                  borderRadius: geometry.radius,
+                }
+              : undefined
+          }
         >
           <div className="llmmon__morph">
           <div className="llmmon__head">

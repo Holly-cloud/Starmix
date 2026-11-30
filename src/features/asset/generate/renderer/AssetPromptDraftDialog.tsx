@@ -11,8 +11,8 @@ export function AssetPromptDraftDialog({ draft, onClose, onApply }: {
   const [selected, setSelected] = useState<string[]>([]);
   const accepted = designs.filter(item => selected.includes(item.id));
   const prompt = useMemo(() => compileAssetPromptDraft(details, accepted), [details, accepted]);
-  return <div className="overlay" role="presentation">
-    <section className="dialog dialog--asset-prompt" role="dialog" aria-modal="true" aria-label="资产视觉细节草稿">
+  return <div className="overlay overlay--drawer" role="presentation">
+    <section className="dialog dialog--asset-prompt dialog--drawer" role="dialog" aria-modal="true" aria-label="资产视觉细节草稿">
       <div className="dialog__head"><h3 className="dialog__title">{draft.assetName} · 视觉细节草稿</h3></div>
       <div className="dialog__body">
         <p className="dialog__note">先核对依据，再编辑资产专属细节。新增美术建议需要逐项勾选；应用后仍需保存，才会用于生图。</p>

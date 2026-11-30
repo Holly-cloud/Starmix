@@ -562,27 +562,68 @@ button {
   box-shadow: 0 22px 52px -24px rgba(8, 6, 10, 0.4);
   backdrop-filter: blur(18px) saturate(118%);
   -webkit-backdrop-filter: blur(18px) saturate(118%);
-  clip-path: inset(0 0 0 0 round 20px);
-  transition: clip-path var(--dur-morph) var(--ease-fluid);
+  overflow: hidden;
+  /* 形变按动效原型插值几何：圆角 999 ↔ 20 与宽高位置同一条曲线 */
+  transition-property: left, top, width, height, border-radius;
+  transition-duration: var(--morph-dur, var(--dur-morph));
+  transition-timing-function: var(--ease-fluid);
 }
 
-/* 内容先形后字：形变期间不抢视线，展开后延迟淡入 */
+/* 量最终尺寸的那一帧不可见，避免在终点位置闪一下 */
+.llmmon__pop--measuring {
+  visibility: hidden;
+}
+
+/* 起点这一帧不参与过渡：否则会从「最终矩形」先倒着动一下 */
+.llmmon__pop--in {
+  transition: none;
+}
+
+.llmmon__pop--out {
+  transition-duration: var(--morph-dur-out, var(--dur-morph-out));
+}
+
+/* 内容先形后字：形变期间不抢视线，形变开始 200ms 后淡入上浮 */
 .llmmon__morph {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
   opacity: 0;
-  transition: opacity var(--dur-quick) var(--ease-standard) 200ms;
+  transform: translateY(7px);
+  transition:
+    opacity 160ms var(--ease-standard) 200ms,
+    transform 260ms var(--ease-fluid) 200ms;
 }
 
-.llmmon__pop--open .llmmon__morph {
+.llmmon__pop--open .llmmon__morph,
+.llmmon__pop--settled .llmmon__morph {
   opacity: 1;
+  transform: none;
 }
 
 .llmmon__pop--out .llmmon__morph {
   opacity: 0;
-  transition-delay: 0ms;
+  transform: translateY(3px);
+  transition:
+    opacity 100ms linear,
+    transform 100ms linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .llmmon__pop {
+    --morph-dur: 0ms;
+    --morph-dur-out: 0ms;
+  }
+
+  .llmmon__morph {
+    transform: none !important;
+    transition: opacity 120ms linear;
+  }
+
+  .llmmon__pop--out .llmmon__morph {
+    transition: opacity 120ms linear;
+  }
 }
 
 .llmmon__head {
@@ -1887,9 +1928,18 @@ button {
   overflow: hidden;
 }
 
-/* 中央大图：完整显示，不参与页面滚动 */
+/* 中央大图：完整显示，不参与页面滚动；外层留给光晕，内层负责裁切 */
 .assetstage {
   position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  border-radius: 14px;
+}
+
+.assetstage__surface {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex: 1;
   align-items: center;
@@ -6916,3 +6966,169 @@ button {
 }
 
 
+
+/* ---------------- Phase 2 · 图：主图台光晕 / 右侧抽屉 / 确认弹窗 ---------------- */
+
+/*
+ * 动态弥散光晕：只挂在 3 个主舞台上（资产主图台、拆分运行面板、成片台）。
+ * 结构与参数取自已认可的动效原型：halo 背光在框外呼吸，ring/bloom 用旋转的
+ * conic 子层 + mask 只留 1.5px 边框，旋转只改 transform，不逐帧重绘滤镜。
+ */
+.glow {
+  position: relative;
+  border-radius: 14px;
+  isolation: isolate;
+}
+
+.glow__halo {
+  position: absolute;
+  inset: -52px;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: conic-gradient(
+    from 205deg,
+    var(--glow-warm) 0deg,
+    var(--glow-violet) 118deg,
+    var(--glow-blue) 232deg,
+    var(--glow-warm) 360deg
+  );
+  filter: blur(28px) saturate(1.25);
+  opacity: 0.28;
+  transform: scale(1);
+  animation: glow-breathe 6s ease-in-out infinite alternate;
+  will-change: opacity, transform;
+}
+
+.glow__ring,
+.glow__bloom {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  padding: 1.5px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(#000 0 0), linear-gradient(#000 0 0);
+  -webkit-mask-clip: content-box, border-box;
+  -webkit-mask-composite: xor;
+  mask-image: linear-gradient(#000 0 0), linear-gradient(#000 0 0);
+  mask-clip: content-box, border-box;
+  mask-composite: exclude;
+}
+
+.glow__ring {
+  z-index: 3;
+}
+
+.glow__bloom {
+  z-index: 2;
+  filter: blur(10px) saturate(1.45);
+  opacity: 1;
+}
+
+.glow__spin {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 220%;
+  aspect-ratio: 1;
+  background: conic-gradient(
+    from 0deg,
+    var(--glow-warm) 0deg,
+    var(--glow-violet) 120deg,
+    var(--glow-blue) 236deg,
+    var(--glow-warm) 360deg
+  );
+  transform: translate(-50%, -50%) rotate(0deg);
+  animation: glow-spin 12s linear infinite;
+  will-change: transform;
+}
+
+@keyframes glow-breathe {
+  from {
+    opacity: 0.28;
+    transform: scale(1);
+  }
+
+  to {
+    opacity: 0.55;
+    transform: scale(1.03);
+  }
+}
+
+@keyframes glow-spin {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glow__spin {
+    animation: none;
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+
+  .glow__halo {
+    animation: none;
+    opacity: 0.35;
+    transform: none;
+  }
+
+  .glow__bloom {
+    opacity: 0.55;
+  }
+}
+
+/* 右侧抽屉：从图像侧滑出，承接预览与视觉细节这类信息量大的面板。 */
+.overlay--drawer {
+  align-items: stretch;
+  justify-content: flex-end;
+  padding: 0;
+}
+
+.dialog--drawer {
+  width: min(620px, 96vw);
+  height: 100%;
+  max-height: none;
+  border-radius: 0;
+  border-left: 1px solid var(--line);
+  animation: drawer-in var(--dur-base) var(--ease-fluid);
+}
+
+.dialog--drawer .dialog__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+@keyframes drawer-in {
+  from {
+    transform: translateX(18px);
+    opacity: 0;
+  }
+
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog--drawer {
+    animation: none;
+  }
+}
+
+/* 统一确认弹窗：盖在灯箱与抽屉之上，危险主按钮用 --danger。 */
+.overlay--confirm {
+  z-index: 80;
+  background: var(--scrim);
+}
+
+.dialog--confirm {
+  width: min(420px, 92vw);
+}

@@ -108,6 +108,22 @@ async function clickByText(window: BrowserWindow, label: string): Promise<boolea
   return (await window.webContents.executeJavaScript(script)) as boolean;
 }
 
+/**
+ * 首页不再替用户挑项目：直达功能页的自检先点进第一个项目卡片。
+ * 返回是否真的点到了（没有项目时是 false）。
+ */
+async function enterFirstProject(window: BrowserWindow): Promise<boolean> {
+  // 直达功能页时没有选中项目，内容区是空的；先回首页再点卡片
+  await window.webContents.executeJavaScript(`document.querySelector('.navitem[data-page="home"]')?.click()`);
+  if (!(await waitFor(window, `Boolean(document.querySelector('.projcard__open'))`, 8000))) return false;
+  return (await window.webContents.executeJavaScript(`(() => {
+    const card = document.querySelector('.projcard__open');
+    if (!card) return false;
+    card.click();
+    return true;
+  })()`)) as boolean;
+}
+
 export async function runImportQa(window: BrowserWindow, apply = false): Promise<void> {
   const filled = await waitFor(
     window,
@@ -188,8 +204,8 @@ const EXTRACT_SAMPLE = {
 
 /** 抽取落库自检：直接调 applyExtraction（跳过网络），再离开资产页重新进入，验证列表真的刷新 */
 export async function runExtractQa(window: BrowserWindow): Promise<void> {
-  const ready = await waitFor(window, `Boolean(document.querySelector('.assetlist'))`);
-  if (!ready) return;
+  if (!(await enterFirstProject(window))) throw new Error('首页没有可进入的项目');
+  if (!(await waitFor(window, `Boolean(document.querySelector('.assetlist'))`))) return;
 
   const episode = getDatabase().prepare('SELECT id FROM episodes ORDER BY seq LIMIT 1').get() as
     | { id: string }
@@ -701,25 +717,57 @@ export async function runLlmMonitorQa(window: BrowserWindow): Promise<void> {
     // 截图本身有延迟：临时放慢形变，才能留到真正的中间帧（只影响本次自检）
     await window.webContents.executeJavaScript(`document.documentElement.style.setProperty('--dur-morph', '2400ms'); true`);
     await click('.llmmon__trigger');
-    await delay(600);
+    // ease-fluid 起手很快：120ms 左右取中间帧，截图与断言都在落位前完成
+    await delay(120);
+    const mid = (await window.webContents.executeJavaScript(`(() => {
+      const pop = document.querySelector('.llmmon__pop');
+      if (!pop) return null;
+      const cs = getComputedStyle(pop);
+      return {
+        width: parseFloat(cs.width),
+        height: parseFloat(cs.height),
+        radius: parseFloat(cs.borderTopLeftRadius),
+        targetWidth: Math.min(560, window.innerWidth - 40),
+        running: pop.getAnimations().filter((a) => a.playState === 'running').length,
+        className: pop.className,
+      };
+    })()`)) as
+      | { width: number; height: number; radius: number; targetWidth: number; running: number; className: string }
+      | null;
+    console.log('[qa] LLM 形变中间帧', JSON.stringify(mid));
+    assert.ok(mid, '形变中间帧没有面板');
+    assert.ok(mid.running > 0, '几何过渡没有在跑');
+    assert.ok(mid.width > 130, '面板没有从按钮宽度展开');
+    assert.ok(mid.width < mid.targetWidth - 20, '形变已经结束，没有截到中间帧');
+    assert.ok(mid.radius > 20 && mid.radius < 999, '圆角没有随几何一起插值');
     await shoot('qa-llm-morph.png');
 
-    await delay(2200);
+    await delay(2600);
     const state = (await window.webContents.executeJavaScript(`(() => {
       const trigger = document.querySelector('.llmmon__trigger');
       const pop = document.querySelector('.llmmon__pop');
       const body = pop ? pop.querySelector('.llmmon__morph') : null;
+      const cs = pop ? getComputedStyle(pop) : null;
       return {
         open: Boolean(pop),
         expanded: trigger ? trigger.getAttribute('aria-expanded') : null,
-        clip: pop ? getComputedStyle(pop).clipPath : null,
+        width: cs ? parseFloat(cs.width) : null,
+        radius: cs ? cs.borderTopLeftRadius : null,
         bodyOpacity: body ? getComputedStyle(body).opacity : null,
         reduced: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
       };
-    })()`)) as { open: boolean; expanded: string | null; clip: string | null; bodyOpacity: string | null; reduced: boolean };
+    })()`)) as {
+      open: boolean;
+      expanded: string | null;
+      width: number | null;
+      radius: string | null;
+      bodyOpacity: string | null;
+      reduced: boolean;
+    };
     console.log('[qa] LLM 胶囊', JSON.stringify(state));
     assert.equal(state.open, true, '面板没有展开');
     assert.equal(state.expanded, 'true', 'aria-expanded 没有同步');
+    assert.equal(state.radius, '20px', '展开后圆角应落在 20px');
     assert.equal(state.bodyOpacity, '1', '内容没有完成淡入');
     assert.equal(state.reduced, false, '未正确模拟 no-preference');
     await shoot('qa-llm-open.png');
@@ -734,7 +782,7 @@ export async function runLlmMonitorQa(window: BrowserWindow): Promise<void> {
     assert.equal(closed.expanded, 'false', 'aria-expanded 没有复位');
     await window.webContents.executeJavaScript(`document.documentElement.style.removeProperty('--dur-morph'); true`);
 
-    // 减弱动效：不做几何形变，直接落到完整面板 + 120ms 淡入
+    // 减弱动效：几何直接落位（0ms），只保留 120ms 内容淡入
     await emulateReduced('reduce');
     await delay(80);
     await click('.llmmon__trigger');
@@ -742,15 +790,19 @@ export async function runLlmMonitorQa(window: BrowserWindow): Promise<void> {
     const reduced = (await window.webContents.executeJavaScript(`(() => {
       const pop = document.querySelector('.llmmon__pop');
       const body = pop ? pop.querySelector('.llmmon__morph') : null;
+      const cs = pop ? getComputedStyle(pop) : null;
       return {
         reduced: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-        clip: pop ? getComputedStyle(pop).clipPath : null,
+        width: cs ? parseFloat(cs.width) : null,
+        radius: cs ? cs.borderTopLeftRadius : null,
+        targetWidth: Math.min(560, window.innerWidth - 40),
         bodyOpacity: body ? getComputedStyle(body).opacity : null,
       };
-    })()`)) as { reduced: boolean; clip: string | null; bodyOpacity: string | null };
+    })()`)) as { reduced: boolean; width: number | null; radius: string | null; targetWidth: number; bodyOpacity: string | null };
     console.log('[qa] LLM 减弱动效', JSON.stringify(reduced));
     assert.equal(reduced.reduced, true, '未正确模拟 reduce');
-    assert.equal(reduced.clip, 'inset(0px round 20px)', '减弱动效下不应有几何裁剪');
+    assert.equal(reduced.radius, '20px', '减弱动效下应直接落在最终圆角');
+    assert.ok(reduced.width !== null && Math.abs(reduced.width - reduced.targetWidth) < 1, '减弱动效下应直接落在最终宽度');
     assert.equal(reduced.bodyOpacity, '1', '减弱动效下内容应直接可见');
     await shoot('qa-llm-reduced.png');
     await click('.llmmon__close');
@@ -2380,8 +2432,12 @@ export async function runImageGenQa(window: BrowserWindow): Promise<void> {
       removed += 1;
     }
   }
-  await new Promise<void>(resolve => { window.webContents.once('did-finish-load', () => resolve()); window.webContents.reload(); });
   if (removed > 0) console.log('[qa] 清掉失效参考图', removed, '条');
+
+  // 首页不再自动挑项目：直接从首页进第一个项目（重载会丢掉选中的项目）
+  if (!(await enterFirstProject(window))) throw new Error('首页没有可进入的项目');
+  await waitFor(window, `Boolean(document.querySelector('.assetitem'))`, 8000);
+  await window.webContents.executeJavaScript(`document.querySelector('.navitem[data-page="assets"]')?.click()`);
 
   const ready = await waitFor(window, `Boolean(document.querySelector('.thumb--gen'))`, 8000);
   const before = (await window.webContents.executeJavaScript(
@@ -2402,6 +2458,8 @@ export async function runImageGenQa(window: BrowserWindow): Promise<void> {
 
   const previewReady = await waitFor(window, `Boolean(document.querySelector('.dialog--asset-preview'))`);
   if (!previewReady) throw new Error('生成前没有打开预览');
+  await delay(300);
+  await writeFile(path.join(artifactDir, 'qa-asset-preview-drawer.png'), (await window.webContents.capturePage()).toPNG());
   const previewText = await window.webContents.executeJavaScript(`document.querySelector('.dialog--asset-preview textarea').value`) as string;
   if (!previewText.includes('宣纸肌理') || !previewText.includes('塑料质感')) throw new Error('预览没有项目全局风格');
   const jobsAfterPreview = (db.prepare("SELECT COUNT(*) n FROM jobs WHERE kind='image_gen'").get() as { n: number }).n;
@@ -2464,6 +2522,18 @@ export async function runImageGenQa(window: BrowserWindow): Promise<void> {
   );
   const escaped = await waitFor(window, `!document.querySelector('.lightbox')`, 4000);
   console.log('[qa] Esc 关闭大图 =', escaped);
+
+  // 删除确认：原生 window.confirm 已换成统一弹窗，截图核对后取消，不动数据
+  await window.webContents.executeJavaScript(`document.querySelector('.assethead__del')?.click()`);
+  const confirmOpen = await waitFor(window, `Boolean(document.querySelector('.dialog--confirm'))`, 4000);
+  console.log('[qa] 删除确认弹窗 =', confirmOpen);
+  await delay(300);
+  await writeFile(path.join(artifactDir, 'qa-asset-confirm.png'), (await window.webContents.capturePage()).toPNG());
+  await window.webContents.executeJavaScript(
+    `[...document.querySelectorAll('.dialog--confirm .btn')].find((el) => !el.classList.contains('btn--danger'))?.click()`,
+  );
+  const confirmClosed = await waitFor(window, `!document.querySelector('.dialog--confirm')`, 4000);
+  console.log('[qa] 取消后确认弹窗关闭 =', confirmClosed);
 
   server.close();
 }
@@ -2551,6 +2621,8 @@ export async function runPromptRegenQa(window: BrowserWindow): Promise<void> {
   if (!direct.includes('\n')) problems.push('详细中文提示词被压成单行');
 
   // 界面链路：先复现截断失败并调整服务额度，再展开草稿、应用与保存。
+  if (!(await enterFirstProject(window))) throw new Error('首页没有可进入的项目');
+  await waitFor(window, `Boolean(document.querySelector('.assetitem'))`, 8000);
   await window.webContents.executeJavaScript(
     `document.querySelector('.navitem[data-page="assets"]')?.click()`,
   );
@@ -2587,6 +2659,8 @@ export async function runPromptRegenQa(window: BrowserWindow): Promise<void> {
   console.log('[qa] 点到展开视觉细节按钮 =', clicked);
   const opened = await waitFor(window, `Boolean(document.querySelector('.dialog--asset-prompt'))`, 20_000);
   if (!opened) throw new Error('没有显示可核对的视觉细节草稿');
+  await delay(300);
+  await writeFile(path.join(qaArtifactDir(), 'qa-asset-prompt-drawer.png'), (await window.webContents.capturePage()).toPNG());
   if ((JSON.parse(received) as { max_tokens?: number }).max_tokens !== 12288) throw new Error('修改模型服务输出额度未生效');
   console.log('[qa] 截断错误显示实际额度、编辑未覆盖；服务最大输出调整后真实请求为12288 tokens');
   const unchanged = await window.webContents.executeJavaScript(`document.querySelectorAll('.assetedit textarea')[1]?.value === ${JSON.stringify(before)}`);
@@ -4770,6 +4844,8 @@ export async function runComfyQa(): Promise<void> {
  * 不调用模型——生成描述要花用户的钱，那一步留给手动。
  */
 export async function runAssetBriefQa(window: BrowserWindow): Promise<void> {
+  if (!(await enterFirstProject(window))) throw new Error('首页没有可进入的项目');
+  await window.webContents.executeJavaScript(`document.querySelector('.navitem[data-page="assets"]')?.click()`);
   if (!(await waitFor(window, `Boolean(document.querySelector('.assetitem'))`, 10_000))) {
     throw new Error('资产列表没有加载出来');
   }

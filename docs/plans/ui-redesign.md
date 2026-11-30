@@ -406,6 +406,8 @@ idle → pressed(instant) → morphing(dur-morph, ease-fluid)
 - 结果处理：任务结束时若胶囊已收拢，用按钮徽标 + Toast（仅一次）提示，不强制弹回。
 - 减弱动效：跳过几何，120ms 交叉淡入淡出。
 
+**实现依据**：动效原型 `C:/Users/Holly/Documents/Trae-CN/temp_20261130_01/starmix-motion-lab.html` 已获认可，以上参数与手感以它为准：用 `top/left/width/height` + `border-radius` 同步插值（起点帧禁用过渡，避免从终点倒着动），内容层 `opacity 160ms` / `translateY(120→260ms)` 延迟 200ms 淡入上浮；收拢 360ms 后留 60ms 再卸载。首个落地见 `components/useCapsuleMorph.ts` 与 LLM 监控面板。
+
 具体落点（与 §2 对应）：
 
 | 组件 | 屏 | 进入状态 | 承接内容 | 收拢 |

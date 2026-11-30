@@ -16,6 +16,7 @@ import { AssetExtractionDialog } from '../extract/renderer/AssetExtractionDialog
 import { AssetPromptDraftDialog } from '../generate/renderer/AssetPromptDraftDialog';
 import { AssetStyleEditor } from '../generate/renderer/AssetStyleEditor';
 import { Lightbox } from './Lightbox';
+import { ConfirmDialog } from '../../../renderer/src/components/ConfirmDialog';
 import { messageOf } from '../../../renderer/src/lib/errors';
 
 const TYPE_LABEL: Record<AssetType, string> = { character: '角色', prop: '道具', scene: '场景' };
@@ -59,6 +60,13 @@ export function AssetWorkspace({
   const [extractionPreview, setExtractionPreview] = useState<AssetExtractionPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  /** 统一确认弹窗；用 Promise 承接，保留删除流程原有的 await 顺序。 */
+  const [confirmAsk, setConfirmAsk] = useState<null | {
+    title: string;
+    message: string;
+    confirmLabel: string;
+    resolve: (ok: boolean) => void;
+  }>(null);
   const [creating, setCreating] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [labelDraft, setLabelDraft] = useState('');
@@ -436,9 +444,16 @@ export function AssetWorkspace({
     }
   };
 
+  const askConfirm = (options: { title: string; message: string; confirmLabel: string }): Promise<boolean> =>
+    new Promise((resolve) => setConfirmAsk({ ...options, resolve }));
+
   const removeVersion = async (): Promise<void> => {
     if (!version || !detail) return;
-    if (!window.confirm(`删除造型「${version.label}」？已挂的参考图会一起删掉。`)) return;
+    if (!(await askConfirm({
+      title: '删除造型',
+      message: `删除造型「${version.label}」？已挂的参考图会一起删掉。`,
+      confirmLabel: '删除造型',
+    }))) return;
     try {
       await window.starmix.deleteAssetVersion(version.id);
       await refresh(detail.id);
@@ -449,7 +464,11 @@ export function AssetWorkspace({
 
   const removeAsset = async (): Promise<void> => {
     if (!detail) return;
-    if (!window.confirm(`删除资产「${detail.name}」？所有造型与参考图都会一起删掉。`)) return;
+    if (!(await askConfirm({
+      title: '删除资产',
+      message: `删除资产「${detail.name}」？所有造型与参考图都会一起删掉。`,
+      confirmLabel: '删除资产',
+    }))) return;
     try {
       await window.starmix.deleteAsset(detail.id);
       setDetail(null);
@@ -500,14 +519,14 @@ export function AssetWorkspace({
     const preview = imagePreview;
     setBusy('gen');
     setError(null);
+    // 确认后立刻收起预览，让用户回到主图台看生成状态与光晕
+    setImagePreview(null);
     try {
       await window.starmix.generateAssetImage(preview.versionId, preview.mode, preview.fingerprint);
-      setImagePreview(null);
       await refresh(detail.id);
       setBroken([]);
       setToast('参考图已按项目全局风格生成');
     } catch (cause) {
-      setImagePreview(null);
       fail(cause);
     } finally { setBusy(null); }
   };
@@ -525,7 +544,11 @@ export function AssetWorkspace({
 
   const removeImage = async (imageId: string): Promise<void> => {
     if (!detail) return;
-    if (!window.confirm('删除这张参考图？文件也会一起删掉。')) return;
+    if (!(await askConfirm({
+      title: '删除参考图',
+      message: '删除这张参考图？文件也会一起删掉。',
+      confirmLabel: '删除参考图',
+    }))) return;
     try {
       await window.starmix.removeAssetImage(imageId);
       await refresh(detail.id);
@@ -853,7 +876,11 @@ export function AssetWorkspace({
                     </button>
                   </div>
 
-                  <div className="assetstage">
+                  <div className="assetstage glow">
+                    <div className="glow__halo" aria-hidden="true" />
+                    <div className="glow__bloom" aria-hidden="true"><span className="glow__spin" /></div>
+                    <div className="glow__ring" aria-hidden="true"><span className="glow__spin" /></div>
+                    <div className="assetstage__surface">
                     {stageImage ? (
                       <>
                         {broken.includes(stageImage.id) ? (
@@ -915,6 +942,7 @@ export function AssetWorkspace({
                         </button>
                       </div>
                     )}
+                    </div>
                   </div>
 
                   <div className="assetrail">
@@ -1226,8 +1254,8 @@ export function AssetWorkspace({
         setToast('已应用视觉细节草稿，可继续编辑；保存后才用于生成');
       }} />}
 
-      {imagePreview && <div className="overlay" role="presentation">
-        <section className="dialog dialog--asset-preview" role="dialog" aria-modal="true" aria-label="资产生成预览">
+      {imagePreview && <div className="overlay overlay--drawer" role="presentation">
+        <section className="dialog dialog--asset-preview dialog--drawer" role="dialog" aria-modal="true" aria-label="资产生成预览">
           <div className="dialog__head"><h3 className="dialog__title">资产生成预览</h3></div>
           <div className="dialog__body">
             <p className="dialog__note">{detail?.name} · {imagePreview.aspectRatio} · {ASSET_STYLE_PRESETS.find(item => item.id === imagePreview.style.profile.medium)?.label}</p>
@@ -1249,6 +1277,24 @@ export function AssetWorkspace({
           title={detail.name}
           onIndex={setLightbox}
           onClose={() => setLightbox(null)}
+        />
+      )}
+
+      {confirmAsk && (
+        <ConfirmDialog
+          title={confirmAsk.title}
+          message={confirmAsk.message}
+          confirmLabel={confirmAsk.confirmLabel}
+          onConfirm={() => {
+            const resolve = confirmAsk.resolve;
+            setConfirmAsk(null);
+            resolve(true);
+          }}
+          onCancel={() => {
+            const resolve = confirmAsk.resolve;
+            setConfirmAsk(null);
+            resolve(false);
+          }}
         />
       )}
 
