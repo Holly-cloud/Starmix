@@ -32,5 +32,6 @@
 ## 新增文档的规矩
 
 - 决策进 `decisions/`，功能方案进 `plans/`，不要再放项目根。
+- 面向 agent 的规则文件不放这里：放根 `agent-rules/`，与 `AGENTS.md` 同级，由 `AGENTS.md` 留指引（如 `agent-rules/ui-design-spec.md`）。
 - 文件名用小写连字符，不加 `starmix-` 前缀（目录已经表明归属）。
 - 文档之间的引用写相对路径。

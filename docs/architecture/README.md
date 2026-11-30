@@ -42,6 +42,7 @@
 | `src/preload/` | 支撑 | contextBridge 暴露的 IPC 面 |
 | `src/renderer/` | 支撑 | 界面入口：index.html（主窗口）+ creation.html（创作画布独立窗口） |
 | `skills/` | 支撑 | 跨域全局技能（novel-to-screenplay）；域内技能随 features 存放 |
+| `agent-rules/` | 支撑 | 面向 agent 的规则文件，与根 `AGENTS.md` 同级；指引写在 `AGENTS.md` |
 | `db/` | 支撑 | migrations（SQL）+ lib（哈希与 queries）+ migrate / seed / verify |
 | `scripts/` | 支撑 | test（回归）/ qa（界面自检）/ tools（打包发布）/ support（诊断）/ fixtures（测试素材） |
 | `resources/` | 支撑 | ComfyUI 内置工作流（唯一一套，随包发布） |
