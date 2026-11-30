@@ -1,0 +1,1344 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>织星 Starmix · 界面重制对照图集</title>
+<style>
+  :root { color-scheme: dark; --bg:#121016; --panel:#19161e; --panel2:#201c26; --line:#302a38; --text:#ece7f1; --muted:#a49bad; --gold:#d3a56f; --gold-soft:#8a6a47; --red:#e07b5b; --amber:#d9a05b; --violet:#9a8fb8; --green:#7e9b7e; }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin:0; background:radial-gradient(circle at 18% -10%, #241d2c 0, transparent 42%), var(--bg); color:var(--text); font-family:"Segoe UI","Microsoft YaHei",system-ui,-apple-system,sans-serif; line-height:1.62; }
+  a { color:inherit; }
+  .layout { display:grid; grid-template-columns:250px minmax(0,1fr); min-height:100vh; }
+  aside { position:sticky; top:0; align-self:start; height:100vh; padding:26px 18px; border-right:1px solid var(--line); background:linear-gradient(180deg,#1a1620,#121016); overflow:auto; }
+  .brand { display:flex; align-items:center; gap:10px; margin-bottom:20px; }
+  .brand__mark { width:30px; height:30px; border-radius:50%; background:radial-gradient(circle at 35% 30%, #f1d3a4, #d3a56f 45%, #6d4b2d); box-shadow:0 0 24px rgba(211,165,111,.35); }
+  .brand__name { font-weight:700; }
+  .brand__sub { color:var(--muted); font-size:12px; }
+  .meta { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-bottom:16px; color:var(--muted); font-size:12.5px; }
+  .meta b { color:var(--text); font-weight:600; }
+  .meta .dot { display:inline-block; width:6px; height:6px; border-radius:50%; background:var(--green); margin-right:6px; }
+  nav { display:flex; flex-direction:column; gap:2px; margin-bottom:18px; }
+  nav a { text-decoration:none; color:var(--muted); padding:6px 10px; border-radius:7px; font-size:13px; }
+  nav a:hover { background:var(--panel); color:var(--text); }
+  .side-links { display:flex; flex-direction:column; gap:8px; border-top:1px solid var(--line); padding-top:14px; }
+  .side-links a { color:var(--gold); text-decoration:none; font-size:12.5px; }
+  .side-links a:hover { text-decoration:underline; }
+  main { padding:34px 34px 80px; max-width:1600px; }
+  .hero { border-bottom:1px solid var(--line); padding-bottom:24px; margin-bottom:26px; }
+  .hero .tagline { color:var(--gold); font-size:12px; letter-spacing:.14em; text-transform:uppercase; }
+  .hero h1 { margin:8px 0 10px; font-size:30px; letter-spacing:.01em; }
+  .hero p { margin:6px 0; color:var(--muted); max-width:980px; }
+  .notice { margin:12px 0 0; padding:10px 12px; border:1px solid rgba(217,160,91,.35); background:rgba(217,160,91,.08); border-radius:8px; color:#d8b68f; font-size:12.5px; }
+  .summary { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:10px; margin:22px 0 6px; }
+  .stat { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .stat strong { display:block; font-size:22px; line-height:1.2; }
+  .stat span { color:var(--muted); font-size:12px; }
+  .stat--big strong { color:var(--red); } .stat--clear strong { color:var(--amber); } .stat--slight strong { color:var(--violet); } .stat--same strong { color:var(--green); }
+  .toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:22px 0 6px; padding:12px 14px; background:var(--panel); border:1px solid var(--line); border-radius:12px; position:sticky; top:8px; z-index:20; backdrop-filter:blur(10px); }
+  .toolbar__label { color:var(--muted); font-size:12.5px; }
+  .segment { display:inline-flex; background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:3px; }
+  .segment button { background:transparent; border:0; color:var(--muted); padding:6px 12px; border-radius:6px; font-size:12.5px; cursor:pointer; font-family:inherit; }
+  .segment button.is-active { background:var(--gold-soft); color:#fff; }
+  .toolbar__check { display:inline-flex; align-items:center; gap:7px; color:var(--muted); font-size:12.5px; cursor:pointer; margin-left:auto; }
+  .toolbar__check input { accent-color:var(--gold); }
+  .ranking { margin:26px 0 30px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px 18px 10px; }
+  .ranking h2 { margin:0 0 10px; font-size:16px; }
+  .rank { display:grid; grid-template-columns:28px minmax(180px,260px) 1fr 58px; gap:12px; align-items:center; padding:7px 4px; text-decoration:none; color:var(--muted); font-size:12.8px; border-top:1px solid rgba(255,255,255,.04); }
+  .rank:hover { color:var(--text); background:rgba(255,255,255,.025); }
+  .rank__no { color:var(--gold); font-family:ui-monospace,Consolas,monospace; font-size:11px; }
+  .rank__bar { height:5px; border-radius:3px; background:var(--panel2); overflow:hidden; }
+  .rank__bar i { display:block; height:100%; background:linear-gradient(90deg,var(--gold-soft),var(--red)); border-radius:3px; }
+  .rank__value { text-align:right; font-family:ui-monospace,Consolas,monospace; font-size:11.5px; color:var(--text); }
+  .group { margin-bottom:48px; scroll-margin-top:80px; }
+  .group__head { margin-bottom:16px; }
+  .group__head > div { display:flex; align-items:baseline; gap:10px; }
+  .group__index { color:var(--gold); font-family:ui-monospace,Consolas,monospace; font-size:11px; letter-spacing:.08em; }
+  .group__head h2 { margin:0; font-size:21px; }
+  .group__head p { margin:6px 0 0; color:var(--muted); font-size:13px; max-width:1000px; }
+  .group__items { display:flex; flex-direction:column; gap:22px; }
+  .shot { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:16px; scroll-margin-top:90px; }
+  .shot__head { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; margin-bottom:12px; }
+  .shot__head h3 { margin:0 0 4px; font-size:15.5px; }
+  .shot__meta { display:flex; gap:12px; color:var(--muted); font-size:11.5px; font-family:ui-monospace,Consolas,monospace; }
+  .shot__score { display:grid; justify-items:end; gap:2px; min-width:110px; }
+  .shot__score strong { font-size:18px; font-family:ui-monospace,Consolas,monospace; }
+  .shot__score small { color:var(--muted); font-size:10.5px; letter-spacing:.02em; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:10.5px; border:1px solid transparent; }
+  .badge--big { color:#f1a58d; background:rgba(224,123,91,.14); border-color:rgba(224,123,91,.35); }
+  .badge--clear { color:#e7bd82; background:rgba(217,160,91,.13); border-color:rgba(217,160,91,.32); }
+  .badge--slight { color:#b8add6; background:rgba(154,143,184,.13); border-color:rgba(154,143,184,.3); }
+  .badge--same { color:#a9c0a9; background:rgba(126,155,126,.12); border-color:rgba(126,155,126,.3); }
+  .badge--unknown { color:#d7a0a0; background:rgba(215,110,110,.12); border-color:rgba(215,110,110,.3); }
+  .views--side { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+  .views--slider, .views--diff { display:none; }
+  body[data-mode="slider"] .views--side { display:none; }
+  body[data-mode="slider"] .views--slider { display:block; }
+  body[data-mode="diff"] .views--side { display:none; }
+  body[data-mode="diff"] .views--diff { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+  .view { margin:0; background:#0d0b10; border:1px solid var(--line); border-radius:9px; overflow:hidden; }
+  .view figcaption { padding:7px 10px; color:var(--muted); font-size:11.5px; border-bottom:1px solid var(--line); background:rgba(255,255,255,.02); }
+  .view a { display:block; }
+  .view img { display:block; width:100%; height:auto; }
+  .view--diff { border-color:rgba(224,123,91,.25); }
+  .view--diff figcaption { color:#e0a08c; }
+  .shot__note { margin:12px 2px 0; color:var(--muted); font-size:12.8px; }
+  .slider { position:relative; width:100%; background:#0d0b10; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  .slider img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; display:block; }
+  .slider__after { clip-path:inset(0 0 0 var(--split)); }
+  .slider__before { z-index:1; }
+  .slider__after { z-index:2; }
+  .slider__line { position:absolute; top:0; bottom:0; left:var(--split); width:1px; background:var(--gold); z-index:3; box-shadow:0 0 10px rgba(211,165,111,.55); }
+  .slider__tag { position:absolute; top:10px; z-index:4; padding:3px 8px; border-radius:5px; background:rgba(10,8,12,.72); color:var(--text); font-size:11px; border:1px solid var(--line); }
+  .slider__tag--left { left:10px; }
+  .slider__tag--right { right:10px; }
+  .slider__range { width:100%; margin:10px 0 0; accent-color:var(--gold); }
+  body[data-filter="changed"] .shot[data-badge="same"], body[data-filter="changed"] .shot[data-badge="slight"], body[data-filter="changed"] .shot[data-badge="unknown"] { display:none; }
+  footer { margin-top:36px; border-top:1px solid var(--line); padding-top:18px; color:var(--muted); font-size:12px; }
+  code { background:var(--panel2); padding:1px 5px; border-radius:4px; font-family:ui-monospace,Consolas,monospace; font-size:11.5px; }
+  @media (max-width:1100px) { .summary { grid-template-columns:repeat(3,minmax(0,1fr)); } .views--side { grid-template-columns:1fr; } body[data-mode="diff"] .views--diff { grid-template-columns:1fr; } }
+  @media (max-width:900px) { .layout { grid-template-columns:1fr; } aside { position:relative; height:auto; } main { padding:22px 16px 60px; } .toolbar { position:relative; top:0; } .rank { grid-template-columns:24px 1fr 54px; } .rank__bar { display:none; } }
+</style>
+</head>
+<body data-mode="side" data-filter="all">
+<div class="layout">
+  <aside>
+    <div class="brand"><div class="brand__mark"></div><div><div class="brand__name">织星 Starmix</div><div class="brand__sub">界面重制对照图集</div></div></div>
+    <div class="meta">
+      <div><span class="dot"></span>重制后：<b>baa4a35</b></div>
+      <div>重制前基线：<b>7e23d96 重建</b></div>
+      <div>屏 / 状态：<b>36</b> · 同库同流程</div>
+      <div>主窗口：<b>1584 × 861</b> · 画布 1920 × 1009</div>
+    </div>
+    <nav><a href="#s1">首页与项目</a><a href="#s2">文 · 剧本</a><a href="#s3">图 · 资产</a><a href="#s4">镜 · 分镜</a><a href="#s5">画 · 成片</a><a href="#s6">任务与工作台</a><a href="#s7">设置</a><a href="#s8">导入浮层</a><a href="#s9">导航形态</a><a href="#s10">全局浮层</a><a href="#s11">创作画布窗口</a></nav>
+    <div class="side-links">
+      <a href="../ui-baseline-true/index.html" target="_blank" rel="noreferrer">打开重制前图集 ↗</a>
+      <a href="../ui-redesign/index.html" target="_blank" rel="noreferrer">打开重制后图集 ↗</a>
+    </div>
+  </aside>
+  <main>
+    <header class="hero">
+      <div class="tagline">UI Compare · Before / After</div>
+      <h1>织星 Starmix 界面重制对照图集</h1>
+      <p>同一套采集脚本、同一个隔离演示库、同样的 36 个屏 / 状态；左边是重制前（<code>7e23d96</code>），右边是重制后（<code>baa4a35</code>）。</p>
+      <p class="notice">仓库里原有的 <code>design/ui-baseline</code> 实际是在重制 WIP 工作树上截的，像素上与重制后一致，不能作为“前”。本页的重制前基线由 <code>7e23d96</code> 重新构建后用同一脚本采集，保存在 <code>design/ui-baseline-true/</code>。</p>
+      <p>差异热区按结构边缘比较：橙色表示元素位置或版面结构发生变化，暗蓝是两边一致的结构；整体浅色换深色不会把整屏刷成橙色。右上角百分比是结构变化率，像素变化率另列。点击任意截图可看原图。</p>
+      <div class="summary">
+        <div class="stat stat--big"><strong>5</strong><span>大幅变化</span></div>
+        <div class="stat stat--clear"><strong>14</strong><span>明显变化</span></div>
+        <div class="stat stat--slight"><strong>17</strong><span>轻微变化</span></div>
+        <div class="stat stat--same"><strong>0</strong><span>基本一致</span></div>
+        <div class="stat"><strong>26.1%</strong><span>平均结构变化率</span></div>
+        <div class="stat"><strong>94.1%</strong><span>平均像素变化率</span></div>
+      </div>
+    </header>
+
+    <section class="ranking">
+      <h2>版面变化最大的 10 个屏（按结构变化率）</h2>
+      
+  <a class="rank" href="#09-assets-preview-dialog">
+    <span class="rank__no">01</span>
+    <span class="rank__name">图 · 资产生成预览弹窗</span>
+    <span class="rank__bar"><i style="width:97.2%"></i></span>
+    <span class="rank__value">97.2%</span>
+  </a>
+  <a class="rank" href="#05-script-screenplay">
+    <span class="rank__no">02</span>
+    <span class="rank__name">文 · 剧本稿</span>
+    <span class="rank__bar"><i style="width:56.0%"></i></span>
+    <span class="rank__value">56.0%</span>
+  </a>
+  <a class="rank" href="#06-script-novel">
+    <span class="rank__no">03</span>
+    <span class="rank__name">文 · 原文</span>
+    <span class="rank__bar"><i style="width:52.6%"></i></span>
+    <span class="rank__value">52.6%</span>
+  </a>
+  <a class="rank" href="#32-creation-canvas">
+    <span class="rank__no">04</span>
+    <span class="rank__name">创作画布 · 画布全貌</span>
+    <span class="rank__bar"><i style="width:50.7%"></i></span>
+    <span class="rank__value">50.7%</span>
+  </a>
+  <a class="rank" href="#34-creation-canvas-context-menu">
+    <span class="rank__no">05</span>
+    <span class="rank__name">创作画布 · 空白处右键</span>
+    <span class="rank__bar"><i style="width:46.6%"></i></span>
+    <span class="rank__value">46.6%</span>
+  </a>
+  <a class="rank" href="#18-canvas-batch-preview">
+    <span class="rank__no">06</span>
+    <span class="rank__name">画 · 批量生成前检查</span>
+    <span class="rank__bar"><i style="width:41.6%"></i></span>
+    <span class="rank__value">41.6%</span>
+  </a>
+  <a class="rank" href="#23b-settings-edit-provider">
+    <span class="rank__no">07</span>
+    <span class="rank__name">设置 · 编辑语言模型</span>
+    <span class="rank__bar"><i style="width:38.3%"></i></span>
+    <span class="rank__value">38.3%</span>
+  </a>
+  <a class="rank" href="#33-creation-canvas-node-panel">
+    <span class="rank__no">08</span>
+    <span class="rank__name">创作画布 · 选中视频节点</span>
+    <span class="rank__bar"><i style="width:37.4%"></i></span>
+    <span class="rank__value">37.4%</span>
+  </a>
+  <a class="rank" href="#23-settings-add-provider">
+    <span class="rank__no">09</span>
+    <span class="rank__name">设置 · 添加语言模型</span>
+    <span class="rank__bar"><i style="width:36.9%"></i></span>
+    <span class="rank__value">36.9%</span>
+  </a>
+  <a class="rank" href="#31b-llm-monitor">
+    <span class="rank__no">10</span>
+    <span class="rank__name">顶栏 · LLM 实时输出浮层</span>
+    <span class="rank__bar"><i style="width:33.7%"></i></span>
+    <span class="rank__value">33.7%</span>
+  </a>
+    </section>
+
+    <div class="toolbar">
+      <span class="toolbar__label">对照方式</span>
+      <div class="segment" role="group" aria-label="对照方式">
+        <button class="is-active" data-mode="side">并排三栏</button>
+        <button data-mode="slider">滑动切换</button>
+        <button data-mode="diff">仅看差异</button>
+      </div>
+      <label class="toolbar__check"><input type="checkbox" id="onlyChanged" /> 只看明显变化</label>
+    </div>
+
+    <section class="group" id="s1">
+    <header class="group__head">
+      <div><span class="group__index">01</span><h2>首页与项目</h2></div>
+      <p>进入应用后的项目列表，以及新建项目、项目默认值、删除确认三个内联状态。</p>
+    </header>
+    <div class="group__items"><article class="shot" data-ratio="0.9968434343434344" data-badge="slight" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>首页 · 全部项目</h3>
+        <div class="shot__meta"><code>01-home-projects.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--slight">轻微变化</span><strong>14.5%</strong><small>结构变化率 · 像素 99.7%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/01-home-projects.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/01-home-projects.png" alt="重制前 · 首页 · 全部项目" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/01-home-projects.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/01-home-projects.png" alt="重制后 · 首页 · 全部项目" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/01-home-projects.png" target="_blank" rel="noreferrer"><img src="diff/01-home-projects.png" alt="差异热区 · 首页 · 全部项目" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/01-home-projects.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/01-home-projects.png" alt="重制前 · 首页 · 全部项目" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/01-home-projects.png" alt="重制后 · 首页 · 全部项目" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 首页 · 全部项目" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/01-home-projects.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/01-home-projects.png" alt="重制后 · 首页 · 全部项目" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/01-home-projects.png" target="_blank" rel="noreferrer"><img src="diff/01-home-projects.png" alt="差异热区 · 首页 · 全部项目" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">项目卡片显示当前标记、集数 / 资产数、每段时长与画幅；卡片脚部有改名、新集默认、删除入口。</p>
+  </article><article class="shot" data-ratio="0.9959034303546499" data-badge="slight" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>首页 · 新建项目表单</h3>
+        <div class="shot__meta"><code>02-home-new-project.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--slight">轻微变化</span><strong>15.0%</strong><small>结构变化率 · 像素 99.6%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/02-home-new-project.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/02-home-new-project.png" alt="重制前 · 首页 · 新建项目表单" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/02-home-new-project.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/02-home-new-project.png" alt="重制后 · 首页 · 新建项目表单" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/02-home-new-project.png" target="_blank" rel="noreferrer"><img src="diff/02-home-new-project.png" alt="差异热区 · 首页 · 新建项目表单" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/02-home-new-project.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/02-home-new-project.png" alt="重制前 · 首页 · 新建项目表单" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/02-home-new-project.png" alt="重制后 · 首页 · 新建项目表单" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 首页 · 新建项目表单" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/02-home-new-project.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/02-home-new-project.png" alt="重制后 · 首页 · 新建项目表单" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/02-home-new-project.png" target="_blank" rel="noreferrer"><img src="diff/02-home-new-project.png" alt="差异热区 · 首页 · 新建项目表单" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">名称、新集默认段长（15 / 20 / 30 秒）、默认画幅（16:9 / 9:16 / 1:1）。</p>
+  </article><article class="shot" data-ratio="0.9944794929551027" data-badge="slight" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>项目卡片 · 新集默认</h3>
+        <div class="shot__meta"><code>03-home-project-defaults.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--slight">轻微变化</span><strong>16.3%</strong><small>结构变化率 · 像素 99.4%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/03-home-project-defaults.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/03-home-project-defaults.png" alt="重制前 · 项目卡片 · 新集默认" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/03-home-project-defaults.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/03-home-project-defaults.png" alt="重制后 · 项目卡片 · 新集默认" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/03-home-project-defaults.png" target="_blank" rel="noreferrer"><img src="diff/03-home-project-defaults.png" alt="差异热区 · 项目卡片 · 新集默认" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/03-home-project-defaults.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/03-home-project-defaults.png" alt="重制前 · 项目卡片 · 新集默认" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/03-home-project-defaults.png" alt="重制后 · 项目卡片 · 新集默认" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 项目卡片 · 新集默认" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/03-home-project-defaults.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/03-home-project-defaults.png" alt="重制后 · 项目卡片 · 新集默认" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/03-home-project-defaults.png" target="_blank" rel="noreferrer"><img src="diff/03-home-project-defaults.png" alt="差异热区 · 项目卡片 · 新集默认" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">在卡片上就地调整该项目的默认段长与画幅，不额外开弹窗。</p>
+  </article><article class="shot" data-ratio="0.9967019204824082" data-badge="clear" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>项目卡片 · 删除确认</h3>
+        <div class="shot__meta"><code>04-home-delete-confirm.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--clear">明显变化</span><strong>24.4%</strong><small>结构变化率 · 像素 99.7%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/04-home-delete-confirm.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/04-home-delete-confirm.png" alt="重制前 · 项目卡片 · 删除确认" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/04-home-delete-confirm.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/04-home-delete-confirm.png" alt="重制后 · 项目卡片 · 删除确认" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/04-home-delete-confirm.png" target="_blank" rel="noreferrer"><img src="diff/04-home-delete-confirm.png" alt="差异热区 · 项目卡片 · 删除确认" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/04-home-delete-confirm.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/04-home-delete-confirm.png" alt="重制前 · 项目卡片 · 删除确认" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/04-home-delete-confirm.png" alt="重制后 · 项目卡片 · 删除确认" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 项目卡片 · 删除确认" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/04-home-delete-confirm.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/04-home-delete-confirm.png" alt="重制后 · 项目卡片 · 删除确认" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/04-home-delete-confirm.png" target="_blank" rel="noreferrer"><img src="diff/04-home-delete-confirm.png" alt="差异热区 · 项目卡片 · 删除确认" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">二次确认里说明会连带删除的集、资产与已生成素材。</p>
+  </article></div>
+  </section><section class="group" id="s2">
+    <header class="group__head">
+      <div><span class="group__index">02</span><h2>文 · 剧本</h2></div>
+      <p>同一集的原文与剧本稿两个标签页；剧本稿是后续资产、分镜、成片的生产前提。</p>
+    </header>
+    <div class="group__items"><article class="shot" data-ratio="0.98408152371567" data-badge="big" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>文 · 剧本稿</h3>
+        <div class="shot__meta"><code>05-script-screenplay.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--big">大幅变化</span><strong>56.0%</strong><small>结构变化率 · 像素 98.4%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/05-script-screenplay.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/05-script-screenplay.png" alt="重制前 · 文 · 剧本稿" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/05-script-screenplay.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/05-script-screenplay.png" alt="重制后 · 文 · 剧本稿" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/05-script-screenplay.png" target="_blank" rel="noreferrer"><img src="diff/05-script-screenplay.png" alt="差异热区 · 文 · 剧本稿" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/05-script-screenplay.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/05-script-screenplay.png" alt="重制前 · 文 · 剧本稿" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/05-script-screenplay.png" alt="重制后 · 文 · 剧本稿" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 文 · 剧本稿" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/05-script-screenplay.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/05-script-screenplay.png" alt="重制后 · 文 · 剧本稿" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/05-script-screenplay.png" target="_blank" rel="noreferrer"><img src="diff/05-script-screenplay.png" alt="差异热区 · 文 · 剧本稿" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">编辑区 + 右侧台词 / 动作统计、台词来源、段数推荐；顶部是转剧本与保存入口。</p>
+  </article><article class="shot" data-ratio="0.9884215265312827" data-badge="big" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>文 · 原文</h3>
+        <div class="shot__meta"><code>06-script-novel.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--big">大幅变化</span><strong>52.6%</strong><small>结构变化率 · 像素 98.8%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/06-script-novel.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/06-script-novel.png" alt="重制前 · 文 · 原文" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/06-script-novel.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/06-script-novel.png" alt="重制后 · 文 · 原文" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/06-script-novel.png" target="_blank" rel="noreferrer"><img src="diff/06-script-novel.png" alt="差异热区 · 文 · 原文" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/06-script-novel.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/06-script-novel.png" alt="重制前 · 文 · 原文" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/06-script-novel.png" alt="重制后 · 文 · 原文" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 文 · 原文" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/06-script-novel.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/06-script-novel.png" alt="重制后 · 文 · 原文" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/06-script-novel.png" target="_blank" rel="noreferrer"><img src="diff/06-script-novel.png" alt="差异热区 · 文 · 原文" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">切回小说原文；右侧是原文构成章节列表与保存影响。</p>
+  </article></div>
+  </section><section class="group" id="s3">
+    <header class="group__head">
+      <div><span class="group__index">03</span><h2>图 · 资产</h2></div>
+      <p>演示项目包含林深、旧仓库、怀表三个资产，已配置项目全局风格并生成占位参考图。</p>
+    </header>
+    <div class="group__items"><article class="shot" data-ratio="0.8736765154448082" data-badge="slight" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>图 · 资产工作区</h3>
+        <div class="shot__meta"><code>07-assets-overview.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--slight">轻微变化</span><strong>18.1%</strong><small>结构变化率 · 像素 87.4%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/07-assets-overview.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/07-assets-overview.png" alt="重制前 · 图 · 资产工作区" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/07-assets-overview.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/07-assets-overview.png" alt="重制后 · 图 · 资产工作区" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/07-assets-overview.png" target="_blank" rel="noreferrer"><img src="diff/07-assets-overview.png" alt="差异热区 · 图 · 资产工作区" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/07-assets-overview.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/07-assets-overview.png" alt="重制前 · 图 · 资产工作区" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/07-assets-overview.png" alt="重制后 · 图 · 资产工作区" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 图 · 资产工作区" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/07-assets-overview.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/07-assets-overview.png" alt="重制后 · 图 · 资产工作区" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/07-assets-overview.png" target="_blank" rel="noreferrer"><img src="diff/07-assets-overview.png" alt="差异热区 · 图 · 资产工作区" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">左侧角色 / 场景 / 道具分组，中间大图与候选图条，右侧折叠面板；顶部是全局风格与提取入口。</p>
+  </article><article class="shot" data-ratio="0.970575382160748" data-badge="slight" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>图 · 项目全局风格展开</h3>
+        <div class="shot__meta"><code>08-assets-style-editor.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--slight">轻微变化</span><strong>16.4%</strong><small>结构变化率 · 像素 97.1%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/08-assets-style-editor.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/08-assets-style-editor.png" alt="重制前 · 图 · 项目全局风格展开" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/08-assets-style-editor.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/08-assets-style-editor.png" alt="重制后 · 图 · 项目全局风格展开" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/08-assets-style-editor.png" target="_blank" rel="noreferrer"><img src="diff/08-assets-style-editor.png" alt="差异热区 · 图 · 项目全局风格展开" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/08-assets-style-editor.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/08-assets-style-editor.png" alt="重制前 · 图 · 项目全局风格展开" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/08-assets-style-editor.png" alt="重制后 · 图 · 项目全局风格展开" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 图 · 项目全局风格展开" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/08-assets-style-editor.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/08-assets-style-editor.png" alt="重制后 · 图 · 项目全局风格展开" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/08-assets-style-editor.png" target="_blank" rel="noreferrer"><img src="diff/08-assets-style-editor.png" alt="差异热区 · 图 · 项目全局风格展开" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">画风预设、剧情世界观、统一美术细节、禁用元素；角色 / 道具 / 场景共用。</p>
+  </article><article class="shot" data-ratio="0.992218204108448" data-badge="big" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>图 · 资产生成预览弹窗</h3>
+        <div class="shot__meta"><code>09-assets-preview-dialog.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--big">大幅变化</span><strong>97.2%</strong><small>结构变化率 · 像素 99.2%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/09-assets-preview-dialog.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/09-assets-preview-dialog.png" alt="重制前 · 图 · 资产生成预览弹窗" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/09-assets-preview-dialog.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/09-assets-preview-dialog.png" alt="重制后 · 图 · 资产生成预览弹窗" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/09-assets-preview-dialog.png" target="_blank" rel="noreferrer"><img src="diff/09-assets-preview-dialog.png" alt="差异热区 · 图 · 资产生成预览弹窗" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/09-assets-preview-dialog.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/09-assets-preview-dialog.png" alt="重制前 · 图 · 资产生成预览弹窗" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/09-assets-preview-dialog.png" alt="重制后 · 图 · 资产生成预览弹窗" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 图 · 资产生成预览弹窗" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/09-assets-preview-dialog.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/09-assets-preview-dialog.png" alt="重制后 · 图 · 资产生成预览弹窗" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/09-assets-preview-dialog.png" target="_blank" rel="noreferrer"><img src="diff/09-assets-preview-dialog.png" alt="差异热区 · 图 · 资产生成预览弹窗" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">展示实际提交给图像服务的完整提示词，确认后才开始生成。</p>
+  </article><article class="shot" data-ratio="0.0010257921843287697" data-badge="slight" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>图 · 参考图大图浮层</h3>
+        <div class="shot__meta"><code>10-assets-lightbox.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--slight">轻微变化</span><strong>6.1%</strong><small>结构变化率 · 像素 0.1%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/10-assets-lightbox.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/10-assets-lightbox.png" alt="重制前 · 图 · 参考图大图浮层" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/10-assets-lightbox.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/10-assets-lightbox.png" alt="重制后 · 图 · 参考图大图浮层" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/10-assets-lightbox.png" target="_blank" rel="noreferrer"><img src="diff/10-assets-lightbox.png" alt="差异热区 · 图 · 参考图大图浮层" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/10-assets-lightbox.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/10-assets-lightbox.png" alt="重制前 · 图 · 参考图大图浮层" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/10-assets-lightbox.png" alt="重制后 · 图 · 参考图大图浮层" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 图 · 参考图大图浮层" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/10-assets-lightbox.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/10-assets-lightbox.png" alt="重制后 · 图 · 参考图大图浮层" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/10-assets-lightbox.png" target="_blank" rel="noreferrer"><img src="diff/10-assets-lightbox.png" alt="差异热区 · 图 · 参考图大图浮层" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">点大图进入；Esc 或点遮罩关闭，左右切换候选图。</p>
+  </article><article class="shot" data-ratio="0.9806023357852626" data-badge="slight" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>图 · 新增资产表单</h3>
+        <div class="shot__meta"><code>11-assets-create-form.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--slight">轻微变化</span><strong>13.5%</strong><small>结构变化率 · 像素 98.1%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/11-assets-create-form.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/11-assets-create-form.png" alt="重制前 · 图 · 新增资产表单" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/11-assets-create-form.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/11-assets-create-form.png" alt="重制后 · 图 · 新增资产表单" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/11-assets-create-form.png" target="_blank" rel="noreferrer"><img src="diff/11-assets-create-form.png" alt="差异热区 · 图 · 新增资产表单" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/11-assets-create-form.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/11-assets-create-form.png" alt="重制前 · 图 · 新增资产表单" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/11-assets-create-form.png" alt="重制后 · 图 · 新增资产表单" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 图 · 新增资产表单" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/11-assets-create-form.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/11-assets-create-form.png" alt="重制后 · 图 · 新增资产表单" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/11-assets-create-form.png" target="_blank" rel="noreferrer"><img src="diff/11-assets-create-form.png" alt="差异热区 · 图 · 新增资产表单" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">类型、群像开关、名称与描述；手工建资产不经过模型。</p>
+  </article><article class="shot" data-ratio="0.9159788946374312" data-badge="slight" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>图 · 分镜缺失资产面板</h3>
+        <div class="shot__meta"><code>12-assets-missing.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--slight">轻微变化</span><strong>17.4%</strong><small>结构变化率 · 像素 91.6%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/12-assets-missing.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/12-assets-missing.png" alt="重制前 · 图 · 分镜缺失资产面板" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/12-assets-missing.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/12-assets-missing.png" alt="重制后 · 图 · 分镜缺失资产面板" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/12-assets-missing.png" target="_blank" rel="noreferrer"><img src="diff/12-assets-missing.png" alt="差异热区 · 图 · 分镜缺失资产面板" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/12-assets-missing.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/12-assets-missing.png" alt="重制前 · 图 · 分镜缺失资产面板" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/12-assets-missing.png" alt="重制后 · 图 · 分镜缺失资产面板" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 图 · 分镜缺失资产面板" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/12-assets-missing.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/12-assets-missing.png" alt="重制后 · 图 · 分镜缺失资产面板" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/12-assets-missing.png" target="_blank" rel="noreferrer"><img src="diff/12-assets-missing.png" alt="差异热区 · 图 · 分镜缺失资产面板" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">列出分镜用到但资产库没有的名字，可勾选后定向补抽。</p>
+  </article></div>
+  </section><section class="group" id="s4">
+    <header class="group__head">
+      <div><span class="group__index">04</span><h2>镜 · 分镜</h2></div>
+      <p>演示段落为 30 秒档、10 镜，已绑定角色 / 场景 / 道具参考图。</p>
+    </header>
+    <div class="group__items"><article class="shot" data-ratio="0.9929785661492978" data-badge="clear" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>镜 · 分镜总览</h3>
+        <div class="shot__meta"><code>13-shots-overview.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--clear">明显变化</span><strong>27.8%</strong><small>结构变化率 · 像素 99.3%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/13-shots-overview.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/13-shots-overview.png" alt="重制前 · 镜 · 分镜总览" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/13-shots-overview.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/13-shots-overview.png" alt="重制后 · 镜 · 分镜总览" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/13-shots-overview.png" target="_blank" rel="noreferrer"><img src="diff/13-shots-overview.png" alt="差异热区 · 镜 · 分镜总览" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/13-shots-overview.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/13-shots-overview.png" alt="重制前 · 镜 · 分镜总览" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/13-shots-overview.png" alt="重制后 · 镜 · 分镜总览" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 镜 · 分镜总览" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/13-shots-overview.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/13-shots-overview.png" alt="重制后 · 镜 · 分镜总览" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/13-shots-overview.png" target="_blank" rel="noreferrer"><img src="diff/13-shots-overview.png" alt="差异热区 · 镜 · 分镜总览" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">左侧段列表，右侧段标题、承上 / 衔接、校验条与 10 张镜头卡。</p>
+  </article><article class="shot" data-ratio="0.9892574115135091" data-badge="slight" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>镜 · 自动拆分对话框</h3>
+        <div class="shot__meta"><code>14-shots-split-dialog.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--slight">轻微变化</span><strong>17.6%</strong><small>结构变化率 · 像素 98.9%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/14-shots-split-dialog.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/14-shots-split-dialog.png" alt="重制前 · 镜 · 自动拆分对话框" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/14-shots-split-dialog.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/14-shots-split-dialog.png" alt="重制后 · 镜 · 自动拆分对话框" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/14-shots-split-dialog.png" target="_blank" rel="noreferrer"><img src="diff/14-shots-split-dialog.png" alt="差异热区 · 镜 · 自动拆分对话框" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/14-shots-split-dialog.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/14-shots-split-dialog.png" alt="重制前 · 镜 · 自动拆分对话框" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/14-shots-split-dialog.png" alt="重制后 · 镜 · 自动拆分对话框" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 镜 · 自动拆分对话框" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/14-shots-split-dialog.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/14-shots-split-dialog.png" alt="重制后 · 镜 · 自动拆分对话框" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/14-shots-split-dialog.png" target="_blank" rel="noreferrer"><img src="diff/14-shots-split-dialog.png" alt="差异热区 · 镜 · 自动拆分对话框" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">规划阶段：目标段长、写入方式、表演 / 台词模式、额外提示词。</p>
+  </article><article class="shot" data-ratio="0.9966410621898427" data-badge="clear" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>镜 · 绑定资产弹窗</h3>
+        <div class="shot__meta"><code>15-shots-bind-dialog.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--clear">明显变化</span><strong>23.7%</strong><small>结构变化率 · 像素 99.7%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/15-shots-bind-dialog.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/15-shots-bind-dialog.png" alt="重制前 · 镜 · 绑定资产弹窗" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/15-shots-bind-dialog.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/15-shots-bind-dialog.png" alt="重制后 · 镜 · 绑定资产弹窗" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/15-shots-bind-dialog.png" target="_blank" rel="noreferrer"><img src="diff/15-shots-bind-dialog.png" alt="差异热区 · 镜 · 绑定资产弹窗" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/15-shots-bind-dialog.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/15-shots-bind-dialog.png" alt="重制前 · 镜 · 绑定资产弹窗" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/15-shots-bind-dialog.png" alt="重制后 · 镜 · 绑定资产弹窗" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 镜 · 绑定资产弹窗" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/15-shots-bind-dialog.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/15-shots-bind-dialog.png" alt="重制后 · 镜 · 绑定资产弹窗" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/15-shots-bind-dialog.png" target="_blank" rel="noreferrer"><img src="diff/15-shots-bind-dialog.png" alt="差异热区 · 镜 · 绑定资产弹窗" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">按资产勾选，并选择要绑定的造型版本。</p>
+  </article></div>
+  </section><section class="group" id="s5">
+    <header class="group__head">
+      <div><span class="group__index">05</span><h2>画 · 成片</h2></div>
+      <p>演示段落还没有生成视频，画页呈现“未生成”的常态；确认弹窗只展示参考图与提示词，不执行生成。</p>
+    </header>
+    <div class="group__items"><article class="shot" data-ratio="0.7440058247985077" data-badge="clear" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>画 · 成片页</h3>
+        <div class="shot__meta"><code>16-canvas-overview.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--clear">明显变化</span><strong>32.8%</strong><small>结构变化率 · 像素 74.4%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/16-canvas-overview.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/16-canvas-overview.png" alt="重制前 · 画 · 成片页" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/16-canvas-overview.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/16-canvas-overview.png" alt="重制后 · 画 · 成片页" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/16-canvas-overview.png" target="_blank" rel="noreferrer"><img src="diff/16-canvas-overview.png" alt="差异热区 · 画 · 成片页" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/16-canvas-overview.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/16-canvas-overview.png" alt="重制前 · 画 · 成片页" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/16-canvas-overview.png" alt="重制后 · 画 · 成片页" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 画 · 成片页" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/16-canvas-overview.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/16-canvas-overview.png" alt="重制后 · 画 · 成片页" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/16-canvas-overview.png" target="_blank" rel="noreferrer"><img src="diff/16-canvas-overview.png" alt="差异热区 · 画 · 成片页" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">左侧段状态，右侧参考图确认区、播放器占位、片子列表与提示词折叠区。</p>
+  </article><article class="shot" data-ratio="0.8874326892619575" data-badge="clear" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>画 · 生成前最后确认</h3>
+        <div class="shot__meta"><code>17-canvas-confirm-generate.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--clear">明显变化</span><strong>26.1%</strong><small>结构变化率 · 像素 88.7%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/17-canvas-confirm-generate.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/17-canvas-confirm-generate.png" alt="重制前 · 画 · 生成前最后确认" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/17-canvas-confirm-generate.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/17-canvas-confirm-generate.png" alt="重制后 · 画 · 生成前最后确认" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/17-canvas-confirm-generate.png" target="_blank" rel="noreferrer"><img src="diff/17-canvas-confirm-generate.png" alt="差异热区 · 画 · 生成前最后确认" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/17-canvas-confirm-generate.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/17-canvas-confirm-generate.png" alt="重制前 · 画 · 生成前最后确认" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/17-canvas-confirm-generate.png" alt="重制后 · 画 · 生成前最后确认" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 画 · 生成前最后确认" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/17-canvas-confirm-generate.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/17-canvas-confirm-generate.png" alt="重制后 · 画 · 生成前最后确认" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/17-canvas-confirm-generate.png" target="_blank" rel="noreferrer"><img src="diff/17-canvas-confirm-generate.png" alt="差异热区 · 画 · 生成前最后确认" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">列出将带入的资产参考图，并展示实际发送给模型的提示词。</p>
+  </article><article class="shot" data-ratio="0.8205237625969334" data-badge="clear" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>画 · 批量生成前检查</h3>
+        <div class="shot__meta"><code>18-canvas-batch-preview.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--clear">明显变化</span><strong>41.6%</strong><small>结构变化率 · 像素 82.1%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/18-canvas-batch-preview.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/18-canvas-batch-preview.png" alt="重制前 · 画 · 批量生成前检查" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/18-canvas-batch-preview.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/18-canvas-batch-preview.png" alt="重制后 · 画 · 批量生成前检查" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/18-canvas-batch-preview.png" target="_blank" rel="noreferrer"><img src="diff/18-canvas-batch-preview.png" alt="差异热区 · 画 · 批量生成前检查" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/18-canvas-batch-preview.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/18-canvas-batch-preview.png" alt="重制前 · 画 · 批量生成前检查" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/18-canvas-batch-preview.png" alt="重制后 · 画 · 批量生成前检查" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 画 · 批量生成前检查" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/18-canvas-batch-preview.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/18-canvas-batch-preview.png" alt="重制后 · 画 · 批量生成前检查" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/18-canvas-batch-preview.png" target="_blank" rel="noreferrer"><img src="diff/18-canvas-batch-preview.png" alt="差异热区 · 画 · 批量生成前检查" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">逐段列出已选参考图数量与缺失提示，确认后才调用视频服务。</p>
+  </article></div>
+  </section><section class="group" id="s6">
+    <header class="group__head">
+      <div><span class="group__index">06</span><h2>任务与工作台</h2></div>
+      <p>后台任务与技能编辑器，都从侧栏“导航”区进入。</p>
+    </header>
+    <div class="group__items"><article class="shot" data-ratio="0.9986325214983751" data-badge="slight" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>任务页</h3>
+        <div class="shot__meta"><code>19-tasks.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--slight">轻微变化</span><strong>9.5%</strong><small>结构变化率 · 像素 99.9%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/19-tasks.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/19-tasks.png" alt="重制前 · 任务页" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/19-tasks.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/19-tasks.png" alt="重制后 · 任务页" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/19-tasks.png" target="_blank" rel="noreferrer"><img src="diff/19-tasks.png" alt="差异热区 · 任务页" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/19-tasks.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/19-tasks.png" alt="重制前 · 任务页" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/19-tasks.png" alt="重制后 · 任务页" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 任务页" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/19-tasks.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/19-tasks.png" alt="重制后 · 任务页" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/19-tasks.png" target="_blank" rel="noreferrer"><img src="diff/19-tasks.png" alt="差异热区 · 任务页" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">后台拆镜 / 定妆图 / 视频任务列表，可取消、找回原任务或跳转结果。</p>
+  </article><article class="shot" data-ratio="0.9962927767805817" data-badge="slight" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>工作台</h3>
+        <div class="shot__meta"><code>20-studio.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--slight">轻微变化</span><strong>8.6%</strong><small>结构变化率 · 像素 99.6%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/20-studio.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/20-studio.png" alt="重制前 · 工作台" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/20-studio.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/20-studio.png" alt="重制后 · 工作台" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/20-studio.png" target="_blank" rel="noreferrer"><img src="diff/20-studio.png" alt="差异热区 · 工作台" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/20-studio.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/20-studio.png" alt="重制前 · 工作台" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/20-studio.png" alt="重制后 · 工作台" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 工作台" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/20-studio.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/20-studio.png" alt="重制后 · 工作台" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/20-studio.png" target="_blank" rel="noreferrer"><img src="diff/20-studio.png" alt="差异热区 · 工作台" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">按任务槽位分组的技能树；右侧编辑系统指令、提示词、段落库、输出契约与检查器。</p>
+  </article></div>
+  </section><section class="group" id="s7">
+    <header class="group__head">
+      <div><span class="group__index">07</span><h2>设置</h2></div>
+      <p>配置中心首页与五个子页；演示配置含一条语言模型、一条本地 ComfyUI、一条线上视频服务，密钥均为占位值。</p>
+    </header>
+    <div class="group__items"><article class="shot" data-ratio="0.9984609451072866" data-badge="slight" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>设置 · 配置中心首页</h3>
+        <div class="shot__meta"><code>21-settings-home.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--slight">轻微变化</span><strong>9.7%</strong><small>结构变化率 · 像素 99.8%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/21-settings-home.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/21-settings-home.png" alt="重制前 · 设置 · 配置中心首页" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/21-settings-home.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/21-settings-home.png" alt="重制后 · 设置 · 配置中心首页" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/21-settings-home.png" target="_blank" rel="noreferrer"><img src="diff/21-settings-home.png" alt="差异热区 · 设置 · 配置中心首页" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/21-settings-home.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/21-settings-home.png" alt="重制前 · 设置 · 配置中心首页" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/21-settings-home.png" alt="重制后 · 设置 · 配置中心首页" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 设置 · 配置中心首页" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/21-settings-home.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/21-settings-home.png" alt="重制后 · 设置 · 配置中心首页" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/21-settings-home.png" target="_blank" rel="noreferrer"><img src="diff/21-settings-home.png" alt="差异热区 · 设置 · 配置中心首页" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">模型服务 / 本地模型 / 视频工作流 / 通用 / 关于 五个入口卡，卡片右上角只放数量与版本。</p>
+  </article><article class="shot" data-ratio="0.9951144722486186" data-badge="slight" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>设置 · 模型服务</h3>
+        <div class="shot__meta"><code>22-settings-providers.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--slight">轻微变化</span><strong>8.1%</strong><small>结构变化率 · 像素 99.5%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/22-settings-providers.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/22-settings-providers.png" alt="重制前 · 设置 · 模型服务" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/22-settings-providers.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/22-settings-providers.png" alt="重制后 · 设置 · 模型服务" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/22-settings-providers.png" target="_blank" rel="noreferrer"><img src="diff/22-settings-providers.png" alt="差异热区 · 设置 · 模型服务" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/22-settings-providers.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/22-settings-providers.png" alt="重制前 · 设置 · 模型服务" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/22-settings-providers.png" alt="重制后 · 设置 · 模型服务" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 设置 · 模型服务" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/22-settings-providers.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/22-settings-providers.png" alt="重制后 · 设置 · 模型服务" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/22-settings-providers.png" target="_blank" rel="noreferrer"><img src="diff/22-settings-providers.png" alt="差异热区 · 设置 · 模型服务" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">语言 / 图像 / 视频三组服务卡、当前视频服务选择，以及用途绑定。</p>
+  </article><article class="shot" data-ratio="0.9992513696781989" data-badge="clear" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>设置 · 添加语言模型</h3>
+        <div class="shot__meta"><code>23-settings-add-provider.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--clear">明显变化</span><strong>36.9%</strong><small>结构变化率 · 像素 99.9%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/23-settings-add-provider.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/23-settings-add-provider.png" alt="重制前 · 设置 · 添加语言模型" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/23-settings-add-provider.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/23-settings-add-provider.png" alt="重制后 · 设置 · 添加语言模型" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/23-settings-add-provider.png" target="_blank" rel="noreferrer"><img src="diff/23-settings-add-provider.png" alt="差异热区 · 设置 · 添加语言模型" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/23-settings-add-provider.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/23-settings-add-provider.png" alt="重制前 · 设置 · 添加语言模型" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/23-settings-add-provider.png" alt="重制后 · 设置 · 添加语言模型" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 设置 · 添加语言模型" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/23-settings-add-provider.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/23-settings-add-provider.png" alt="重制后 · 设置 · 添加语言模型" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/23-settings-add-provider.png" target="_blank" rel="noreferrer"><img src="diff/23-settings-add-provider.png" alt="差异热区 · 设置 · 添加语言模型" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">新增只走预设：选一条预设，填名称与 API Key，地址与参数由预设组装。</p>
+  </article><article class="shot" data-ratio="0.9979484156313425" data-badge="clear" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>设置 · 编辑语言模型</h3>
+        <div class="shot__meta"><code>23b-settings-edit-provider.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--clear">明显变化</span><strong>38.3%</strong><small>结构变化率 · 像素 99.8%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/23b-settings-edit-provider.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/23b-settings-edit-provider.png" alt="重制前 · 设置 · 编辑语言模型" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/23b-settings-edit-provider.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/23b-settings-edit-provider.png" alt="重制后 · 设置 · 编辑语言模型" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/23b-settings-edit-provider.png" target="_blank" rel="noreferrer"><img src="diff/23b-settings-edit-provider.png" alt="差异热区 · 设置 · 编辑语言模型" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/23b-settings-edit-provider.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/23b-settings-edit-provider.png" alt="重制前 · 设置 · 编辑语言模型" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/23b-settings-edit-provider.png" alt="重制后 · 设置 · 编辑语言模型" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 设置 · 编辑语言模型" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/23b-settings-edit-provider.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/23b-settings-edit-provider.png" alt="重制后 · 设置 · 编辑语言模型" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/23b-settings-edit-provider.png" target="_blank" rel="noreferrer"><img src="diff/23b-settings-edit-provider.png" alt="差异热区 · 设置 · 编辑语言模型" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">编辑只开放名称与 API Key；接口地址、模型与参数只读，来自预设或存量配置。</p>
+  </article><article class="shot" data-ratio="0.9963880969978531" data-badge="slight" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>设置 · 本地模型</h3>
+        <div class="shot__meta"><code>24-settings-local.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--slight">轻微变化</span><strong>6.3%</strong><small>结构变化率 · 像素 99.6%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/24-settings-local.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/24-settings-local.png" alt="重制前 · 设置 · 本地模型" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/24-settings-local.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/24-settings-local.png" alt="重制后 · 设置 · 本地模型" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/24-settings-local.png" target="_blank" rel="noreferrer"><img src="diff/24-settings-local.png" alt="差异热区 · 设置 · 本地模型" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/24-settings-local.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/24-settings-local.png" alt="重制前 · 设置 · 本地模型" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/24-settings-local.png" alt="重制后 · 设置 · 本地模型" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 设置 · 本地模型" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/24-settings-local.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/24-settings-local.png" alt="重制后 · 设置 · 本地模型" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/24-settings-local.png" target="_blank" rel="noreferrer"><img src="diff/24-settings-local.png" alt="差异热区 · 设置 · 本地模型" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">ComfyUI 连接地址与连接方式。</p>
+  </article><article class="shot" data-ratio="0.998622989476648" data-badge="slight" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>设置 · 视频工作流</h3>
+        <div class="shot__meta"><code>25-settings-video-workflow.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--slight">轻微变化</span><strong>9.6%</strong><small>结构变化率 · 像素 99.9%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/25-settings-video-workflow.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/25-settings-video-workflow.png" alt="重制前 · 设置 · 视频工作流" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/25-settings-video-workflow.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/25-settings-video-workflow.png" alt="重制后 · 设置 · 视频工作流" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/25-settings-video-workflow.png" target="_blank" rel="noreferrer"><img src="diff/25-settings-video-workflow.png" alt="差异热区 · 设置 · 视频工作流" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/25-settings-video-workflow.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/25-settings-video-workflow.png" alt="重制前 · 设置 · 视频工作流" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/25-settings-video-workflow.png" alt="重制后 · 设置 · 视频工作流" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 设置 · 视频工作流" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/25-settings-video-workflow.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/25-settings-video-workflow.png" alt="重制后 · 设置 · 视频工作流" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/25-settings-video-workflow.png" target="_blank" rel="noreferrer"><img src="diff/25-settings-video-workflow.png" alt="差异热区 · 设置 · 视频工作流" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">加速模式开关与加速步数。</p>
+  </article><article class="shot" data-ratio="0.9967913748401553" data-badge="clear" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>设置 · 通用</h3>
+        <div class="shot__meta"><code>26-settings-general.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--clear">明显变化</span><strong>27.9%</strong><small>结构变化率 · 像素 99.7%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/26-settings-general.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/26-settings-general.png" alt="重制前 · 设置 · 通用" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/26-settings-general.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/26-settings-general.png" alt="重制后 · 设置 · 通用" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/26-settings-general.png" target="_blank" rel="noreferrer"><img src="diff/26-settings-general.png" alt="差异热区 · 设置 · 通用" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/26-settings-general.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/26-settings-general.png" alt="重制前 · 设置 · 通用" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/26-settings-general.png" alt="重制后 · 设置 · 通用" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 设置 · 通用" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/26-settings-general.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/26-settings-general.png" alt="重制后 · 设置 · 通用" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/26-settings-general.png" target="_blank" rel="noreferrer"><img src="diff/26-settings-general.png" alt="差异热区 · 设置 · 通用" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">配置 / 密钥 / 技能 / 数据 / 媒体 / 程序目录、更新缓存、备份与重置。</p>
+  </article><article class="shot" data-ratio="0.9990746606600265" data-badge="clear" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>设置 · 重置本机数据确认</h3>
+        <div class="shot__meta"><code>27-settings-reset-dialog.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--clear">明显变化</span><strong>28.5%</strong><small>结构变化率 · 像素 99.9%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/27-settings-reset-dialog.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/27-settings-reset-dialog.png" alt="重制前 · 设置 · 重置本机数据确认" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/27-settings-reset-dialog.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/27-settings-reset-dialog.png" alt="重制后 · 设置 · 重置本机数据确认" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/27-settings-reset-dialog.png" target="_blank" rel="noreferrer"><img src="diff/27-settings-reset-dialog.png" alt="差异热区 · 设置 · 重置本机数据确认" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/27-settings-reset-dialog.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/27-settings-reset-dialog.png" alt="重制前 · 设置 · 重置本机数据确认" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/27-settings-reset-dialog.png" alt="重制后 · 设置 · 重置本机数据确认" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 设置 · 重置本机数据确认" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/27-settings-reset-dialog.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/27-settings-reset-dialog.png" alt="重制后 · 设置 · 重置本机数据确认" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/27-settings-reset-dialog.png" target="_blank" rel="noreferrer"><img src="diff/27-settings-reset-dialog.png" alt="差异热区 · 设置 · 重置本机数据确认" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">需手输「重置」才能执行，说明不可撤销。</p>
+  </article><article class="shot" data-ratio="0.9977812386348972" data-badge="slight" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>设置 · 关于</h3>
+        <div class="shot__meta"><code>28-settings-about.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--slight">轻微变化</span><strong>7.6%</strong><small>结构变化率 · 像素 99.8%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/28-settings-about.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/28-settings-about.png" alt="重制前 · 设置 · 关于" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/28-settings-about.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/28-settings-about.png" alt="重制后 · 设置 · 关于" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/28-settings-about.png" target="_blank" rel="noreferrer"><img src="diff/28-settings-about.png" alt="差异热区 · 设置 · 关于" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/28-settings-about.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/28-settings-about.png" alt="重制前 · 设置 · 关于" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/28-settings-about.png" alt="重制后 · 设置 · 关于" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 设置 · 关于" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/28-settings-about.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/28-settings-about.png" alt="重制后 · 设置 · 关于" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/28-settings-about.png" target="_blank" rel="noreferrer"><img src="diff/28-settings-about.png" alt="差异热区 · 设置 · 关于" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">版本信息与更新检查面板。</p>
+  </article></div>
+  </section><section class="group" id="s8">
+    <header class="group__head">
+      <div><span class="group__index">08</span><h2>导入浮层</h2></div>
+      <p>从顶栏「导入小说」打开，覆盖在当前页之上；这里展示解析后与预览变更两个状态。</p>
+    </header>
+    <div class="group__items"><article class="shot" data-ratio="0.9973215018946726" data-badge="clear" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>导入小说 · 章节解析</h3>
+        <div class="shot__meta"><code>29-import-overlay.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--clear">明显变化</span><strong>26.1%</strong><small>结构变化率 · 像素 99.7%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/29-import-overlay.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/29-import-overlay.png" alt="重制前 · 导入小说 · 章节解析" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/29-import-overlay.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/29-import-overlay.png" alt="重制后 · 导入小说 · 章节解析" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/29-import-overlay.png" target="_blank" rel="noreferrer"><img src="diff/29-import-overlay.png" alt="差异热区 · 导入小说 · 章节解析" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/29-import-overlay.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/29-import-overlay.png" alt="重制前 · 导入小说 · 章节解析" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/29-import-overlay.png" alt="重制后 · 导入小说 · 章节解析" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 导入小说 · 章节解析" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/29-import-overlay.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/29-import-overlay.png" alt="重制后 · 导入小说 · 章节解析" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/29-import-overlay.png" target="_blank" rel="noreferrer"><img src="diff/29-import-overlay.png" alt="差异热区 · 导入小说 · 章节解析" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">粘贴或选择 txt / md，解析出的章节列表。</p>
+  </article><article class="shot" data-ratio="0.9968969603115945" data-badge="clear" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>导入小说 · 预览变更</h3>
+        <div class="shot__meta"><code>30-import-preview.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--clear">明显变化</span><strong>25.7%</strong><small>结构变化率 · 像素 99.7%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/30-import-preview.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/30-import-preview.png" alt="重制前 · 导入小说 · 预览变更" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/30-import-preview.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/30-import-preview.png" alt="重制后 · 导入小说 · 预览变更" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/30-import-preview.png" target="_blank" rel="noreferrer"><img src="diff/30-import-preview.png" alt="差异热区 · 导入小说 · 预览变更" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/30-import-preview.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/30-import-preview.png" alt="重制前 · 导入小说 · 预览变更" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/30-import-preview.png" alt="重制后 · 导入小说 · 预览变更" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 导入小说 · 预览变更" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/30-import-preview.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/30-import-preview.png" alt="重制后 · 导入小说 · 预览变更" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/30-import-preview.png" target="_blank" rel="noreferrer"><img src="diff/30-import-preview.png" alt="差异热区 · 导入小说 · 预览变更" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">覆盖 / 追加模式、每集章节数，以及新增 / 覆盖 / 删除统计。</p>
+  </article></div>
+  </section><section class="group" id="s9">
+    <header class="group__head">
+      <div><span class="group__index">09</span><h2>导航形态</h2></div>
+      <p>侧栏收起只影响宽度与文字，图标留在原位。</p>
+    </header>
+    <div class="group__items"><article class="shot" data-ratio="0.9970934666056618" data-badge="slight" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>侧栏收起态</h3>
+        <div class="shot__meta"><code>31-rail-collapsed.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--slight">轻微变化</span><strong>11.4%</strong><small>结构变化率 · 像素 99.7%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/31-rail-collapsed.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/31-rail-collapsed.png" alt="重制前 · 侧栏收起态" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/31-rail-collapsed.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/31-rail-collapsed.png" alt="重制后 · 侧栏收起态" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/31-rail-collapsed.png" target="_blank" rel="noreferrer"><img src="diff/31-rail-collapsed.png" alt="差异热区 · 侧栏收起态" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/31-rail-collapsed.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/31-rail-collapsed.png" alt="重制前 · 侧栏收起态" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/31-rail-collapsed.png" alt="重制后 · 侧栏收起态" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 侧栏收起态" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/31-rail-collapsed.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/31-rail-collapsed.png" alt="重制后 · 侧栏收起态" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/31-rail-collapsed.png" target="_blank" rel="noreferrer"><img src="diff/31-rail-collapsed.png" alt="差异热区 · 侧栏收起态" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">只留图标，内容区变宽；再次点击展开。</p>
+  </article></div>
+  </section><section class="group" id="s10">
+    <header class="group__head">
+      <div><span class="group__index">10</span><h2>全局浮层</h2></div>
+      <p>顶栏常驻入口；这是全面重制方案里胶囊形变的第一个试点对象。</p>
+    </header>
+    <div class="group__items"><article class="shot" data-ratio="0.9984074191391265" data-badge="clear" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>顶栏 · LLM 实时输出浮层</h3>
+        <div class="shot__meta"><code>31b-llm-monitor.png</code><span>1584 × 861</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--clear">明显变化</span><strong>33.7%</strong><small>结构变化率 · 像素 99.8%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/31b-llm-monitor.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/31b-llm-monitor.png" alt="重制前 · 顶栏 · LLM 实时输出浮层" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/31b-llm-monitor.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/31b-llm-monitor.png" alt="重制后 · 顶栏 · LLM 实时输出浮层" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/31b-llm-monitor.png" target="_blank" rel="noreferrer"><img src="diff/31b-llm-monitor.png" alt="差异热区 · 顶栏 · LLM 实时输出浮层" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1584/861">
+        <a href="../ui-baseline-true/shots/31b-llm-monitor.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/31b-llm-monitor.png" alt="重制前 · 顶栏 · LLM 实时输出浮层" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/31b-llm-monitor.png" alt="重制后 · 顶栏 · LLM 实时输出浮层" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 顶栏 · LLM 实时输出浮层" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/31b-llm-monitor.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/31b-llm-monitor.png" alt="重制后 · 顶栏 · LLM 实时输出浮层" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/31b-llm-monitor.png" target="_blank" rel="noreferrer"><img src="diff/31b-llm-monitor.png" alt="差异热区 · 顶栏 · LLM 实时输出浮层" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">点击顶栏「LLM 输出」展开；当前没有流式任务时显示空态。</p>
+  </article></div>
+  </section><section class="group" id="s11">
+    <header class="group__head">
+      <div><span class="group__index">11</span><h2>创作画布窗口</h2></div>
+      <p>独立强制最大化窗口；演示画布预置两个资产节点、一个图片生成节点、一个视频生成节点和三条参考图连线。</p>
+    </header>
+    <div class="group__items"><article class="shot" data-ratio="0.9332419681202511" data-badge="big" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>创作画布 · 画布全貌</h3>
+        <div class="shot__meta"><code>32-creation-canvas.png</code><span>1920 × 1009</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--big">大幅变化</span><strong>50.7%</strong><small>结构变化率 · 像素 93.3%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/32-creation-canvas.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/32-creation-canvas.png" alt="重制前 · 创作画布 · 画布全貌" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/32-creation-canvas.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/32-creation-canvas.png" alt="重制后 · 创作画布 · 画布全貌" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/32-creation-canvas.png" target="_blank" rel="noreferrer"><img src="diff/32-creation-canvas.png" alt="差异热区 · 创作画布 · 画布全貌" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1920/1009">
+        <a href="../ui-baseline-true/shots/32-creation-canvas.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/32-creation-canvas.png" alt="重制前 · 创作画布 · 画布全貌" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/32-creation-canvas.png" alt="重制后 · 创作画布 · 画布全貌" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 创作画布 · 画布全貌" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/32-creation-canvas.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/32-creation-canvas.png" alt="重制后 · 创作画布 · 画布全貌" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/32-creation-canvas.png" target="_blank" rel="noreferrer"><img src="diff/32-creation-canvas.png" alt="差异热区 · 创作画布 · 画布全貌" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">节点式图片 / 视频生成画布，顶栏显示画布名、保存状态与节点 / 连线计数。</p>
+  </article><article class="shot" data-ratio="0.9324929798480344" data-badge="clear" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>创作画布 · 选中视频节点</h3>
+        <div class="shot__meta"><code>33-creation-canvas-node-panel.png</code><span>1920 × 1009</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--clear">明显变化</span><strong>37.4%</strong><small>结构变化率 · 像素 93.2%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/33-creation-canvas-node-panel.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/33-creation-canvas-node-panel.png" alt="重制前 · 创作画布 · 选中视频节点" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/33-creation-canvas-node-panel.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/33-creation-canvas-node-panel.png" alt="重制后 · 创作画布 · 选中视频节点" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/33-creation-canvas-node-panel.png" target="_blank" rel="noreferrer"><img src="diff/33-creation-canvas-node-panel.png" alt="差异热区 · 创作画布 · 选中视频节点" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1920/1009">
+        <a href="../ui-baseline-true/shots/33-creation-canvas-node-panel.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/33-creation-canvas-node-panel.png" alt="重制前 · 创作画布 · 选中视频节点" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/33-creation-canvas-node-panel.png" alt="重制后 · 创作画布 · 选中视频节点" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 创作画布 · 选中视频节点" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/33-creation-canvas-node-panel.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/33-creation-canvas-node-panel.png" alt="重制后 · 创作画布 · 选中视频节点" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/33-creation-canvas-node-panel.png" target="_blank" rel="noreferrer"><img src="diff/33-creation-canvas-node-panel.png" alt="差异热区 · 创作画布 · 选中视频节点" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">节点下方浮出提示词与参数编辑浮层。</p>
+  </article><article class="shot" data-ratio="0.9331020812685827" data-badge="big" style="--split:50%">
+    <header class="shot__head">
+      <div>
+        <h3>创作画布 · 空白处右键</h3>
+        <div class="shot__meta"><code>34-creation-canvas-context-menu.png</code><span>1920 × 1009</span></div>
+      </div>
+      <div class="shot__score"><span class="badge badge--big">大幅变化</span><strong>46.6%</strong><small>结构变化率 · 像素 93.3%</small></div>
+    </header>
+    
+    <div class="views views--side">
+      <figure class="view"><figcaption>重制前</figcaption><a href="../ui-baseline-true/shots/34-creation-canvas-context-menu.png" target="_blank" rel="noreferrer"><img src="../ui-baseline-true/shots/34-creation-canvas-context-menu.png" alt="重制前 · 创作画布 · 空白处右键" loading="lazy" /></a></figure>
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/34-creation-canvas-context-menu.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/34-creation-canvas-context-menu.png" alt="重制后 · 创作画布 · 空白处右键" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/34-creation-canvas-context-menu.png" target="_blank" rel="noreferrer"><img src="diff/34-creation-canvas-context-menu.png" alt="差异热区 · 创作画布 · 空白处右键" loading="lazy" /></a></figure>
+    </div>
+    <div class="views views--slider">
+      <div class="slider" style="aspect-ratio:1920/1009">
+        <a href="../ui-baseline-true/shots/34-creation-canvas-context-menu.png" target="_blank" rel="noreferrer"><img class="slider__before" src="../ui-baseline-true/shots/34-creation-canvas-context-menu.png" alt="重制前 · 创作画布 · 空白处右键" loading="lazy" /></a>
+        <img class="slider__after" src="../ui-redesign/shots/34-creation-canvas-context-menu.png" alt="重制后 · 创作画布 · 空白处右键" loading="lazy" />
+        <div class="slider__line"></div>
+        <span class="slider__tag slider__tag--left">重制前</span>
+        <span class="slider__tag slider__tag--right">重制后</span>
+      </div>
+      <input class="slider__range" type="range" min="0" max="100" value="50" oninput="setSplit(this)" aria-label="拖动对比 创作画布 · 空白处右键" />
+    </div>
+    <div class="views views--diff">
+      <figure class="view"><figcaption>重制后</figcaption><a href="../ui-redesign/shots/34-creation-canvas-context-menu.png" target="_blank" rel="noreferrer"><img src="../ui-redesign/shots/34-creation-canvas-context-menu.png" alt="重制后 · 创作画布 · 空白处右键" loading="lazy" /></a></figure>
+      <figure class="view view--diff"><figcaption>差异热区</figcaption><a href="diff/34-creation-canvas-context-menu.png" target="_blank" rel="noreferrer"><img src="diff/34-creation-canvas-context-menu.png" alt="差异热区 · 创作画布 · 空白处右键" loading="lazy" /></a></figure>
+    </div>
+    <p class="shot__note">新建图片生成 / 视频生成 / 导入本地图片 / 从资产库添加。</p>
+  </article></div>
+  </section>
+
+    <footer>由只读截图脚本生成，未改动应用代码。差异热区目录：design/ui-compare/diff/；重制前基线：design/ui-baseline-true/；重制后：design/ui-redesign/。</footer>
+  </main>
+</div>
+<script>
+  const modeButtons = [...document.querySelectorAll('.segment button')];
+  for (const button of modeButtons) {
+    button.addEventListener('click', () => {
+      document.body.dataset.mode = button.dataset.mode;
+      for (const other of modeButtons) other.classList.toggle('is-active', other === button);
+    });
+  }
+  document.getElementById('onlyChanged').addEventListener('change', (event) => {
+    document.body.dataset.filter = event.target.checked ? 'changed' : 'all';
+  });
+  window.setSplit = (input) => {
+    const card = input.closest('.shot');
+    card.style.setProperty('--split', input.value + '%');
+  };
+</script>
+</body>
+</html>
