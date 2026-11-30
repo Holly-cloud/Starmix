@@ -25,6 +25,7 @@
 | [plans/wuxi-skill.md](plans/wuxi-skill.md) | 武戏技能落地规划（原始资料在 `design/wuxi-src/`） | 已落地，见 `src/features/split/skills/shot-split-wuxi/` |
 | [plans/asset-global-style.md](plans/asset-global-style.md) | 项目全局资产风格 | 已实现，0.1.3 |
 | [plans/asset-prompt-detail.md](plans/asset-prompt-detail.md) | 资产视觉细节与差异化、美术补全草稿 | 已实现，0.1.3 |
+| [plans/ui-redesign.md](plans/ui-redesign.md) | 界面全面重制：逐屏盘点、胶囊形变与光晕落点、分阶段计划 | 待批 |
 | [releases/](releases/) | 0.1.3 / 0.1.3.1 / 0.1.3.2 / 0.1.3.4 / 0.1.3.5 | 历史记录 |
 | [proposals/asset-refs.html](proposals/asset-refs.html) | 分镜里的 @资产：四条待批建议 | 待批 |
 | [archive/](archive/README.md) | 已归档的一次性脚本与旧清单，逐条注明原位置与原因 | 历史留存 |
