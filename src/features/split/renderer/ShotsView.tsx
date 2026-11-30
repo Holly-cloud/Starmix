@@ -949,12 +949,15 @@ function SegmentItem({
       <span className="segitem__head">
         <span className="segitem__seq">{String(segment.seq).padStart(2, '0')}</span>
         <span className="segitem__title">{segment.title}</span>
-        {segment.stale && <span className="dot dot--warn" />}
+        {segment.stale && <span className="segitem__tag segitem__tag--warn">分镜已改</span>}
       </span>
       <span className="segitem__meta">
         <span className={segment.isValid ? 'segitem__ok' : 'segitem__bad'}>{badge}</span>
         <span>{segment.durationTarget} 秒</span>
         {segment.assetCount > 0 && <span>{segment.assetCount} 资产</span>}
+        {segment.missingAssets.length > 0 && (
+          <span className="segitem__tag segitem__tag--danger">缺 {segment.missingAssets.length}</span>
+        )}
       </span>
     </button>
   );

@@ -114,6 +114,8 @@ async function clickByText(window: BrowserWindow, label: string): Promise<boolea
  */
 async function enterFirstProject(window: BrowserWindow): Promise<boolean> {
   // 直达功能页时没有选中项目，内容区是空的；先回首页再点卡片
+  // reload 后页面可能还没挂载：先等侧栏导航出现，点击才落得下去
+  await waitFor(window, `Boolean(document.querySelector('.navitem[data-page="home"]'))`, 8000);
   await window.webContents.executeJavaScript(`document.querySelector('.navitem[data-page="home"]')?.click()`);
   if (!(await waitFor(window, `Boolean(document.querySelector('.projcard__open'))`, 8000))) return false;
   return (await window.webContents.executeJavaScript(`(() => {
@@ -122,6 +124,21 @@ async function enterFirstProject(window: BrowserWindow): Promise<boolean> {
     card.click();
     return true;
   })()`)) as boolean;
+}
+
+/** 分镜页自检入口：首页不再自动选项目，先进项目再切到「镜」。 */
+async function openShotsPage(window: BrowserWindow): Promise<boolean> {
+  if (!(await enterFirstProject(window))) return false;
+  // 进项目后剧集还在读，镜按钮先是禁用；等它能点再切页
+  await waitFor(
+    window,
+    `(() => { const el = document.querySelector('.navitem[data-page="shots"]'); return Boolean(el && !el.disabled); })()`,
+    8000,
+  );
+  await window.webContents.executeJavaScript(
+    `document.querySelector('.navitem[data-page="shots"]')?.click()`,
+  );
+  return true;
 }
 
 export async function runImportQa(window: BrowserWindow, apply = false): Promise<void> {
@@ -1201,6 +1218,7 @@ export async function runSettingsAddQa(window: BrowserWindow): Promise<void> {
 
 /** 分镜自检：改第一镜对白 → 保存 → 等提示（验证校验条与落库） */
 export async function runShotsQa(window: BrowserWindow): Promise<void> {
+  if (!(await openShotsPage(window))) return;
   const ready = await waitFor(window, `Boolean(document.querySelector('.shotcard'))`, 8000);
   if (!ready) return;
 
@@ -1229,6 +1247,7 @@ export async function runShotsQa(window: BrowserWindow): Promise<void> {
 
 /** 资产绑定自检：打开第一镜的绑定弹窗，勾一个未选资产，保存 */
 export async function runShotsBindQa(window: BrowserWindow): Promise<void> {
+  if (!(await openShotsPage(window))) return;
   const ready = await waitFor(window, `Boolean(document.querySelector('.shotcard'))`, 8000);
   if (!ready) return;
 
@@ -1403,6 +1422,10 @@ export async function runSplitQa(
 
   // 夹具可能刚补齐剧本；刷新以重新读取素材就绪状态与模拟服务配置。
   window.webContents.reload();
+  await delay(800);
+  // 首页不再自动选项目：进第一个项目并切回「镜」，自动拆分入口才会出现
+  const entered = await openShotsPage(window);
+  console.log('[qa] 进入分镜页 →', entered ? 'ok' : '失败');
   const ready = await waitFor(window, `[...document.querySelectorAll('.view__actions button')].some(button => button.textContent.trim() === '自动拆分' && !button.disabled)`, 8000);
   if (!ready) {
     server.close();
@@ -1489,9 +1512,19 @@ export async function runSplitQa(
 
   const startedAt = Date.now();
   await clickByText(window, '分析剧情并生成镜头');
-  // 开始即关窗转后台：不把人按在对话框前
+  // Phase 3 方案 A：确认后按钮就地展开成运行胶囊，不再立刻关窗
+  const inlineRun = await waitFor(
+    window,
+    `Boolean(document.querySelector('.splitcapsule .splitrun'))`,
+    20_000,
+  );
+  console.log('[qa] 运行胶囊在对话框内展开 →', inlineRun ? '是' : '否');
+  await delay(800);
+  await snapshot('qa-split-run-inline.png');
+  // 转入后台：胶囊收拢回按钮，任务继续跑
+  await clickByText(window, '转入后台');
   const closed = await waitFor(window, `!document.querySelector('.splitplan') && !document.querySelector('.splitrun')`, 20_000);
-  console.log('[qa] 开始后对话框关闭 →', closed ? '是' : '否');
+  console.log('[qa] 转入后台后对话框关闭 →', closed ? '是' : '否');
   await delay(300);
 
   // 任务页对运行中的拆镜给「实时进度」入口，从这里进运行面板
@@ -1979,6 +2012,7 @@ export async function runSplitModesQa(): Promise<void> {
 
 /** 没配模型时的准备页：验证「去配置」入口与禁用的开始按钮 */
 export async function runSplitEmptyQa(window: BrowserWindow): Promise<void> {
+  if (!(await openShotsPage(window))) return;
   const ready = await waitFor(window, `Boolean(document.querySelector('.view__actions'))`, 8000);
   if (!ready) return;
   await clickByText(window, '自动拆分');
@@ -2972,6 +3006,7 @@ function mockVideoServer(options: { stallAtPoll?: number } = {}): ReturnType<typ
 
 /** 准备页把写入选择留到生成之后；生成前先分析与确认剧情。 */
 export async function runSplitWriteQa(window: BrowserWindow): Promise<void> {
+  if (!(await openShotsPage(window))) return;
   if (!await waitFor(window, 'Boolean(document.querySelector(".view__actions"))', 8000)) return;
   await clickByText(window, '自动拆分');
   if (!await waitFor(window, 'Boolean(document.querySelector(".splitplan"))', 8000)) return;
@@ -3429,6 +3464,8 @@ export async function runSplitSetsQa(window: BrowserWindow): Promise<void> {
     );
 
     await window.webContents.reload();
+    await delay(800);
+    await openShotsPage(window);
     await waitFor(window, `Boolean(document.querySelector('.setchip'))`, 10_000);
     await delay(500);
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import type {
   ConfigView,
@@ -21,6 +21,7 @@ import {
 import { expectedShots, isDraftWritable, SHOT_LINE_BUDGET, TARGETS } from '../main/split.mjs';
 import { capsOf, comfyCapsOf } from '../../../platform/video/caps.mjs';
 import { messageOf } from '../../../renderer/src/lib/errors';
+import { useCapsuleMorph } from '../../../renderer/src/components/useCapsuleMorph';
 import { SplitFactEditor } from './SplitFactEditor';
 import { SplitRunPanel } from './SplitRunPanel';
 
@@ -133,6 +134,44 @@ export function SplitDialog({
     episodeSeq: number;
     planningSeconds: number | null;
   } | null>(null);
+  /** 本次运行是否由本对话框的「开始拆分」按钮形变而来（从任务页重开时为 false） */
+  const [runMorph, setRunMorph] = useState(false);
+  /** 运行面板是否仍在跑；只有跑的时候才点亮光晕 */
+  const [runActive, setRunActive] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const startRef = useRef<HTMLButtonElement>(null);
+  const capsuleRef = useRef<HTMLDivElement>(null);
+  const pendingDismiss = useRef<(() => void) | null>(null);
+  /** 运行态胶囊：从「开始拆分」按钮展开到对话框正文区域，关闭不取消任务 */
+  const capsule = useCapsuleMorph({
+    openRef: dialogRef,
+    triggerRef: startRef,
+    panelRef: capsuleRef,
+    targetContainerRef: bodyRef,
+  });
+  const dismissRun = useCallback(
+    (action: () => void): void => {
+      if (!runMorph) {
+        action();
+        return;
+      }
+      pendingDismiss.current = action;
+      capsule.closePanel();
+    },
+    [runMorph, capsule],
+  );
+  useEffect(() => {
+    if (capsule.open || !pendingDismiss.current) return;
+    const action = pendingDismiss.current;
+    pendingDismiss.current = null;
+    action();
+  }, [capsule.open]);
+  useEffect(() => {
+    if (phase === 'run') return;
+    setRunActive(false);
+    setRunMorph(false);
+  }, [phase]);
   const errorInfo = error ? splitErrorInfo(error) : null;
   useEffect(() => {
     if (resumeJobId) return;
@@ -305,7 +344,6 @@ export function SplitDialog({
     setBusy(true);
     setError(null);
     try {
-      // 规划与生成都在后台跑：拿到 jobId 就关窗，不让人等那几分钟的规划调用
       const { jobId } = await window.starmix.startSplitJob({
         analyze: true,
         llm: model.selection, inheritPrevious,
@@ -317,7 +355,11 @@ export function SplitDialog({
         combat,
         extraPrompt: extraPrompt.trim() || null,
       });
-      onBackground?.(jobId);
+      // 配置页保留，按钮就地展开成运行胶囊；关掉不会中断任务（规范 §3.1）。
+      setRunning({ jobId, blocks: [], snapshotId: '', episodeSeq: preparation.episodeSeq, planningSeconds: null });
+      setRunMorph(true);
+      setPhase('run');
+      capsule.openPanel();
     } catch (cause) {
       setError(message(cause));
     } finally {
@@ -436,9 +478,32 @@ export function SplitDialog({
         ? `第 ${preparation.existingSets} 套的 ${preparation.existingSegments} 段原样留着，随时能切回去`
         : '这一档还没有分镜，直接存成第一套';
 
+  const runPanelNode = running ? (
+    <SplitRunPanel
+      jobId={running.jobId}
+      blocks={running.blocks}
+      snapshotId={running.snapshotId || null}
+      episodeSeq={running.episodeSeq}
+      planningSeconds={running.planningSeconds}
+      onActiveChange={setRunActive}
+      onCancel={() => {
+        void window.starmix.cancelTask(running.jobId).catch((cause: unknown) => setError(message(cause)));
+      }}
+      onReview={() => {
+        // 复核回到遮罩弹窗：先把胶囊收拢回按钮，再切内容（任务不受影响）
+        dismissRun(() => {
+          void window.starmix
+            .getSplitJob(running.jobId)
+            .then(adoptJob)
+            .catch((cause: unknown) => setError(message(cause)));
+        });
+      }}
+    />
+  ) : null;
+
   return (
     <div className="overlay" role="dialog" aria-modal="true" aria-label="自动拆分">
-      <div className="dialog dialog--wide dialog--split">
+      <div className="dialog dialog--wide dialog--split" ref={dialogRef}>
         <header className="dialog__head">
           <div>
             <div className="view__eyebrow">
@@ -449,12 +514,12 @@ export function SplitDialog({
               {phase === 'plan' ? '把剧本切成分镜' : phase === 'run' ? '拆镜运行中' : appliedResult ? '已存入分镜' : '确认后写入'}
             </h2>
           </div>
-          <button type="button" className="btn btn--ghost" onClick={onClose} disabled={busy}>
+          <button type="button" className="btn btn--ghost" onClick={() => dismissRun(onClose)} disabled={busy}>
             关闭
           </button>
         </header>
 
-        <div className="dialog__body">
+        <div className={`dialog__body${phase === 'run' ? ' dialog__body--run' : ''}`} ref={bodyRef}>
           {errorInfo?.kind === 'gateway-timeout' && (
             <div className="spliterror spliterror--timeout" role="alert" aria-live="polite">
               <span className="spliterror__icon" aria-hidden="true">!</span>
@@ -496,23 +561,19 @@ export function SplitDialog({
             </div>
           )}
 
-          {phase === 'run' && running && (
-            <SplitRunPanel
-              jobId={running.jobId}
-              blocks={running.blocks}
-              snapshotId={running.snapshotId || null}
-              episodeSeq={running.episodeSeq}
-              planningSeconds={running.planningSeconds}
-              onCancel={() => {
-                void window.starmix.cancelTask(running.jobId).catch((cause: unknown) => setError(message(cause)));
-              }}
-              onReview={() => {
-                void window.starmix
-                  .getSplitJob(running.jobId)
-                  .then(adoptJob)
-                  .catch((cause: unknown) => setError(message(cause)));
-              }}
-            />
+          {phase === 'run' && running && !runMorph && (
+            <div className={`splitcapsule splitcapsule--static${runActive ? ' glow' : ''}`}>
+              {runActive && (
+                <>
+                  <div className="glow__halo" aria-hidden="true" />
+                  <div className="glow__bloom" aria-hidden="true"><span className="glow__spin" /></div>
+                  <div className="glow__ring" aria-hidden="true"><span className="glow__spin" /></div>
+                </>
+              )}
+              <div className="splitcapsule__scroll">
+                <div className="splitcapsule__morph">{runPanelNode}</div>
+              </div>
+            </div>
           )}
 
           {phase === 'plan' && (
@@ -931,6 +992,34 @@ export function SplitDialog({
           )}
         </div>
 
+        {/* 形变胶囊挂在对话框（定位基准）下：量的是正文区域，展开后仍不覆盖头部与底栏 */}
+        {phase === 'run' && running && runMorph && (
+          <div
+            ref={capsuleRef}
+            className={`splitcapsule splitcapsule--${capsule.phase}${runActive ? ' glow' : ''}`}
+            style={capsule.geometry ? {
+              left: capsule.geometry.left,
+              top: capsule.geometry.top,
+              right: 'auto',
+              bottom: 'auto',
+              width: capsule.geometry.width,
+              height: capsule.geometry.height,
+              borderRadius: capsule.geometry.radius,
+            } : undefined}
+          >
+            {runActive && (
+              <>
+                <div className="glow__halo" aria-hidden="true" />
+                <div className="glow__bloom" aria-hidden="true"><span className="glow__spin" /></div>
+                <div className="glow__ring" aria-hidden="true"><span className="glow__spin" /></div>
+              </>
+            )}
+            <div className="splitcapsule__scroll">
+              <div className="splitcapsule__morph">{runPanelNode}</div>
+            </div>
+          </div>
+        )}
+
         <footer className="dialog__foot">
           <span className="shotcount">
             {resumeJobId && !jobDetail
@@ -952,33 +1041,10 @@ export function SplitDialog({
           </span>
 
           <div className="dialog__actions">
-            {phase === 'run' && (
-              <button
-                type="button"
-                className="btn btn--ghost"
-                onClick={() => {
-                  if (running && onBackground) onBackground(running.jobId);
-                  else onClose();
-                }}
-              >
-                {onBackground ? '转入后台' : '关闭面板'}
-              </button>
-            )}
             {phase === 'plan' && (
-              <>
-                <button type="button" className="btn btn--ghost" onClick={onClose} disabled={busy}>
-                  取消
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--primary"
-                  disabled={loading || !preparation || !model.ready || busy}
-                  title={loading || !preparation ? '正在读取分集信息' : !model.ready ? model.label : undefined}
-                  onClick={() => void analyze()}
-                >
-                  {primaryActionLabel}
-                </button>
-              </>
+              <button key="cancel" type="button" className="btn btn--ghost" onClick={onClose} disabled={busy}>
+                取消
+              </button>
             )}
 
             {phase === 'review' && appliedResult && (
@@ -1020,6 +1086,32 @@ export function SplitDialog({
                         : `另存一套（${writable.length} 段）`}
                 </button>
               </>
+            )}
+
+            {/* 触发按钮跨 plan / run 两态复用同一个节点：形变起点的矩形才不会丢 */}
+            {phase !== 'review' && (
+              <button
+                key="primary"
+                type="button"
+                ref={startRef}
+                className={phase === 'plan' ? 'btn btn--primary' : 'btn btn--ghost'}
+                disabled={phase === 'plan' && (loading || !preparation || !model.ready || busy)}
+                title={phase === 'plan'
+                  ? loading || !preparation ? '正在读取分集信息' : !model.ready ? model.label : undefined
+                  : undefined}
+                onClick={phase === 'plan'
+                  ? () => void analyze()
+                  : () => {
+                      if (running && onBackground) dismissRun(() => onBackground(running.jobId));
+                      else dismissRun(onClose);
+                    }}
+              >
+                {phase === 'plan'
+                  ? primaryActionLabel
+                  : onBackground
+                    ? '转入后台'
+                    : '关闭面板'}
+              </button>
             )}
           </div>
         </footer>

@@ -40,11 +40,14 @@ export function useCapsuleMorph({
   openRef,
   triggerRef,
   panelRef,
+  targetContainerRef,
 }: {
   /** 面板的定位基准，通常是触发按钮与面板的共同祖先 */
   openRef: RefObject<HTMLElement | null>;
   triggerRef: RefObject<HTMLElement | null>;
   panelRef: RefObject<HTMLElement | null>;
+  /** 展开终点容器；不给则量面板自身的最终矩形（胶囊内容自适应时用） */
+  targetContainerRef?: RefObject<HTMLElement | null>;
 }): {
   open: boolean;
   phase: Phase;
@@ -76,11 +79,12 @@ export function useCapsuleMorph({
     const base = openRef.current;
     const trigger = triggerRef.current;
     const panel = panelRef.current;
-    if (!base || !trigger || !panel) return;
-    targetRef.current = { ...rectIn(panel, base), radius: 20 };
+    const target = targetContainerRef?.current ?? panel;
+    if (!base || !trigger || !target) return;
+    targetRef.current = { ...rectIn(target, base), radius: 20 };
     setGeometry(rectIn(trigger, base));
     setPhase('in');
-  }, [open, phase, openRef, triggerRef, panelRef]);
+  }, [open, phase, openRef, triggerRef, panelRef, targetContainerRef]);
 
   // 下一帧再切到目标矩形，让起点真正落帧，过渡才会从按钮位置开始
   useEffect(() => {

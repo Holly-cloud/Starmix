@@ -471,6 +471,8 @@ export function getSplitJobRun(jobId: string): SplitJobRun {
   const active = row.status === 'running' || row.status === 'queued';
   return {
     jobId: row.id,
+    // 规划密封前 input_json 里还没有快照；面板用它对齐 split:<snapshotId>:<seq> 的流
+    snapshotId: typeof input.snapshotId === 'string' ? input.snapshotId : null,
     status: row.status,
     // 老任务没记阶段：还在跑就当生成中，已结束就当收尾完成
     stage: output.stage ?? (active ? 'generating' : 'done'),

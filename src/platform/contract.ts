@@ -953,6 +953,8 @@ export interface SplitSegmentRun {
 /** 轻量运行态：面板轮询用，不带快照与草稿全文 */
 export interface SplitJobRun {
   jobId: string;
+  /** 剧情规划密封后的快照 id；规划阶段为 null，实时输出按它对齐 */
+  snapshotId: string | null;
   status: TaskStatus;
   stage: SplitRunStage;
   progress: number;

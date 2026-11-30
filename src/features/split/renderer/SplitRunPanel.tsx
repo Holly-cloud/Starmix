@@ -48,6 +48,7 @@ export function SplitRunPanel({
   planningSeconds,
   onCancel,
   onReview,
+  onActiveChange,
 }: {
   jobId: string;
   blocks: SplitBlock[];
@@ -56,6 +57,8 @@ export function SplitRunPanel({
   planningSeconds: number | null;
   onCancel: () => void;
   onReview: () => void;
+  /** 运行中才点亮光晕；结束/失败后交给状态色表达 */
+  onActiveChange?: (active: boolean) => void;
 }): JSX.Element {
   const [run, setRun] = useState<SplitJobRun | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -153,6 +156,9 @@ export function SplitRunPanel({
   }, [blocks, run?.runs]);
 
   const active = run?.status === 'running' || run?.status === 'queued';
+  useEffect(() => {
+    onActiveChange?.(active);
+  }, [active, onActiveChange]);
   const finished = run ? run.runs.filter((item) => item.status === 'done' || item.status === 'failed').length : 0;
   const flying = run?.runs.filter((item) => item.status === 'running').length ?? 0;
   const failed = run?.runs.filter((item) => item.status === 'failed').length ?? 0;
@@ -163,10 +169,12 @@ export function SplitRunPanel({
 
   const selectedRow = rows.find((row) => row.index === selected) ?? null;
   const selectedStream = useMemo(() => {
-    if (!selectedRow || !snapshotId) return null;
-    const key = `split:${snapshotId}:${selectedRow.index}`;
+    // 规划阶段任务里还没有快照 id，规划结束后由运行态轮询补上
+    const liveSnapshot = run?.snapshotId ?? snapshotId;
+    if (!selectedRow || !liveSnapshot) return null;
+    const key = `split:${liveSnapshot}:${selectedRow.index}`;
     return Object.values(streams).find((item) => item.key === key) ?? null;
-  }, [selectedRow, snapshotId, streams]);
+  }, [selectedRow, snapshotId, run?.snapshotId, streams]);
 
   const showReasoning =
     channelOverride === 'reasoning' ||

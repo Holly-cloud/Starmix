@@ -3257,6 +3257,11 @@ button {
 
 .segitem--active {
   background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.segitem--active .segitem__seq {
+  color: var(--ink-2);
 }
 
 .segitem__head {
@@ -3736,7 +3741,8 @@ button {
   height: 100%;
   border-radius: 999px;
   background: var(--accent);
-  transition: width 320ms ease;
+  /* 进度用线性过渡，避免缓动让百分比看起来「跳」 */
+  transition: width 200ms linear;
 }
 
 .splitrun__planning {
@@ -4144,17 +4150,21 @@ button {
 
 .splitcard {
   border: 1px solid var(--line);
+  border-left: 3px solid var(--line);
   border-radius: 10px;
-  background: var(--surface);
+  background: var(--bg-raised);
   overflow: hidden;
 }
 
+/* 失败 / 不合格靠左缘状态条区分，不再整卡上色 */
 .splitcard--bad {
-  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+  border-color: color-mix(in srgb, var(--warn) 30%, transparent);
+  border-left-color: var(--warn);
 }
 
 .splitcard--error {
   border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+  border-left-color: var(--danger);
   background: var(--danger-soft);
 }
 
@@ -6311,7 +6321,7 @@ button {
 }
 
 /* 先核对剧情与来源，再逐段生成镜头。 */
-.splitfacts { margin: 24px 0 16px; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+.splitfacts { margin: 24px 0 16px; padding: 20px; border: 1px solid var(--line); border-left: 3px solid var(--line-strong); border-radius: 12px; background: var(--bg-sunken); }
 .splitfacts__heading, .splitfacts__label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .splitfacts__heading p, .splitfacts__hint { margin: 8px 0; color: var(--ink-3); font-size: 12px; line-height: 1.7; }
 .splitfacts h3 { margin: 22px 0 12px; font-size: 13px; }
@@ -7131,4 +7141,156 @@ button {
 
 .dialog--confirm {
   width: min(420px, 92vw);
+}
+
+/* ---------------- Phase 3 · 镜：运行胶囊 / 运行光晕 / 分镜状态 ---------------- */
+
+/* 胶囊是 dialog 的绝对定位子节点，量的是正文矩形，所以 dialog 必须是定位基准 */
+.dialog--split {
+  position: relative;
+}
+
+.dialog--split .dialog__body {
+  position: relative;
+}
+
+/* 运行态正文改成固定工作区：胶囊在里面展开，滚动全部交给胶囊内部，
+   取消与关窗提示才不会跟着日志滚走 */
+.dialog--split .dialog__body--run {
+  height: min(68vh, 720px);
+  overflow: hidden;
+}
+
+.splitcapsule {
+  --morph-dur: var(--dur-morph);
+  --morph-dur-out: var(--dur-morph-out);
+  position: absolute;
+  z-index: 1;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--bg-raised);
+  box-shadow: 0 18px 45px -30px rgba(8, 6, 10, 0.45);
+  transition-property: left, top, width, height, border-radius;
+  transition-duration: var(--morph-dur);
+  transition-timing-function: var(--ease-fluid);
+}
+
+/* 量最终尺寸那一帧不可见；起点帧不参与过渡，避免从终点倒着动 */
+.splitcapsule--measuring {
+  visibility: hidden;
+}
+
+.splitcapsule--in {
+  transition: none;
+}
+
+.splitcapsule--out {
+  transition-duration: var(--morph-dur-out);
+}
+
+/* 从任务页重开的运行面板：不形变，直接占满正文工作区 */
+.splitcapsule--static {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.splitcapsule__scroll {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: inherit;
+  background: var(--bg-raised);
+}
+
+.splitcapsule--static .splitcapsule__scroll {
+  position: relative;
+  height: 100%;
+}
+
+/* 先形后字：形变期间内容不抢视线，形变开始 200ms 后淡入上浮 */
+.splitcapsule__morph {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  padding: 14px 16px;
+  opacity: 0;
+  transform: translateY(7px);
+  transition:
+    opacity 160ms var(--ease-standard) 200ms,
+    transform 260ms var(--ease-fluid) 200ms;
+}
+
+.splitcapsule--open .splitcapsule__morph,
+.splitcapsule--settled .splitcapsule__morph {
+  opacity: 1;
+  transform: none;
+}
+
+/* 从任务页重开的运行面板没有形变阶段，内容直接可见 */
+.splitcapsule--static .splitcapsule__morph {
+  opacity: 1;
+  transform: none;
+}
+
+/* 内容不足一屏时，把取消/关窗提示压在面板底部 */
+.splitcapsule__morph > .splitrun {
+  flex: 1;
+  min-height: 0;
+}
+
+.splitcapsule--out .splitcapsule__morph {
+  opacity: 0;
+  transform: translateY(3px);
+  transition:
+    opacity 100ms linear,
+    transform 100ms linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .splitcapsule {
+    --morph-dur: 0ms;
+    --morph-dur-out: 0ms;
+  }
+
+  .splitcapsule__morph {
+    transform: none !important;
+    transition: opacity 120ms linear;
+  }
+
+  .splitcapsule--out .splitcapsule__morph {
+    transition: opacity 120ms linear;
+  }
+}
+
+/* 取消与关窗提示固定在面板底部，不随逐段日志滚动 */
+.splitcapsule .splitrun__actions {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  padding: 10px 0 2px;
+  background: var(--bg-raised);
+  box-shadow: 0 -12px 18px -14px rgba(8, 6, 10, 0.6);
+}
+
+/* 段列表里的「分镜已改 / 缺失资产」用文字徽标，不再只靠一个小圆点 */
+.segitem__tag {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.segitem__tag--warn {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.segitem__tag--danger {
+  background: var(--danger-soft);
+  color: var(--danger);
 }
