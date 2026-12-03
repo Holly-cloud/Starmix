@@ -60,6 +60,18 @@ check('视频预设指向已登记的模型，且不覆盖能力档位', () => {
   }
 });
 
+check('GPT Image 2.6 预设指向图像服务与 Grsai 全球节点', () => {
+  const preset = presetById('grsai-gpt-image-2-6');
+  assert(preset, '缺少 grsai-gpt-image-2-6');
+  eq(preset.kind, 'image', '服务类型');
+  eq(preset.baseUrl, 'https://grsaiapi.com', '接口地址');
+  eq(preset.model, 'gpt-image-2.6', '模型名称');
+  eq(preset.name, 'Grsai GPT Image 2.6', '默认名称');
+  for (const key of ['temperature', 'maxTokens', 'timeoutMs', 'videoMaxSeconds', 'videoBackend', 'comfySshHost']) {
+    eq(preset.params[key], null, `${key} 应留空`);
+  }
+});
+
 check('grsai 预设用文档里的全球节点', () => {
   const preset = presetById('grsai-minimax-h3');
   assert(preset, '缺少 grsai-minimax-h3');
@@ -84,7 +96,7 @@ check('DeepSeek 预设用官方地址，参数留给任务默认', () => {
 check('按类型取预设', () => {
   eq(presetsOf('video').length, PROVIDER_PRESETS.filter((item) => item.kind === 'video').length, '视频预设数量');
   eq(presetsOf('llm').length, 1, '语言模型只有 DeepSeek Flash 一条');
-  eq(presetsOf('image').length, 0, '图像模型暂时没有预设');
+  eq(presetsOf('image').length, 1, '图像模型只有 GPT Image 2.6 一条');
 });
 
 check('按 id 取预设，未知 id 返回 null', () => {

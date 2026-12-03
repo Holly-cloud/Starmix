@@ -40,6 +40,23 @@ export const PROVIDER_PRESETS = [
     },
   },
   {
+    id: 'grsai-gpt-image-2-6',
+    label: 'Grsai · GPT Image 2.6',
+    kind: 'image',
+    summary: '线上 API · 比例或像素 · PNG / GIF / SVG',
+    name: 'Grsai GPT Image 2.6',
+    baseUrl: 'https://grsaiapi.com',
+    model: 'gpt-image-2.6',
+    params: {
+      temperature: null,
+      maxTokens: null,
+      timeoutMs: null,
+      videoMaxSeconds: null,
+      videoBackend: null,
+      comfySshHost: null,
+    },
+  },
+  {
     id: 'grsai-minimax-h3',
     label: 'Grsai · MiniMax H3',
     kind: 'video',
