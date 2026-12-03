@@ -1,0 +1,41 @@
+{
+  "id": "shot-split-novel",
+  "label": "分镜拆分（小说）",
+  "task": "shot-split-novel",
+  "version": "1.0.0",
+  "kind": "json",
+  "system": "system.md",
+  "prompt": "prompt.md",
+  "sections": "modes.md",
+  "requiredSections": [
+    "performance-normal",
+    "performance-chibi",
+    "performance-rubberhose",
+    "dialogue-locked",
+    "dialogue-adapt"
+  ],
+  "contract": "contract.json",
+  "checks": "checks.json",
+  "extensions": "extensions.json",
+  "files": [
+    "system.md",
+    "prompt.md",
+    "modes.md",
+    "contract.json",
+    "checks.json"
+  ],
+  "vars": [
+    "target",
+    "targetMs",
+    "shots",
+    "seq",
+    "aspect",
+    "carryIn",
+    "assets",
+    "script",
+    "dialogueRule",
+    "performanceRule"
+  ],
+  "requires": ["assets"],
+  "provides": ["segments", "shots"]
+}

@@ -71,7 +71,7 @@ try {
     plugins: [{ name: 'isolated-runtime',
       resolveId(id) { if (id === 'electron') return '\0electron-stub'; if (id === '\0asset-style-test') return id; },
       load(id) {
-        if (id === '\0electron-stub') return `export const app={isPackaged:false,getAppPath:()=>${JSON.stringify(root)},getPath:()=>${JSON.stringify(scratch)}}; export const dialog={}; export const shell={}; export class BrowserWindow {}`;
+        if (id === '\0electron-stub') return `export const app={isPackaged:false,getAppPath:()=>${JSON.stringify(root)},getPath:()=>${JSON.stringify(scratch)}}; export const dialog={}; export const shell={}; export const nativeTheme={themeSource:'system',shouldUseDarkColors:false}; export class BrowserWindow {}`;
         if (id === '\0asset-style-test') return ['core/db', 'config/config', 'asset', 'split/shot-assets', 'split/read', 'project/projects', 'render/video-gen'].map(name => 'export * from ' + JSON.stringify(modPath(name)) + ';').join('\n');
       },
     }], logLevel: 'silent',
@@ -79,12 +79,22 @@ try {
   await bundle.write({ file: path.join(scratch, 'backend.mjs'), format: 'esm' }); await bundle.close();
   api = await import(pathToFileURL(path.join(scratch, 'backend.mjs')));
   const { db, migrated } = api.openDatabase(); seedDemo(db);
-  // 生产链路只读剧本稿：给演示集补一份与原文等价的剧本稿，资产抽取与提示词都以它为准
+  // 资产按当前引擎取稿：剧本引擎优先剧本稿，小说引擎优先原文；两份都空才拒绝
   const demoScript = db.prepare("SELECT script_text FROM episodes WHERE id='ep_demo_01'").get().script_text;
   db.prepare("UPDATE episodes SET screenplay_text=?, screenplay_hash=? WHERE id='ep_demo_01'").run(demoScript, hashText(demoScript));
-  // 没有剧本稿时，资产提取必须在调用模型前拒绝
+  check('来源状态按引擎选择首选稿', () => {
+    assert.equal(api.getAssetSourceState('ep_demo_01', 'classic').sourceKind, 'screenplay');
+    assert.equal(api.getAssetSourceState('ep_demo_01', 'novel').sourceKind, 'novel');
+  });
   db.prepare("UPDATE episodes SET screenplay_text='', screenplay_hash=NULL WHERE id='ep_demo_01'").run();
-  await assert.rejects(api.extractAssets('ep_demo_01'), /剧本稿/);
+  check('没有剧本稿时资产回退小说原文', () => {
+    const source = api.getAssetSourceState('ep_demo_01', 'classic');
+    assert.equal(source.ready, true);
+    assert.equal(source.sourceKind, 'novel');
+  });
+  db.prepare("UPDATE episodes SET script_text='', script_hash=NULL WHERE id='ep_demo_01'").run();
+  await assert.rejects(api.extractAssets('ep_demo_01'), /原文/);
+  db.prepare("UPDATE episodes SET script_text=?, script_hash=? WHERE id='ep_demo_01'").run(demoScript, hashText(demoScript));
   db.prepare("UPDATE episodes SET screenplay_text=?, screenplay_hash=? WHERE id='ep_demo_01'").run(demoScript, hashText(demoScript));
   const projectId = db.prepare('SELECT id FROM projects LIMIT 1').get().id;
   const versionId = 'av_lin_shen_01';
@@ -109,7 +119,7 @@ try {
     const detail = api.getAssetDetail('ast_lin_shen');
     assert.ok(detail.images.every(image => image.styleStatus === 'unverified' && image.stale));
     assert.equal(detail.versions[0].staleImages, detail.images.filter(i => i.versionId === detail.versions[0].id).length);
-    const other = api.createProject({ name: '无关项目', durationTarget: 15, aspectRatio: '16:9' });
+    const other = api.createProject({ name: '无关项目' });
     assert.equal(api.getProjectAssetStyle(other.id).hash, '');
     assert.throws(() => api.updateProjectAssetStyle(projectId, styleB, ''), /已被修改/);
   });
@@ -364,6 +374,17 @@ try {
     assert.ok(!beforeIds.includes(after[0].id), '同名资产也重新创建，不是原 ID');
   });
   llmResponseOverride = undefined;
+  llmResponseOverride = { choices: [{ message: { content: JSON.stringify({ assets: [
+    { type: 'prop', name: '小说来源道具', description: '小说原文里出现过的旧铜钥匙，齿口磨损，系着一截褪色红绳。' },
+  ] }) } }] };
+  await api.extractAssets('ep_demo_01', [], 'novel');
+  llmResponseOverride = undefined;
+  check('小说引擎提取的资产记录小说来源', () => {
+    const novelRow = db.prepare("SELECT source_kind, source_script_hash FROM assets WHERE name='小说来源道具'").get();
+    const novelHash = db.prepare("SELECT script_hash FROM episodes WHERE id='ep_demo_01'").get().script_hash;
+    assert.equal(novelRow.source_kind, 'novel');
+    assert.equal(novelRow.source_script_hash, novelHash);
+  });
   console.log(`asset style and detailed prompt workflow: ${checks} checks passed`);
 } finally {
   api?.closeDatabase();

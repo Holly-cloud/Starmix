@@ -15,8 +15,6 @@ import { mediaRoot } from '../../../platform/core/media-paths';
 import { cancelCreationCanvasRunsForProject } from '../../creation-canvas';
 
 const MAX_NAME = 40;
-const DURATIONS = [15, 20, 30];
-const ASPECTS = ['16:9', '9:16', '1:1'];
 
 function cleanName(value: string): string {
   const name = value.replace(/\s+/g, ' ').trim();
@@ -25,16 +23,10 @@ function cleanName(value: string): string {
   return name;
 }
 
-function cleanDefaults(durationTarget: number, aspectRatio: string): { duration: number; aspect: string } {
-  if (!DURATIONS.includes(durationTarget)) throw new Error('段长只能是 15、20 或 30 秒');
-  if (!ASPECTS.includes(aspectRatio)) throw new Error('画幅只能是 16:9、9:16 或 1:1');
-  return { duration: durationTarget, aspect: aspectRatio };
-}
-
 function summaryOf(id: string): ProjectSummary {
   const row = getDatabase()
     .prepare(
-      `SELECT p.id, p.name, p.created_at, p.updated_at, p.duration_default, p.aspect_default,
+      `SELECT p.id, p.name, p.created_at, p.updated_at,
               (SELECT COUNT(*) FROM episodes e WHERE e.project_id = p.id) AS episode_count,
               (SELECT COUNT(*) FROM assets a WHERE a.project_id = p.id) AS asset_count
          FROM projects p WHERE p.id = ?`,
@@ -45,8 +37,6 @@ function summaryOf(id: string): ProjectSummary {
         name: string;
         created_at: number;
         updated_at: number;
-        duration_default: number;
-        aspect_default: string;
         episode_count: number;
         asset_count: number;
       }
@@ -59,26 +49,20 @@ function summaryOf(id: string): ProjectSummary {
     assetCount: row.asset_count,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    defaults: { durationTarget: row.duration_default, aspectRatio: row.aspect_default },
   };
 }
 
-export function createProject(input: {
-  name: string;
-  durationTarget: number;
-  aspectRatio: string;
-}): ProjectSummary {
+export function createProject(input: { name: string }): ProjectSummary {
   const name = cleanName(input.name);
-  const { duration, aspect } = cleanDefaults(input.durationTarget, input.aspectRatio);
   const now = Date.now();
   const id = `prj_${randomUUID()}`;
 
   getDatabase()
     .prepare(
-      `INSERT INTO projects (id, name, created_at, updated_at, duration_default, aspect_default)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO projects (id, name, created_at, updated_at)
+       VALUES (?, ?, ?, ?)`,
     )
-    .run(id, name, now, now, duration, aspect);
+    .run(id, name, now, now);
 
   return summaryOf(id);
 }
@@ -88,19 +72,6 @@ export function renameProject(id: string, name: string): ProjectSummary {
   const result = getDatabase()
     .prepare('UPDATE projects SET name = ?, updated_at = ? WHERE id = ?')
     .run(next, Date.now(), id);
-  if (result.changes === 0) throw new Error('项目不存在');
-  return summaryOf(id);
-}
-
-/** 改项目默认值：只影响之后导入新建的集，不改动已有集 */
-export function updateProjectDefaults(
-  id: string,
-  input: { durationTarget: number; aspectRatio: string },
-): ProjectSummary {
-  const { duration, aspect } = cleanDefaults(input.durationTarget, input.aspectRatio);
-  const result = getDatabase()
-    .prepare('UPDATE projects SET duration_default = ?, aspect_default = ?, updated_at = ? WHERE id = ?')
-    .run(duration, aspect, Date.now(), id);
   if (result.changes === 0) throw new Error('项目不存在');
   return summaryOf(id);
 }

@@ -7,6 +7,8 @@ import type {
   ShotAssetView,
   ShotsBoard,
   ShotView,
+  SplitEngineId,
+  SplitEngineState,
 } from '../../../platform/contract';
 import { AssetBindDialog } from './AssetBindDialog';
 import { SplitDialog } from './SplitDialog';
@@ -94,6 +96,7 @@ function emptyShot(): ShotDraft {
 export function ShotsView({
   episodeId,
   projectId,
+  splitEngine,
   onBack,
   onChanged,
   onDirtyChange,
@@ -103,17 +106,18 @@ export function ShotsView({
 }: {
   episodeId: string;
   projectId: string;
+  splitEngine: SplitEngineId;
   onBack: () => void;
   onChanged: () => void;
   onDirtyChange?: (dirty: boolean) => void;
   onOpenSettings: () => void;
   /** 缺资产提示的「去图里补建」：跳到资产页建人 */
   onOpenAssets: () => void;
-  /** 还没有剧本稿时，跳到「文」页转换 */
+  /** 剧本引擎下还没有剧本稿时，跳到「文」页转换 */
   onOpenScript: () => void;
 }): JSX.Element {
   const [board, setBoard] = useState<ShotsBoard | null>(null);
-  const [screenplayReady, setScreenplayReady] = useState<boolean | null>(null);
+  const [sourceState, setSourceState] = useState<SplitEngineState | null>(null);
   const [duration, setDuration] = useState<number | null>(null);
   const durationRef = useRef<number | null>(null);
   /** 当前打开的是这一档的哪一套分镜 */
@@ -167,18 +171,19 @@ export function ShotsView({
 
   useEffect(() => {
     let cancelled = false;
+    setSourceState(null);
     window.starmix
-      .getScreenplay(episodeId)
-      .then((script) => {
-        if (!cancelled) setScreenplayReady(Boolean(script.text.trim()));
+      .getSplitSourceState(episodeId, splitEngine)
+      .then((next) => {
+        if (!cancelled) setSourceState(next);
       })
       .catch(() => {
-        if (!cancelled) setScreenplayReady(false);
+        if (!cancelled) setSourceState(null);
       });
     return () => {
       cancelled = true;
     };
-  }, [episodeId]);
+  }, [episodeId, splitEngine]);
 
   useEffect(() => {
     if (!activeId) {
@@ -409,6 +414,7 @@ export function ShotsView({
           </h2>
         </div>
         <div className="view__actions">
+          <span className="tag tag--muted">{sourceState?.label ?? (splitEngine === 'novel' ? '小说引擎' : '剧本引擎')}</span>
           <span className="shotcount">
             {board ? `${board.segments.length} 段 · ${totalShots} 镜` : '—'}
           </span>
@@ -423,15 +429,15 @@ export function ShotsView({
           <button
             type="button"
             className="btn btn--primary"
-            disabled={busy || dirty || screenplayReady !== true}
+            disabled={busy || dirty || sourceState?.ready !== true}
             title={
-              screenplayReady === false
-                ? '先把小说原文转成剧本，再自动拆分'
-                : screenplayReady === null
-                  ? '读取剧本稿…'
+              sourceState && !sourceState.ready
+                ? sourceState.reason ?? '先补原文再自动拆分'
+                : sourceState === null
+                  ? '读取原文…'
                   : dirty
                     ? '先保存本段'
-                    : '按剧本自动拆段'
+                    : '按当前引擎自动拆段'
             }
             onClick={() => setSplitOpen(true)}
           >
@@ -507,13 +513,15 @@ export function ShotsView({
         </div>
       )}
 
-      {screenplayReady === false && (
+      {sourceState && !sourceState.ready && (
         <div className="alert alert--warn">
-          <strong>还没有剧本稿</strong>
-          <span>小说原文不能直接参与生产。先到「文」里把原文转成剧本，再自动拆分。</span>
-          <button type="button" className="btn btn--small" onClick={onOpenScript}>
-            去「文」转剧本
-          </button>
+          <strong>{sourceState.label}还不能拆</strong>
+          <span>{sourceState.reason ?? '先补齐这一集的原文，再自动拆分。'}</span>
+          {splitEngine === 'classic' && (
+            <button type="button" className="btn btn--small" onClick={onOpenScript}>
+              去「文」转剧本
+            </button>
+          )}
         </div>
       )}
 
@@ -526,11 +534,11 @@ export function ShotsView({
           <button
             type="button"
             className="btn btn--primary"
-            disabled={busy || screenplayReady !== true}
-            title={screenplayReady === false ? '先把小说原文转成剧本' : undefined}
+            disabled={busy || sourceState?.ready !== true}
+            title={sourceState && !sourceState.ready ? sourceState.reason ?? '先补原文' : undefined}
             onClick={() => setSplitOpen(true)}
           >
-            按剧本自动拆分
+            按当前引擎自动拆分
           </button>
           <button type="button" className="btn" disabled={busy} onClick={() => void addSegment()}>
             手写一段
@@ -895,6 +903,7 @@ export function ShotsView({
       {splitOpen && (
         <SplitDialog
           episodeId={episodeId}
+          engine={splitEngine}
           defaultDuration={board?.durationTarget ?? 30}
           onClose={() => setSplitOpen(false)}
           onBackground={() => {

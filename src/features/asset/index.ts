@@ -2,6 +2,7 @@
 // 两个子域互不 import，跨域只经 contract.ts 的类型与 AssetCatalogPort。
 
 import type { AssetUsagePort, CharacterImageMode } from './contract';
+import type { SplitEngineId } from '../../platform/contract';
 import { assetCatalogPort } from './extract';
 import * as extract from './extract';
 import * as generate from './generate';
@@ -42,6 +43,7 @@ export {
   extractAssets as extractAssetsRaw,
   previewAssetExtraction as previewAssetExtractionRaw,
   applyAssetExtraction,
+  getAssetSourceState,
 } from './extract';
 export {
   getProjectAssetStyle,
@@ -63,16 +65,24 @@ export function getAssetDetail(assetId: string) {
 }
 
 /** 提取时注入全局风格；风格归生成域，提取域只接收文本。 */
-export function previewAssetExtraction(episodeId: string, usage: AssetUsagePort) {
+export function previewAssetExtraction(
+  episodeId: string,
+  usage: AssetUsagePort,
+  engine: SplitEngineId = 'classic',
+) {
   const projectId = extract.getEpisodeProjectId(episodeId);
   const stylePrompt = projectId ? generate.getProjectAssetStyle(projectId).prompt : '';
-  return extract.previewAssetExtraction(episodeId, { stylePrompt, usage });
+  return extract.previewAssetExtraction(episodeId, { stylePrompt, usage }, engine);
 }
 
-export function extractAssets(episodeId: string, requestedTargets: string[] = []) {
+export function extractAssets(
+  episodeId: string,
+  requestedTargets: string[] = [],
+  engine: SplitEngineId = 'classic',
+) {
   const projectId = extract.getEpisodeProjectId(episodeId);
   const stylePrompt = projectId ? generate.getProjectAssetStyle(projectId).prompt : '';
-  return extract.extractAssets(episodeId, requestedTargets, stylePrompt);
+  return extract.extractAssets(episodeId, requestedTargets, stylePrompt, engine);
 }
 
 /** 分镜点名但资产库没有的名字；分镜侧提供名单，资产域负责过滤。 */

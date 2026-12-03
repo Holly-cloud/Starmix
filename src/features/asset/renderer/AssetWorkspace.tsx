@@ -7,8 +7,10 @@ import type {
   AssetListItem,
   AssetType,
   AssetImagePreview,
+  AssetSourceState,
   ProjectAssetStyle,
   AssetPromptDraft,
+  SplitEngineId,
 } from '../../../platform/contract';
 import { normalizeAssetStyle, ASSET_STYLE_PRESETS } from '../generate/main/style-core.mjs';
 import type { CharacterImageMode } from '../contract';
@@ -39,17 +41,19 @@ function formatTime(ms: number): string {
 export function AssetWorkspace({
   projectId,
   episodeId,
+  splitEngine,
   onOpenSettings,
   onOpenScript,
 }: {
   projectId: string;
   episodeId: string;
+  splitEngine: SplitEngineId;
   onOpenSettings: () => void;
-  /** 还没有剧本稿时，跳到「文」页转换 */
+  /** 两份稿子都空时，跳到「文」页补原文 */
   onOpenScript: () => void;
 }): JSX.Element {
   const [assets, setAssets] = useState<AssetListItem[]>([]);
-  const [screenplayReady, setScreenplayReady] = useState(false);
+  const [sourceState, setSourceState] = useState<AssetSourceState | null>(null);
   const [missingAssets, setMissingAssets] = useState<string[]>([]);
   const [missingSelected, setMissingSelected] = useState<string[]>([]);
   const [selectedId, setSelectedId] = useState('');
@@ -139,15 +143,15 @@ export function AssetWorkspace({
     let cancelled = false;
     void (async () => {
       try {
-        const [list, style, missing, screenplay] = await Promise.all([
+        const [list, style, missing, source] = await Promise.all([
           window.starmix.listAssets(projectId),
           window.starmix.getProjectAssetStyle(projectId),
           window.starmix.listMissingAssets(episodeId),
-          window.starmix.getScreenplay(episodeId),
+          window.starmix.getAssetSourceState(episodeId, splitEngine),
         ]);
         if (cancelled) return;
         setAssets(list);
-        setScreenplayReady(Boolean(screenplay.text.trim()));
+        setSourceState(source);
         setMissingAssets(missing);
         setMissingSelected([]);
         setStyleState(style);
@@ -166,7 +170,7 @@ export function AssetWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [episodeId, loadDetail, projectId]);
+  }, [episodeId, loadDetail, projectId, splitEngine]);
 
   useEffect(() => {
     if (!toast) return;
@@ -253,7 +257,7 @@ export function AssetWorkspace({
     setBusy('extract');
     setError(null);
     try {
-      const preview = await window.starmix.previewAssetExtraction(episodeId);
+      const preview = await window.starmix.previewAssetExtraction(episodeId, splitEngine);
       if (preview.candidates.length === 0) {
         setToast('本次没有提取到可用资产，资产库未改变');
         return;
@@ -276,7 +280,7 @@ export function AssetWorkspace({
     setBusy('extract-missing');
     setError(null);
     try {
-      const result = await window.starmix.extractAssets(episodeId, targets);
+      const result = await window.starmix.extractAssets(episodeId, targets, splitEngine);
       const unmatched = result.unmatched ?? [];
       setToast(
         result.created > 0
@@ -601,6 +605,9 @@ export function AssetWorkspace({
     setOpenPanel((value) => (value === panel ? null : panel));
   };
 
+  const sourceReady = sourceState?.ready === true;
+  const sourceLabel = sourceState?.label ?? '原文';
+
   return (
     <div className="view view--fill assetsview">
       <div className="view__head">
@@ -609,6 +616,7 @@ export function AssetWorkspace({
           <h2>{assets.length > 0 ? `${assets.length} 个资产` : '还没有资产'}</h2>
           <div className="assetstats" aria-label="资产统计">
             <span>待生图 {pendingImageCount}</span>
+            {sourceState && <span>依据 {sourceLabel}</span>}
           </div>
         </div>
         <div className="view__actions">
@@ -621,13 +629,13 @@ export function AssetWorkspace({
           <button
             type="button"
             className="btn btn--primary"
-            disabled={busy !== null || styleDirty || !screenplayReady}
+            disabled={busy !== null || styleDirty || !sourceReady}
             title={
-              !screenplayReady
-                ? '先把小说原文转成剧本，再提取资产'
+              !sourceReady
+                ? (sourceState?.reason ?? '这一集还没有原文')
                 : assets.length > 0
                   ? '再次提取会覆盖资产库，覆盖前可选择保留哪些现有资产'
-                  : '首次提取会把剧本稿里的资产写入资产库'
+                  : `首次提取会把${sourceLabel}里的资产写入资产库`
             }
             onClick={() => void extraction()}
           >
@@ -645,12 +653,12 @@ export function AssetWorkspace({
         </div>
       )}
 
-      {!loading && !screenplayReady && (
+      {!loading && sourceState && !sourceState.ready && (
         <div className="alert alert--warn">
-          <strong>还没有剧本稿</strong>
-          <span>小说原文不能直接参与生产。先把原文转成剧本，再从这里提取资产。</span>
+          <strong>还没有原文</strong>
+          <span>{sourceState.reason ?? '先到「文」里导入或编写原文，再从这里提取资产。'}</span>
           <button type="button" className="btn btn--small" onClick={onOpenScript}>
-            去「文」转剧本
+            去「文」补原文
           </button>
         </div>
       )}
@@ -687,7 +695,7 @@ export function AssetWorkspace({
               <>
                 <div className="assetmissing__head">
                   <div>
-                    <span>勾选后只从剧本抽取这些缺失资产。</span>
+                    <span>勾选后只从{sourceLabel}抽取这些缺失资产。</span>
                   </div>
                   <div className="assetmissing__actions">
                     <button type="button" className="btn btn--ghost btn--small" disabled={busy !== null} onClick={toggleAllMissing}>
@@ -696,13 +704,13 @@ export function AssetWorkspace({
                     <button
                       type="button"
                       className="btn btn--primary btn--small"
-                      disabled={busy !== null || styleDirty || !screenplayReady || missingSelected.length === 0}
+                      disabled={busy !== null || styleDirty || !sourceReady || missingSelected.length === 0}
                       title={
-                        !screenplayReady
-                          ? '先把小说原文转成剧本，再抽取缺失资产'
+                        !sourceReady
+                          ? (sourceState?.reason ?? '这一集还没有原文')
                           : styleDirty
                             ? '请先保存全局风格'
-                            : '只从剧本抽取勾选的缺失资产'
+                            : `只从${sourceLabel}抽取勾选的缺失资产`
                       }
                       onClick={() => void extractMissing(missingSelected)}
                     >

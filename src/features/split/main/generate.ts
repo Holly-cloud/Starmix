@@ -295,8 +295,12 @@ export async function splitSegment(
     assets: assets.length ? assets.map((asset) => `- ${asset.name}（${TYPE_LABEL[asset.type]}）：${asset.description.slice(0, 200)}`).join('\n') : '（本段尚未绑定资产，按原文出场，缺失项写入 missing）',
     script: text, dialogueRule: sections[`dialogue-${dialogueMode}`], performanceRule: sections[`performance-${performanceMode}`], combatRule: combat ? sections['combat-on'] : '',
   });
+  const extensionText = snapshot.extensions.text?.trim() ?? '';
+  const extensionRule = extensionText
+    ? '【本次选中的专项资料】\n以下只取适用于本段的写法；输出仍严格遵守 JSON 字段契约与硬指标，冲突时以硬指标与 JSON 契约为准。\n\n' + extensionText
+    : '';
   const payload = await chatJson({ task: 'shot-split',
-    system: composeSplitSystem([skill.system.trim() || '你是短剧分镜师。只输出 JSON。', SPLIT_GROUNDING_RULES, provenanceRule].join('\n\n'), extraPrompt),
+    system: composeSplitSystem([skill.system.trim() || '你是短剧分镜师。只输出 JSON。', extensionRule, SPLIT_GROUNDING_RULES, provenanceRule].filter(Boolean).join('\n\n'), extraPrompt),
     user, timeoutMs: snapshot.llm.timeoutMs,
   }, { signal: options.signal, target: snapshot.llm,
     monitor: { label: '分镜生成', detail: `第 ${snapshot.episodeSeq} 集 · 第 ${seq} 段 · ${target} 秒`, key: `split:${snapshot.id}:${seq}` },
@@ -304,7 +308,12 @@ export async function splitSegment(
     onProgress: () => {} });
   assertSnapshotCurrent(snapshot);
   const draft = normalizeSegment(payload, {
-    seq, text, target, promptVersion: skill.version + '+plan@' + snapshot.planHash?.slice(-8),
+    seq, text, target,
+    promptVersion: skill.version
+      + (snapshot.extensions.genre || snapshot.extensions.modules.length
+        ? '+ext@' + [snapshot.extensions.genre, ...snapshot.extensions.modules].filter(Boolean).join(',')
+        : '')
+      + '+plan@' + snapshot.planHash?.slice(-8),
     performanceMode, dialogueMode, combat, assetNames, checks: (skill.checks as CheckRule[] | null) ?? null,
   });
   draft.snapshotId = snapshot.id;

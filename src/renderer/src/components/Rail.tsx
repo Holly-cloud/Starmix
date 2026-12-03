@@ -1,11 +1,8 @@
 import type { JSX } from 'react';
-import type { ProjectSummary } from '../../../platform/contract';
 
 export type RailPage = 'home' | 'script' | 'assets' | 'shots' | 'canvas' | 'tasks' | 'studio' | 'settings';
 
 interface RailProps {
-  project: ProjectSummary | null;
-  episodeCount: number;
   /** 有没有选中集。文图镜画四页都挂在某一集下面，没集时点不动。 */
   hasEpisode: boolean;
   hasProject: boolean;
@@ -13,7 +10,6 @@ interface RailProps {
   collapsed: boolean;
   onNavigate: (page: RailPage) => void;
   onToggle: () => void;
-  onOpenProjects: () => void;
   /** 创作画布在独立窗口打开，不是主窗口里的一页 */
   onOpenCreationCanvas: () => void;
 }
@@ -182,7 +178,6 @@ type NavItem = { label: string; page: RailPage } | { label: string; action: 'cre
 
 const NAV_ITEMS: NavItem[] = [
   { label: '创作画布', action: 'creation' },
-  { label: '项目', page: 'home' },
   { label: '工作台', page: 'studio' },
 ];
 
@@ -202,6 +197,19 @@ function iconOf(page: RailPage | 'creation'): JSX.Element {
   return ICONS.home;
 }
 
+/** 品牌星标：侧栏与首页轻顶栏共用同一份图形 */
+export function BrandMark({ className = 'brand__mark' }: { className?: string }): JSX.Element {
+  return (
+    <svg className={className} viewBox="0 0 32 32" aria-hidden="true">
+      <path
+        d="M16 2.5 L18.6 12.2 L28.5 14.4 L18.6 16.9 L16 26.8 L13.4 16.9 L3.5 14.4 L13.4 12.2 Z"
+        fill="var(--accent)"
+      />
+      <circle cx="25.5" cy="24.5" r="2.1" fill="none" stroke="var(--accent)" strokeWidth="1.2" />
+    </svg>
+  );
+}
+
 /**
  * 侧栏只有一个 DOM 结构，展开与收起是同一棵树的两套样式。
  *
@@ -210,24 +218,18 @@ function iconOf(page: RailPage | 'creation'): JSX.Element {
  * 容器宽度做 240ms 的过渡，读起来才是抽屉合上。
  */
 export function Rail({
-  project,
-  episodeCount,
   hasEpisode,
   hasProject,
   page,
   collapsed,
   onNavigate,
   onToggle,
-  onOpenProjects,
   onOpenCreationCanvas,
 }: RailProps): JSX.Element {
   return (
     <aside className={`rail${collapsed ? ' rail--closed' : ''}`}>
       <div className="brand">
-        <svg className="brand__mark" viewBox="0 0 32 32" aria-hidden="true">
-          <path d="M16 2.5 L18.6 12.2 L28.5 14.4 L18.6 16.9 L16 26.8 L13.4 16.9 L3.5 14.4 L13.4 12.2 Z" fill="var(--accent)" />
-          <circle cx="25.5" cy="24.5" r="2.1" fill="none" stroke="var(--accent)" strokeWidth="1.2" />
-        </svg>
+        <BrandMark />
         <div className="brand__text">
           <div className="brand__name">织星 Starmix</div>
           <div className="brand__sub">短剧生产工作台</div>
@@ -244,25 +246,19 @@ export function Rail({
         </button>
       </div>
 
-      <div className="rail__block">
-        <div className="rail__label">项目</div>
+      <nav className="rail__nav" aria-label="主导航">
         <button
           type="button"
-          className="rail__projectbtn"
-          onClick={onOpenProjects}
-          title={project ? `${project.name} · 切换项目` : '选择项目'}
+          className="navitem"
+          data-page="home"
+          title="首页"
+          onClick={() => onNavigate('home')}
         >
-          <span className="rail__projmark">{project ? project.name.slice(0, 1) : '项'}</span>
-          <span className="rail__project">{project?.name ?? '选择项目'}</span>
-          <span className="rail__count">{project ? `${episodeCount} 集` : ''}</span>
-          <svg className="rail__projectchev" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-            <path d="M8 10l4 4 4-4" />
-          </svg>
+          <span className="navitem__icon">{ICONS.home}</span>
+          <span className="navitem__text">首页</span>
         </button>
-      </div>
 
-      <nav className="rail__nav" aria-label="主导航">
-        <div className="rail__label">生产</div>
+        <div className="rail__label rail__label--gap">生产</div>
         {MODULE_ITEMS.map((item) => {
           const current = isCurrent(item.page, page);
           return (

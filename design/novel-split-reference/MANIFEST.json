@@ -1,0 +1,13 @@
+{
+  "source": "外部自动分镜技能包（只读归档）",
+  "archivedAt": "2026-12-03",
+  "skillFiles": 126,
+  "skillBytes": 1564262,
+  "studioStructure": "studio-structure.md",
+  "skillStructure": "skill-structure.md",
+  "fileHashes": "director-storyboard.manifest.json",
+  "installState": "install-state.json",
+  "runtimeCatalog": "src/features/split/skills/shot-split-novel/extensions.json",
+  "defaultEnabled": false,
+  "note": "应用不读取本目录；运行期只按用户选择加载 extensions.json 中的条目。"
+}

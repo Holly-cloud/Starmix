@@ -11,6 +11,8 @@ import type {
   SplitApplyResult,
   SplitBlock,
   SplitCheckResult,
+  SplitEngineId,
+  SplitExtensionSelection,
   SplitJobDetail,
   SplitJobRun,
   SplitRunStage,
@@ -22,6 +24,7 @@ import type {
 } from '../../../platform/contract';
 import { isDialogueMode, isPerformanceMode } from './modes.mjs';
 import { isDraftWritable } from './split.mjs';
+import { assertSplitTarget, engineAllowsCombat } from './engines.mjs';
 import { getDatabase } from '../../../platform/core/db';
 import { loadConfig } from '../../../platform/config/config';
 import { applySplitChecked } from './split-check';
@@ -34,6 +37,8 @@ const running = new Map<string, AbortController>();
 
 interface JobInput {
   snapshotId: string;
+  engine: SplitEngineId;
+  extensions: SplitExtensionSelection;
   durationTarget: number;
   count: number | null;
   performanceMode: StartSplitJobInput['performanceMode'];
@@ -73,7 +78,7 @@ function readOutput(raw: unknown): JobOutput {
 }
 
 /** 同一集、同一档已经在后台拆的时候，不允许再起一个：两个都会去覆盖同一档 */
-function findRunning(episodeId: string, durationTarget: number): string | null {
+function findRunning(episodeId: string, durationTarget: number, engine: SplitEngineId): string | null {
   const rows = getDatabase()
     .prepare(
       `SELECT id, input_json FROM jobs
@@ -83,8 +88,8 @@ function findRunning(episodeId: string, durationTarget: number): string | null {
     .all(episodeId) as Array<{ id: string; input_json: string | null }>;
   for (const row of rows) {
     try {
-      const input = JSON.parse(row.input_json ?? '{}') as { durationTarget?: number };
-      if (Number(input.durationTarget) === durationTarget) return row.id;
+      const input = JSON.parse(row.input_json ?? '{}') as { durationTarget?: number; engine?: SplitEngineId };
+      if (Number(input.durationTarget) === durationTarget && (input.engine ?? 'classic') === engine) return row.id;
     } catch {
       // 坏掉的旧记录忽略
     }
@@ -97,6 +102,8 @@ function freezeJobInput(
   snapshot: SplitRunSnapshot,
   opts: {
     episodeId: string;
+    engine: SplitEngineId;
+    extensions: SplitExtensionSelection;
     durationTarget: number;
     performanceMode: StartSplitJobInput['performanceMode'];
     dialogueMode: StartSplitJobInput['dialogueMode'];
@@ -107,19 +114,35 @@ function freezeJobInput(
     count?: number | null;
   },
 ): JobInput {
-  if (snapshot.episodeId !== opts.episodeId || snapshot.durationTarget !== opts.durationTarget || snapshot.performanceMode !== opts.performanceMode || snapshot.dialogueMode !== opts.dialogueMode || snapshot.combat !== opts.combat || snapshot.extraPrompt !== opts.extraPrompt) {
+  if (snapshot.episodeId !== opts.episodeId || snapshot.engine !== opts.engine || snapshot.durationTarget !== opts.durationTarget || snapshot.performanceMode !== opts.performanceMode || snapshot.dialogueMode !== opts.dialogueMode || snapshot.combat !== opts.combat || snapshot.extraPrompt !== opts.extraPrompt) {
     throw new Error('生成参数与已预览的规划不同，请重新分析');
+  }
+  if ((snapshot.extensions.genre ?? null) !== (opts.extensions.genre ?? null)
+    || JSON.stringify([...snapshot.extensions.modules].sort()) !== JSON.stringify([...opts.extensions.modules].sort())) {
+    throw new Error('专项选择与已预览的规划不同，请重新分析');
   }
   if (opts.llm && (opts.llm.providerId !== snapshot.llm.providerId || opts.llm.model?.trim() !== snapshot.llm.model)) throw new Error('所选模型与已预览的规划不同，请重新分析');
   if (snapshot.priorContext && (opts.inheritPrevious !== false) !== snapshot.priorContext.enabled) throw new Error('前集承接选项与已预览的规划不同，请重新分析');
   if (snapshot.grouping && (opts.count ?? null) !== snapshot.grouping.requestedCount) throw new Error('期望段数与已预览的规划不同，请重新分析');
-  return { snapshotId: snapshot.id, durationTarget: opts.durationTarget, count: snapshot.blocks.length,
+  return { snapshotId: snapshot.id, engine: snapshot.engine,
+    extensions: { genre: snapshot.extensions.genre, modules: [...snapshot.extensions.modules] },
+    durationTarget: opts.durationTarget, count: snapshot.blocks.length,
     performanceMode: opts.performanceMode, dialogueMode: opts.dialogueMode, combat: opts.combat, extraPrompt: opts.extraPrompt, blocks: snapshot.blocks };
 }
 
 export function startSplitJob(input: StartSplitJobInput): { jobId: string } {
   const episodeId = String(input.episodeId ?? '');
+  const engine = input.engine ?? loadConfig().split.engine;
+  const engineDef = assertSplitTarget(engine, Number(input.durationTarget));
   const durationTarget = Number(input.durationTarget);
+  const extensions = engine === 'classic'
+    ? { genre: null, modules: [] }
+    : {
+        genre: input.extensions?.genre ?? null,
+        modules: Array.isArray(input.extensions?.modules)
+          ? [...new Set(input.extensions.modules.filter((item): item is string => typeof item === 'string'))]
+          : [],
+      };
   const performanceMode = input.performanceMode ?? 'normal';
   const dialogueMode = input.dialogueMode ?? 'locked';
   const combat = Boolean(input.combat);
@@ -127,13 +150,14 @@ export function startSplitJob(input: StartSplitJobInput): { jobId: string } {
 
   if (!isPerformanceMode(performanceMode)) throw new Error('表演模式不合法');
   if (!isDialogueMode(dialogueMode)) throw new Error('台词模式不合法');
+  if (combat && !engineAllowsCombat(engine)) throw new Error(`${engineDef.label}首版不含武戏设置`);
 
-  const existing = findRunning(episodeId, durationTarget);
+  const existing = findRunning(episodeId, durationTarget, engine);
   if (existing) throw new Error('这一档已经在后台拆了，去「任务」里看进度');
   const db = getDatabase();
   const jobId = `job_${randomUUID()}`;
   const now = Date.now();
-  const opts = { episodeId, durationTarget, performanceMode, dialogueMode, combat, extraPrompt, llm: input.llm, inheritPrevious: input.inheritPrevious, count: input.count };
+  const opts = { episodeId, engine, extensions, durationTarget, performanceMode, dialogueMode, combat, extraPrompt, llm: input.llm, inheritPrevious: input.inheritPrevious, count: input.count };
 
   // 规划也进后台：先建任务立即返回，对话框不再压着人等那几分钟的规划调用
   if (input.analyze) {
@@ -143,7 +167,7 @@ export function startSplitJob(input: StartSplitJobInput): { jobId: string } {
       status, progress, input_json, output_json, created_at, started_at)
       VALUES (?, ?, ?, 'episode', ?, 'shot_split', ?, 'running', 0, ?, ?, ?, ?)`).run(
       jobId, episode.project_id, episodeId, episodeId, `${episodeId}:split:pending:${jobId}`,
-      JSON.stringify({ durationTarget, count: input.count, performanceMode, dialogueMode, combat, extraPrompt, blocks: [] }),
+      JSON.stringify({ engine, extensions, durationTarget, count: input.count, performanceMode, dialogueMode, combat, extraPrompt, blocks: [] }),
       JSON.stringify({ drafts: [], errors: [], total: 0, done: 0, runs: [], stage: 'planning', concurrency: loadConfig().general.concurrency, startedAt: now, planning: { stage: 'requesting', receivedChars: 0, startedAt: now } }),
       now, now,
     );
@@ -194,7 +218,9 @@ async function runAnalysisThenJob(jobId: string, input: StartSplitJobInput, sign
     const payload = db.transaction((): JobInput => {
       const snapshot = sealSplitSnapshot(view.id, view.facts);
       const frozen = freezeJobInput(snapshot, {
-        episodeId, durationTarget: Number(input.durationTarget), performanceMode: input.performanceMode ?? 'normal',
+        episodeId, engine: input.engine ?? loadConfig().split.engine,
+        extensions: { genre: input.extensions?.genre ?? null, modules: input.extensions?.modules ?? [] },
+        durationTarget: Number(input.durationTarget), performanceMode: input.performanceMode ?? 'normal',
         dialogueMode: input.dialogueMode ?? 'locked', combat: Boolean(input.combat), extraPrompt: String(input.extraPrompt ?? '').trim() || null,
         llm: input.llm, inheritPrevious: input.inheritPrevious, count: input.count,
       });
@@ -433,6 +459,8 @@ export function getSplitJob(jobId: string): SplitJobDetail {
     drafts: reviveDrafts(output.drafts),
     errors: Array.isArray(output.errors) ? output.errors : [],
     runs: Array.isArray(output.runs) ? output.runs : [],
+    engine: input.engine ?? 'classic',
+    extensions: input.extensions ?? { genre: null, modules: [] },
     performanceMode: input.performanceMode ?? 'normal',
     dialogueMode: input.dialogueMode ?? 'locked',
     combat: Boolean(input.combat),

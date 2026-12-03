@@ -1,21 +1,30 @@
 // 主进程持有拆镜快照；生成、重试与写入都从这里取同一份依据。
 import { randomUUID } from 'node:crypto';
-import type { SplitBlock, SplitFactPlan, ScriptSource, SplitSnapshotAsset, SplitSnapshotView, StartSplitJobInput } from '../../../platform/contract';
+import type { SplitBlock, SplitFactPlan, ScriptSource, SplitEngineId, SplitSnapshotAsset, SplitSnapshotView, StartSplitJobInput } from '../../../platform/contract';
 import type { ResolvedLlm } from '../../../platform/render/providers';
 import { getDatabase } from '../../../platform/core/db';
 import { parseAliases } from '../../asset';
 import { skillForTask } from '../../../platform/render/skills';
+import { pickExtensions } from '../../../platform/render/skill-extensions.mjs';
 import { resolveLlm } from '../../../platform/render/providers';
 import { hashFields, hashText } from '../../../../db/lib/hash.mjs';
 import { collectPreviousContext, assertPreviousContextCurrent } from './prior-context';
 import { buildStorySources } from './story-grouping.mjs';
 import { readSplitSource } from './split-source';
+import { DEFAULT_SPLIT_ENGINE, getSplitEngine } from './engines.mjs';
 import { assertSplitSourceFresh, markFactEdits } from './split-provenance.mjs';
 import { validateFactPlan } from './validate.mjs';
 
+export interface SplitRunExtension {
+  genre: string | null;
+  modules: string[];
+  /** 选中正文已冻结；生成时不再回读技能文件 */
+  text: string;
+}
+
 export interface SplitRunSnapshot {
   analysis?: { status: 'running' | 'completed' | 'failed' | 'cancelled'; startedAt: number; finishedAt?: number; error?: string };
-  schemaVersion: 1 | 2 | 3 | 4;
+  schemaVersion: 1 | 2 | 3 | 4 | 5;
   priorContext?: SplitSnapshotView['priorContext'];
   grouping?: SplitSnapshotView['grouping'];
   id: string;
@@ -23,6 +32,8 @@ export interface SplitRunSnapshot {
   episodeSeq: number;
   episodeTitle: string;
   projectId: string;
+  engine: SplitEngineId;
+  extensions: SplitRunExtension;
   source: ScriptSource;
   sourceText: string;
   sourceHash: string;
@@ -36,7 +47,7 @@ export interface SplitRunSnapshot {
   dialogueMode: StartSplitJobInput['dialogueMode'];
   combat: boolean;
   extraPrompt: string | null;
-  skill: ReturnType<typeof skillForTask>;
+  skill: Omit<ReturnType<typeof skillForTask>, 'extensions'>;
   llm: Omit<ResolvedLlm, 'apiKey'>;
   confirmedAt: number | null;
   planHash: string | null;
@@ -44,8 +55,9 @@ export interface SplitRunSnapshot {
 
 export function captureSplitSnapshot(input: StartSplitJobInput): SplitRunSnapshot {
   const db = getDatabase();
-  const { episode } = readSplitSource(input.episodeId, input.durationTarget);
-  const sourceText = episode.screenplay_text;
+  const engine = getSplitEngine(input.engine ?? DEFAULT_SPLIT_ENGINE);
+  if (input.combat && !engine.allowsCombat) throw new Error(`${engine.label}首版不含武戏设置`);
+  const { episode, sourceText } = readSplitSource(input.episodeId, input.durationTarget, engine.id);
   const spans = buildStorySources(sourceText);
   const assetRows = db.prepare(`SELECT a.id, a.name, a.asset_type AS type, a.aliases, COALESCE(av.description, a.description) AS description,
       av.id AS versionId, av.content_hash AS versionHash FROM assets a
@@ -57,14 +69,19 @@ export function captureSplitSnapshot(input: StartSplitJobInput): SplitRunSnapsho
   const resolved = resolveLlm('shot-split', input.llm);
   // apiKey 不进入磁盘或发给渲染进程。
   const { apiKey: _key, ...llm } = resolved;
+  const skill = skillForTask(engine.skillTask);
+  const { extensions: _catalog, ...skillSnapshot } = skill;
+  const catalog = skill.extensions ?? [];
+  const picked = pickExtensions(catalog, catalog.length ? input.extensions ?? { genre: null, modules: [] } : { genre: null, modules: [] });
   const snapshot: SplitRunSnapshot = {
     analysis: { status: 'running', startedAt: Date.now() },
-    schemaVersion: 4, priorContext: collectPreviousContext(episode.id, input.durationTarget, input.inheritPrevious !== false), id: 'spl_' + randomUUID(), episodeId: episode.id, episodeSeq: episode.seq,
-    episodeTitle: episode.title, projectId: episode.project_id, source: 'screenplay', sourceText,
+    schemaVersion: 5, priorContext: collectPreviousContext(episode.id, input.durationTarget, input.inheritPrevious !== false), id: 'spl_' + randomUUID(), episodeId: episode.id, episodeSeq: episode.seq,
+    episodeTitle: episode.title, projectId: episode.project_id, engine: engine.id,
+    extensions: { genre: picked.genre, modules: picked.modules, text: picked.text },    source: engine.sourceKind, sourceText,
     sourceHash: hashText(sourceText), aspect: episode.aspect_ratio, spans, blocks: [],
     facts: { scenes: [], entities: [], blocks: [] }, assets, durationTarget: input.durationTarget,
     performanceMode: input.performanceMode, dialogueMode: input.dialogueMode, combat: input.combat,
-    extraPrompt: input.extraPrompt?.trim() || null, skill: skillForTask('shot-split'), llm, confirmedAt: null, planHash: null,
+    extraPrompt: input.extraPrompt?.trim() || null, skill: skillSnapshot, llm, confirmedAt: null, planHash: null,
   };
   db.prepare('INSERT INTO split_snapshots (id, episode_id, source_hash, snapshot_json, sealed, created_at) VALUES (?, ?, ?, ?, 0, ?)').run(snapshot.id, snapshot.episodeId, snapshot.sourceHash, JSON.stringify(snapshot), Date.now());
   return snapshot;
@@ -75,7 +92,10 @@ export function loadSplitSnapshot(id: string, requireSealed = false): SplitRunSn
   if (!row) throw new Error('这次剧情规划不存在，请重新分析');
   if (requireSealed && !row.sealed) throw new Error('请先确认剧情规划再生成镜头');
   const snapshot = JSON.parse(row.snapshot_json) as SplitRunSnapshot;
-  if (![1, 2, 3, 4].includes(snapshot.schemaVersion) || snapshot.id !== id) throw new Error('剧情规划版本无法识别，请重新分析');
+  if (![1, 2, 3, 4, 5].includes(snapshot.schemaVersion) || snapshot.id !== id) throw new Error('剧情规划版本无法识别，请重新分析');
+  // 旧快照没有引擎与专项字段：一律按剧本引擎、零专项处理，不重写已封存的内容。
+  snapshot.engine ??= DEFAULT_SPLIT_ENGINE;
+  snapshot.extensions ??= { genre: null, modules: [], text: '' };
   if (requireSealed && snapshot.planHash !== snapshotHash(snapshot)) throw new Error('剧情规划的内容指纹不一致，请重新分析');
   return snapshot;
 }
@@ -112,7 +132,7 @@ export function assertSnapshotCurrent(snapshot: SplitRunSnapshot, state = newSpl
   try {
     assertPreviousContextCurrent(snapshot, state);
     const db = getDatabase();
-    const episode = db.prepare('SELECT screenplay_text, aspect_ratio FROM episodes WHERE id = ?').get(snapshot.episodeId) as { screenplay_text: string; aspect_ratio: string } | undefined;
+    const episode = db.prepare('SELECT screenplay_text, script_text, aspect_ratio FROM episodes WHERE id = ?').get(snapshot.episodeId) as { screenplay_text: string; script_text: string; aspect_ratio: string } | undefined;
     if (!episode) throw new Error('这一集不存在');
     assertSplitSourceFresh(snapshot, episode);
     const used = new Set(snapshot.facts.entities.map((entity) => entity.assetId).filter(Boolean));
@@ -154,7 +174,9 @@ export function splitSnapshotView(snapshot: SplitRunSnapshot): SplitSnapshotView
   const unknown = snapshot.facts.scenes.filter((scene) => !scene.location);
   return {
     grouping: snapshot.grouping, priorContext: snapshot.priorContext,
-    id: snapshot.id, episodeId: snapshot.episodeId, source: snapshot.source, sourceHash: snapshot.sourceHash,
+    id: snapshot.id, episodeId: snapshot.episodeId, engine: snapshot.engine, engineLabel: getSplitEngine(snapshot.engine).label,
+    extensions: { genre: snapshot.extensions.genre, modules: snapshot.extensions.modules },
+    source: snapshot.source, sourceHash: snapshot.sourceHash,
     sourceText: snapshot.sourceText, spans: snapshot.spans, blocks: snapshot.blocks, facts: snapshot.facts, assets: snapshot.assets,
     llm: { providerId: snapshot.llm.providerId, model: snapshot.llm.model },
     modelLabel: snapshot.llm.providerName + ' · ' + snapshot.llm.model, skillLabel: snapshot.skill.manifest.label,

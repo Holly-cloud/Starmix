@@ -1,3 +1,5 @@
+import type { ChapterFormat } from '../contract';
+
 export interface NovelChapter {
   seq: number;
   title: string;
@@ -20,7 +22,11 @@ export interface EpisodeGroup {
   chapters: NovelChapter[];
 }
 
-export function parseNovel(raw: string): ParsedNovel;
+/** 把模型给的标题模板（如 第{n}章）编译成行首正则；不合法返回 null。 */
+export function headingRegexOf(template: string | null | undefined): RegExp | null;
+export function normalizeNovelText(raw: string): string;
+export function isHeadingLine(line: string, heading: RegExp | null, extraHeadings?: string[]): boolean;
+export function parseNovel(raw: string, format: ChapterFormat): ParsedNovel;
 export function assembleScript(chapters: Array<{ title: string; content: string }>): string;
 export function cleanChapterTitle(title: string): string;
 export function groupIntoEpisodes(chapters: NovelChapter[], perEpisode?: number): EpisodeGroup[];

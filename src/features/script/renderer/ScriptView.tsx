@@ -63,8 +63,7 @@ export function ScriptView({
         setScreenplay(script);
         if (next) setText(next.scriptText);
         setSpText(script.text);
-        // 剧本稿是后续生产前提：有原文但没有剧本稿时，直接落在「剧本稿」页引导转换
-        setTab(script.text || next?.scriptText.trim() ? 'screenplay' : 'novel');
+        setTab('novel');
         setError(null);
       } catch (cause) {
         setError(messageOf(cause));
@@ -209,7 +208,7 @@ export function ScriptView({
   const ratio = Math.round(liveStats.dialogueRatio * 100);
 
   return (
-    <div className="view">
+    <div className="view view--script">
       <div className="view__head">
         <button type="button" className="btn btn--ghost" onClick={onBack}>
           ← 项目
@@ -287,16 +286,6 @@ export function ScriptView({
 
       {notice && <div className="alert alert--warn">{notice}</div>}
 
-      {tab === 'novel' && !hasScreenplay && detail.scriptText.trim() && (
-        <div className="alert alert--warn">
-          <strong>原文还不能进入生产</strong>
-          <span>小说原文只作为改编来源；先转成剧本，资产、分镜与成片才会解锁。</span>
-          <button type="button" className="btn btn--small" onClick={() => setTab('screenplay')}>
-            去转剧本
-          </button>
-        </div>
-      )}
-
       {error && (
         <div className="alert">
           <strong>操作失败</strong>
@@ -332,7 +321,7 @@ export function ScriptView({
               <div className="editor__foot">
                 <span>{text.length.toLocaleString()} 字</span>
                 <span>{text.split('\n').length} 行</span>
-                <span className="editor__foot-note">保存后剧本指纹变化，下游会自动标黄</span>
+                <span className="editor__foot-note">保存后下游会按新稿标黄</span>
               </div>
             </>
           ) : hasScreenplay || spText ? (

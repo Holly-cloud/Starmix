@@ -1,0 +1,4 @@
+interface:
+  display_name: "武戏导演"
+  short_description: "以实测有效的狐火赤刃为骨架、天王为每段格式，按参考图写30秒8段的中文武戏与玄幻战斗视频提示词；支持法宝斗法、带台词的多段长片和视频反推"
+  default_prompt: "使用 $wuxi-action-director，根据我的参考图写一版30秒的战斗视频提示词。"

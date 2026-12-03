@@ -1,6 +1,7 @@
 // 把模型返回的首次提取结果落库；与网络调用分开，便于用固定样本测试解析与去重。
 
 import { getDatabase } from '../../../../platform/core/db';
+import type { ScriptSource } from '../../../../platform/contract';
 import { canonicalKey } from '../../../../../db/lib/hash.mjs';
 import type { ExtractionResult } from '../../contract';
 import { insertAsset } from './catalog';
@@ -12,6 +13,7 @@ export function applyExtraction(
   payload: unknown,
   promptVersion: string,
   targets: string[] = [],
+  source?: { kind: ScriptSource; hash: string },
 ): ExtractionResult {
   const db = getDatabase();
   const episode = db
@@ -53,7 +55,8 @@ export function applyExtraction(
         episodeId,
         ...candidate,
         promptVersion,
-        sourceScriptHash: episode.screenplay_hash,
+        sourceKind: source?.kind ?? 'screenplay',
+        sourceScriptHash: source?.hash ?? episode.screenplay_hash,
       });
       createdKeys.add(key);
       created += 1;

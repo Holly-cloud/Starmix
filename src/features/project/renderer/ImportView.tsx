@@ -1,12 +1,19 @@
 import { useEffect, useState } from 'react';
 import type { JSX } from 'react';
-import type { ImportMode, ImportPlan, ImportResult, ParsedNovelInfo } from '../../../platform/contract';
+import type { ChapterFormat, ImportMode, ImportResult, ImportSummary, ParsedNovelInfo } from '../../../platform/contract';
 import { messageOf } from '../../../renderer/src/lib/errors';
 
 const MODES: Array<{ value: ImportMode; label: string; hint: string }> = [
   { value: 'overwrite', label: '覆盖', hint: '按集号覆盖剧本，保留分镜与视频（会自动标黄）' },
   { value: 'append', label: '追加', hint: '在已有集之后接着新增，不碰原有内容' },
 ];
+
+/** 把模型判断出的章节格式翻成一行提示：模板 + 无编号标题 + 首章行号 */
+function detectionRule(detection: ChapterFormat): string {
+  const parts = [detection.template?.replace('{n}', 'N') ?? '', ...detection.extraHeadings].filter(Boolean);
+  if (parts.length === 0) return '模型未发现章节标题，整篇按 1 章处理';
+  return `识别规则：${parts.join(' / ')} · 首章在第 ${detection.firstChapterLine} 行`;
+}
 
 export function ImportView({
   projectId,
@@ -20,10 +27,10 @@ export function ImportView({
   const [text, setText] = useState('');
   const [fileName, setFileName] = useState('粘贴文本.txt');
   const [parsed, setParsed] = useState<ParsedNovelInfo | null>(null);
-  const [plan, setPlan] = useState<ImportPlan | null>(null);
+  const [summary, setSummary] = useState<ImportSummary | null>(null);
   const [mode, setMode] = useState<ImportMode>('overwrite');
   const [perEpisode, setPerEpisode] = useState(1);
-  const [busy, setBusy] = useState<null | 'parse' | 'plan' | 'apply'>(null);
+  const [busy, setBusy] = useState<null | 'parse' | 'apply'>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -36,7 +43,7 @@ export function ImportView({
 
   const resetResult = (): void => {
     setParsed(null);
-    setPlan(null);
+    setSummary(null);
   };
 
   const pickFile = async (): Promise<void> => {
@@ -58,7 +65,7 @@ export function ImportView({
     try {
       const info = await window.starmix.parseNovel({ text, fileName });
       setParsed(info);
-      setPlan(null);
+      setSummary(null);
     } catch (cause) {
       setError(messageOf(cause));
     } finally {
@@ -66,19 +73,25 @@ export function ImportView({
     }
   };
 
-  const runPlan = async (): Promise<void> => {
-    if (!parsed) return;
-    setBusy('plan');
-    setError(null);
-    try {
-      const next = await window.starmix.planImport({ projectId, token: parsed.token, mode, perEpisode });
-      setPlan(next);
-    } catch (cause) {
-      setError(messageOf(cause));
-    } finally {
-      setBusy(null);
+  // 解析结果、每集章节数或覆盖方式一变，就重算一次变更汇总（只读，不写库）
+  useEffect(() => {
+    if (!parsed) {
+      setSummary(null);
+      return;
     }
-  };
+    let cancelled = false;
+    window.starmix
+      .planImport({ projectId, token: parsed.token, mode, perEpisode })
+      .then((next) => {
+        if (!cancelled) setSummary(next);
+      })
+      .catch((cause) => {
+        if (!cancelled) setError(messageOf(cause));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [parsed, projectId, mode, perEpisode]);
 
   const runApply = async (): Promise<void> => {
     if (!parsed) return;
@@ -93,13 +106,12 @@ export function ImportView({
     }
   };
 
-  const primaryLabel = plan ? '确认导入' : parsed ? '预览变更' : '解析文本';
+  const primaryLabel = parsed ? '确认导入' : '解析文本';
   const primaryDisabled = busy !== null || text.trim().length === 0;
   const estimated = parsed ? Math.ceil(parsed.chapterCount / perEpisode) : 0;
 
   const onPrimary = (): void => {
-    if (plan) void runApply();
-    else if (parsed) void runPlan();
+    if (parsed) void runApply();
     else void runParse();
   };
 
@@ -136,7 +148,7 @@ export function ImportView({
               className="sheet__text"
               value={text}
               spellCheck={false}
-              placeholder={'把小说全文粘贴到这里，或点上面的按钮选文件。\n\n章节标题支持：第一章 / 第一集 / 第 1 回 / 序章 / 番外 / Chapter 1，也支持 # 第一集 等 Markdown 标题。\n识别不到标题时，整篇会当作一章。'}
+              placeholder={'把小说全文粘贴到这里，或点上面的按钮选文件。\n\n章节格式由模型识别（如 第一章 / 第 1 回 / 序章 / 番外 / Chapter 1），开头需要读到前 4000 字。\n模型判断这本书没有章节标题时，整篇会当作一章。'}
               onChange={(event) => {
                 setText(event.target.value);
                 resetResult();
@@ -145,62 +157,7 @@ export function ImportView({
           </section>
 
           <aside className="sheet__right">
-            {plan ? (
-              <div className="plan">
-                <div className="plan__summary">
-                  <span className="plan__num plan__num--add">新增 {plan.summary.added}</span>
-                  <span className="plan__num plan__num--cover">覆盖 {plan.summary.replaced}</span>
-                  <span className="plan__num plan__num--del">删除 {plan.summary.deleted}</span>
-                </div>
-
-                <div className="plan__list">
-                  {plan.items.map((item) => (
-                    <div className={`plan__row plan__row--${item.action}`} key={`${item.action}-${item.seq}`}>
-                      <span className={`badge ${item.action === 'add' ? 'badge--done' : 'badge--active'}`}>
-                        {item.action === 'add' ? '新增' : '覆盖'}
-                      </span>
-                      <span className="plan__title">
-                        第 {item.seq} 集 · {item.title}
-                      </span>
-                      <span className="plan__meta">
-                        第 {item.chapterFrom}–{item.chapterTo} 章
-                        {item.action === 'replace' && ` · ${item.segmentCount} 段 / ${item.videoCount} 视频`}
-                      </span>
-                      {item.manualEdits && <span className="badge badge--stale">手工改动</span>}
-                    </div>
-                  ))}
-
-                  {plan.deleted.map((item) => (
-                    <div className="plan__row plan__row--delete" key={`del-${item.seq}`}>
-                      <span className="badge badge--danger">删除</span>
-                      <span className="plan__title">
-                        第 {item.seq} 集 · {item.title}
-                      </span>
-                      <span className="plan__meta">
-                        {item.segmentCount} 段 / {item.videoCount} 视频一并删除
-                      </span>
-                      {item.manualEdits && <span className="badge badge--stale">手工改动</span>}
-                    </div>
-                  ))}
-                </div>
-
-                <div className="plan__warn">
-                  {plan.summary.manualEditsLost > 0 && (
-                    <p className="warnline">
-                      {plan.summary.manualEditsLost} 集含手工改动，覆盖后无法恢复。
-                    </p>
-                  )}
-                  {plan.summary.deleted > 0 && (
-                    <p className="warnline">
-                      删除的集里 {plan.summary.videosAffected} 条视频会一并消失（不是标黄，是删除）。
-                    </p>
-                  )}
-                  {plan.summary.manualEditsLost === 0 && plan.summary.deleted === 0 && (
-                    <p className="okline">没有手工改动被覆盖，也没有集会被删除。</p>
-                  )}
-                </div>
-              </div>
-            ) : parsed ? (
+            {parsed ? (
               <div className="chapters">
                 <div className="chapters__head">
                   <span>
@@ -208,6 +165,22 @@ export function ImportView({
                   </span>
                   <span className="muted">预计切成 {estimated} 集</span>
                 </div>
+                <p className="chapters__rule">{detectionRule(parsed.detection)}</p>
+                {summary && (
+                  <div className="chapters__summary">
+                    <span className="chapters__num chapters__num--add">新增 {summary.added}</span>
+                    <span className="chapters__num chapters__num--cover">覆盖 {summary.replaced}</span>
+                    <span className="chapters__num chapters__num--del">删除 {summary.deleted}</span>
+                  </div>
+                )}
+                {summary && summary.manualEditsLost > 0 && (
+                  <p className="warnline">{summary.manualEditsLost} 集含手工改动，覆盖后无法恢复。</p>
+                )}
+                {summary && summary.deleted > 0 && (
+                  <p className="warnline">
+                    删除的集里 {summary.videosAffected} 条视频会一并消失（不是标黄，是删除）。
+                  </p>
+                )}
                 <div className="chapters__list">
                   {parsed.chapters.map((chapter) => (
                     <div className="chapter" key={chapter.seq}>
@@ -239,10 +212,7 @@ export function ImportView({
           <div className="sheet__settings">
             <label className="field">
               <span>每集章节数</span>
-              <select value={perEpisode} onChange={(event) => {
-                setPerEpisode(Number(event.target.value));
-                setPlan(null);
-              }}>
+              <select value={perEpisode} onChange={(event) => setPerEpisode(Number(event.target.value))}>
                 {[1, 2, 3, 5].map((n) => (
                   <option key={n} value={n}>
                     {n} 章
@@ -257,10 +227,7 @@ export function ImportView({
                   type="button"
                   className={`segmented__item${mode === item.value ? ' segmented__item--active' : ''}`}
                   title={item.hint}
-                  onClick={() => {
-                    setMode(item.value);
-                    setPlan(null);
-                  }}
+                  onClick={() => setMode(item.value)}
                 >
                   {item.label}
                 </button>
@@ -271,11 +238,6 @@ export function ImportView({
             </span>
           </div>
           <div className="sheet__actions">
-            {plan && (
-              <button type="button" className="btn btn--ghost" onClick={() => setPlan(null)}>
-                返回
-              </button>
-            )}
             <button type="button" className="btn btn--primary" disabled={primaryDisabled} onClick={onPrimary}>
               {busy ? '处理中…' : primaryLabel}
             </button>

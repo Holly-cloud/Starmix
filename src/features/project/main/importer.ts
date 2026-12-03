@@ -8,13 +8,11 @@
 import { randomUUID } from 'node:crypto';
 import { getDatabase } from '../../../platform/core/db';
 import { hashText } from '../../../../db/lib/hash.mjs';
-import { parseNovel, assembleScript, groupIntoEpisodes } from '../../script';
+import { parseNovel, detectChapterFormat, assembleScript, groupIntoEpisodes } from '../../script';
 import type { ParsedNovel } from '../../script';
 import { hasManualEdits } from './episodes';
 import type {
   ImportMode,
-  ImportPlan,
-  ImportPlanItem,
   ImportResult,
   ImportSummary,
   ParsedNovelInfo,
@@ -27,6 +25,10 @@ interface Draft {
   parsed: ParsedNovel;
   createdAt: number;
 }
+
+/** 导入只负责建集；段长与画幅在拆镜准备页按集决定 */
+const NEW_EPISODE_DURATION = 30;
+const NEW_EPISODE_ASPECT = '16:9';
 
 interface ExistingEpisode {
   id: string;
@@ -54,9 +56,11 @@ function normalizePerEpisode(value: number): number {
   return Math.min(10, Math.max(1, n));
 }
 
-/** 解析文本并留在主进程，只把摘要和 token 交给渲染进程 */
-export function parseDraft(text: string, fileName: string): ParsedNovelInfo {
-  const parsed = parseNovel(text);
+/** 解析文本并留在主进程，只把摘要和 token 交给渲染进程。
+ *  章节格式先交给模型判断；模型不可用或判断不合法会直接报错，不退回旧规则。 */
+export async function parseDraft(text: string, fileName: string): Promise<ParsedNovelInfo> {
+  const format = await detectChapterFormat(text);
+  const parsed = parseNovel(text, format);
   if (parsed.chapters.length === 0) throw new Error('没有解析出任何章节，请检查文本内容');
 
   const token = randomUUID();
@@ -78,6 +82,7 @@ export function parseDraft(text: string, fileName: string): ParsedNovelInfo {
       charCount: chapter.content.length,
       preview: chapter.content.slice(0, 40).replace(/\n/g, ' '),
     })),
+    detection: format,
   };
 }
 
@@ -100,77 +105,44 @@ export function planImport(
   token: string,
   mode: ImportMode,
   perEpisode: number,
-): ImportPlan {
+): ImportSummary {
   const draft = requireDraft(token);
   const size = normalizePerEpisode(perEpisode);
   const groups = groupIntoEpisodes(draft.parsed.chapters, size);
   const existing = loadExisting(projectId);
-  const maxSeq = existing.length > 0 ? existing[existing.length - 1].seq : 0;
 
-  const items: ImportPlanItem[] = [];
-  const deleted: ImportPlan['deleted'] = [];
+  let added = 0;
+  let replaced = 0;
+  let deleted = 0;
+  let manualEditsLost = 0;
+  let segmentsAffected = 0;
+  let videosAffected = 0;
 
   if (mode === 'append') {
-    for (const group of groups) {
-      items.push({
-        seq: maxSeq + group.seq,
-        title: group.title,
-        chapterFrom: group.chapterFrom,
-        chapterTo: group.chapterTo,
-        action: 'add',
-        manualEdits: false,
-        segmentCount: 0,
-        videoCount: 0,
-      });
-    }
+    // 追加只在末尾接新集，不碰已有内容
+    added = groups.length;
   } else {
     for (const group of groups) {
       const current = existing.find((episode) => episode.seq === group.seq);
-      items.push({
-        seq: group.seq,
-        title: group.title,
-        chapterFrom: group.chapterFrom,
-        chapterTo: group.chapterTo,
-        action: current ? 'replace' : 'add',
-        manualEdits: current ? hasManualEdits(current) : false,
-        segmentCount: current?.segments ?? 0,
-        videoCount: current?.videos ?? 0,
-      });
+      if (!current) {
+        added += 1;
+        continue;
+      }
+      replaced += 1;
+      segmentsAffected += current.segments;
+      videosAffected += current.videos;
+      if (hasManualEdits(current)) manualEditsLost += 1;
     }
-    for (const episode of existing.filter((item) => item.seq > groups.length)) {
-      deleted.push({
-        seq: episode.seq,
-        title: episode.title,
-        manualEdits: hasManualEdits(episode),
-        segmentCount: episode.segments,
-        videoCount: episode.videos,
-      });
+    for (const episode of existing) {
+      if (episode.seq <= groups.length) continue;
+      deleted += 1;
+      segmentsAffected += episode.segments;
+      videosAffected += episode.videos;
+      if (hasManualEdits(episode)) manualEditsLost += 1;
     }
   }
 
-  const summary: ImportSummary = {
-    added: items.filter((item) => item.action === 'add').length,
-    replaced: items.filter((item) => item.action === 'replace').length,
-    deleted: deleted.length,
-    manualEditsLost:
-      items.filter((item) => item.manualEdits).length + deleted.filter((item) => item.manualEdits).length,
-    segmentsAffected:
-      items.reduce((sum, item) => sum + item.segmentCount, 0) +
-      deleted.reduce((sum, item) => sum + item.segmentCount, 0),
-    videosAffected:
-      items.reduce((sum, item) => sum + item.videoCount, 0) +
-      deleted.reduce((sum, item) => sum + item.videoCount, 0),
-  };
-
-  return {
-    mode,
-    perEpisode: size,
-    chapterCount: draft.parsed.chapters.length,
-    episodeCount: groups.length,
-    items,
-    deleted,
-    summary,
-  };
+  return { added, replaced, deleted, manualEditsLost, segmentsAffected, videosAffected };
 }
 
 export function applyImport(
@@ -183,17 +155,10 @@ export function applyImport(
   const size = normalizePerEpisode(perEpisode);
   const groups = groupIntoEpisodes(draft.parsed.chapters, size);
   const db = getDatabase();
-  const plan = planImport(projectId, token, mode, perEpisode);
+  const summary = planImport(projectId, token, mode, perEpisode);
 
   const batchId = `imp_${randomUUID()}`;
   const now = Date.now();
-
-  // 新集用项目建的时候定的默认段长与画幅；已有集一律不动（覆盖导入只换剧本）
-  const projectDefaults = db
-    .prepare('SELECT duration_default, aspect_default FROM projects WHERE id = ?')
-    .get(projectId) as { duration_default: number; aspect_default: string } | undefined;
-  const episodeDuration = projectDefaults?.duration_default ?? 30;
-  const episodeAspect = projectDefaults?.aspect_default ?? '16:9';
 
   const run = db.transaction(() => {
     const latest = db
@@ -263,8 +228,8 @@ export function applyImport(
           chapterTo,
           script,
           scriptHash,
-          episodeDuration,
-          episodeAspect,
+          NEW_EPISODE_DURATION,
+          NEW_EPISODE_ASPECT,
           '1080p',
           documentId,
           now,
@@ -299,8 +264,8 @@ export function applyImport(
           chapterTo,
           script,
           scriptHash,
-          episodeDuration,
-          episodeAspect,
+          NEW_EPISODE_DURATION,
+          NEW_EPISODE_ASPECT,
           '1080p',
           documentId,
           now,
@@ -316,12 +281,12 @@ export function applyImport(
     db.prepare(
       `INSERT INTO import_batches (id, project_id, document_id, mode, summary_json, applied_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
-    ).run(batchId, projectId, documentId, mode, JSON.stringify(plan.summary), now);
+    ).run(batchId, projectId, documentId, mode, JSON.stringify(summary), now);
 
     db.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').run(now, projectId);
   });
 
   run();
   drafts.delete(token);
-  return { batchId, summary: plan.summary };
+  return { batchId, summary };
 }

@@ -4,7 +4,7 @@ export * from './read';
 export { applySplit } from './main/apply';
 export { applySplitChecked } from './main/split-check';
 export { splitSegment } from './main/generate';
-export { getSplitPreparation } from './main/preparation';
+export { getSplitEngineState, getSplitPreparation } from './main/preparation';
 export { cancelSplitSnapshot, prepareSplitSnapshot } from './main/split-plan';
 export {
   cancelSplitJob,

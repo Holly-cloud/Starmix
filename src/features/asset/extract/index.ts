@@ -47,6 +47,7 @@ export {
 export { applyExtraction } from './main/apply';
 export { normalizeExtractionItems, normalizeExtractionTargets } from './main/normalize';
 export { previewAssetExtraction, applyAssetExtraction, extractAssets } from './main/extract';
+export { getAssetSourceState } from './main/source';
 
 /** 生成域写资产结果的唯一接口。 */
 export const assetCatalogPort: AssetCatalogPort = {

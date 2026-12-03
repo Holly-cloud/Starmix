@@ -71,8 +71,6 @@ export function listProjects(): ProjectSummary[] {
     name: string;
     created_at: number;
     updated_at: number;
-    duration_default: number;
-    aspect_default: string;
     episode_count: number;
     asset_count: number;
   }>;
@@ -84,7 +82,6 @@ export function listProjects(): ProjectSummary[] {
     assetCount: row.asset_count,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    defaults: { durationTarget: row.duration_default, aspectRatio: row.aspect_default },
   }));
 }
 

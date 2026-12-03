@@ -1,0 +1,313 @@
+{
+  "version": 5,
+  "common": [
+    "references/output-contract.md",
+    "references/quality-checklist.md",
+    "references/continuity-input.md",
+    "references/production-workflow.md"
+  ],
+  "source": {
+    "novel": [
+      "references/novel-input.md",
+      "references/golden-example-chapter28.md",
+      "references/golden-example-structure.md",
+      "references/novel-input-continuity.md"
+    ],
+    "screenplay-verbatim": [
+      "references/screenplay-common.md",
+      "references/screenplay-verbatim.md"
+    ],
+    "screenplay-adapted": [
+      "references/screenplay-common.md",
+      "references/screenplay-adapted.md",
+      "references/golden-example-structure.md"
+    ]
+  },
+  "performance": {
+    "native": [
+      "references/native-performance.md"
+    ],
+    "q-expression": [
+      "references/ai-expression-emotions.md",
+      "references/animation-performance-common.md",
+      "references/q-expression-table.md"
+    ],
+    "abstract-performance": [
+      "references/ai-expression-emotions.md",
+      "references/animation-performance-common.md",
+      "references/abstract-performance-table.md"
+    ],
+    "manic-performance": [
+      "references/ai-expression-emotions.md",
+      "references/manic-performance-table.md"
+    ]
+  },
+  "camera": {
+    "wild": [
+      "references/wild-camera.md"
+    ],
+    "accent": [
+      "references/wild-camera-accent.md"
+    ],
+    "balanced": [
+      "references/wild-camera-balanced.md"
+    ]
+  },
+  "optional": {
+    "wuxi": [
+      "references/wuxi-integration.md",
+      "modules/wuxi-action-director/SKILL.md",
+      "modules/wuxi-action-director/references/camera-captions.md",
+      "modules/wuxi-action-director/references/examples-zhanlong.md",
+      "modules/wuxi-action-director/references/fox-skeleton.md",
+      "modules/wuxi-action-director/references/lessons.md",
+      "modules/wuxi-action-director/references/long-story.md",
+      "modules/wuxi-action-director/references/tianwang-skeleton.md",
+      "modules/wuxi-action-director/references/vfx-sound-faxiang.md",
+      "modules/wuxi-action-director/references/vfx-speed-scene.md"
+    ],
+    "content-review": [
+      "references/storyboard-content-review.md"
+    ]
+  },
+  "genres": {
+    "modern-romance": [
+      "references/genres/modern-romance.md"
+    ],
+    "costume-romance": [
+      "references/genres/costume-romance.md"
+    ],
+    "urban-comeback": [
+      "references/genres/urban-comeback.md"
+    ],
+    "fantasy-cultivation": [
+      "references/genres/fantasy-cultivation.md"
+    ],
+    "apocalypse": [
+      "references/genres/apocalypse.md"
+    ],
+    "road-survival": [
+      "references/genres/road-survival.md"
+    ],
+    "sci-fi-adventure": [
+      "references/genres/sci-fi-adventure.md"
+    ],
+    "mystery": [
+      "references/genres/mystery.md"
+    ],
+    "rule-horror": [
+      "references/genres/rule-horror.md"
+    ],
+    "child-family": [
+      "references/genres/child-family.md"
+    ],
+    "family": [
+      "references/genres/family.md"
+    ],
+    "history-power": [
+      "references/genres/history-power.md"
+    ],
+    "comedy": [
+      "references/genres/comedy.md"
+    ],
+    "period-life": [
+      "references/genres/period-life.md"
+    ],
+    "revenge-angst": [
+      "references/genres/revenge-angst.md"
+    ],
+    "urban-supernatural": [
+      "references/genres/urban-supernatural.md"
+    ],
+    "rebirth-revenge": [
+      "references/genres/rebirth-revenge.md"
+    ],
+    "transmigration-satire": [
+      "references/genres/transmigration-satire.md"
+    ]
+  },
+  "modules": {
+    "phone-chibi": [
+      "references/modules/phone-chibi.md"
+    ],
+    "public-channel": [
+      "references/modules/public-channel.md"
+    ],
+    "private-chat": [
+      "references/modules/private-chat.md"
+    ],
+    "voice-call": [
+      "references/modules/voice-call.md"
+    ],
+    "screen-text": [
+      "references/modules/screen-text.md"
+    ],
+    "pixel-game": [
+      "references/modules/pixel-game.md"
+    ],
+    "inner-theater": [
+      "references/modules/inner-theater.md"
+    ],
+    "flashback": [
+      "references/modules/flashback.md"
+    ],
+    "system-interface": [
+      "references/modules/system-interface.md"
+    ],
+    "resource-search": [
+      "references/modules/resource-search.md"
+    ],
+    "vehicle-continuity": [
+      "references/modules/vehicle-continuity.md"
+    ],
+    "ability-transform": [
+      "references/modules/ability-transform.md"
+    ],
+    "identity-reveal": [
+      "references/modules/identity-reveal.md"
+    ],
+    "child-protagonist": [
+      "references/modules/child-protagonist.md"
+    ],
+    "romantic-tension": [
+      "references/modules/romantic-tension.md"
+    ],
+    "comedy-reaction": [
+      "references/modules/comedy-reaction.md"
+    ],
+    "crowd-background": [
+      "references/modules/crowd-background.md"
+    ],
+    "directed-gaze": [
+      "references/modules/directed-gaze.md"
+    ],
+    "day-night": [
+      "references/modules/day-night.md"
+    ],
+    "no-gore": [
+      "references/modules/no-gore.md"
+    ],
+    "simple-costume": [
+      "references/modules/simple-costume.md"
+    ],
+    "dialogue-closeup": [
+      "references/modules/dialogue-closeup.md"
+    ],
+    "action-montage": [
+      "references/modules/action-montage.md"
+    ],
+    "scale-reveal": [
+      "references/modules/scale-reveal.md"
+    ],
+    "subjective-zoom": [
+      "references/modules/subjective-zoom.md"
+    ],
+    "picture-in-picture": [
+      "references/modules/picture-in-picture.md"
+    ],
+    "motivated-light": [
+      "references/modules/motivated-light.md"
+    ],
+    "emotion-impact": [
+      "references/modules/emotion-impact.md"
+    ],
+    "hero-moment": [
+      "references/modules/hero-moment.md"
+    ],
+    "model-beat": [
+      "references/modules/model-beat.md"
+    ],
+    "mind-read": [
+      "references/modules/mind-read.md"
+    ],
+    "barrage-system": [
+      "references/modules/barrage-system.md"
+    ],
+    "livestream-room": [
+      "references/modules/livestream-room.md"
+    ],
+    "crowd-slap-chain": [
+      "references/modules/crowd-slap-chain.md"
+    ],
+    "rule-anomaly": [
+      "references/modules/rule-anomaly.md"
+    ],
+    "aura-suppression": [
+      "references/modules/aura-suppression.md"
+    ],
+    "past-present-contrast": [
+      "references/modules/past-present-contrast.md"
+    ],
+    "shop-craft-montage": [
+      "references/modules/shop-craft-montage.md"
+    ],
+    "micro-tension-closeup": [
+      "references/modules/micro-tension-closeup.md"
+    ],
+    "opening-3s-hook": [
+      "references/modules/opening-3s-hook.md"
+    ],
+    "xianxia-spectacle-fight": [
+      "references/modules/xianxia-spectacle-fight.md"
+    ],
+    "xianxia-cultivation": [
+      "references/modules/xianxia-cultivation.md"
+    ],
+    "xianxia-extreme-vfx": [
+      "references/modules/xianxia-extreme-vfx.md"
+    ],
+    "guoman-romance-pull": [
+      "references/modules/guoman-romance-pull.md"
+    ],
+    "guoman-emotion-swing": [
+      "references/modules/guoman-emotion-swing.md"
+    ],
+    "toon-physics-chase": [
+      "references/modules/toon-physics-chase.md"
+    ],
+    "extreme-gag-morph": [
+      "references/modules/extreme-gag-morph.md"
+    ],
+    "chibi-contrast-scale": [
+      "references/modules/chibi-contrast-scale.md"
+    ],
+    "micro-expression-acting": [
+      "references/modules/micro-expression-acting.md"
+    ]
+  },
+  "emotion": {
+    "restrained": [
+      "references/emotion-impact-restrained.md"
+    ]
+  },
+  "framing": {
+    "9:16": [
+      "references/aspect-ratio-9x16.md"
+    ],
+    "16:9": [
+      "references/aspect-ratio-16x9.md"
+    ]
+  },
+  "audio": {
+    "accent-beat": [
+      "references/audio-accent-beat.md"
+    ],
+    "full-bgm": [
+      "references/audio-full-bgm.md"
+    ],
+    "editor-lyric-bgm": [
+      "references/audio-editor-lyric-bgm.md"
+    ]
+  },
+  "medium": {
+    "live-action": [
+      "references/medium-live-action.md"
+    ],
+    "comic-3d": [
+      "references/medium-comic-3d.md"
+    ],
+    "comic-2d": [
+      "references/medium-comic-2d.md"
+    ]
+  }
+}

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, net, protocol, shell } from 'electron';
+import { app, BrowserWindow, dialog, nativeTheme, net, protocol, shell } from 'electron';
 import { writeFile } from 'node:fs/promises';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { Readable } from 'node:stream';
@@ -8,9 +8,14 @@ import { closeDatabase, openDatabase } from '../platform/core/db';
 import { pendingResetDelay } from '../platform/core/reset';
 import { stopTunnel } from '../platform/comfy/comfy-tunnel';
 import { registerIpcHandlers } from './ipc';
+import { applyThemeSource, applyWindowBackgrounds, themeBackground } from '../platform/core/theme';
+import { loadConfig } from '../platform/config/config';
+import { THEME_MODES } from '../platform/contract';
+import type { ThemeMode } from '../platform/contract';
 import { initUpdater, setUpdaterWindow, shutdownUpdater } from '../platform/updater/updater';
 import { runComfyQa, runComfyRealQa, runH3SkillQa, runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runStudioQa, runWuxiQa, runProjectQa, runRailAnimQa, runLlmMonitorQa, runSettingsAddQa, runSettingsTabQa, runResetQa, runResetCheckQa, runResetLiveQa, runShotsBindQa, runShotsExportQa, runSplitSetsQa, runSplitWriteQa, runVideoPlayQa, runVideoDiagQa, runVideoFramesQa, runVideoStallQa, dropQaProviders, runCanvasEmptyQa, runCanvasBriefQa, runCanvasH3Qa, runCanvasQa, runImageGenQa, runAssetBriefQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from '../qa/qa';
 import { mediaRoot } from '../platform/core/media-paths';
+import { runThemeQa } from '../qa/qa';
 import { registerTaskCanceller } from '../platform/render/tasks';
 import { cancelSplitJob } from '../features/split';
 import { cancelSegmentVideo } from '../features/compose';
@@ -32,7 +37,7 @@ function createWindow(): BrowserWindow {
     minWidth: 1040,
     minHeight: 700,
     show: false,
-    backgroundColor: '#141216',
+    backgroundColor: themeBackground(),
     autoHideMenuBar: true,
     title: '织星 Starmix',
     // 开发态从项目里取图标；打包后项目里没有 design/icon，
@@ -151,6 +156,8 @@ function createWindow(): BrowserWindow {
             await runPromptRegenQa(window);
           } else if (qaFlow === 'rail-anim') {
             await runRailAnimQa(window);
+          } else if (qaFlow === 'theme') {
+            await runThemeQa(window);
           } else if (qaFlow === 'llm-monitor') {
             await runLlmMonitorQa(window);
           } else if (qaFlow === 'update-check') {
@@ -287,6 +294,16 @@ app.whenReady().then(async () => {
     for (const file of handle.migrated) console.log(`[db] 已应用迁移 ${file}`);
     console.log(`[db] ${handle.path}`);
     registerIpcHandlers();
+    // 先定主题再建窗口：渲染进程首帧就是正确配色。
+    // 自检截图可用 STARMIX_THEME 覆盖，正式运行只读配置。
+    const qaTheme =
+      process.env['STARMIX_QA'] || process.env['STARMIX_SHOT'] ? process.env['STARMIX_THEME'] : undefined;
+    applyThemeSource(
+      qaTheme && THEME_MODES.includes(qaTheme as ThemeMode)
+        ? (qaTheme as ThemeMode)
+        : loadConfig().appearance.theme,
+    );
+    nativeTheme.on('updated', applyWindowBackgrounds);
 
     const root = path.resolve(mediaRoot());
     protocol.handle('starmix-media', (request) => {

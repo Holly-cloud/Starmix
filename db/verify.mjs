@@ -583,8 +583,46 @@ check('清空剧本稿 → 从它拆的段落与资产标黄（上游没了）',
   eq(one('SELECT COUNT(*) n FROM v_stale_assets').n, 0, '资产重抽后转绿');
 });
 
-check('首页项目列表查询能真跑：带 updated_at、计数与倒序', () => {
-  const rows = all(PROJECT_LIST_SQL);
+// ------------------------------------------------------------
+console.log('\n[4c] 小说来源：只跟原文标黄');
+// ------------------------------------------------------------
+check('小说段落跟原文 → 不标黄', () => {
+  run(`UPDATE episodes SET script_text = '小说原文一稿', script_hash = 'sha256-novel-1' WHERE id = 'ep_demo_01'`);
+  run(`UPDATE segments SET source_kind = 'novel', source_script_hash = 'sha256-novel-1' WHERE episode_id = 'ep_demo_01'`);
+  eq(one('SELECT COUNT(*) n FROM v_stale_segments').n, 0, '小说段落跟上了原文');
+});
+
+check('改小说原文 → 小说段落标黄', () => {
+  run(`UPDATE episodes SET script_text = '小说原文二稿', script_hash = 'sha256-novel-2' WHERE id = 'ep_demo_01'`);
+  eq(one('SELECT COUNT(*) n FROM v_stale_segments').n, 1, '小说原文变了，段落应标黄');
+});
+
+check('改剧本稿不影响小说段落', () => {
+  run(`UPDATE episodes SET screenplay_text = '【场景1】屋内 · 夜 · 内', screenplay_hash = 'sha256-sp-novel' WHERE id = 'ep_demo_01'`);
+  run(`UPDATE segments SET source_script_hash = 'sha256-novel-2' WHERE episode_id = 'ep_demo_01'`);
+  eq(one('SELECT COUNT(*) n FROM v_stale_segments').n, 0, '小说段落只认原文');
+});
+
+// ------------------------------------------------------------
+console.log('\n[4d] 资产来源：跟自己的稿子标黄');
+// ------------------------------------------------------------
+check('小说资产跟原文 → 不标黄', () => {
+  run(`UPDATE assets SET source_kind = 'novel', source_script_hash = 'sha256-novel-2' WHERE origin_episode_id = 'ep_demo_01'`);
+  eq(one('SELECT COUNT(*) n FROM v_stale_assets').n, 0, '小说资产跟上了原文');
+});
+
+check('改小说原文 → 小说资产标黄', () => {
+  run(`UPDATE episodes SET script_text = '小说原文三稿', script_hash = 'sha256-novel-3' WHERE id = 'ep_demo_01'`);
+  eq(one('SELECT COUNT(*) n FROM v_stale_assets').n, 3, '小说原文变了，资产应标黄');
+});
+
+check('改剧本稿不影响小说资产', () => {
+  run(`UPDATE episodes SET screenplay_hash = 'sha256-sp-novel-2' WHERE id = 'ep_demo_01'`);
+  run(`UPDATE assets SET source_script_hash = 'sha256-novel-3' WHERE origin_episode_id = 'ep_demo_01'`);
+  eq(one('SELECT COUNT(*) n FROM v_stale_assets').n, 0, '小说资产只认原文');
+});
+
+check('首页项目列表查询能真跑：带 updated_at、计数与倒序', () => {  const rows = all(PROJECT_LIST_SQL);
   assert(rows.length > 0, '演示数据里应当至少有一个项目');
   assert(typeof rows[0].updated_at === 'number', 'updated_at 必须是数字（首页卡片要拿它排「最近编辑」）');
   assert(typeof rows[0].episode_count === 'number' && typeof rows[0].asset_count === 'number', '两项计数应在同一个查询里带出来');

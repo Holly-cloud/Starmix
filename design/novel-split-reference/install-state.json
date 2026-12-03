@@ -1,0 +1,18 @@
+{
+  "stateVersion": 2,
+  "savedAt": null,
+  "item": {
+    "skillId": "director-storyboard-short-drama",
+    "name": "自动分镜",
+    "summary": "18类题材、49项表现模块；含5项Seedance国漫大片模板与3项可选沙雕爆款漫剧效果，路由v5按选项隔离加载。 新增电影级微表情、6大审查代位拍法与全18题材剪映人工有歌词配乐建议（视频片段无BGM）。",
+    "channel": "stable",
+    "version": "1.0.52",
+    "checksum": "2efb8b670cffd7735fa7842ab8ab52c21d325146f8156c39e12db39146b27931",
+    "status": "ready",
+    "compatibility": "compatible",
+    "updatedAt": "2026-12-02T10:20:38.564Z",
+    "materializedDir": "C:\\可可写作数据\\cloud-skills\\accounts\\f23687877c5bdb49380b9bff87abc4daf31707b3cff82aa498f5c3a00b67a1e9\\materialized\\director-storyboard-short-drama\\1.0.52-2efb8b670cffd7735fa7842ab8ab52c21d325146f8156c39e12db39146b27931",
+    "referencesCount": 125,
+    "contentVersion": "1.12.1"
+  }
+}

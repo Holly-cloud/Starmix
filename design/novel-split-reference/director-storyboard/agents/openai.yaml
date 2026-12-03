@@ -1,0 +1,4 @@
+interface:
+  display_name: "自动分镜"
+  short_description: "统筹已选表现，按人物气质设计高光并制作固定版式导演分镜"
+  default_prompt: "请用 $director-storyboard 按我本次选择的题材、表现模块、输入与表演方式、时长及段数，读取已选资料，保留原文事实与指定原话并制作完整固定版式分镜。"

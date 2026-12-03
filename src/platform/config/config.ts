@@ -15,12 +15,15 @@ import type {
   ProviderKind,
   ProviderParams,
   ProviderView,
+  SplitEngineId,
+  SplitSettings,
+  ThemeMode,
   UpdateLanRole,
   UpdateMode,
   UpdateSettingsInput,
   VideoBackend,
 } from '../contract';
-import { DEFAULT_LAN_PORT } from '../contract';
+import { DEFAULT_LAN_PORT, THEME_MODES } from '../contract';
 import { userDataRoot } from '../core/app-paths';
 import { writeFileAtomic } from '../core/atomic';
 import { skillsOverrideDir } from '../render/skills';
@@ -105,6 +108,10 @@ export interface AppConfig {
    * 没记就用同名技能，所以升级不会因为多一个字段而丢配置。
    */
   skills: { active: Record<string, string> };
+  /** 外观主题；老配置没有这个字段时按「跟随系统」处理 */
+  appearance: { theme: ThemeMode };
+  /** 拆镜引擎：全局设置，顶栏常驻切换 */
+  split: { engine: SplitEngineId };
 }
 
 interface TaskMeta {
@@ -119,6 +126,7 @@ export const TASK_META: TaskMeta[] = [
   { task: 'script-adapt', label: '剧本转换', implemented: true },
   { task: 'shot-split', label: '分镜拆分', implemented: true },
   { task: 'script-check', label: '切集校验', implemented: false },
+  { task: 'chapter-detect', label: '章节识别', implemented: true },
   { task: 'asset-prompt', label: '生图提示词', implemented: true },
   { task: 'asset-brief', label: '参考图形象描述', implemented: true },
   { task: 'h3-prompt', label: 'H3 提示词转化', implemented: true },
@@ -153,6 +161,7 @@ function emptyConfig(): AppConfig {
       'script-adapt': emptyBinding(),
       'shot-split': emptyBinding(),
       'script-check': emptyBinding(),
+      'chapter-detect': emptyBinding(),
       'asset-prompt': emptyBinding(),
       'asset-brief': emptyBinding(),
       'h3-prompt': emptyBinding(),
@@ -171,6 +180,8 @@ function emptyConfig(): AppConfig {
       github: { owner: '', repo: '' },
     },
     skills: { active: {} },
+    appearance: { theme: 'system' },
+    split: { engine: 'classic' },
   };
 }
 
@@ -483,6 +494,14 @@ function normalize(raw: unknown): AppConfig {
     }
   }
 
+  // 外观：老配置没有这一段，默认跟随系统；脏值也落回默认
+  const rawTheme = (item as { appearance?: { theme?: unknown } }).appearance?.theme;
+  if (THEME_MODES.includes(rawTheme as ThemeMode)) config.appearance.theme = rawTheme as ThemeMode;
+
+  // 拆镜引擎：老配置没有这一项就按剧本引擎；只认两个已知 id
+  const rawEngine = (item as { split?: { engine?: unknown } }).split?.engine;
+  if (rawEngine === 'classic' || rawEngine === 'novel') config.split.engine = rawEngine;
+
   // 视频服务：老的配置没有这个字段，就用第一个视频服务顶上；
   // 指向的服务被删了或不是视频服务，就退回第一个。
   const videoProviders = config.providers.filter((p) => p.kind === 'video');
@@ -585,6 +604,8 @@ export function getConfigView(): ConfigView {
     videoProviderName:
       config.providers.find((item) => item.id === config.videoProviderId)?.name ?? null,
     comfy: config.comfy,
+    appearance: config.appearance,
+    split: config.split,
     configPath: configPath(),
     secretsPath: secretsPath(),
     skillsPath: skillsOverrideDir(),
@@ -868,6 +889,29 @@ export function setVideoProvider(providerId: string | null): ConfigView {
   config.videoProviderId = providerId;
   writeConfig(config);
   return getConfigView();
+}
+
+/** 保存外观主题；主题真正生效由主进程设置 nativeTheme 完成 */
+export function saveAppearance(input: { theme: ThemeMode }): ConfigView {
+  if (!THEME_MODES.includes(input.theme)) throw new Error('主题只能是跟随系统、浅色或深色');
+
+  const config = loadConfig();
+  config.appearance = { theme: input.theme };
+  writeConfig(config);
+  return getConfigView();
+}
+
+export function getSplitSettings(): SplitSettings {
+  return { engine: loadConfig().split.engine };
+}
+
+/** 顶栏切换拆镜引擎；只影响之后新建的拆镜任务 */
+export function saveSplitEngine(engine: SplitEngineId): SplitSettings {
+  if (engine !== 'classic' && engine !== 'novel') throw new Error('未知的拆镜引擎');
+  const config = loadConfig();
+  config.split = { engine };
+  writeConfig(config);
+  return { engine };
 }
 
 /**

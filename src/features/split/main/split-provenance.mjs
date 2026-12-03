@@ -1,6 +1,7 @@
 import { validatePriorReferences } from './prior-context-read.mjs';
 import { normalizeStoryBeats } from './story-grouping.mjs';
 import { unsupportedSplitAssets } from './split-grounding.mjs';
+import { DEFAULT_SPLIT_ENGINE, getSplitEngine } from './engines.mjs';
 // 不依赖 Electron：事实计划、来源校验和写入约束在所有入口复用。
 const compact = (text) => String(text ?? '').replace(/\s+/g, '');
 // 一个场景只能是一个地点。剧本标题常写「A/B - 外/内」，整串照抄会变成一个资产名，
@@ -119,9 +120,11 @@ export function markFactEdits(base, edited) {
 
 
 export function assertSplitSourceFresh(snapshot, episode) {
-  if (!episode.screenplay_text.trim()) fail('这一集还没有剧本稿，先把小说原文转成剧本再继续');
+  const engine = getSplitEngine(snapshot.engine ?? DEFAULT_SPLIT_ENGINE);
+  const text = engine.sourceKind === 'novel' ? episode.script_text : episode.screenplay_text;
+  if (!String(text ?? '').trim()) fail(engine.sourceKind === 'novel' ? '这一集还没有小说原文，先导入或编写原文' : '这一集还没有剧本稿，先把小说原文转成剧本再继续');
   // 保留精确文本比较：原文坐标属于当次快照，不能贴到后来改过的文本上。
-  if (snapshot.source !== 'screenplay' || episode.screenplay_text !== snapshot.sourceText || episode.aspect_ratio !== snapshot.aspect) {
-    fail('剧本稿、来源或画幅已改变，这份规划已过期，请重新分析后生成');
+  if (snapshot.source !== engine.sourceKind || text !== snapshot.sourceText || episode.aspect_ratio !== snapshot.aspect) {
+    fail(`${engine.sourceKind === 'novel' ? '小说原文' : '剧本稿'}、来源或画幅已改变，这份规划已过期，请重新分析后生成`);
   }
 }

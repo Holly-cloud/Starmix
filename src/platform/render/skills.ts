@@ -19,6 +19,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:f
 import path from 'node:path';
 import type { SkillDetail, SkillFileDetail, SkillSaveResult, SkillSummary } from '../contract';
 import { parseModeSections } from './skill-sections.mjs';
+import { parseExtensionCatalog } from './skill-extensions.mjs';
+import type { SkillExtension } from './skill-extensions.mjs';
 import { resourceRoots, userDataRoot } from '../core/app-paths';
 import { writeFileAtomic } from '../core/atomic';
 import { KNOWN_CHECKS as CHECK_TYPES } from './skill-checks.mjs';
@@ -48,6 +50,8 @@ export interface SkillManifest {
   requiredSections?: string[];
   contract?: string;
   checks?: string;
+  /** 专项资料清单（可选）；只做按需加载，不随技能正文整包注入 */
+  extensions?: string;
   requires?: string[];
   provides?: string[];
 }
@@ -59,6 +63,8 @@ export interface LoadedSkill {
   sections: string | null;
   contract: unknown | null;
   checks: unknown[] | null;
+  /** 已解析的专项资料清单；默认不选中任何一条 */
+  extensions: SkillExtension[] | null;
   version: string;
 }
 
@@ -163,6 +169,7 @@ function readBuiltinManifest(id: string): SkillManifest {
     requiredSections: Array.isArray(parsed.requiredSections) ? parsed.requiredSections.map(String) : undefined,
     contract: parsed.contract ? String(parsed.contract) : undefined,
     checks: parsed.checks ? String(parsed.checks) : undefined,
+    extensions: parsed.extensions ? String(parsed.extensions) : undefined,
     requires: Array.isArray(parsed.requires) ? parsed.requires.map(String) : [],
     provides: Array.isArray(parsed.provides) ? parsed.provides.map(String) : [],
   };
@@ -229,6 +236,19 @@ function inspect(id: string, manifest: SkillManifest): string[] {
     }
   }
 
+  if (manifest.extensions) {
+    const text = effectiveText(id, manifest.extensions);
+    if (text === null) {
+      issues.push(`缺文件 ${manifest.extensions}`);
+    } else {
+      try {
+        parseExtensionCatalog(text);
+      } catch (cause) {
+        issues.push(`${manifest.extensions}：${cause instanceof Error ? cause.message : String(cause)}`);
+      }
+    }
+  }
+
   const checksText = manifest.checks ? effectiveText(id, manifest.checks) : null;
   if (checksText) {
     try {
@@ -261,6 +281,9 @@ function versionOf(id: string, manifest: SkillManifest): string {
   const parts = [JSON.stringify(manifest)];
   for (const name of manifest.files) {
     parts.push(`${name}\u0000${effectiveText(id, name) ?? ''}`);
+  }
+  if (manifest.extensions) {
+    parts.push(`${manifest.extensions}\u0000${effectiveText(id, manifest.extensions) ?? ''}`);
   }
   return `${id}@${digest(parts.join('\u0001'))}`;
 }
@@ -372,6 +395,7 @@ function requireSkill(id: string): LoadedSkill {
 
   const checksText = manifest.checks ? effectiveText(id, manifest.checks) : null;
   const contractText = manifest.contract ? effectiveText(id, manifest.contract) : null;
+  const extensionsText = manifest.extensions ? effectiveText(id, manifest.extensions) : null;
 
   return {
     manifest,
@@ -380,6 +404,7 @@ function requireSkill(id: string): LoadedSkill {
     sections: manifest.sections ? effectiveText(id, manifest.sections) : null,
     contract: contractText ? JSON.parse(contractText) : null,
     checks: checksText ? (JSON.parse(checksText) as { checks?: unknown[] }).checks ?? [] : null,
+    extensions: extensionsText ? parseExtensionCatalog(extensionsText) : null,
     version: versionOf(id, manifest),
   };
 }

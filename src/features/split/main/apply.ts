@@ -191,11 +191,11 @@ export function applySplit(input: SplitApplyInput): SplitApplyResult {
       const segmentId = `seg_${randomUUID()}`;
       db.prepare(
         `INSERT INTO segments (id, set_id, episode_id, seq, title, duration_target, carry_in, carry_out,
-                               source_script_hash, content_hash, prompt_version,
+                               source_script_hash, source_kind, content_hash, prompt_version,
                                performance_mode, dialogue_mode, combat, missing_assets, combat_bible,
                                soundscape, music,
                                created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         segmentId,
         setRef.id,
@@ -206,6 +206,7 @@ export function applySplit(input: SplitApplyInput): SplitApplyResult {
         item.carryIn,
         item.carryOut,
         sourceHash,
+        snapshot.source,
         item.promptVersion,
         item.performanceMode,
         item.dialogueMode,

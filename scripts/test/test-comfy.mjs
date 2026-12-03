@@ -32,7 +32,7 @@ const bundle = await rolldown({ input: entry, platform: 'node', logLevel: 'silen
       if (id === './comfy-tunnel') return '\0tunnel-stub';
     },
     load(id) {
-      if (id === '\0electron-stub') return `export const app={isPackaged:false,getAppPath:()=>${JSON.stringify(root)},getPath:()=>${JSON.stringify(scratch)}};export const dialog={};export class BrowserWindow {}`;
+      if (id === '\0electron-stub') return `export const app={isPackaged:false,getAppPath:()=>${JSON.stringify(root)},getPath:()=>${JSON.stringify(scratch)}};export const dialog={};export const nativeTheme={themeSource:'system',shouldUseDarkColors:false};export class BrowserWindow {}`;
       if (id === '\0tunnel-stub') return 'export const COMFY_REMOTE_PORT=8188;export const tunnelCalls=[];export async function ensureTunnel(...args){tunnelCalls.push(args);return "http://127.0.0.1:18188"}';
       if (id === entry) return [
         ...['config/config', 'backend/comfy-base', 'backend/h3-i2v', 'backend/videobackends-comfy', 'backend/fake-comfy'].map(name => `export * from ${JSON.stringify(modPath(name))};`),

@@ -76,7 +76,7 @@ globalThis.fetch = async (url, opts) => {
     requestStarted?.();
     return new Promise((_, reject) => opts.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true }));
   }
-  if (body.messages[0].content.includes('剧本事实规划员')) {
+  if (body.messages[0].content.includes('剧本事实规划员') || body.messages[0].content.includes('小说事实规划员')) {
     const input = JSON.parse(body.messages[1].content);
     assert.equal(input.blocks, undefined, '新规划不能收到已按字数切好的交付段落');
     assert.ok(Array.isArray(input.source) && input.source.every(span => span.id && span.kind && typeof span.text === 'string'), '规划模型应收到整集原文坐标');
@@ -84,6 +84,13 @@ globalThis.fetch = async (url, opts) => {
     if (analysisOverride) return response(analysisOverride(input));
     const bodySpans = input.source.filter(s => s.kind === 'body');
     const allIds = input.source.map(span => span.id);
+    if (body.messages[0].content.includes('小说事实规划员')) {
+      return response({
+        scenes: [{ id: 'door', location: '门口', time: '雨夜', sourceSpanIds: allIds, status: 'source' }],
+        entities: [{ id: 'hero', name: '林深', aliases: [], type: 'character', sourceSpanIds: bodySpans.map(span => span.id) }],
+        beats: bodySpans.map((span, index) => ({ id: 'beat_' + index, sceneId: 'door', kind: 'action', sourceSpanIds: [span.id], entityIds: ['hero'], event: '林深站在门口，没有回答。', openingState: '雨夜，林深站在门口。', closingState: '林深沉默站着。' })),
+      });
+    }
     return response({
       scenes: [{ id: 'classroom', location: '教室', time: '隔天', sourceSpanIds: allIds, status: 'source' }],
       entities: [{ id: 'hero', name: '陆景行', aliases: [], type: 'character', sourceSpanIds: bodySpans.map(span => span.id) }],
@@ -107,7 +114,7 @@ globalThis.fetch = async (url, opts) => {
   const payload = { title: '教室读书', carryIn: '模型错误的上塘村承接', carryOut: '模型擅自添加的结尾', soundscape: '教室翻书声', music: 'N/A', shots: Array.from({ length: shotCount }, (_, i) => ({
     seq: i + 1, durationMs: durations[i], shotSize: '中景', camera: 'Push In',
     lighting: 'Soft daylight falls from the classroom windows.', mood: 'Quiet and attentive.',
-    action: '陆景行站在教室门口，迈步进入室内，随后在座位坐下，翻开面前的书本。' + 'The student enters the classroom, sits down and opens the book. Soft daylight falls across the desk while his hands turn the pages. He keeps his attention on the book, without any change of location.',
+    action: `${context.entities?.[0]?.name ?? '角色'}站在门口，抬头看向雨幕。` + 'The figure stands at the door, looking into the rain. The camera holds on the still posture and the doorway while the rain falls beyond it.',
     dialogue: null, sfx: '翻书声', sceneId: context.scenes[0].id,
     beatIds: context.beats?.map(beat => beat.id), entityIds: context.entities.map(e => e.id), sourceSpanIds: context.source.map(s => s.id),
     cast: [], // 故意漏填，验证主进程按实际资产绑定统一落库内容。
@@ -152,7 +159,7 @@ try {
   const beforeRead = calls.length;
   const preparation = api.getSplitPreparation(epId, 15);
   ok('准备查询只读剧本统计与保存目标，不产生切块或模型调用', () => {
-    assert.equal(preparation.screenplay.scenes, 1);
+    assert.equal(preparation.sourceStats.scenes, 1);
     assert.equal(preparation.episodeId, epId);
     for (const field of ['blocks', 'segmentCount', 'recommendedSegments', 'estimateMs']) assert.ok(!(field in preparation));
     assert.equal(calls.length, beforeRead);
@@ -672,6 +679,54 @@ try {
     assert.equal(api.getSplitJobRun(bgStarted.jobId).stage, 'done');
   });
   analysisOverride=null;
+
+  // 小说引擎：直接读 script_text，不需要剧本稿；专项资料只加载选中的条目。
+  const novelText = '第1章 重逢\n雨夜里，林深站在门口。\n“你回来了。”她说。\n林深没有回答。';
+  db.prepare('UPDATE episodes SET script_text = ?, script_hash = ?, screenplay_text = ?, screenplay_hash = ? WHERE id = ?')
+    .run(novelText, hashText(novelText), '', null, epId);
+  const novelInput = {
+    ...input, engine: 'novel', durationTarget: 15,
+    extensions: { genre: 'modern-romance', modules: ['model-beat'] },
+  };
+  const novelPrep = api.getSplitPreparation(epId, 15, 'novel');
+  ok('小说引擎准备页给出原文统计与专项清单，不要求剧本稿', () => {
+    assert.equal(novelPrep.engine, 'novel');
+    assert.equal(novelPrep.source, 'novel');
+    assert.equal(novelPrep.sourceStats.chapters, 1);
+    assert.ok(novelPrep.sourceStats.dialogueChars > 0);
+    assert.equal(novelPrep.extensions.filter((item) => item.kind === 'genre').length, 18);
+    assert.equal(novelPrep.extensions.filter((item) => item.kind === 'module').length, 49);
+    assert.ok(novelPrep.provides.includes('shots'));
+    assert.ok(!novelPrep.provides.includes('combat'));
+  });
+  const novelSnap = await api.prepareSplitSnapshot({ ...novelInput, requestId: crypto.randomUUID() });
+  ok('小说快照记录来源、技能与选中的专项资料', () => {
+    assert.equal(novelSnap.engine, 'novel');
+    assert.equal(novelSnap.source, 'novel');
+    assert.equal(novelSnap.sourceText, novelText);
+    assert.equal(novelSnap.skillLabel, '分镜拆分（小说）');
+    assert.equal(novelSnap.extensions.genre, 'modern-romance');
+    assert.deepEqual(novelSnap.extensions.modules, ['model-beat']);
+    const raw = JSON.parse(db.prepare('SELECT snapshot_json FROM split_snapshots WHERE id = ?').get(novelSnap.id).snapshot_json);
+    assert.ok(raw.extensions.text.includes('现代甜宠'), '选中题材正文应被冻结');
+    assert.ok(!raw.skill.extensions, '整包专项目录不随快照落盘');
+  });
+  const novelJob = await waitJob(api.startSplitJob({ ...novelInput, snapshotId: novelSnap.id, facts: novelSnap.facts }).jobId);
+  ok('小说引擎全链路生成、校验并自动落库', () => {
+    assert.equal(novelJob.status, 'succeeded');
+    assert.equal(novelJob.engine, 'novel');
+    assert.equal(novelJob.drafts.length, novelSnap.blocks.length);
+    assert.ok(novelJob.applyResult?.created > 0, novelJob.applyError ?? JSON.stringify(novelJob.drafts.map((draft) => draft.problem)));
+    const generated = calls.find((call) => String(call.messages?.[0]?.content).includes('本次选中的专项资料'));
+    assert.ok(generated, '生成提示词应带专项资料');
+    assert.ok(generated.messages[0].content.includes('现代甜宠'));
+    assert.ok(generated.messages[0].content.includes('人物高光'), '选中 model-beat 应自动补父模块 hero-moment');
+    const rows = db.prepare('SELECT COUNT(*) AS n FROM segments WHERE episode_id = ? AND source_kind = ?').get(epId, 'novel');
+    assert.ok(rows.n > 0, '落库段落应标记为小说来源');
+  });
+  db.prepare('UPDATE episodes SET script_text = ?, script_hash = ?, screenplay_text = ?, screenplay_hash = ? WHERE id = ?')
+    .run(original, hashText(original), original, hashText(original), epId);
+
   ok('删除项目时新快照及分镜来源外键可正确级联', () => { db.prepare('DELETE FROM projects WHERE id = ?').run('prj_demo'); assert.equal(db.prepare('SELECT COUNT(*) AS n FROM split_snapshots').get().n, 0); assert.deepEqual(db.pragma('foreign_key_check'), []); });
   console.log(`拆镜机制集成验证：${checks} 项通过；未访问用户数据或真实模型。`);
 } finally {

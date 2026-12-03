@@ -7,7 +7,7 @@
 
 | 环 | 产出 | 主进程 | 界面 |
 |---|---|---|---|
-| 文 | 剧本稿 | `src/features/project/` `src/features/script/` `src/features/split/` | `ProjectsView` `ImportView` `ScriptView` |
+| 文 | 原文 / 剧本稿 | `src/features/project/` `src/features/script/` `src/features/split/` | `ProjectsView` `ImportView` `ScriptView` |
 | 图 | 资产 | `src/features/asset/extract/` `src/features/asset/generate/` | `AssetWorkspace` |
 | 镜 | 分镜 | `src/features/split/` | `ShotsView` `SplitDialog` |
 | 画 | 成片 | `src/features/compose/` `src/platform/render/` `src/platform/video/` `src/platform/comfy/` | `CanvasView` |
@@ -28,7 +28,7 @@
 | `src/features/creation-canvas/` | 傍支 | 创作画布独立窗口：节点、连线、编辑浮层、本地持久化 |
 | `src/features/project/` | 文 | 项目、集、导入与查询 |
 | `src/features/script/` | 文 | 小说 → 剧本稿转换与解析 |
-| `src/features/split/` | 镜 | 拆镜 + 段落/镜头 CRUD、分镜板、资产绑定、审阅 |
+| `src/features/split/` | 镜 | 拆镜多引擎（剧本 / 小说）+ 段落/镜头 CRUD、分镜板、资产绑定、审阅 |
 | `src/main/` | 支撑 | Electron 主进程入口与组合根：窗口、IPC 注册、自检调度 |
 | `src/qa/` | 支撑 | 进程内界面自检流程（`qa.ts` 的 `run*Qa`，由 `STARMIX_QA` 触发）；外部驱动在 `scripts/qa/qa-<流程>.mjs` |
 | `src/platform/` | — | 平台容器：跨域复用能力，不承载业务规则 |
@@ -41,12 +41,12 @@
 | `src/platform/updater/` | 平台 | 更新检查、局域网发布、地址归一、版本号与 latest.yml |
 | `src/preload/` | 支撑 | contextBridge 暴露的 IPC 面 |
 | `src/renderer/` | 支撑 | 界面入口：index.html（主窗口）+ creation.html（创作画布独立窗口） |
-| `skills/` | 支撑 | 跨域全局技能（novel-to-screenplay）；域内技能随 features 存放 |
+| `skills/` | 支撑 | 跨域全局技能（novel-to-screenplay、novel-chapter-detect）；域内技能随 features 存放 |
 | `agent-rules/` | 支撑 | 面向 agent 的规则文件，与根 `AGENTS.md` 同级；指引写在 `AGENTS.md` |
 | `db/` | 支撑 | migrations（SQL）+ lib（哈希与 queries）+ migrate / seed / verify |
 | `scripts/` | 支撑 | test（回归）/ qa（界面自检）/ tools（打包发布）/ support（诊断）/ fixtures（测试素材） |
 | `resources/` | 支撑 | ComfyUI 内置工作流（唯一一套，随包发布） |
-| `design/` | 支撑 | 设计稿与图标；wuxi-src/ 与 comfy/ 是原始资料，应用不读 |
+| `design/` | 支撑 | 设计稿与图标；wuxi-src/、comfy/ 与 novel-split-reference/ 是原始资料，应用不读 |
 | `build/` | 支撑 | 安装器脚本 installer.nsh |
 | `.githooks/` | 支撑 | pre-commit 钩子：只跑 `test:structure` 结构回归 |
 | `docs/` | 支撑 | 设计记录：decisions / plans / releases / architecture / proposals / archive |

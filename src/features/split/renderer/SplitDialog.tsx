@@ -4,6 +4,9 @@ import type {
   ConfigView,
   SplitApplyResult,
   SplitBlock,
+  SplitEngineId,
+  SplitExtensionOption,
+  SplitExtensionSelection,
   SplitJobDetail,
   SplitLlmSelection,
   SplitPreparation,
@@ -11,6 +14,7 @@ import type {
   SplitSnapshotView,
 } from '../../../platform/contract';
 import type { DialogueMode, PerformanceMode } from '../main/modes.mjs';
+import { getSplitEngine } from '../main/engines.mjs';
 import {
   DIALOGUE_LABEL,
   DIALOGUE_MODES,
@@ -18,7 +22,7 @@ import {
   PERFORMANCE_LABEL,
   PERFORMANCE_MODES,
 } from '../main/modes.mjs';
-import { expectedShots, isDraftWritable, SHOT_LINE_BUDGET, TARGETS } from '../main/split.mjs';
+import { expectedShots, isDraftWritable, SHOT_LINE_BUDGET } from '../main/split.mjs';
 import { capsOf, comfyCapsOf } from '../../../platform/video/caps.mjs';
 import { messageOf } from '../../../renderer/src/lib/errors';
 import { useCapsuleMorph } from '../../../renderer/src/components/useCapsuleMorph';
@@ -77,12 +81,19 @@ function duration(ms: number): string {
   return rest === 0 ? `${min} 分` : `${min} 分 ${rest} 秒`;
 }
 
+const ASPECTS: Array<{ value: string; label: string }> = [
+  { value: '16:9', label: '横屏 16:9' },
+  { value: '9:16', label: '竖屏 9:16' },
+  { value: '1:1', label: '方形 1:1' },
+];
+
 function pad(value: number): string {
   return String(value).padStart(2, '0');
 }
 
 export function SplitDialog({
   episodeId,
+  engine: engineProp = 'classic',
   defaultDuration,
   resumeJobId = null,
   onClose,
@@ -92,6 +103,7 @@ export function SplitDialog({
   onOpenScript,
 }: {
   episodeId: string;
+  engine?: SplitEngineId;
   defaultDuration: number;
   /** 从任务页打开：直接看这次后台拆镜的结果，不再重新生成 */
   resumeJobId?: string | null;
@@ -104,7 +116,16 @@ export function SplitDialog({
   onOpenScript?: () => void;
 }): JSX.Element {
   const [phase, setPhase] = useState<Phase>(resumeJobId ? 'review' : 'plan');
-  const [target, setTarget] = useState(TARGETS.includes(defaultDuration) ? defaultDuration : 30);
+  const [engine, setEngine] = useState<SplitEngineId>(engineProp);
+  const [target, setTarget] = useState(() => {
+    const allowed = getSplitEngine(engineProp).targets;
+    return allowed.includes(defaultDuration) ? defaultDuration : 30;
+  });
+  const [aspect, setAspect] = useState('16:9');
+  const [aspectSaving, setAspectSaving] = useState(false);
+  const [extensions, setExtensions] = useState<SplitExtensionSelection>({ genre: null, modules: [] });
+  const [extensionOpen, setExtensionOpen] = useState(false);
+  const [extensionQuery, setExtensionQuery] = useState('');
   const [inheritPrevious, setInheritPrevious] = useState(true);
   const [count, setCount] = useState<number | null>(null);
   /** 写入方式：另存一套（默认，旧的不动）还是覆盖当前那套 */
@@ -112,7 +133,6 @@ export function SplitDialog({
   const [performance, setPerformance] = useState<PerformanceMode>('normal');
   const [dialogue, setDialogue] = useState<DialogueMode>('locked');
   const [combat, setCombat] = useState(false);
-  const [combatSkill, setCombatSkill] = useState<{ label: string; ok: boolean } | null>(null);
   const [extraPrompt, setExtraPrompt] = useState('');
   const [preparation, setPreparation] = useState<SplitPreparation | null>(null);
   const [jobDetail, setJobDetail] = useState<SplitJobDetail | null>(null);
@@ -176,7 +196,7 @@ export function SplitDialog({
   useEffect(() => {
     if (resumeJobId) return;
     setSnapshot(null);
-  }, [episodeId, target, count, performance, dialogue, combat, extraPrompt, inheritPrevious, providerId, modelName, resumeJobId]);
+  }, [episodeId, engine, extensions.genre, extensions.modules.join(','), target, count, performance, dialogue, combat, extraPrompt, inheritPrevious, providerId, modelName, resumeJobId]);
 
   const model = useMemo<{ ready: boolean; label: string; name: string; selection: SplitLlmSelection | null }>(() => {
     const unavailable = { ready: false, name: '', selection: null };
@@ -204,9 +224,9 @@ export function SplitDialog({
   }, [config]);
   useEffect(() => {
     if (resumeJobId || snapshot || !videoCapability || target <= videoCapability.maxSeconds) return;
-    const supported = TARGETS.filter((value) => value <= videoCapability.maxSeconds).at(-1);
+    const supported = getSplitEngine(engine).targets.filter((value) => value <= videoCapability.maxSeconds).at(-1);
     if (supported) setTarget(supported);
-  }, [resumeJobId, snapshot, target, videoCapability]);
+  }, [resumeJobId, snapshot, target, videoCapability, engine]);
   const primaryActionLabel = busy
     ? '启动中…'
     : loading || !preparation
@@ -237,8 +257,9 @@ export function SplitDialog({
     let cancelled = false;
     setLoading(true);
     setError(null);
+    const fetchTarget = getSplitEngine(engine).targets.includes(target) ? target : 30;
     window.starmix
-      .getSplitPreparation(episodeId, target)
+      .getSplitPreparation(episodeId, fetchTarget, engine)
       .then((next) => {
         if (cancelled) return;
         setPreparation(next);
@@ -253,23 +274,25 @@ export function SplitDialog({
     return () => {
       cancelled = true;
     };
-  }, [episodeId, target, resumeJobId, refreshKey]);
+  }, [episodeId, target, engine, resumeJobId, refreshKey]);
 
-  // 武戏开关跟着技能走：技能没声明 combat，开关点了也不会有规则拼进去（COCO-38）
+  // 顶栏切换后同步；恢复旧任务时以任务里冻结的引擎为准。
   useEffect(() => {
-    let cancelled = false;
-    window.starmix
-      .listSkills()
-      .then((list) => {
-        if (cancelled) return;
-        const active = list.find((item) => item.task === 'shot-split' && item.active) ?? null;
-        setCombatSkill(active ? { label: active.label, ok: active.provides.includes('combat') } : null);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    if (!resumeJobId) setEngine(engineProp);
+  }, [engineProp, resumeJobId]);
+
+  // 画幅从本集读；用户改过后不再被旧准备结果覆盖
+  useEffect(() => {
+    if (preparation) setAspect(preparation.aspectRatio);
+  }, [preparation]);
+
+  // 换引擎时把不在白名单里的段长落到 30，并关掉新引擎没有的武戏。
+  useEffect(() => {
+    const allowed = getSplitEngine(engine).targets;
+    if (!allowed.includes(target)) setTarget(30);
+    if (engine !== 'classic') setCombat(false);
+    if (engine !== 'novel') setExtensions({ genre: null, modules: [] });
+  }, [engine, target]);
 
   /** 把一次任务的草稿与失败段接管进确认页；运行面板收尾和任务页打开都走这里 */
   const adoptJob = useCallback((job: SplitJobDetail) => {
@@ -300,6 +323,8 @@ export function SplitDialog({
       .getSplitJob(resumeJobId)
       .then((job) => {
         if (cancelled) return;
+        setEngine(job.engine);
+        setExtensions(job.extensions ?? { genre: null, modules: [] });
         setTarget(job.durationTarget);
         setPerformance(job.performanceMode);
         setDialogue(job.dialogueMode);
@@ -329,18 +354,32 @@ export function SplitDialog({
   useEffect(() => {
     if (!jobDetail) return;
     let cancelled = false;
-    window.starmix.getSplitPreparation(episodeId, jobDetail.durationTarget)
+    window.starmix.getSplitPreparation(episodeId, jobDetail.durationTarget, jobDetail.engine)
       .then((current) => { if (!cancelled) setPreparation(current); })
       .catch(() => { if (!cancelled) setPreparation(null); });
     return () => { cancelled = true; };
-  }, [episodeId, jobDetail?.id, jobDetail?.durationTarget]);
+  }, [episodeId, jobDetail?.id, jobDetail?.durationTarget, jobDetail?.engine]);
 
   const patch = useCallback((index: number, next: Partial<Row>) => {
     setRows((prev) => prev.map((row, i) => (i === index ? { ...row, ...next } : row)));
   }, []);
 
+  const changeAspect = async (value: string): Promise<void> => {
+    if (value === aspect) return;
+    setAspectSaving(true);
+    setError(null);
+    try {
+      await window.starmix.setEpisodeAspect(episodeId, value);
+      setAspect(value);
+    } catch (cause) {
+      setError(message(cause));
+    } finally {
+      setAspectSaving(false);
+    }
+  };
+
   const analyze = async (): Promise<void> => {
-    if (!preparation || !model.ready || !model.selection) return;
+    if (!preparation || !model.ready || !model.selection || aspectSaving) return;
     setBusy(true);
     setError(null);
     try {
@@ -350,6 +389,8 @@ export function SplitDialog({
         episodeId,
         durationTarget: target,
         count,
+        engine,
+        extensions: engine === 'novel' ? extensions : { genre: null, modules: [] },
         performanceMode: performance,
         dialogueMode: dialogue,
         combat,
@@ -501,6 +542,42 @@ export function SplitDialog({
     />
   ) : null;
 
+  const engineDef = getSplitEngine(engine);
+  const allowedTargets = engineDef.targets;
+  const extensionOptions = preparation?.extensions ?? [];
+  const extensionCount = (extensions.genre ? 1 : 0) + extensions.modules.length;
+  const canCombat = engine === 'classic' && (preparation?.provides ?? []).includes('combat');
+  const extensionQueryText = extensionQuery.trim().toLowerCase();
+  const visibleExtensions = extensionOptions.filter((item) =>
+    !extensionQueryText || `${item.label} ${item.hint} ${item.group}`.toLowerCase().includes(extensionQueryText),
+  );
+  const genreOptions = visibleExtensions.filter((item) => item.kind === 'genre');
+  const moduleGroups = new Map<string, SplitExtensionOption[]>();
+  for (const item of visibleExtensions.filter((entry) => entry.kind === 'module')) {
+    const list = moduleGroups.get(item.group) ?? [];
+    list.push(item);
+    moduleGroups.set(item.group, list);
+  }
+
+  const toggleModule = (id: string): void => {
+    const option = extensionOptions.find((item) => item.id === id);
+    setExtensions((prev) => {
+      const picked = new Set(prev.modules);
+      if (picked.has(id)) {
+        picked.delete(id);
+        if (option?.parentId) picked.delete(option.parentId);
+        // 父模块关掉时，依赖它的子模块一起关，避免留下「子项还在、父项没了」的选择
+        for (const entry of extensionOptions) {
+          if (entry.parentId === id) picked.delete(entry.id);
+        }
+      } else {
+        picked.add(id);
+        if (option?.parentId) picked.add(option.parentId);
+      }
+      return { ...prev, modules: extensionOptions.filter((item) => picked.has(item.id)).map((item) => item.id) };
+    });
+  };
+
   return (
     <div className="overlay" role="dialog" aria-modal="true" aria-label="自动拆分">
       <div className="dialog dialog--wide dialog--split" ref={dialogRef}>
@@ -580,15 +657,34 @@ export function SplitDialog({
             <>
               <div className="splitplan">
                 <div className="splitplan__row">
+                  <span className="splitplan__label">引擎</span>
+                  <span className="splitplan__value splitplan__value--row">
+                    <span className="splitplan__model">{engine === 'novel' ? '小说引擎' : '剧本引擎'}</span>
+                    <span className="splitplan__count">
+                      {engine === 'novel'
+                        ? '直接读小说原文拆分镜；不需要先转剧本。'
+                        : '先转剧本稿，再按剧本拆镜。'}
+                    </span>
+                  </span>
+                </div>
+
+                <div className="splitplan__row">
                   <span className="splitplan__label">素材</span>
                   <span className="splitplan__value splitplan__value--row">
                     {loading || !preparation ? (
                       '计算中…'
+                    ) : preparation.source === 'novel' ? (
+                      <>
+                        <span className="splitplan__model">小说原文</span>
+                        <span className="splitplan__count">
+                          {`${preparation.sourceStats.chapters ?? 0} 章 · 对白 ${preparation.sourceStats.dialogueChars} 字（${Math.round(preparation.sourceStats.dialogueRatio * 100)}%）· 叙述 ${preparation.sourceStats.narrationChars} 字`}
+                        </span>
+                      </>
                     ) : (
                       <>
                         <span className="splitplan__model">剧本稿</span>
                         <span className="splitplan__count">
-                          {`${preparation.screenplay.scenes} 场 · 台词 ${preparation.screenplay.dialogueChars} 字（${Math.round(preparation.screenplay.dialogueRatio * 100)}%）· 动作 ${preparation.screenplay.actionChars} 字`}
+                          {`${preparation.sourceStats.scenes ?? 0} 场 · 台词 ${preparation.sourceStats.dialogueChars} 字（${Math.round(preparation.sourceStats.dialogueRatio * 100)}%）· 动作 ${preparation.sourceStats.actionChars ?? 0} 字`}
                         </span>
                       </>
                     )}
@@ -599,7 +695,7 @@ export function SplitDialog({
                   <span className="splitplan__label">段长</span>
                   <div className="splitplan__value splitplan__value--row">
                     <div className="segdur">
-                      {TARGETS.map((value) => (
+                      {allowedTargets.map((value) => (
                         <button
                           key={value}
                           type="button"
@@ -619,6 +715,26 @@ export function SplitDialog({
                       {preparation ? `每段 ${expectedShots(target)} 镜` : '—'}
                       {videoCapability ? ` · 当前视频服务最长 ${videoCapability.maxSeconds} 秒` : ''}
                     </span>
+                  </div>
+                </div>
+
+                <div className="splitplan__row">
+                  <span className="splitplan__label">画幅</span>
+                  <div className="splitplan__value splitplan__value--row">
+                    <div className="segdur">
+                      {ASPECTS.map((option) => (
+                        <button
+                          key={option.value}
+                          type="button"
+                          className={`segdur__item${aspect === option.value ? ' segdur__item--active' : ''}`}
+                          disabled={busy || aspectSaving}
+                          onClick={() => void changeAspect(option.value)}
+                        >
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+                    <span className="splitplan__count">写回本集，拆镜提示词与出片都按它</span>
                   </div>
                 </div>
 
@@ -662,36 +778,117 @@ export function SplitDialog({
                       ))}
                     </div>
                     <span className="splitplan__count">
-                      {preparation?.screenplay ? `超 ${SHOT_LINE_BUDGET} 字 ${preparation.screenplay.longLines} 句` : '—'}
+                      {preparation?.sourceStats ? `超 ${SHOT_LINE_BUDGET} 字 ${preparation.sourceStats.longLines} 句` : '—'}
                     </span>
                   </div>
                 </div>
 
-                <div className="splitplan__row">
-                  <span className="splitplan__label">武戏</span>
-                  <div className="splitplan__value splitplan__value--row">
-                    <div className="segdur">
-                      <button
-                        type="button"
-                        className={`segdur__item${combat ? '' : ' segdur__item--active'}`}
-                        onClick={() => setCombat(false)}
-                      >
-                        关
-                      </button>
-                      <button
-                        type="button"
-                        className={`segdur__item${combat ? ' segdur__item--active' : ''}`}
-                        disabled={combatSkill?.ok === false}
-                        onClick={() => setCombat(true)}
-                      >
-                        开
-                      </button>
+                {engine === 'classic' && (
+                  <div className="splitplan__row">
+                    <span className="splitplan__label">武戏</span>
+                    <div className="splitplan__value splitplan__value--row">
+                      <div className="segdur">
+                        <button
+                          type="button"
+                          className={`segdur__item${combat ? '' : ' segdur__item--active'}`}
+                          onClick={() => setCombat(false)}
+                        >
+                          关
+                        </button>
+                        <button
+                          type="button"
+                          className={`segdur__item${combat ? ' segdur__item--active' : ''}`}
+                          disabled={!canCombat}
+                          onClick={() => setCombat(true)}
+                        >
+                          开
+                        </button>
+                      </div>
+                      {!canCombat && <span className="splitplan__count">当前技能不带武戏规则</span>}
                     </div>
-                    {combatSkill?.ok === false && (
-                      <span className="splitplan__count">{combatSkill.label} 不带武戏规则</span>
-                    )}
                   </div>
-                </div>
+                )}
+
+                {engine === 'novel' && (
+                  <>
+                    <div className="splitplan__row">
+                      <span className="splitplan__label">拓展</span>
+                      <div className="splitplan__value splitplan__value--row">
+                        <button
+                          type="button"
+                          className="btn btn--small"
+                          onClick={() => setExtensionOpen((value) => !value)}
+                        >
+                          {extensionOpen ? '收起' : '选择'}（{extensionCount}）
+                        </button>
+                        <span className="splitplan__count">默认全关；只加载选中的题材与表现模块，本次所有段共用。</span>
+                        {extensionCount > 0 && (
+                          <button
+                            type="button"
+                            className="btn btn--small btn--ghost"
+                            onClick={() => setExtensions({ genre: null, modules: [] })}
+                          >
+                            清空
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {extensionOpen && (
+                      <div className="splitplan__extpanel">
+                        <input
+                          className="splitplan__extsearch"
+                          value={extensionQuery}
+                          onChange={(event) => setExtensionQuery(event.target.value)}
+                          placeholder="搜索题材或表现模块"
+                          spellCheck={false}
+                        />
+                        {extensionOptions.length === 0 && <p className="splitplan__count">当前技能没有专项资料。</p>}
+                        {genreOptions.length > 0 && (
+                          <div className="splitplan__extgroup">
+                            <div className="splitplan__exttitle">题材（单选）</div>
+                            <label className="splitplan__extitem">
+                              <input
+                                type="radio"
+                                name="split-genre"
+                                checked={extensions.genre === null}
+                                onChange={() => setExtensions((prev) => ({ ...prev, genre: null }))}
+                              />
+                              不指定
+                            </label>
+                            {genreOptions.map((item) => (
+                              <label key={item.id} className="splitplan__extitem" title={item.hint}>
+                                <input
+                                  type="radio"
+                                  name="split-genre"
+                                  checked={extensions.genre === item.id}
+                                  onChange={() => setExtensions((prev) => ({ ...prev, genre: item.id }))}
+                                />
+                                {item.label}
+                                <span className="splitplan__count">{item.hint}</span>
+                              </label>
+                            ))}
+                          </div>
+                        )}
+                        {[...moduleGroups.entries()].map(([group, items]) => (
+                          <div key={group} className="splitplan__extgroup">
+                            <div className="splitplan__exttitle">{group}</div>
+                            {items.map((item) => (
+                              <label key={item.id} className="splitplan__extitem" title={item.hint}>
+                                <input
+                                  type="checkbox"
+                                  checked={extensions.modules.includes(item.id)}
+                                  onChange={() => toggleModule(item.id)}
+                                />
+                                {item.label}
+                                <span className="splitplan__count">{item.hint}</span>
+                              </label>
+                            ))}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
 
                 <div className="splitplan__row splitplan__row--top">
                   <span className="splitplan__label">系统提示词</span>
@@ -1095,7 +1292,7 @@ export function SplitDialog({
                 type="button"
                 ref={startRef}
                 className={phase === 'plan' ? 'btn btn--primary' : 'btn btn--ghost'}
-                disabled={phase === 'plan' && (loading || !preparation || !model.ready || busy)}
+                disabled={phase === 'plan' && (loading || !preparation || !model.ready || busy || aspectSaving)}
                 title={phase === 'plan'
                   ? loading || !preparation ? '正在读取分集信息' : !model.ready ? model.label : undefined
                   : undefined}

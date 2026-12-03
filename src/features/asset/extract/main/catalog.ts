@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { copyFile, mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { getDatabase } from '../../../../platform/core/db';
+import type { ScriptSource } from '../../../../platform/contract';
 import { mediaRoot, toMediaUrl } from '../../../../platform/core/media-paths';
 import { assetVersionHash, canonicalKey } from '../../../../../db/lib/hash.mjs';
 import type {
@@ -216,7 +217,7 @@ export function getVersionFacts(versionId: string): AssetVersionFacts | null {
   const row = db
     .prepare(
       `SELECT v.id, v.label, v.description, v.gen_prompt, v.content_hash, v.prompt_version,
-              a.id AS asset_id, a.name, a.asset_type, a.project_id, a.origin_episode_id, a.source_quote
+              a.id AS asset_id, a.name, a.asset_type, a.project_id, a.origin_episode_id, a.source_quote, a.source_kind
          FROM asset_versions v JOIN assets a ON a.id = v.asset_id
         WHERE v.id = ?`,
     )
@@ -234,15 +235,16 @@ export function getVersionFacts(versionId: string): AssetVersionFacts | null {
         project_id: string;
         origin_episode_id: string | null;
         source_quote: string | null;
+        source_kind: ScriptSource;
       }
     | undefined;
   if (!row) return null;
 
   const episode = row.origin_episode_id
-    ? (db.prepare('SELECT title, screenplay_text FROM episodes WHERE id = ? AND project_id = ?').get(
+    ? (db.prepare('SELECT title, screenplay_text, script_text FROM episodes WHERE id = ? AND project_id = ?').get(
         row.origin_episode_id,
         row.project_id,
-      ) as { title: string; screenplay_text: string } | undefined)
+      ) as { title: string; screenplay_text: string; script_text: string } | undefined)
     : undefined;
 
   const peers = db
@@ -274,8 +276,13 @@ export function getVersionFacts(versionId: string): AssetVersionFacts | null {
     sourceQuote: row.source_quote,
     promptVersion: row.prompt_version,
     episodeTitle: episode?.title ?? null,
-    // 生产依据只读剧本稿；还没有剧本稿时不拿小说原文充当依据。
-    scriptText: episode?.screenplay_text ?? '',
+    // 按资产实际来源取依据；旧资产没有剧本稿时回退到小说原文。
+    scriptText:
+      row.source_kind === 'novel'
+        ? (episode?.script_text ?? '')
+        : (episode?.screenplay_text ?? '').trim()
+          ? (episode?.screenplay_text ?? '')
+          : (episode?.script_text ?? ''),
     peers: peers.map((peer) => ({
       id: peer.id,
       name: peer.name,
@@ -296,6 +303,7 @@ interface CreateAssetInput {
   sourceQuote?: string | null;
   genPrompt?: string | null;
   promptVersion?: string | null;
+  sourceKind?: ScriptSource;
   sourceScriptHash?: string | null;
 }
 
@@ -308,9 +316,9 @@ export function insertAsset(input: CreateAssetInput): string {
 
   db.prepare(
     `INSERT INTO assets (id, project_id, origin_episode_id, asset_type, name, canonical_key, description,
-                         source_quote, active_version_id, source_script_hash, prompt_version, is_group,
+                         source_quote, active_version_id, source_kind, source_script_hash, prompt_version, is_group,
                          created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     assetId,
     input.projectId,
@@ -322,6 +330,7 @@ export function insertAsset(input: CreateAssetInput): string {
     input.sourceQuote ?? null,
     // 先留空：active_version_id 有触发器校验归属，此时造型还没插入
     null,
+    input.sourceKind ?? 'screenplay',
     input.sourceScriptHash ?? null,
     input.promptVersion ?? null,
     input.type === 'character' && input.isGroup === true ? 1 : 0,
@@ -366,6 +375,7 @@ export function createAsset(input: {
       sourceQuote: null,
       genPrompt: null,
       promptVersion: null,
+      sourceKind: 'novel',
       sourceScriptHash: episode?.script_hash ?? null,
     });
   } catch (error) {

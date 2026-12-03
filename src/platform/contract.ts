@@ -16,6 +16,7 @@ import type {
   ProjectAssetStyle,
 } from '../features/asset/contract';
 import type { DialogueMode, PerformanceMode } from '../features/split/contract';
+import type { ChapterFormat } from '../features/script/contract';
 
 // 资产域的类型归 features/asset/contract；这里只做全局接口层的转发。
 export type {
@@ -43,6 +44,8 @@ export type {
   BriefSubject,
 } from '../features/asset/contract';
 
+export type { ChapterFormat } from '../features/script/contract';
+
 export const IPC = {
   appInfo: 'app:info',
   appReset: 'app:reset',
@@ -62,7 +65,6 @@ export const IPC = {
   projectsList: 'projects:list',
   projectsCreate: 'projects:create',
   projectsRename: 'projects:rename',
-  projectsUpdateDefaults: 'projects:update-defaults',
   projectsDelete: 'projects:delete',
   projectAssetStyle: 'projects:asset-style',
   projectAssetStyleUpdate: 'projects:asset-style-update',
@@ -73,6 +75,7 @@ export const IPC = {
   importApply: 'import:apply',
   episodeDetail: 'episode:detail',
   episodeSaveScript: 'episode:save-script',
+  episodeSetAspect: 'episode:set-aspect',
   assetsList: 'assets:list',
   assetsMissing: 'assets:missing',
   assetDetail: 'assets:detail',
@@ -99,6 +102,7 @@ export const IPC = {
   assetExtract: 'assets:extract',
   assetExtractionPreview: 'assets:extraction-preview',
   assetExtractionApply: 'assets:extraction-apply',
+  assetSourceState: 'assets:source-state',
   assetVersions: 'assets:versions',
   shotsBoard: 'shots:board',
   segmentDetail: 'shots:segment-detail',
@@ -163,12 +167,16 @@ export const IPC = {
   configSetBinding: 'config:set-binding',
   configSetVideoProvider: 'config:set-video-provider',
   configSaveComfy: 'config:save-comfy',
+  configSaveAppearance: 'config:save-appearance',
   configReveal: 'config:reveal',
   skillsList: 'skills:list',
   skillsRead: 'skills:read',
   skillsSave: 'skills:save',
   skillsReset: 'skills:reset',
   skillsActivate: 'skills:activate',
+  splitSettingsGet: 'split:settings-get',
+  splitSettingsSet: 'split:settings-set',
+  splitSourceState: 'split:source-state',
 } as const;
 
 export type EpisodeStage = 'empty' | 'scripted' | 'storyboarded' | 'rendered';
@@ -181,19 +189,12 @@ export interface ProjectSummary {
   /** 资产是项目级的，删项目前要让人知道会带走多少个 */
   assetCount: number;
   createdAt: number;
-  /** 最近一次改动（改名、改默认值、导入新集）；项目列表按它倒序 */
+  /** 最近一次改动（改名、导入新集）；项目列表按它倒序 */
   updatedAt: number;
-  /** 导入小说时新建的集用这套默认值；改它不动已有集 */
-  defaults: {
-    durationTarget: number;
-    aspectRatio: string;
-  };
 }
 
 export interface ProjectCreateInput {
   name: string;
-  durationTarget: number;
-  aspectRatio: string;
 }
 
 export interface ProjectDeleteResult {
@@ -261,25 +262,8 @@ export interface ParsedNovelInfo {
   charCount: number;
   chapterCount: number;
   chapters: Array<{ seq: number; title: string; charCount: number; preview: string }>;
-}
-
-export interface ImportPlanItem {
-  seq: number;
-  title: string;
-  chapterFrom: number;
-  chapterTo: number;
-  action: 'add' | 'replace';
-  manualEdits: boolean;
-  segmentCount: number;
-  videoCount: number;
-}
-
-export interface ImportDeletedItem {
-  seq: number;
-  title: string;
-  manualEdits: boolean;
-  segmentCount: number;
-  videoCount: number;
+  /** 这次切章用的格式：模型判断出的标题模板与首章行号 */
+  detection: ChapterFormat;
 }
 
 export interface ImportSummary {
@@ -289,16 +273,6 @@ export interface ImportSummary {
   manualEditsLost: number;
   segmentsAffected: number;
   videosAffected: number;
-}
-
-export interface ImportPlan {
-  mode: ImportMode;
-  perEpisode: number;
-  chapterCount: number;
-  episodeCount: number;
-  items: ImportPlanItem[];
-  deleted: ImportDeletedItem[];
-  summary: ImportSummary;
 }
 
 export interface ImportResult {
@@ -342,6 +316,57 @@ export interface SaveScriptResult {
 // ※切分 已停用（2026-11-02 用户裁定：长台词改为改写），旧稿里出现的按改写计。
 
 export type ScriptSource = 'novel' | 'screenplay';
+
+/** 拆镜引擎：classic = 剧本稿；novel = 小说原文直拆 */
+export type SplitEngineId = 'classic' | 'novel';
+
+export interface SplitEngineState {
+  engine: SplitEngineId;
+  label: string;
+  ready: boolean;
+  reason: string | null;
+  sourceKind: ScriptSource;
+  targets: number[];
+}
+
+/** 资产提取的取稿状态：当前引擎首选哪份稿、是否可提取 */
+export interface AssetSourceState {
+  sourceKind: ScriptSource | null;
+  ready: boolean;
+  reason: string | null;
+  label: string | null;
+}
+
+export interface SplitExtensionOption {
+  id: string;
+  label: string;
+  kind: 'genre' | 'module';
+  group: string;
+  hint: string;
+  parentId: string | null;
+}
+
+export interface SplitExtensionSelection {
+  genre: string | null;
+  modules: string[];
+}
+
+/** 准备页的来源统计：剧本给场数，小说给章节数 */
+export interface SplitSourceStats {
+  source: ScriptSource;
+  chars: number;
+  dialogueChars: number;
+  narrationChars: number;
+  dialogueRatio: number;
+  longLines: number;
+  scenes?: number;
+  chapters?: number;
+  actionChars?: number;
+}
+
+export interface SplitSettings {
+  engine: SplitEngineId;
+}
 
 export type LineMark = 'kept' | 'rewritten' | 'added';
 
@@ -656,6 +681,9 @@ export interface SplitSnapshotView {
   grouping?: SplitGrouping;
   id: string;
   episodeId: string;
+  engine: SplitEngineId;
+  engineLabel: string;
+  extensions: SplitExtensionSelection;
   source: ScriptSource;
   sourceHash: string;
   sourceText: string;
@@ -686,7 +714,13 @@ export interface SplitPreparation {
   episodeSeq: number;
   episodeTitle: string;
   durationTarget: number;
-  screenplay: ScreenplayStats;
+  aspectRatio: string;
+  engine: SplitEngineId;
+  source: ScriptSource;
+  sourceStats: SplitSourceStats;
+  skillLabel: string;
+  provides: string[];
+  extensions: SplitExtensionOption[];
   /** 这一档（同一集、同段长）现在默认打开那一套的段落数：覆盖会删的就是这些 */
   existingSegments: number;
   /** 这一档已有的视频条数：覆盖会把它们一起删掉，界面上要先说清 */
@@ -919,6 +953,8 @@ export interface StartSplitJobInput {
   /** true = 连剧情规划一起在后台跑：调用方立即拿到 jobId，不必等规划 */
   analyze?: boolean;
   episodeId: string;
+  engine?: SplitEngineId;
+  extensions?: SplitExtensionSelection;
   durationTarget: number;
   count: number | null;
   performanceMode: PerformanceMode;
@@ -978,6 +1014,8 @@ export interface SplitJobDetail {
   episodeId: string;
   episodeSeq: number;
   episodeTitle: string;
+  engine: SplitEngineId;
+  extensions: SplitExtensionSelection;
   durationTarget: number;
   blocks: SplitBlock[];
   drafts: SplitSegmentDraft[];
@@ -1101,7 +1139,7 @@ export type ProviderKind = 'llm' | 'image' | 'video';
 export type VideoBackend = 'api' | 'comfy';
 
 /** 会用到大模型的三个用途。任务名是稳定标识，不进界面。 */
-export type LlmTask = 'asset-extract' | 'shot-split' | 'script-check' | 'script-adapt' | 'asset-prompt' | 'asset-brief' | 'h3-prompt';
+export type LlmTask = 'asset-extract' | 'shot-split' | 'script-check' | 'script-adapt' | 'chapter-detect' | 'asset-prompt' | 'asset-brief' | 'h3-prompt';
 
 export type LlmStreamStatus = 'running' | 'succeeded' | 'failed' | 'cancelled';
 
@@ -1198,6 +1236,15 @@ export interface ComfySettings {
   turboSteps: number;
 }
 
+/** 外观主题：跟随系统 / 浅色 / 深色 */
+export type ThemeMode = 'system' | 'light' | 'dark';
+
+export const THEME_MODES: ThemeMode[] = ['system', 'light', 'dark'];
+
+export interface AppearanceSettings {
+  theme: ThemeMode;
+}
+
 export interface ConfigView {
   providers: ProviderView[];
   bindings: BindingView[];
@@ -1207,6 +1254,10 @@ export interface ConfigView {
   videoProviderName: string | null;
   /** 内置视频工作流的加速设置 */
   comfy: ComfySettings;
+  /** 外观主题；界面顶栏据此显示当前档位 */
+  appearance: AppearanceSettings;
+  /** 拆镜引擎：全局设置，顶栏常驻切换 */
+  split: SplitSettings;
   configPath: string;
   secretsPath: string;
   /** 用户覆盖提示词的目录；没有覆盖文件时也显示这个路径 */
@@ -1582,16 +1633,16 @@ export interface StarmixApi {
   listProjects(): Promise<ProjectSummary[]>;
   createProject(input: ProjectCreateInput): Promise<ProjectSummary>;
   renameProject(projectId: string, name: string): Promise<ProjectSummary>;
-  updateProjectDefaults(projectId: string, input: { durationTarget: number; aspectRatio: string }): Promise<ProjectSummary>;
   /** 连同这个项目的剧本、资产、分镜、成片与媒体文件一起删除，不可撤销 */
   deleteProject(projectId: string): Promise<ProjectDeleteResult>;
   listEpisodes(projectId: string): Promise<EpisodeSummary[]>;
   pickTextFile(): Promise<{ fileName: string; text: string } | null>;
   parseNovel(input: { text: string; fileName: string }): Promise<ParsedNovelInfo>;
-  planImport(input: { projectId: string; token: string; mode: ImportMode; perEpisode: number }): Promise<ImportPlan>;
+  planImport(input: { projectId: string; token: string; mode: ImportMode; perEpisode: number }): Promise<ImportSummary>;
   applyImport(input: { projectId: string; token: string; mode: ImportMode; perEpisode: number }): Promise<ImportResult>;
   getEpisodeDetail(episodeId: string): Promise<EpisodeDetail | null>;
   saveEpisodeScript(episodeId: string, text: string): Promise<SaveScriptResult>;
+  setEpisodeAspect(episodeId: string, aspectRatio: string): Promise<void>;
   getProjectAssetStyle(projectId: string): Promise<ProjectAssetStyle>;
   updateProjectAssetStyle(projectId: string, profile: AssetStyleProfile, expectedHash: string): Promise<ProjectAssetStyle>;
   confirmAssetImageStyle(imageId: string, expectedHash: string): Promise<void>;
@@ -1636,10 +1687,12 @@ export interface StarmixApi {
   prepareAssetPromptDraft(versionId: string, allowDesignDetails: boolean): Promise<AssetPromptDraft>;
   removeAssetImage(imageId: string): Promise<void>;
   setPrimaryAssetImage(imageId: string): Promise<void>;
-  extractAssets(episodeId: string, targets?: string[]): Promise<ExtractionResult>;
+  extractAssets(episodeId: string, targets?: string[], engine?: SplitEngineId): Promise<ExtractionResult>;
   /** 覆盖式提取：先对比现有资产，确认保留名单后再写入 */
-  previewAssetExtraction(episodeId: string): Promise<AssetExtractionPreview>;
+  previewAssetExtraction(episodeId: string, engine?: SplitEngineId): Promise<AssetExtractionPreview>;
   applyAssetExtraction(token: string, keepAssetIds: string[]): Promise<AssetExtractionApplyResult>;
+  /** 这一集按当前引擎能从哪份稿提取资产 */
+  getAssetSourceState(episodeId: string, engine: SplitEngineId): Promise<AssetSourceState>;
   /** 这一集分镜点名、且资产库里还没有的资产 */
   listMissingAssets(episodeId: string): Promise<string[]>;
   listAssetVersions(projectId: string): Promise<AssetVersionOption[]>;
@@ -1654,7 +1707,11 @@ export interface StarmixApi {
   deleteSegment(segmentId: string): Promise<void>;
   setShotAssets(shotId: string, assets: ShotAssetInput[]): Promise<SegmentDetail>;
   exportShotsMarkdown(episodeId: string, durationTarget: number): Promise<ShotsExportResult>;
-  getSplitPreparation(episodeId: string, durationTarget: number): Promise<SplitPreparation>;
+  getSplitPreparation(episodeId: string, durationTarget: number, engine?: SplitEngineId): Promise<SplitPreparation>;
+  /** 当前拆镜引擎与来源是否可用（顶栏切换后分镜页用它更新门槛） */
+  getSplitSourceState(episodeId: string, engine: SplitEngineId): Promise<SplitEngineState>;
+  getSplitSettings(): Promise<SplitSettings>;
+  setSplitEngine(engine: SplitEngineId): Promise<SplitSettings>;
   prepareSplitSnapshot(input: StartSplitJobInput & { requestId: string }): Promise<SplitSnapshotView>;
   cancelSplitSnapshot(requestId: string): Promise<void>;
   onSplitSnapshotProgress(handler: (progress: SplitAnalysisProgress) => void): () => void;
@@ -1771,6 +1828,8 @@ export interface StarmixApi {
   setVideoProvider(providerId: string | null): Promise<ConfigView>;
   /** 保存内置视频工作流的加速设置 */
   saveComfySettings(input: { turboMode: boolean; turboSteps: number }): Promise<ConfigView>;
+  /** 保存外观主题；主进程同时切换 nativeTheme，两个窗口立即跟随 */
+  saveAppearance(input: { theme: ThemeMode }): Promise<ConfigView>;
   listSkills(): Promise<SkillSummary[]>;
   readSkill(id: string): Promise<SkillDetail>;
   saveSkillFile(id: string, file: string, text: string): Promise<SkillSaveResult>;

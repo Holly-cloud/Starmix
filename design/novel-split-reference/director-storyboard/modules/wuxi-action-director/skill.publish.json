@@ -1,0 +1,11 @@
+{
+  "skillId": "wuxi-action-director",
+  "displayName": "图文武戏导演",
+  "defaultChannel": "stable",
+  "supportedAgents": ["codex", "claude", "opencode"],
+  "minAppVersion": "2.0.13",
+  "summary": "根据参考图编写约 30 秒、8 段的中文武戏与玄幻战斗视频提示词，支持视频反推和多段剧情长片。",
+  "description": "以实测有效的“狐火赤刃”为结构与节奏骨架、“天王镇山门”为每段写法，根据参考图中的人物、兵器、能量和场景设计武戏与玄幻战斗。默认约 30 秒、8 段，约 1400—5000 字；每段包含功能标题、镜头感受、有来有回的交锋、特效过程与环境反馈及音效。多数段重复加密同一种交锋，升级集中在最后三分之一，锁定人物外观、能量材质和镜头朝向；请神、法相及法宝斗法用超远视角呈现巨物碰撞与冲击扩散。支持从打斗视频反推提示词、将旧案例改写为当前格式，以及先设计再逐段编写一分钟以上带中文台词的剧情长片。只要求先想设计时交付方案；每稿最后单独写“严禁画面生成字幕。”。",
+  "tags": ["action-scene", "fantasy-combat", "image-to-video", "video-reconstruction", "ai-video"],
+  "offlineCapable": true
+}

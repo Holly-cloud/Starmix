@@ -1,0 +1,23 @@
+{
+  "skillId": "director-storyboard-short-drama",
+  "version": "1.12.1",
+  "displayName": "自动分镜",
+  "defaultChannel": "stable",
+  "supportedAgents": [
+    "codex",
+    "claude",
+    "opencode"
+  ],
+  "minAppVersion": "2.2.99",
+  "summary": "18类题材、49项表现模块；含5项Seedance国漫大片模板与3项可选沙雕爆款漫剧效果，路由v5按选项隔离加载。 新增电影级微表情、6大审查代位拍法与全18题材剪映人工有歌词配乐建议（视频片段无BGM）。",
+  "description": "支持18类题材、49项表现模块与真人实拍、3D国漫、2D漫剧作品载体（含5项Seedance 2.5国漫大片模板与卡通反物理、极端颜艺、二头身同框3项可选沙雕漫剧效果）。表演规则按已选作品载体适配并保持角色底子。题材氛围逐片段落实，重大情绪光影变化优先于常驻底色并在节点后复位。运镜含常规叙事、节拍爆发、张弛交替、全程狂野；情绪含关闭、写实强压、漫剧极端爆发，画幅含默认、9:16、16:9，新增独立电影级微表情与潜台词演技、6大审查代位拍法；声音含无BGM、全18题材剪映人工有歌词配乐建议（仅顶部，片段严禁配乐）、高光卡点与全程情绪标注。路由v5仅加载已选资料，旧快照兼容，保留小说／剧本输入、四类表演、武戏、审查、固定Markdown、聚焦规划与独立软校验。静态检查不替代完整生成与连续观看验收。",
+  "tags": [
+    "short-drama",
+    "storyboard",
+    "director",
+    "shotlist",
+    "ai-video",
+    "wuxi"
+  ],
+  "offlineCapable": true
+}

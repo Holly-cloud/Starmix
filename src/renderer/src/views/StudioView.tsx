@@ -13,7 +13,9 @@ const TASK_LABEL: Record<string, string> = {
   'asset-extract': '资产抽取',
   'script-adapt': '剧本转换',
   'shot-split': '分镜拆分',
+  'shot-split-novel': '分镜拆分（小说）',
   'script-check': '切集校验',
+  'chapter-detect': '章节识别',
   'asset-prompt': '生图提示词',
 };
 

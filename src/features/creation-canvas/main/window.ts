@@ -2,6 +2,7 @@ import { BrowserWindow, app, shell } from 'electron';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { IPC } from '../../../platform/contract';
+import { themeBackground } from '../../../platform/core/theme';
 
 let canvasWindow: BrowserWindow | null = null;
 
@@ -47,7 +48,7 @@ export function openCreationCanvasWindow(projectId: string): void {
     height: 900,
     minWidth: 1024,
     minHeight: 700,
-    backgroundColor: '#141216',
+    backgroundColor: themeBackground(),
     autoHideMenuBar: true,
     title: '创作画布 · 织星 Starmix',
     ...(existsSync(iconPath) ? { icon: iconPath } : {}),

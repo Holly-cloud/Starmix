@@ -26,6 +26,8 @@
 | [plans/asset-global-style.md](plans/asset-global-style.md) | 项目全局资产风格 | 已实现，0.1.3 |
 | [plans/asset-prompt-detail.md](plans/asset-prompt-detail.md) | 资产视觉细节与差异化、美术补全草稿 | 已实现，0.1.3 |
 | [plans/ui-redesign.md](plans/ui-redesign.md) | 界面全面重制：逐屏盘点、胶囊形变与光晕落点、分阶段计划 | 待批 |
+| [plans/theme-modes.md](plans/theme-modes.md) | 浅色 / 深色双主题：token 单源、切换机制、浅色色板与回归守卫 | 已实现，0.1.4 |
+| [plans/novel-split-engine.md](plans/novel-split-engine.md) | 拆镜引擎切换与小说直拆：输入、快照、专项资料与顶栏入口 | 已实现 |
 | [releases/](releases/) | 0.1.3 / 0.1.3.1 / 0.1.3.2 / 0.1.3.4 / 0.1.3.5 | 历史记录 |
 | [proposals/asset-refs.html](proposals/asset-refs.html) | 分镜里的 @资产：四条待批建议 | 待批 |
 | [archive/](archive/README.md) | 已归档的一次性脚本与旧清单，逐条注明原位置与原因 | 历史留存 |

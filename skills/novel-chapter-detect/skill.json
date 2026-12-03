@@ -1,0 +1,13 @@
+{
+  "id": "novel-chapter-detect",
+  "label": "小说章节识别",
+  "task": "chapter-detect",
+  "version": "1.0.0",
+  "kind": "json",
+  "system": "system.md",
+  "prompt": "prompt.md",
+  "files": ["system.md", "prompt.md"],
+  "vars": ["excerpt", "lineCount"],
+  "requires": [],
+  "provides": ["chapter-format"]
+}

@@ -8,6 +8,7 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import { CreationCanvasWindow } from '../../features/creation-canvas/renderer/window/CreationCanvasWindow';
+import './theme.css';
 import '../../features/creation-canvas/renderer/styles/canvas-window.css';
 
 const initialProjectId = new URLSearchParams(window.location.search).get('projectId') ?? '';

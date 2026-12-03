@@ -23,13 +23,7 @@ import { canConnect } from '../model/graph';
 import type { CanvasSelection, CreationFlowEdge, CreationFlowInstance, CreationFlowNode } from '../model/types';
 import { nodeTypes } from '../nodes/node-types';
 import { CanvasContextMenu } from './CanvasContextMenu';
-
-const MINIMAP_COLORS: Record<string, string> = {
-  image: '#7fb79b',
-  video: '#a77cc4',
-  asset_image: '#c69a6a',
-  local_image: '#6ea0c8',
-};
+import { canvasColors, useResolvedTheme } from '../theme-colors';
 
 export function CreationFlow({
   document,
@@ -65,6 +59,7 @@ export function CreationFlow({
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const draggingRef = useRef<Set<string>>(new Set());
   const viewportTimer = useRef<number | null>(null);
+  const colors = canvasColors(useResolvedTheme());
   const { read, write } = useViewportStorage(document.id);
 
   useEffect(() => {
@@ -186,20 +181,20 @@ export function CreationFlow({
         nodesConnectable
         nodesDraggable
         elementsSelectable
-        connectionLineStyle={{ stroke: '#c69a6a', strokeWidth: 2 }}
+        connectionLineStyle={{ stroke: colors.connection, strokeWidth: 2 }}
       >
-        <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} color="#2a252d" />
+        <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} color={colors.dots} />
         <ZoomSlider
           position="bottom-left"
           className="!m-3 !rounded-md !border !border-border !bg-card/90 !p-1 shadow-sm"
         />
         <MiniMap
           className="!m-3 !rounded-md !border !border-border !bg-card/90 shadow-sm"
-          nodeColor={(node) => MINIMAP_COLORS[node.type ?? ''] ?? '#8b8391'}
+          nodeColor={(node) => colors.minimap[node.type ?? ''] ?? colors.minimapFallback}
           pannable={false}
           zoomable={false}
           style={{ width: 170, height: 110 }}
-          maskColor="rgba(20, 18, 22, 0.72)"
+          maskColor={colors.minimapMask}
         />
       </ReactFlow>
       {empty}

@@ -1,0 +1,187 @@
+/*
+ * 主题 token 单一源（agent-rules/ui-design-spec.md §1）。
+ *
+ * 主窗口与创作画布两个入口都在布局样式之前 import 这个文件：
+ * 浅色放在 :root，深色用 prefers-color-scheme 覆盖同名 token。
+ * 新增界面只引用 token，不写色值；两块的 token 名称集合由 test:theme 强制一致。
+ *
+ * 主题由主进程 nativeTheme.themeSource 驱动，渲染进程不需要 data-theme 属性。
+ */
+
+:root {
+  /* ---------------- 共享：不随主题变化 ---------------- */
+
+  /* 动效 token（规范 §8）：组件只引用，不写裸毫秒与裸曲线。 */
+  --dur-instant: 120ms;
+  --dur-quick: 200ms;
+  --dur-base: 320ms;
+  --dur-morph: 520ms;
+  --dur-morph-out: 360ms;
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-fluid: cubic-bezier(0.22, 1, 0.28, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+
+  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "SFMono-Regular", "Cascadia Code", Consolas, "Liberation Mono", monospace;
+
+  --radius: 0.75rem;
+
+  /* 语义浅底由 token 混出，不另立色值（规范 §1「语义色浅底变体」的落地方式）。 */
+  --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent);
+  --ok-soft: color-mix(in srgb, var(--ok) 16%, transparent);
+  --warn-soft: color-mix(in srgb, var(--warn) 16%, transparent);
+  --danger-soft: color-mix(in srgb, var(--danger) 16%, transparent);
+
+  /* 存量规则仍在用的语义名，统一指向上面这组 token。 */
+  --paper: var(--bg-base);
+  --surface: var(--bg-raised);
+  --surface-2: var(--bg-overlay);
+  --accent-ink: var(--accent-strong);
+  --glass-border: var(--line);
+
+  /* shadcn 变量由主题 token 派生，不重复写色值（画布与通用组件用）。 */
+  --background: var(--bg-base);
+  --foreground: var(--ink);
+  --card: var(--bg-raised);
+  --card-foreground: var(--ink);
+  --popover: var(--bg-elevated);
+  --popover-foreground: var(--ink);
+  --primary: var(--accent);
+  --primary-foreground: var(--on-accent);
+  --secondary: var(--bg-overlay);
+  --secondary-foreground: var(--ink);
+  --muted: var(--bg-sunken);
+  --muted-foreground: var(--ink-3);
+  --surface-hover-foreground: var(--ink);
+  --destructive: var(--danger);
+  --destructive-foreground: var(--on-accent);
+  --border: var(--line);
+  --input: var(--line-strong);
+  --ring: var(--accent);
+  --chart-1: var(--ok);
+  --chart-2: var(--accent-strong);
+  --chart-3: var(--warn);
+  --chart-4: var(--danger);
+  --chart-5: var(--ink-3);
+  --sidebar: var(--bg-base);
+  --sidebar-foreground: var(--ink);
+  --sidebar-primary: var(--accent);
+  --sidebar-primary-foreground: var(--on-accent);
+  --sidebar-surface-hover: var(--surface-hover);
+  --sidebar-surface-hover-foreground: var(--ink);
+  --sidebar-border: var(--line);
+  --sidebar-ring: var(--accent);
+
+  /* ---------------- 浅色主题 ---------------- */
+
+  --bg-sunken: #ece7ee;
+  --bg-base: #f7f4f8;
+  --bg-raised: #fdfcfe;
+  --bg-overlay: #ffffff;
+  --bg-elevated: #ffffff;
+  --scrim: rgba(35, 28, 40, 0.42);
+
+  --ink: #1d1a21;
+  --ink-2: #514b57;
+  --ink-3: #665e6e;
+  --ink-disabled: #a9a2b1;
+
+  --line: rgba(30, 22, 36, 0.1);
+  --line-strong: rgba(30, 22, 36, 0.2);
+
+  --accent: #8a5a2b;
+  --accent-strong: #6f4619;
+  --on-accent: #fffaf4;
+  --ok: #2f7a58;
+  --warn: #8f6108;
+  --danger: #b23a45;
+
+  --glow-warm: rgba(154, 106, 58, 0.3);
+  --glow-violet: rgba(122, 79, 160, 0.2);
+  --glow-blue: rgba(63, 111, 150, 0.18);
+
+  --shadow-1: 0 1px 3px rgba(35, 28, 40, 0.08);
+  --shadow-2: 0 4px 12px rgba(35, 28, 40, 0.1);
+  --shadow-3: 0 10px 28px -14px rgba(35, 28, 40, 0.16);
+  --shadow-4: 0 18px 45px -26px rgba(35, 28, 40, 0.22);
+  --shadow-pop: 0 30px 60px -30px rgba(35, 28, 40, 0.26);
+  --shadow-rail: 10px 0 28px rgba(35, 28, 40, 0.06);
+  --shadow-bar: 0 1px 20px rgba(35, 28, 40, 0.06);
+  --shadow-up: 0 -10px 18px -14px rgba(35, 28, 40, 0.1);
+  --glass-shadow: 0 18px 40px -24px rgba(35, 28, 40, 0.2);
+
+  /* 深色卡片上的一层高光；浅色下换成更实的白，避免看不见。 */
+  --sheen: rgba(255, 255, 255, 0.55);
+  --sheen-flat: rgba(30, 22, 36, 0.03);
+
+  /* 大图 / 播放器背后的媒体遮罩：两主题都保持深色，内容优先。 */
+  --media-scrim: rgba(8, 6, 10, 0.86);
+  --media-scrim-strong: rgba(8, 6, 10, 0.9);
+
+  /* 画布节点类型色：只用于描边、图标与端口。 */
+  --kind-image: #2f7a58;
+  --kind-video: #7a4fa0;
+  --kind-asset-image: #8a5a2b;
+  --kind-local-image: #3f6f96;
+
+  /* shadcn 的悬停底需要独立值：浅色用灰底，深色用亮面板 */
+  --surface-hover: #ece7ee;
+
+  /* 原生控件（下拉选项、滚动条、日期选择）跟随主题 */
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-sunken: #100e12;
+    --bg-base: #141216;
+    --bg-raised: #1b181d;
+    --bg-overlay: #221e25;
+    --bg-elevated: #2a252d;
+    --scrim: rgba(8, 6, 10, 0.66);
+
+    --ink: #ece7ee;
+    --ink-2: #b8b0bd;
+    --ink-3: #8b8391;
+    --ink-disabled: #5d5763;
+
+    --line: rgba(255, 255, 255, 0.08);
+    --line-strong: rgba(255, 255, 255, 0.16);
+
+    --accent: #c69a6a;
+    --accent-strong: #dcb083;
+    --on-accent: #1a1209;
+    --ok: #7fb79b;
+    --warn: #d9a441;
+    --danger: #d4777f;
+
+    --glow-warm: rgba(198, 154, 106, 0.55);
+    --glow-violet: rgba(167, 124, 196, 0.4);
+    --glow-blue: rgba(110, 160, 200, 0.35);
+
+    --shadow-1: 0 1px 3px rgba(8, 6, 10, 0.3);
+    --shadow-2: 0 5px 16px rgba(8, 6, 10, 0.32);
+    --shadow-3: 0 10px 30px -14px rgba(8, 6, 10, 0.5);
+    --shadow-4: 0 18px 45px -26px rgba(8, 6, 10, 0.55);
+    --shadow-pop: 0 30px 70px -30px rgba(8, 6, 10, 0.5);
+    --shadow-rail: 12px 0 36px rgba(8, 6, 10, 0.34);
+    --shadow-bar: 0 1px 24px rgba(8, 6, 10, 0.3);
+    --shadow-up: 0 -12px 18px -14px rgba(8, 6, 10, 0.6);
+    --glass-shadow: 0 18px 45px rgba(8, 6, 10, 0.45);
+
+    --sheen: rgba(255, 255, 255, 0.06);
+    --sheen-flat: rgba(255, 255, 255, 0.05);
+
+    --media-scrim: rgba(8, 6, 10, 0.86);
+    --media-scrim-strong: rgba(8, 6, 10, 0.9);
+
+    --kind-image: #7fb79b;
+    --kind-video: #a77cc4;
+    --kind-asset-image: #c69a6a;
+    --kind-local-image: #6ea0c8;
+
+    --surface-hover: #2a252d;
+
+    color-scheme: dark;
+  }
+}

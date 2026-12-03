@@ -136,10 +136,6 @@ export function ProviderPresetDialog({
                   />
                 </label>
               </div>
-
-              <p className="dialog__note dialog__note--warn">
-                密钥以明文保存在本机文件，不会写进数据库，也不会传给界面；任何能读取你用户目录的程序都能拿到它。
-              </p>
             </>
           )}
         </div>

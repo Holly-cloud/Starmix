@@ -109,6 +109,17 @@ export function getEpisodeDetail(episodeId: string): EpisodeDetail | null {
   };
 }
 
+const ASPECT_RATIOS = ['16:9', '9:16', '1:1'];
+
+/** 画幅在拆镜准备页按集选择；改完旧分镜快照会因画幅不一致而失效 */
+export function setEpisodeAspect(episodeId: string, aspectRatio: string): void {
+  if (!ASPECT_RATIOS.includes(aspectRatio)) throw new Error('画幅只能是 16:9、9:16 或 1:1');
+  const result = getDatabase()
+    .prepare('UPDATE episodes SET aspect_ratio = ?, updated_at = ? WHERE id = ?')
+    .run(aspectRatio, Date.now(), episodeId);
+  if (result.changes === 0) throw new Error('这一集不存在，可能已被删除');
+}
+
 export function saveEpisodeScript(episodeId: string, text: string): SaveScriptResult {
   const db = getDatabase();
   const row = db.prepare('SELECT script_hash FROM episodes WHERE id = ?').get(episodeId) as

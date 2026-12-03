@@ -8,7 +8,7 @@ import type {
   EpisodeDetail,
   EpisodeSummary,
   ImportMode,
-  ImportPlan,
+  ImportSummary,
   ImportResult,
   LlmTask,
   ParsedNovelInfo,
@@ -20,6 +20,8 @@ import type {
   ShotAssetInput,
   UpdateMode,
   SplitItemInput,
+  SplitEngineId,
+  SplitExtensionSelection,
   ExtractionResult,
   BackupExportResult,
   BackupPickResult,
@@ -39,7 +41,7 @@ import {
   renameProject,
   saveEpisodeScript,
   schemaStats,
-  updateProjectDefaults,
+  setEpisodeAspect,
 } from '../features/project';
 import {
   addAssetAlias,
@@ -55,6 +57,7 @@ import {
   generateAssetImage,
   generateImageBrief,
   getAssetDetail,
+  getAssetSourceState,
   getProjectAssetStyle,
   listAssets,
   previewAssetExtraction,
@@ -76,7 +79,8 @@ import { createAssetUsagePort } from '../features/split/main/shot-assets';
 import { isPackagedRuntime, userDataRoot } from '../platform/core/app-paths';
 import { mediaRoot } from '../platform/core/media-paths';
 import { RESET_WORD, relaunchApp, resetAppData } from '../platform/core/reset';
-import { addProviderFromPreset, deleteProvider, getConfigView, saveComfySettings, saveUpdateSettings, setBinding, setVideoProvider, updateProvider } from '../platform/config/config';
+import { applyThemeSource, applyWindowBackgrounds } from '../platform/core/theme';
+import { addProviderFromPreset, deleteProvider, getConfigView, getSplitSettings, saveAppearance, saveComfySettings, saveSplitEngine, saveUpdateSettings, setBinding, setVideoProvider, TASK_META, updateProvider } from '../platform/config/config';
 import {
   checkForUpdate,
   clearUpdaterCache,
@@ -102,7 +106,7 @@ import {
   setShotAssets,
 } from '../features/split/main/shots';
 import { applySplitChecked } from '../features/split';
-import { getSplitPreparation, splitSegment } from '../features/split';
+import { getSplitEngineState, getSplitPreparation, splitSegment } from '../features/split';
 import { convertScreenplay, getScreenplay, saveScreenplay } from '../features/script';
 import {
   cancelSegmentVideo,
@@ -178,9 +182,28 @@ const asDialogueMode = (value: unknown): DialogueMode => {
   throw new Error('台词模式不合法');
 };
 
+const asSplitEngine = (value: unknown): SplitEngineId => {
+  if (value === 'classic' || value === 'novel') return value;
+  throw new Error('拆镜引擎不合法');
+};
+
+const asExtensionSelection = (value: unknown): SplitExtensionSelection | undefined => {
+  if (value === undefined || value === null) return undefined;
+  const payload = value as { genre?: unknown; modules?: unknown };
+  if (payload.genre != null && typeof payload.genre !== 'string') throw new Error('题材选择不合法');
+  if (payload.modules != null && (!Array.isArray(payload.modules) || payload.modules.some((item) => typeof item !== 'string'))) {
+    throw new Error('表现模块选择不合法');
+  }
+  return {
+    genre: typeof payload.genre === 'string' ? payload.genre : null,
+    modules: Array.isArray(payload.modules) ? payload.modules.map(String) : [],
+  };
+};
+
 const asTask = (value: unknown): LlmTask => {
-  if (value === 'asset-extract' || value === 'shot-split' || value === 'script-check') return value;
-  throw new Error('用途不合法');
+  const hit = TASK_META.find((meta) => meta.task === value);
+  if (!hit) throw new Error('用途不合法');
+  return hit.task;
 };
 
 const asRevealTarget = (value: unknown): RevealTarget => {
@@ -205,24 +228,12 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC.projectsList, (): ProjectSummary[] => listProjects());
 
   ipcMain.handle(IPC.projectsCreate, (_event, input: unknown): ProjectSummary => {
-    const payload = input as { name?: unknown; durationTarget?: unknown; aspectRatio?: unknown };
-    return createProject({
-      name: asString(payload?.name, 'name'),
-      durationTarget: asNumber(payload?.durationTarget, 'durationTarget'),
-      aspectRatio: asString(payload?.aspectRatio, 'aspectRatio'),
-    });
+    const payload = input as { name?: unknown };
+    return createProject({ name: asString(payload?.name, 'name') });
   });
 
   ipcMain.handle(IPC.projectsRename, (_event, id: unknown, name: unknown): ProjectSummary => {
     return renameProject(asString(id, 'id'), asString(name, 'name'));
-  });
-
-  ipcMain.handle(IPC.projectsUpdateDefaults, (_event, id: unknown, input: unknown): ProjectSummary => {
-    const payload = input as { durationTarget?: unknown; aspectRatio?: unknown };
-    return updateProjectDefaults(asString(id, 'id'), {
-      durationTarget: asNumber(payload?.durationTarget, 'durationTarget'),
-      aspectRatio: asString(payload?.aspectRatio, 'aspectRatio'),
-    });
   });
 
   ipcMain.handle(IPC.projectAssetStyle, (_event, projectId: unknown) => getProjectAssetStyle(asString(projectId, 'projectId')));
@@ -254,12 +265,12 @@ export function registerIpcHandlers(): void {
     return { fileName: path.basename(filePath), text };
   });
 
-  ipcMain.handle(IPC.importParse, (_event, input: unknown): ParsedNovelInfo => {
+  ipcMain.handle(IPC.importParse, async (_event, input: unknown): Promise<ParsedNovelInfo> => {
     const payload = input as { text?: unknown; fileName?: unknown };
     return parseDraft(asString(payload?.text, 'text'), asString(payload?.fileName ?? '未命名.txt', 'fileName'));
   });
 
-  ipcMain.handle(IPC.importPlan, (_event, input: unknown): ImportPlan => {
+  ipcMain.handle(IPC.importPlan, (_event, input: unknown): ImportSummary => {
     const payload = input as { projectId?: unknown; token?: unknown; mode?: unknown; perEpisode?: unknown };
     return planImport(
       asString(payload?.projectId, 'projectId'),
@@ -286,6 +297,10 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC.episodeSaveScript, (_event, episodeId: unknown, text: unknown): SaveScriptResult => {
     return saveEpisodeScript(asString(episodeId, 'episodeId'), asString(text, 'text'));
+  });
+
+  ipcMain.handle(IPC.episodeSetAspect, (_event, episodeId: unknown, aspectRatio: unknown): void => {
+    setEpisodeAspect(asString(episodeId, 'episodeId'), asString(aspectRatio, 'aspectRatio'));
   });
 
   // ---------------- 「图」 ----------------
@@ -394,7 +409,7 @@ export function registerIpcHandlers(): void {
     saveImageBrief(asString(imageId, 'imageId'), asString(text, 'text'));
   });
 
-  ipcMain.handle(IPC.assetExtract, (_event, episodeId: unknown, targets: unknown): Promise<ExtractionResult> => {
+  ipcMain.handle(IPC.assetExtract, (_event, episodeId: unknown, targets: unknown, engine: unknown): Promise<ExtractionResult> => {
     const list =
       targets === undefined || targets === null
         ? []
@@ -403,11 +418,23 @@ export function registerIpcHandlers(): void {
           : (() => {
               throw new Error('targets 必须是数组');
             })();
-    return extractAssets(asString(episodeId, 'episodeId'), list);
+    return extractAssets(
+      asString(episodeId, 'episodeId'),
+      list,
+      engine === undefined || engine === null ? 'classic' : asSplitEngine(engine),
+    );
   });
 
-  ipcMain.handle(IPC.assetExtractionPreview, (_event, episodeId: unknown) =>
-    previewAssetExtraction(asString(episodeId, 'episodeId'), createAssetUsagePort()),
+  ipcMain.handle(IPC.assetExtractionPreview, (_event, episodeId: unknown, engine: unknown) =>
+    previewAssetExtraction(
+      asString(episodeId, 'episodeId'),
+      createAssetUsagePort(),
+      engine === undefined || engine === null ? 'classic' : asSplitEngine(engine),
+    ),
+  );
+
+  ipcMain.handle(IPC.assetSourceState, (_event, episodeId: unknown, engine: unknown) =>
+    getAssetSourceState(asString(episodeId, 'episodeId'), asSplitEngine(engine)),
   );
 
   ipcMain.handle(IPC.assetExtractionApply, (_event, token: unknown, keepAssetIds: unknown) => {
@@ -485,8 +512,18 @@ export function registerIpcHandlers(): void {
     return { filePath: picked.filePath, segmentCount, charCount: Array.from(text).length };
   });
 
-  ipcMain.handle(IPC.splitPreparation, (_event, episodeId: unknown, durationTarget: unknown) => {
-    return getSplitPreparation(asString(episodeId, 'episodeId'), asNumber(durationTarget, 'durationTarget'));
+  ipcMain.handle(IPC.splitSettingsGet, () => getSplitSettings());
+  ipcMain.handle(IPC.splitSettingsSet, (_event, engine: unknown) => saveSplitEngine(asSplitEngine(engine)));
+  ipcMain.handle(IPC.splitSourceState, (_event, episodeId: unknown, engine: unknown) => {
+    return getSplitEngineState(asString(episodeId, 'episodeId'), asSplitEngine(engine));
+  });
+
+  ipcMain.handle(IPC.splitPreparation, (_event, episodeId: unknown, durationTarget: unknown, engine: unknown) => {
+    return getSplitPreparation(
+      asString(episodeId, 'episodeId'),
+      asNumber(durationTarget, 'durationTarget'),
+      engine == null ? undefined : asSplitEngine(engine),
+    );
   });
 
   const splitStartInput = (input: unknown): StartSplitJobInput => {
@@ -497,6 +534,8 @@ export function registerIpcHandlers(): void {
       llm: llm == null ? null : { providerId: asString(llm.providerId, 'llm.providerId'), model: asString(llm.model, 'llm.model') },
       inheritPrevious: payload.inheritPrevious as boolean | undefined,
       episodeId: asString(payload.episodeId, 'episodeId'),
+      engine: payload.engine == null ? undefined : asSplitEngine(payload.engine),
+      extensions: asExtensionSelection(payload.extensions),
       durationTarget: asNumber(payload.durationTarget, 'durationTarget'),
       count: payload.count == null ? null : asNumber(payload.count, 'count'),
       performanceMode: asPerformanceMode(payload.performanceMode), dialogueMode: asDialogueMode(payload.dialogueMode), combat: Boolean(payload.combat),
@@ -898,6 +937,16 @@ export function registerIpcHandlers(): void {
       turboMode: payload.turboMode === true,
       turboSteps: asNumber(payload.turboSteps, '加速步数'),
     });
+  });
+
+  ipcMain.handle(IPC.configSaveAppearance, (_event, input: unknown) => {
+    const payload = (input ?? {}) as Record<string, unknown>;
+    const theme = payload.theme;
+    if (theme !== 'system' && theme !== 'light' && theme !== 'dark') throw new Error('主题不合法');
+    const view = saveAppearance({ theme });
+    applyThemeSource(view.appearance.theme);
+    applyWindowBackgrounds();
+    return view;
   });
 
   ipcMain.handle(IPC.configReveal, (_event, target: unknown): void => {

@@ -47,43 +47,7 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
-/* 深色是唯一主题（agent-rules/ui-design-spec.md §1），画布与主窗口共用同一套色值。 */
-:root {
-  --radius: 0.75rem;
-  --background: #141216;
-  --foreground: #ece7ee;
-  --card: #1b181d;
-  --card-foreground: #ece7ee;
-  --popover: #2a252d;
-  --popover-foreground: #ece7ee;
-  --primary: #c69a6a;
-  --primary-foreground: #1a1209;
-  --secondary: #221e25;
-  --secondary-foreground: #ece7ee;
-  --muted: #100e12;
-  --muted-foreground: #8b8391;
-  --surface-hover: #2a252d;
-  --surface-hover-foreground: #ece7ee;
-  --destructive: #d4777f;
-  --destructive-foreground: #1a1209;
-  --border: rgba(255, 255, 255, 0.08);
-  --input: rgba(255, 255, 255, 0.16);
-  --ring: #c69a6a;
-  --chart-1: #7fb79b;
-  --chart-2: #dcb083;
-  --chart-3: #d9a441;
-  --chart-4: #d4777f;
-  --chart-5: #8b8391;
-  --sidebar: #141216;
-  --sidebar-foreground: #ece7ee;
-  --sidebar-primary: #c69a6a;
-  --sidebar-primary-foreground: #1a1209;
-  --sidebar-surface-hover: #221e25;
-  --sidebar-surface-hover-foreground: #ece7ee;
-  --sidebar-border: rgba(255, 255, 255, 0.08);
-  --sidebar-ring: #c69a6a;
-  color-scheme: dark;
-}
+/* 主题 token 在 renderer/src/theme.css（入口先 import），画布与主窗口共用同一套色值。 */
 
 @layer base {
   * {
@@ -113,19 +77,19 @@
 
 /* 画布节点按类型着色；节点组件里不写死颜色，浅底由类型色混合得出。 */
 .creation-kind-image {
-  --kind-color: #7fb79b;
+  --kind-color: var(--kind-image);
 }
 
 .creation-kind-video {
-  --kind-color: #a77cc4;
+  --kind-color: var(--kind-video);
 }
 
 .creation-kind-asset_image {
-  --kind-color: #c69a6a;
+  --kind-color: var(--kind-asset-image);
 }
 
 .creation-kind-local_image {
-  --kind-color: #6ea0c8;
+  --kind-color: var(--kind-local-image);
 }
 
 .creation-kind-image,
@@ -257,7 +221,7 @@
   border-color: var(--destructive);
 }
 
-/* 原文/参数已变的标记：深色底上的 warn 徽标，不再用浅黄 */
+/* 原文/参数已变的标记：跟随主题的 warn 徽标 */
 .creation-node-stale {
   border-radius: 999px;
   background: color-mix(in srgb, var(--chart-3) 16%, transparent);
@@ -266,12 +230,12 @@
 
 /* 大图 / 播放器共用深遮罩，控制按钮浮在最高层 */
 .creation-preview-overlay {
-  background: color-mix(in srgb, #08060a 86%, transparent);
+  background: var(--media-scrim);
   backdrop-filter: blur(6px);
 }
 
 .creation-preview-overlay--video {
-  background: color-mix(in srgb, #08060a 90%, transparent);
+  background: var(--media-scrim-strong);
 }
 
 /* 窗口内确认浮层：替代原生 confirm，遮罩与弹窗都在画布窗口里 */
@@ -282,7 +246,7 @@
   display: grid;
   place-items: center;
   padding: 24px;
-  background: var(--scrim, rgba(8, 6, 10, 0.66));
+  background: var(--scrim);
   backdrop-filter: blur(4px);
 }
 
@@ -292,7 +256,7 @@
   border: 1px solid var(--input);
   border-radius: 14px;
   background: var(--popover);
-  box-shadow: 0 24px 60px -30px rgba(8, 6, 10, 0.7);
+  box-shadow: var(--shadow-pop);
 }
 
 .creation-confirm__title {

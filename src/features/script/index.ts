@@ -7,4 +7,6 @@ export {
   saveScreenplay,
 } from './main/screenplay';
 export { assembleScript, cleanChapterTitle, groupIntoEpisodes, parseNovel } from './main/novel.mjs';
+export { detectChapterFormat } from './main/chapter-detect';
 export type { EpisodeGroup, NovelChapter, ParsedNovel } from './main/novel.mjs';
+export type { ChapterFormat } from './contract';

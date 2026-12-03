@@ -6,6 +6,7 @@ import type {
   LlmStreamEvent,
   ScreenplayProgress,
   SplitAnalysisProgress,
+  SplitEngineId,
   StarmixApi,
   UpdateState,
 } from '../platform/contract';
@@ -19,8 +20,6 @@ const api: StarmixApi = {
   createProject: (input) => ipcRenderer.invoke(IPC.projectsCreate, input),
   renameProject: (projectId: string, name: string) =>
     ipcRenderer.invoke(IPC.projectsRename, projectId, name),
-  updateProjectDefaults: (projectId: string, input) =>
-    ipcRenderer.invoke(IPC.projectsUpdateDefaults, projectId, input),
   deleteProject: (projectId: string) => ipcRenderer.invoke(IPC.projectsDelete, projectId),
   listEpisodes: (projectId: string) => ipcRenderer.invoke(IPC.episodesList, projectId),
   pickTextFile: () => ipcRenderer.invoke(IPC.pickTextFile),
@@ -30,6 +29,8 @@ const api: StarmixApi = {
   getEpisodeDetail: (episodeId: string) => ipcRenderer.invoke(IPC.episodeDetail, episodeId),
   saveEpisodeScript: (episodeId: string, text: string) =>
     ipcRenderer.invoke(IPC.episodeSaveScript, episodeId, text),
+  setEpisodeAspect: (episodeId: string, aspectRatio: string) =>
+    ipcRenderer.invoke(IPC.episodeSetAspect, episodeId, aspectRatio),
   getProjectAssetStyle: (projectId) => ipcRenderer.invoke(IPC.projectAssetStyle, projectId),
   updateProjectAssetStyle: (projectId, profile, hash) => ipcRenderer.invoke(IPC.projectAssetStyleUpdate, projectId, profile, hash),
   confirmAssetImageStyle: (imageId, hash) => ipcRenderer.invoke(IPC.assetImageStyleConfirm, imageId, hash),
@@ -60,8 +61,12 @@ const api: StarmixApi = {
   saveAssetBrief: (imageId: string, text: string) => ipcRenderer.invoke(IPC.assetBriefSave, imageId, text),
   removeAssetImage: (imageId: string) => ipcRenderer.invoke(IPC.assetImageRemove, imageId),
   setPrimaryAssetImage: (imageId: string) => ipcRenderer.invoke(IPC.assetImagePrimary, imageId),
-  extractAssets: (episodeId: string, targets?: string[]) => ipcRenderer.invoke(IPC.assetExtract, episodeId, targets),
-  previewAssetExtraction: (episodeId: string) => ipcRenderer.invoke(IPC.assetExtractionPreview, episodeId),
+  extractAssets: (episodeId: string, targets?: string[], engine?: SplitEngineId) =>
+    ipcRenderer.invoke(IPC.assetExtract, episodeId, targets, engine),
+  previewAssetExtraction: (episodeId: string, engine?: SplitEngineId) =>
+    ipcRenderer.invoke(IPC.assetExtractionPreview, episodeId, engine),
+  getAssetSourceState: (episodeId: string, engine: SplitEngineId) =>
+    ipcRenderer.invoke(IPC.assetSourceState, episodeId, engine),
   applyAssetExtraction: (token: string, keepAssetIds: string[]) =>
     ipcRenderer.invoke(IPC.assetExtractionApply, token, keepAssetIds),
   listAssetVersions: (projectId: string) => ipcRenderer.invoke(IPC.assetVersions, projectId),
@@ -75,8 +80,12 @@ const api: StarmixApi = {
   setShotAssets: (shotId: string, assets) => ipcRenderer.invoke(IPC.shotAssetsSet, shotId, assets),
   exportShotsMarkdown: (episodeId: string, durationTarget: number) =>
     ipcRenderer.invoke(IPC.shotsExport, episodeId, durationTarget),
-  getSplitPreparation: (episodeId: string, durationTarget: number) =>
-    ipcRenderer.invoke(IPC.splitPreparation, episodeId, durationTarget),
+  getSplitPreparation: (episodeId: string, durationTarget: number, engine?: SplitEngineId) =>
+    ipcRenderer.invoke(IPC.splitPreparation, episodeId, durationTarget, engine),
+  getSplitSourceState: (episodeId: string, engine: SplitEngineId) =>
+    ipcRenderer.invoke(IPC.splitSourceState, episodeId, engine),
+  getSplitSettings: () => ipcRenderer.invoke(IPC.splitSettingsGet),
+  setSplitEngine: (engine: SplitEngineId) => ipcRenderer.invoke(IPC.splitSettingsSet, engine),
   prepareSplitSnapshot: (input) => ipcRenderer.invoke(IPC.splitSnapshotPrepare, input),
   cancelSplitSnapshot: (requestId: string) => ipcRenderer.invoke(IPC.splitSnapshotCancel, requestId),
   onSplitSnapshotProgress: (handler) => {
@@ -194,6 +203,7 @@ const api: StarmixApi = {
   setBinding: (input) => ipcRenderer.invoke(IPC.configSetBinding, input),
   setVideoProvider: (providerId: string | null) => ipcRenderer.invoke(IPC.configSetVideoProvider, providerId),
   saveComfySettings: (input) => ipcRenderer.invoke(IPC.configSaveComfy, input),
+  saveAppearance: (input) => ipcRenderer.invoke(IPC.configSaveAppearance, input),
   listSkills: () => ipcRenderer.invoke(IPC.skillsList),
   readSkill: (id: string) => ipcRenderer.invoke(IPC.skillsRead, id),
   saveSkillFile: (id: string, file: string, text: string) => ipcRenderer.invoke(IPC.skillsSave, id, file, text),

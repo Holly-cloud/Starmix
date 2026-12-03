@@ -5,6 +5,8 @@ import type {
   ImportResult,
   ProjectCreateInput,
   ProjectSummary,
+  SplitEngineId,
+  ThemeMode,
 } from '../../platform/contract';
 import { Rail } from './components/Rail';
 import type { RailPage } from './components/Rail';
@@ -18,6 +20,8 @@ import { CanvasView } from '../../features/compose/renderer/CanvasView';
 import { TasksView } from './views/TasksView';
 import { StudioView } from './views/StudioView';
 import { LlmStreamMonitor } from './components/LlmStreamMonitor';
+import { ThemeMenu } from './components/ThemeMenu';
+import { HomeBar } from './components/HomeBar';
 import { messageOf } from './lib/errors';
 
 type Route = RailPage | 'import';
@@ -56,6 +60,10 @@ export default function App(): JSX.Element {
   // 这里原来挂着一个「换页时按目标页决定开合」的 effect——回首页展开、进其他页收起，
   // 结果是每换一页侧栏自己动一次，想留着展开还得再点开。已经删掉。
   const [railOpen, setRailOpen] = useState(true);
+  /** 顶栏外观按钮显示当前档位；真正生效由主进程 nativeTheme 完成 */
+  const [themeMode, setThemeMode] = useState<ThemeMode>('system');
+  /** 拆镜引擎是全局设置；顶栏常驻切换，只影响之后新建的拆镜任务 */
+  const [splitEngine, setSplitEngine] = useState<SplitEngineId>('classic');
 
   const loadProjects = useCallback(async () => {
     setBusy(true);
@@ -76,6 +84,16 @@ export default function App(): JSX.Element {
   useEffect(() => {
     void loadProjects();
   }, [loadProjects]);
+
+  useEffect(() => {
+    window.starmix
+      .getConfig()
+      .then((config) => {
+        setThemeMode(config.appearance.theme);
+        setSplitEngine(config.split.engine);
+      })
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     if (!projectId) {
@@ -102,6 +120,8 @@ export default function App(): JSX.Element {
   const episode = episodes.find((item) => item.id === activeId) ?? null;
   // 导入是盖在主窗口上的浮层：底下继续显示进来之前那一页，不把内容区清空
   const page: Page = route === 'import' ? returnTo : route;
+  // 首页不显示左侧栏与工作区顶栏，只留一条轻顶栏
+  const isHome = page === 'home';
 
   const refresh = async (): Promise<void> => {
     await loadProjects();
@@ -121,6 +141,34 @@ export default function App(): JSX.Element {
 
   const warnDirty = (): void => {
     notify('分镜有未保存修改，先保存或撤销', 3000);
+  };
+
+  /** 外观切换：先乐观更新按钮，失败再退回；主题本身由主进程切换 */
+  const changeTheme = async (next: ThemeMode): Promise<void> => {
+    const previous = themeMode;
+    setThemeMode(next);
+    try {
+      const config = await window.starmix.saveAppearance({ theme: next });
+      setThemeMode(config.appearance.theme);
+    } catch (cause) {
+      setThemeMode(previous);
+      notify(messageOf(cause), 5000);
+    }
+  };
+
+  /** 拆镜引擎切换：先乐观更新，失败退回；只写全局设置，不影响已启动的任务 */
+  const changeSplitEngine = async (next: SplitEngineId): Promise<void> => {
+    if (next === splitEngine) return;
+    const previous = splitEngine;
+    setSplitEngine(next);
+    try {
+      const settings = await window.starmix.setSplitEngine(next);
+      setSplitEngine(settings.engine);
+      notify(`拆镜引擎已切换为${settings.engine === 'novel' ? '小说引擎' : '剧本引擎'}`);
+    } catch (cause) {
+      setSplitEngine(previous);
+      notify(messageOf(cause), 5000);
+    }
   };
 
   /** 文图镜画四页都挂在某一集下面，没有选中集就进不去 */
@@ -243,15 +291,6 @@ export default function App(): JSX.Element {
     notify(`已改名为「${updated.name}」`);
   };
 
-  const handleUpdateDefaults = async (
-    id: string,
-    input: { durationTarget: number; aspectRatio: string },
-  ): Promise<void> => {
-    await window.starmix.updateProjectDefaults(id, input);
-    await loadProjects();
-    notify(`之后导入的新集：${input.durationTarget} 秒 / 段 · ${input.aspectRatio}`);
-  };
-
   const handleDeleteProject = async (id: string): Promise<void> => {
     const target = projects.find((item) => item.id === id);
     const result = await window.starmix.deleteProject(id);
@@ -273,71 +312,95 @@ export default function App(): JSX.Element {
   };
 
   return (
-    <div className="app">
-      <Rail
-        project={project}
-        episodeCount={episodes.length}
-        hasEpisode={Boolean(activeId)}
-        hasProject={Boolean(projectId)}
-        page={page}
-        collapsed={!railOpen}
-        onNavigate={navigate}
-        onToggle={() => setRailOpen((value) => !value)}
-        onOpenProjects={goProjects}
-        onOpenCreationCanvas={() => void openCreationCanvas()}
-      />
+    <div className={`app${isHome ? ' app--home' : ''}`}>
+      {!isHome && (
+        <Rail
+          hasEpisode={Boolean(activeId)}
+          hasProject={Boolean(projectId)}
+          page={page}
+          collapsed={!railOpen}
+          onNavigate={navigate}
+          onToggle={() => setRailOpen((value) => !value)}
+          onOpenCreationCanvas={() => void openCreationCanvas()}
+        />
+      )}
 
       <div className="main">
-        <header className="topbar">
-          <div className="topbar__left">
-            {page === 'home' ? (
-              <span className="crumb crumb--strong">项目</span>
-            ) : (
-              <>
-                <button type="button" className="crumb crumb--btn" onClick={goProjects} title="返回项目列表">
-                  {project?.name ?? '项目'}
-                </button>
-                <span className="crumb__sep">/</span>
-                <span className="crumb crumb--strong">
-                  {page === 'settings' ? '配置中心' : page === 'studio' ? '工作台' : page === 'tasks' ? '任务' : episode ? `第 ${episode.seq} 集` : '—'}
-                  {page === 'script' && episode
-                    ? ' · 文'
-                    : page === 'assets' && episode
-                      ? ' · 图'
-                      : page === 'shots' && episode
-                        ? ' · 镜'
-                        : page === 'canvas' && episode
-                          ? ' · 画'
-                          : ''}
-                </span>
-              </>
-            )}
-          </div>
-          <div className="topbar__right">
-            <LlmStreamMonitor />
-            {episodes.length > 0 && page !== 'home' && page !== 'settings' && page !== 'tasks' && (
-              <label className="picker">
-                <span className="picker__label">当前集</span>
-                <select
-                  className="picker__select"
-                  value={activeId}
-                  onChange={(event) => {
-                    if (route === 'shots' && shotsDirty) {
-                      warnDirty();
-                      return;
-                    }
-                    setActiveId(event.target.value);
-                  }}
+        {isHome ? (
+          <HomeBar
+            themeMode={themeMode}
+            busy={busy}
+            onRefresh={() => void refresh()}
+            onOpenStudio={() => navigate('studio')}
+            onOpenTasks={() => navigate('tasks')}
+            onOpenSettings={() => navigate('settings')}
+            onChangeTheme={(next) => void changeTheme(next)}
+          />
+        ) : (
+          <header className="topbar">
+            <div className="topbar__left">
+              <button type="button" className="crumb crumb--btn" onClick={goProjects} title="返回项目列表">
+                {project?.name ?? '项目'}
+              </button>
+              <span className="crumb__sep">/</span>
+              <span className="crumb crumb--strong">
+                {page === 'settings' ? '配置中心' : page === 'studio' ? '工作台' : page === 'tasks' ? '任务' : episode ? `第 ${episode.seq} 集` : '—'}
+                {page === 'script' && episode
+                  ? ' · 文'
+                  : page === 'assets' && episode
+                    ? ' · 图'
+                    : page === 'shots' && episode
+                      ? ' · 镜'
+                      : page === 'canvas' && episode
+                        ? ' · 画'
+                        : ''}
+              </span>
+            </div>
+            <div className="topbar__right">
+              <div className="engineswitch" role="group" aria-label="拆镜引擎">
+                <span className="engineswitch__label">拆镜</span>
+                <button
+                  type="button"
+                  className={`engineswitch__item${splitEngine === 'classic' ? ' engineswitch__item--active' : ''}`}
+                  aria-pressed={splitEngine === 'classic'}
+                  title="剧本引擎：先把小说转成剧本稿，再按剧本拆镜"
+                  onClick={() => void changeSplitEngine('classic')}
                 >
-                  {episodes.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      第 {item.seq} 集 · {item.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {page !== 'home' && (
+                  剧本
+                </button>
+                <button
+                  type="button"
+                  className={`engineswitch__item${splitEngine === 'novel' ? ' engineswitch__item--active' : ''}`}
+                  aria-pressed={splitEngine === 'novel'}
+                  title="小说引擎：直接读小说原文拆分镜，不需要先转剧本"
+                  onClick={() => void changeSplitEngine('novel')}
+                >
+                  小说
+                </button>
+              </div>
+              <LlmStreamMonitor />
+              {episodes.length > 0 && page !== 'settings' && page !== 'tasks' && (
+                <label className="picker">
+                  <span className="picker__label">当前集</span>
+                  <select
+                    className="picker__select"
+                    value={activeId}
+                    onChange={(event) => {
+                      if (route === 'shots' && shotsDirty) {
+                        warnDirty();
+                        return;
+                      }
+                      setActiveId(event.target.value);
+                    }}
+                  >
+                    {episodes.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        第 {item.seq} 集 · {item.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <button
                 type="button"
                 className="btn"
@@ -346,14 +409,15 @@ export default function App(): JSX.Element {
               >
                 导入小说
               </button>
-            )}
-            <button type="button" className="btn btn--ghost" onClick={() => void refresh()} disabled={busy}>
-              {busy ? '刷新中' : '刷新'}
-            </button>
-          </div>
-        </header>
+              <button type="button" className="btn btn--ghost" onClick={() => void refresh()} disabled={busy}>
+                {busy ? '刷新中' : '刷新'}
+              </button>
+              <ThemeMenu mode={themeMode} onChange={(next) => void changeTheme(next)} />
+            </div>
+          </header>
+        )}
 
-        <div className="content">
+        <div className={`content${page === 'script' ? ' content--fill' : ''}`}>
           {error && (
             <div className="alert">
               <strong>读取失败</strong>
@@ -366,11 +430,9 @@ export default function App(): JSX.Element {
           ) : page === 'home' ? (
             <ProjectsView
               projects={projects}
-              currentId={projectId}
               onEnter={(id) => void enterProject(id)}
               onCreate={handleCreateProject}
               onRename={handleRenameProject}
-              onUpdateDefaults={handleUpdateDefaults}
               onDelete={handleDeleteProject}
             />
           ) : page === 'script' && activeId ? (
@@ -385,6 +447,7 @@ export default function App(): JSX.Element {
             <AssetWorkspace
               projectId={projectId}
               episodeId={activeId}
+              splitEngine={splitEngine}
               onOpenSettings={() => setRoute('settings')}
               onOpenScript={() => setRoute('script')}
             />
@@ -392,6 +455,7 @@ export default function App(): JSX.Element {
             <ShotsView
               episodeId={activeId}
               projectId={projectId}
+              splitEngine={splitEngine}
               onBack={goProjects}
               onChanged={() => setTick((value) => value + 1)}
               onDirtyChange={setShotsDirty}

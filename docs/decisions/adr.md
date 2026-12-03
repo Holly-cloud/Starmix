@@ -2916,3 +2916,61 @@ SQL 里的列名 tsc 看不见。这次把 `ai.visual_brief` 写成 `i.visual_br
 `renderer/inspector/` 整体删除，能力迁到新的 `renderer/editor/`；新增 shadcn 风格 `ui/popover.tsx`（基于已安装的 `radix-ui`）。主进程、IPC、数据库与画布数据契约不变。
 
 验证：`npm run typecheck`、`npm run build`、`npm test` 通过；HTML 原型逐项核对浮层位置、右键菜单、大图弹层与顶栏精简。
+
+## 拆镜引擎可切换与小说直拆（2026-12-03）
+
+拆镜从单一路径改成两个引擎：`classic`（剧本稿）与 `novel`（小说原文）。引擎只决定读哪一列原文、允许哪些段长、用哪个技能槽位与哪份规划提示词；「剧情规划 → 分组建段 → 逐段 JSON 生成 → 校验落库」仍是同一套实现，`segments/shots` 与下游 compose/asset 契约不变。
+
+- 引擎注册表在 `src/features/split/main/engines.mjs`；规划提示词在 `engine-prompts.mjs`；小说统计在 `novel-stats.mjs`。小说引擎只开放 15 / 20 / 30 秒 + 经典节奏，镜数仍是 5 / 7 / 10。
+- `readSplitSource` 按引擎选 `screenplay_text` 或 `script_text`；快照新增 `engine` 与 `extensions`，`schemaVersion` 升到 5，旧快照按 `classic`、零专项读取。`assertSplitSourceFresh` 按快照引擎比对，小说快照不因剧本稿变化失效。
+- 新增 `shot-split-novel` 技能槽位与 `extensions.json`：18 类题材 + 49 项表现模块，默认全关；只有显式选中的条目才进入提示词，选中子模块自动补父模块。技能装载器新增 `extensions` 声明、加载期校验与版本哈希。
+- 界面：应用全局顶栏常驻「拆镜 剧本 / 小说」切换，写全局配置，只影响之后新建任务；分镜页按引擎判断来源就绪；拆镜准备页按引擎显示统计、过滤段长、隐藏武戏，并提供「拓展」分组选择。
+- 数据库：迁移 `0030_segment_source_kind.sql` 给 `segments` 增加 `source_kind`，重建标黄视图；小说段落只跟 `script_hash` 比较，剧本段落保持原口径。
+- 未做：外部 Markdown 两阶段原管线、fast-cut、逐段模块分配、Python 校验器、自动小说转剧本、独立模型绑定。
+- 验证：`npm run typecheck`、`npm run build`、`npm test`（含小说引擎假模型全链路与数据库标黄用例）；真实付费探针尚未执行。
+
+## 剧本稿不再是下游前置（2026-12-03）
+
+拆镜改成双引擎后，「原文必须先转剧本」的旧门禁与小说引擎冲突：文页仍显示阻断横幅并自动跳剧本稿，资产提取在界面与主进程仍硬要求 `screenplay_text`，资产标黄也默认跟剧本稿。改为把剧本稿降为可选稿件，任何一步都不再以它为前置。
+
+- 文页默认落在「原文」，不再按有无剧本稿自动跳转；移除「原文还不能进入生产」横幅。转剧本保留为可选动作。
+- 资产提取按当前引擎取稿：剧本引擎优先 `screenplay_text`，小说引擎优先 `script_text`；首选为空回退另一份，两份都空才拒绝。新增 `assets.source_kind`（迁移 `0031_asset_source_kind.sql`）记录实际来源，`v_stale_assets` 按来源分别比较 `script_hash` / `screenplay_hash`。
+- 资产详情与提示词依据按资产自己的 `source_kind` 取稿；手动新增资产按 `script_hash` 记为 `novel`。
+- 剧本引擎拆镜仍需要剧本稿，但该门槛只在分镜页按引擎提示，不再扩散到文 / 图。
+- 验证：`npm run typecheck`、`npm run test:asset-image`、`npm run db:verify`；新增小说资产标黄用例。
+
+## 首页改成剧目表卡片（2026-12-03）
+
+用户要求首页「干净、直观、按钮位置合理」：首页先回答「我有哪些剧目」，而不是先看到一整套生产侧栏。
+
+- 首页不渲染左侧栏与工作区顶栏，改用轻量 `HomeBar`：左侧品牌，右侧只有一个「更多」。
+- 「更多」收着刷新列表、工作台、任务、设置与外观（跟随系统 / 浅色 / 深色）；工作区页仍用原顶栏与主题按钮。
+- 首页主内容改成「剧目表」卡片：默认只显示项目名、编辑时间与「进入 →」；改名 / 新集默认 / 删除在悬停或键盘聚焦时浮出，窄屏常驻。
+- 「＋ 新建项目」移到剧目表标题右侧；空库仍保持「第一个项目 + 摊开的表单」。
+- 随之删除失效代码：`ProjectsView` 的 `currentId` / `aspectLabel` / `.projcard__meta` / `.projcard--current` / `.chips` / `.chip`，以及 `App` 顶栏里的首页分支。
+- 自检同步：`enterFirstProject()` 不再依赖首页侧栏，改用 `.projcard[data-episodes]` 选有集项目；`runRailAnimQa()` 先在首页断言无 `.rail`，进项目后再验侧栏结构，换页不收起改在 `tasks → studio` 之间验证。
+
+验证：`npm run typecheck`、`npm run build`、`npm test`；`STARMIX_QA=rail-anim` 与 `STARMIX_QA=project` 真机自检；深浅两套主题下首页截图核对。
+
+## 项目默认值移除，画幅改在拆镜准备页决定（2026-12-03）
+
+用户要求移除「新集默认」机制，并把首页卡片改成点整卡进入。
+
+- 项目不再保存或读取默认段长 / 画幅：`projects:update-defaults`、`ProjectSummary.defaults`、新建表单里的两组选择器、卡片上的「新集默认」面板一并删除。`createProject` 只收名称；`projects.duration_default` / `aspect_default` 列保留，不再读写，不新增迁移。
+- 导入仍按 30 秒 / 16:9 建集；段长由拆镜准备页已有的段长选择决定（`segment_sets` 按所选档存），不受本次改动影响。
+- 画幅没有别处可选，因此移到拆镜准备页：新增 `episode:set-aspect`，点选后立即写 `episodes.aspect_ratio`；拆镜快照仍以该列为准，画幅改变会让旧快照失效，需要重新分析。
+- 首页卡片：去掉「进入 →」按钮，整卡可点（`role="button"`，Enter / Space 进入），改名 / 删除仍在内层按钮里并阻止冒泡。
+- 自检与脚本同步：`enterFirstProject`、`runProjectQa`、`qa-import-electron` 改为直接点 `.projcard`；`runProjectQa` 不再校验项目默认值。
+
+验证：`npm run typecheck`、`npm test`（含 `test:structure`、`test:split` 与 `db:verify`）通过。
+
+## 侧栏收敛为唯一首页入口（2026-12-03）
+
+用户圈出侧栏顶部项目块与「导航」组里的「项目」：两个入口都回首页，重复且占位。要求移除这两处，只保留一个重新设计的首页按钮。
+
+- 品牌下方新增唯一「首页」项（房子图标 + 首页），排在「生产」组之前；生产组与导航组整体下移，导航组只剩创作画布与工作台。
+- 顶部项目块（项目名 / 集数 / 下拉）整块删除；当前项目与集数仍显示在顶栏面包屑与「当前集」选择器里，面包屑保持可点回首页。
+- `Rail` 去掉随之失效的 `project` / `episodeCount` / `onOpenProjects` 三个 props；样式删除 `.rail__block`、`.rail__projectbtn`、`.rail__projmark`、`.rail__project`、`.rail__count`、`.rail__projectchev` 及收起态对应规则。
+- 自检同步：`runRailAnimQa()` 的侧栏入口顺序改为 `home → script → assets → shots → canvas → creation → studio → tasks → settings`，分组只剩「生产」「导航」；开合追踪里项目块指标换成首页入口。
+
+验证：`npm run typecheck`、`npm run build`、`npm test`。

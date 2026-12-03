@@ -1,5 +1,5 @@
 // 开发期界面自检：由环境变量 STARMIX_QA 触发，生产不会执行。
-// 作用是把「粘贴文本 → 解析 → 预览变更」这条真实链路跑一遍并截图，
+// 作用是把「粘贴文本 → 解析 → 确认导入」这条真实链路跑一遍并截图，
 // 以免只验证了静态布局、却漏掉 IPC 与落库前后的状态。
 //
 // 用法：STARMIX_QA=import STARMIX_SHOT=out.png npx electron .
@@ -110,26 +110,23 @@ async function clickByText(window: BrowserWindow, label: string): Promise<boolea
 
 /**
  * 首页不再替用户挑项目：直达功能页的自检先点进第一个项目卡片。
+ * 首页本身没有侧栏，所以只有当前不在首页时才需要通过导航回去。
  * 返回是否真的点到了（没有项目时是 false）。
  */
 async function enterFirstProject(window: BrowserWindow): Promise<boolean> {
-  // 直达功能页时没有选中项目，内容区是空的；先回首页再点卡片
-  // reload 后页面可能还没挂载：先等侧栏导航出现，点击才落得下去
-  await waitFor(window, `Boolean(document.querySelector('.navitem[data-page="home"]'))`, 8000);
-  await window.webContents.executeJavaScript(`document.querySelector('.navitem[data-page="home"]')?.click()`);
-  if (!(await waitFor(window, `Boolean(document.querySelector('.projcard__open'))`, 8000))) return false;
+  if (!(await waitFor(window, `Boolean(document.querySelector('.projcard'))`, 1200))) {
+    // 直达功能页时 Rail 还在：点「首页」回首页
+    await waitFor(window, `Boolean(document.querySelector('.navitem[data-page="home"]'))`, 8000);
+    await window.webContents.executeJavaScript(`document.querySelector('.navitem[data-page="home"]')?.click()`);
+  }
+  if (!(await waitFor(window, `Boolean(document.querySelector('.projcard'))`, 8000))) return false;
   return (await window.webContents.executeJavaScript(`(() => {
     // 功能页需要剧集：优先选有集数的项目，避免点到刚建的空项目
     const cards = [...document.querySelectorAll('.projcard')];
-    const withEpisodes = cards.find((card) => {
-      const meta = card.querySelector('.projcard__meta')?.textContent ?? '';
-      const count = meta.match(/(\\d+)\\s*集/);
-      return count ? Number(count[1]) > 0 : false;
-    });
+    const withEpisodes = cards.find((card) => Number(card.dataset.episodes || 0) > 0);
     const target = withEpisodes ?? cards[0];
-    const open = target?.querySelector('.projcard__open');
-    if (!open) return false;
-    open.click();
+    if (!target) return false;
+    target.click();
     return true;
   })()`)) as boolean;
 }
@@ -155,6 +152,12 @@ async function openShotsPage(window: BrowserWindow): Promise<boolean> {
 }
 
 export async function runImportQa(window: BrowserWindow, apply = false): Promise<void> {
+  // 自检不连真实模型：直接给定 SAMPLE 的章节格式（第一章在第 1 行）
+  process.env['STARMIX_QA_CHAPTER_FORMAT'] = JSON.stringify({
+    template: '第{n}章',
+    firstChapterLine: 1,
+    extraHeadings: [],
+  });
   // 直接落在导入浮层的前提是已选项目；没有的话先进项目、到「文」页再点导入
   if (!(await waitFor(window, `Boolean(document.querySelector('.sheet__text'))`, 1500))) {
     if (!(await openModulePage(window, 'script'))) return;
@@ -178,10 +181,8 @@ export async function runImportQa(window: BrowserWindow, apply = false): Promise
   await clickByText(window, '解析文本');
 
   await waitFor(window, `Boolean(document.querySelector('.chapters__list'))`);
-  await delay(250);
-  await clickByText(window, '预览变更');
-
-  await waitFor(window, `Boolean(document.querySelector('.plan__list'))`);
+  // 解析完直接出变更汇总，不再有单独的预览步骤
+  await waitFor(window, `Boolean(document.querySelector('.chapters__summary'))`);
   await delay(300);
 
   if (apply) {
@@ -483,10 +484,9 @@ interface RailTraceFrame {
   op: number;
   cut: boolean;
   brand: string;
-  block: string;
+  home: string;
   nav: string;
   label: string;
-  proj: string;
 }
 
 /**
@@ -535,7 +535,7 @@ export async function runRailAnimQa(window: BrowserWindow): Promise<void> {
           const icon = document.querySelector('.navitem__icon');
           if (!icon) { out.push({ error: 'no .navitem__icon' }); return; }
           const r = icon.getBoundingClientRect();
-          const sels = ['.navitem__text', '.rail__project', '.brand__text'];
+          const sels = ['.navitem__text', '.brand__text'];
           let cut = false;
           for (const s of sels) {
             const el = document.querySelector(s);
@@ -554,10 +554,9 @@ export async function runRailAnimQa(window: BrowserWindow): Promise<void> {
             op: Math.round(Number(getComputedStyle(document.querySelector('.navitem__text')).opacity) * 100) / 100,
             cut: cut,
             brand: box('.brand'),
-            block: box('.rail__block'),
+            home: box('.navitem[data-page="home"]'),
             nav: box('.rail__nav'),
             label: box('.rail__nav .rail__label'),
-            proj: box('.rail__projectbtn'),
           });
         } catch (err) {
           out.push({ error: String((err && err.stack) || err) });
@@ -595,7 +594,7 @@ export async function runRailAnimQa(window: BrowserWindow): Promise<void> {
     console.log(`[qa] ${label} 图标 y`, frames.map((f) => f.y).join(' '));
     console.log(`[qa] ${label} 文字透明度`, frames.map((f) => f.op).join(' '));
     console.log(`[qa] ${label} 导航小标题 top:height`, frames.map((f) => f.label).join(' '));
-    console.log(`[qa] ${label} 项目块 top:height`, frames.map((f) => f.proj).join(' '));
+    console.log(`[qa] ${label} 首页入口 top:height`, frames.map((f) => f.home).join(' '));
     console.log(`[qa] ${label} 品牌行 top:height`, frames.map((f) => f.brand).join(' '));
     console.log(
       `[qa] ${label} 单帧最大位移 dx=${dx.toFixed(1)} dy=${dy.toFixed(1)}；半截字帧数 ${cut}`,
@@ -608,11 +607,29 @@ export async function runRailAnimQa(window: BrowserWindow): Promise<void> {
     return { dx: Math.round(dx * 10) / 10, dy: Math.round(dy * 10) / 10, cut };
   };
 
-  await waitFor(window, `Boolean(document.querySelector('.rail'))`, 8000);
+  // 首页不再显示侧栏：先确认首页确实没有 .rail，再从卡片进项目
+  await waitFor(window, `Boolean(document.querySelector('.projcard'))`, 8000);
   await delay(400);
   await shoot('rail-1-home.png');
+  const homeRail = Boolean(
+    await window.webContents.executeJavaScript(`Boolean(document.querySelector('.rail'))`),
+  );
+  if (homeRail) throw new Error('首页不应该出现左侧栏');
+  console.log('[qa] 首页无侧栏');
 
-  // 侧栏结构：生产（文图镜画）→ 导航（创作画布 首页 工作台）→ 底部（任务 设置）
+  // 侧栏结构：首页 → 生产（文图镜画）→ 导航（创作画布 工作台）→ 底部（任务 设置）
+  const entered = Boolean(
+    await window.webContents.executeJavaScript(`(() => {
+      const cards = [...document.querySelectorAll('.projcard')];
+      const target = cards.find((card) => Number(card.dataset.episodes || 0) > 0) ?? cards[0];
+      if (!target) return false;
+      target.click();
+      return true;
+    })()`),
+  );
+  if (!entered) throw new Error('项目列表里没有可进入的项目，自检数据没建好');
+  await waitFor(window, `Boolean(document.querySelector('.rail'))`, 8000);
+  await delay(800);
   const layout = (await window.webContents.executeJavaScript(`(() => {
     const items = [...document.querySelectorAll('.rail .navitem')].map((el) => ({
       page: el.getAttribute('data-page'),
@@ -628,25 +645,14 @@ export async function runRailAnimQa(window: BrowserWindow): Promise<void> {
   };
   const order = nav.items.map((item) => item.page);
   console.log('[qa] 侧栏结构', JSON.stringify(order), '分组', JSON.stringify(nav.labels));
-  const expected = ['script', 'assets', 'shots', 'canvas', 'creation', 'home', 'studio', 'tasks', 'settings'];
+  const expected = ['home', 'script', 'assets', 'shots', 'canvas', 'creation', 'studio', 'tasks', 'settings'];
   if (JSON.stringify(order) !== JSON.stringify(expected)) {
     throw new Error(`侧栏入口顺序不对：${JSON.stringify(order)}，应为 ${JSON.stringify(expected)}`);
   }
-  if (nav.labels.join(',') !== '项目,生产,导航') {
+  if (nav.labels.join(',') !== '生产,导航') {
     throw new Error(`侧栏分组不对：${JSON.stringify(nav.labels)}`);
   }
-  // 启动落在项目列表：没进项目时四枚模块入口本来就是禁用态（2026-11-29 起）。
-  // 进一个项目再验它们必须可点——这条断言守的是「有集却点不进去」，不是「启动就可点」。
-  const entered = Boolean(
-    await window.webContents.executeJavaScript(`(() => {
-      const card = document.querySelector('.projcard__open');
-      if (!card) return false;
-      card.click();
-      return true;
-    })()`),
-  );
-  if (!entered) throw new Error('项目列表里没有可进入的项目，自检数据没建好');
-  await delay(800);
+  // 进项目后验四枚模块入口必须可点——这条断言守的是「有集却点不进去」。
   const navAfterEnter = JSON.parse(
     (await window.webContents.executeJavaScript(`JSON.stringify(
       [...document.querySelectorAll('.rail .navitem')].map((el) => ({
@@ -664,7 +670,8 @@ export async function runRailAnimQa(window: BrowserWindow): Promise<void> {
   }
   console.log('[qa] 进项目后四枚模块入口均可点');
 
-  // 换页不该动侧栏（用户 2026-11-06 明确要求：只有点按钮才收起）
+  // 换页不该动侧栏（用户 2026-11-06 明确要求：只有点按钮才收起）。
+  // 首页没有侧栏，所以这里在两个功能页之间切换，不点首页。
   const railWidth = async (): Promise<number> =>
     Number(
       await window.webContents.executeJavaScript(
@@ -676,11 +683,11 @@ export async function runRailAnimQa(window: BrowserWindow): Promise<void> {
     `document.querySelector('.navitem[data-page="tasks"]')?.click()`,
   );
   await delay(500);
-  const widthAfter = await railWidth();
   await window.webContents.executeJavaScript(
-    `document.querySelector('.navitem[data-page="home"]')?.click()`,
+    `document.querySelector('.navitem[data-page="studio"]')?.click()`,
   );
   await delay(500);
+  const widthAfter = await railWidth();
   if (widthBefore !== widthAfter) {
     throw new Error(`换页把侧栏收起来了：${widthBefore}px → ${widthAfter}px，应当保持不变`);
   }
@@ -739,6 +746,12 @@ export async function runLlmMonitorQa(window: BrowserWindow): Promise<void> {
   const click = async (selector: string): Promise<void> => {
     await window.webContents.executeJavaScript(`document.querySelector('${selector}')?.click(); true`);
   };
+
+  // 首页没有工作区顶栏：先进项目到「文」页，LLM 监控按钮才会渲染
+  if (!(await openModulePage(window, 'script'))) {
+    throw new Error('LLM 监控自检需要至少一个带集数的项目');
+  }
+  await delay(400);
 
   if (!(await waitFor(window, `Boolean(document.querySelector('.llmmon__trigger'))`, 8000))) {
     throw new Error('顶栏 LLM 监控按钮没有渲染出来');
@@ -1437,7 +1450,7 @@ export async function runSplitQa(
   }
 
   const preparation = getSplitPreparation(episode.id, 30);
-  console.log('[qa] 剧本统计', preparation.screenplay);
+  console.log('[qa] 剧本统计', preparation.sourceStats);
   const draft = await qaSplitSegment({
     episodeId: episode.id,
     seq: 1,
@@ -2401,7 +2414,7 @@ export async function runScreenplayQa(
   );
 
   const preparation = getSplitPreparation(episode.id, 30);
-  console.log('[qa] 剧本统计', preparation.screenplay);
+  console.log('[qa] 剧本统计', preparation.sourceStats);
 
   await window.webContents.reload();
   await delay(800);
@@ -3890,7 +3903,7 @@ export async function runCanvasH3Qa(): Promise<void> {
   state.base = `http://127.0.0.1:${address && typeof address === 'object' ? address.port : 0}`;
   console.log('[qa] 假 Grsai 在', state.base);
 
-  const project = createProject({ name: 'h3 自检', durationTarget: 15, aspectRatio: '16:9' });
+  const project = createProject({ name: 'h3 自检' });
   const doc = getCreationCanvas(project.id);
   const db = getDatabase();
   const videoNode = doc.nodes.find((node) => node.kind === 'video');
@@ -4406,25 +4419,15 @@ export async function runProjectQa(window: BrowserWindow): Promise<void> {
   await delay(250);
   await shoot('project-1-empty.png');
 
-  // 2. 建第一个项目：20 秒 / 竖屏
+  // 2. 建第一个项目
   const filled = await fillName('.projnew input', '长夜难明');
-  await window.webContents.executeJavaScript(`(() => {
-    const items = [...document.querySelectorAll('.projnew .segdur__item')];
-    items.find((el) => el.textContent.trim() === '20 秒')?.click();
-    items.find((el) => el.textContent.includes('竖屏'))?.click();
-    return true;
-  })()`);
   await delay(200);
   await shoot('project-2-create.png');
 
   await clickByText(window, '创建项目');
   const cardAppeared = await waitFor(window, `Boolean(document.querySelector('.projcard'))`, 6000);
   await delay(400);
-  const created = getDatabase()
-    .prepare("SELECT duration_default, aspect_default FROM projects WHERE name = '长夜难明'")
-    .get() as { duration_default: number; aspect_default: string } | undefined;
   console.log('[qa] 建 A', filled && cardAppeared, JSON.stringify({
-    defaults: created ? `${created.duration_default}s/${created.aspect_default}` : null,
     projects: listProjects().length,
   }));
   await shoot('project-3-created.png');
@@ -4437,16 +4440,10 @@ export async function runProjectQa(window: BrowserWindow): Promise<void> {
   await delay(600);
   console.log('[qa] 改名 →', (getDatabase().prepare('SELECT name FROM projects').get() as { name: string }).name);
 
-  // 4. 再建一个项目：30 秒 / 横屏
+  // 4. 再建一个项目
   await clickByText(window, '新建项目');
   await waitFor(window, `Boolean(document.querySelector('.projnew input'))`, 3000);
   await fillName('.projnew input', '第二部');
-  await window.webContents.executeJavaScript(`(() => {
-    const items = [...document.querySelectorAll('.projnew .segdur__item')];
-    items.find((el) => el.textContent.trim() === '30 秒')?.click();
-    items.find((el) => el.textContent.includes('横屏'))?.click();
-    return true;
-  })()`);
   await clickByText(window, '创建项目');
   await waitFor(window, `document.querySelectorAll('.projcard').length === 2`, 6000);
   await delay(400);
@@ -4457,7 +4454,7 @@ export async function runProjectQa(window: BrowserWindow): Promise<void> {
   const entered = (await window.webContents.executeJavaScript(`(() => {
     const card = [...document.querySelectorAll('.projcard')].find((el) => el.textContent.includes('长夜难明'));
     if (!card) return false;
-    card.querySelector('.projcard__open')?.click();
+    card.click();
     return true;
   })()`)) as boolean;
   const importOpen = await waitFor(window, `Boolean(document.querySelector('.sheet__title'))`, 6000);
@@ -4468,12 +4465,18 @@ export async function runProjectQa(window: BrowserWindow): Promise<void> {
   await waitFor(window, `Boolean(document.querySelector('.projects__title'))`, 4000);
   await delay(300);
 
-  // 6. 导入时用 A 的默认值：新集应当是 20 秒 / 9:16
+  // 6. 导入不读项目默认值，新集统一是 30 秒 / 16:9，之后在拆镜准备页改
   const projectA = getDatabase().prepare("SELECT id FROM projects WHERE name LIKE '长夜难明%'").get() as
     | { id: string }
     | undefined;
   if (!projectA) return;
-  const draft = parseDraft(SAMPLE, '长夜难明.txt');
+  // 自检不连真实模型：直接给定 SAMPLE 的章节格式（第一章在第 1 行）
+  process.env['STARMIX_QA_CHAPTER_FORMAT'] = JSON.stringify({
+    template: '第{n}章',
+    firstChapterLine: 1,
+    extraHeadings: [],
+  });
+  const draft = await parseDraft(SAMPLE, '长夜难明.txt');
   const result = applyImport(projectA.id, draft.token, 'overwrite', 1);
   const episode = getDatabase()
     .prepare('SELECT id, duration_target, aspect_ratio FROM episodes WHERE project_id = ? ORDER BY seq LIMIT 1')
@@ -5124,4 +5127,86 @@ export async function runResetLiveQa(window: BrowserWindow): Promise<void> {
 
   writeFileSync(log, lines.join('\n'));
   console.log(`[qa] 重启后检查结果：${JSON.stringify(probe)}`);
+}
+
+/**
+ * 双主题自检：点顶栏入口切深色 / 浅色 / 跟随系统，
+ * 断言 prefers-color-scheme、按钮档位与配置落盘，并留下两套截图。
+ */
+export async function runThemeQa(window: BrowserWindow): Promise<void> {
+  if (!(await waitFor(window, `Boolean(document.querySelector('.homebar__more'))`, 8000))) {
+    throw new Error('首页没有「更多」菜单');
+  }
+
+  const shotDir = process.env['STARMIX_SHOT']
+    ? path.dirname(path.resolve(process.env['STARMIX_SHOT']))
+    : qaArtifactDir();
+  const shoot = async (name: string): Promise<void> => {
+    mkdirSync(shotDir, { recursive: true });
+    const image = await window.webContents.capturePage();
+    writeFileSync(path.join(shotDir, name), image.toPNG());
+  };
+
+  const exec = async <T>(script: string): Promise<T> =>
+    (await window.webContents.executeJavaScript(script)) as T;
+
+  const read = () =>
+    exec<{ dark: boolean; bg: string }>(`({
+      dark: matchMedia('(prefers-color-scheme: dark)').matches,
+      bg: getComputedStyle(document.body).backgroundColor,
+    })`);
+
+  /** 打开首页「更多」，返回当前外观项的文字，再把菜单收回去 */
+  const activeTheme = async (): Promise<string | null> => {
+    const opened = await exec<boolean>(
+      `(() => { const button = document.querySelector('.homebar__more'); if (!button) return false; button.click(); return true; })()`,
+    );
+    if (!opened) return null;
+    await delay(120);
+    const label = await exec<string | null>(
+      `document.querySelector('.homebar__item--active span')?.textContent?.trim() ?? null`,
+    );
+    await exec(`document.querySelector('.homebar__more')?.click()`);
+    await delay(100);
+    return label;
+  };
+
+  const pick = async (label: string): Promise<void> => {
+    const opened = await exec<boolean>(
+      `(() => { const button = document.querySelector('.homebar__more'); if (!button) return false; button.click(); return true; })()`,
+    );
+    if (!opened) throw new Error('首页「更多」菜单打不开');
+    await delay(120);
+    const clicked = await exec<boolean>(`(() => {
+      const item = [...document.querySelectorAll('.homebar__item')].find(
+        (el) => (el.textContent ?? '').trim() === ${JSON.stringify(label)}
+      );
+      if (!item) return false;
+      item.click();
+      return true;
+    })()`);
+    if (!clicked) throw new Error(`更多菜单里没有「${label}」`);
+    await delay(700);
+  };
+
+  const initialTheme = await activeTheme();
+  await pick('深色');
+  const dark = await read();
+  assert.equal(dark.dark, true, '切到深色后 prefers-color-scheme 没有变成 dark');
+  assert.equal(await activeTheme(), '深色', '更多菜单没有标出深色档位');
+  assert.equal(loadConfig().appearance.theme, 'dark', '深色没有落盘');
+  await shoot('theme-dark.png');
+
+  await pick('浅色');
+  const light = await read();
+  assert.equal(light.dark, false, '切到浅色后 prefers-color-scheme 没有变成 light');
+  assert.equal(await activeTheme(), '浅色', '更多菜单没有标出浅色档位');
+  assert.equal(loadConfig().appearance.theme, 'light', '浅色没有落盘');
+  await shoot('theme-light.png');
+
+  await pick('跟随系统');
+  assert.equal(await activeTheme(), '跟随系统', '更多菜单没有标出跟随系统档位');
+  assert.equal(loadConfig().appearance.theme, 'system', '跟随系统没有落盘');
+
+  console.log(`[qa] 主题切换通过（初始 ${initialTheme}，深浅两套截图已保存）`);
 }

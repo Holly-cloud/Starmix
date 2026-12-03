@@ -47,6 +47,7 @@ const TASK_LABEL: Record<LlmTask, string> = {
   'shot-split': '分镜生成',
   'script-check': '剧本校验',
   'script-adapt': '剧本转换',
+  'chapter-detect': '章节识别',
   'asset-prompt': '视觉细节展开',
   'asset-brief': '参考图形象描述',
   'h3-prompt': 'H3 提示词转化',

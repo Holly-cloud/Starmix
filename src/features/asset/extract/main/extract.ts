@@ -1,4 +1,4 @@
-// 资产提取：剧本 → 模型候选 → 预览比对 → 覆盖式落库。
+// 资产提取：原文（小说或剧本）→ 模型候选 → 预览比对 → 覆盖式落库。
 // 不直接访问分镜绑定表：引用检查与解绑由 AssetUsagePort 注入。
 
 import { randomUUID } from 'node:crypto';
@@ -17,14 +17,16 @@ import type {
   AssetUsagePort,
   ExtractionResult,
 } from '../../contract';
+import type { SplitEngineId } from '../../../../platform/contract';
 import { applyExtraction } from './apply';
 import { insertAsset } from './catalog';
 import { normalizeExtractionItems, normalizeExtractionTargets } from './normalize';
+import { readAssetSource, type AssetSource } from './source';
 
 interface PendingExtraction {
   episodeId: string;
   projectId: string;
-  scriptHash: string | null;
+  source: Pick<AssetSource, 'kind' | 'hash'>;
   promptVersion: string;
   candidates: AssetExtractionPreview['candidates'];
   skipped: Array<{ name: string; reason: string }>;
@@ -45,20 +47,17 @@ async function requestAssetExtraction(
   episodeId: string,
   requestedTargets: string[],
   stylePrompt: string,
+  engine: SplitEngineId,
 ): Promise<{
   payload: unknown;
   promptVersion: string;
   targets: string[];
-  episode: { id: string; project_id: string; title: string; seq: number; screenplay_hash: string | null };
+  episode: AssetSource['episode'];
+  source: AssetSource;
 }> {
   const db = getDatabase();
-  const episode = db
-    .prepare('SELECT id, project_id, title, seq, screenplay_text, screenplay_hash FROM episodes WHERE id = ?')
-    .get(episodeId) as
-    | { id: string; project_id: string; title: string; seq: number; screenplay_text: string; screenplay_hash: string | null }
-    | undefined;
-  if (!episode) throw new Error('这一集不存在');
-  if (!episode.screenplay_text.trim()) throw new Error('这一集还没有剧本稿，先把小说原文转换成剧本再提取资产');
+  const source = readAssetSource(episodeId, engine);
+  const episode = source.episode;
 
   const targets = normalizeExtractionTargets(requestedTargets);
   if (requestedTargets.length > 0 && targets.length === 0) throw new Error('定向提取名单为空或不合法');
@@ -74,7 +73,7 @@ async function requestAssetExtraction(
         .all(episode.project_id) as Array<{ name: string; asset_type: AssetType }>);
 
   const existingText = overwriting
-    ? '（本次为覆盖式重新提取，不提供已有资产清单；请按剧本重新列出全部资产）'
+    ? '（本次为覆盖式重新提取，不提供已有资产清单；请按原文重新列出全部资产）'
     : existing.length === 0
       ? '（还没有任何资产）'
       : existing
@@ -84,15 +83,15 @@ async function requestAssetExtraction(
           )
           .join('\n');
 
-  const baseUser = renderPrompt(skill.prompt, { existing: existingText, script: episode.screenplay_text, style: stylePrompt });
+  const baseUser = renderPrompt(skill.prompt, { existing: existingText, script: source.text, style: stylePrompt });
   const user = targets.length
-    ? `${baseUser}\n\n## 本次定向提取名单（最高优先级）\n\n只抽取下面这些被分镜指出缺失的资产，name 必须与名单完全一致；名单之外的资产一律不要输出。\n如果某个名字在剧本里找不到足够的可见依据，直接跳过，不要编造。\n\n${targets.map((name) => `- ${name}`).join('\n')}`
+    ? `${baseUser}\n\n## 本次定向提取名单（最高优先级）\n\n只抽取下面这些被分镜指出缺失的资产，name 必须与名单完全一致；名单之外的资产一律不要输出。\n如果某个名字在原文里找不到足够的可见依据，直接跳过，不要编造。\n\n${targets.map((name) => `- ${name}`).join('\n')}`
     : baseUser;
   const targeted = targets.length
     ? '\n\n【本次定向提取】只输出用户指定名单内的资产，name 必须与名单完全一致；名单外一律不要输出；没有依据时宁可不输出，不得补造。'
     : '';
   const overwrite = overwriting
-    ? '\n\n【本次为覆盖式重新提取】不要参考已有资产清单，也不要因为资产库里已有同名资产而省略；请重新输出本集剧本里所有会在画面上出现的资产。'
+    ? '\n\n【本次为覆盖式重新提取】不要参考已有资产清单，也不要因为资产库里已有同名资产而省略；请重新输出本集原文里所有会在画面上出现的资产。'
     : '';
 
   const payload = await chatJson(
@@ -108,15 +107,21 @@ async function requestAssetExtraction(
     },
   );
 
-  return { payload, promptVersion: skill.version, targets, episode };
+  return { payload, promptVersion: skill.version, targets, episode, source };
 }
 
 /** 覆盖式提取第一步：只调用模型并对比现有资产，不写库。 */
 export async function previewAssetExtraction(
   episodeId: string,
   deps: { stylePrompt: string; usage: AssetUsagePort },
+  engine: SplitEngineId = 'classic',
 ): Promise<AssetExtractionPreview> {
-  const { payload, promptVersion, episode } = await requestAssetExtraction(episodeId, [], deps.stylePrompt);
+  const { payload, promptVersion, episode, source } = await requestAssetExtraction(
+    episodeId,
+    [],
+    deps.stylePrompt,
+    engine,
+  );
   const db = getDatabase();
   const { candidates, skipped } = normalizeExtractionItems(payload);
   prunePendingExtractions();
@@ -160,7 +165,7 @@ export async function previewAssetExtraction(
   pendingExtractions.set(token, {
     episodeId,
     projectId: episode.project_id,
-    scriptHash: episode.screenplay_hash,
+    source: { kind: source.kind, hash: source.hash },
     promptVersion,
     candidates,
     skipped,
@@ -182,14 +187,18 @@ export function applyAssetExtraction(
   if (pending.candidates.length === 0) throw new Error('本次没有提取到可用资产，资产库未改动');
 
   const db = getDatabase();
-  const episode = db.prepare('SELECT id, screenplay_hash FROM episodes WHERE id = ?').get(pending.episodeId) as
-    | { id: string; screenplay_hash: string | null }
+  const episode = db.prepare('SELECT id, script_hash, screenplay_hash FROM episodes WHERE id = ?').get(pending.episodeId) as
+    | { id: string; script_hash: string | null; screenplay_hash: string | null }
     | undefined;
   if (!episode) {
     pendingExtractions.delete(token);
     throw new Error('这一集不存在');
   }
-  if (episode.screenplay_hash !== pending.scriptHash) throw new Error('剧本稿已变化，请重新提取后再覆盖');
+  const currentHash =
+    pending.source.kind === 'novel'
+      ? (episode.script_hash ?? '')
+      : (episode.screenplay_hash ?? '') || (episode.script_hash ?? '');
+  if (currentHash !== pending.source.hash) throw new Error('原文已变化，请重新提取后再覆盖');
 
   const keep = new Set(keepAssetIds.filter((id): id is string => typeof id === 'string'));
   const skipped = [...pending.skipped];
@@ -240,7 +249,8 @@ export function applyAssetExtraction(
         episodeId: pending.episodeId,
         ...candidate,
         promptVersion: pending.promptVersion,
-        sourceScriptHash: episode.screenplay_hash,
+        sourceKind: pending.source.kind,
+        sourceScriptHash: pending.source.hash,
       });
       created += 1;
     }
@@ -257,7 +267,13 @@ export async function extractAssets(
   episodeId: string,
   requestedTargets: string[] = [],
   stylePrompt = '',
+  engine: SplitEngineId = 'classic',
 ): Promise<ExtractionResult> {
-  const { payload, promptVersion, targets } = await requestAssetExtraction(episodeId, requestedTargets, stylePrompt);
-  return applyExtraction(episodeId, payload, promptVersion, targets);
+  const { payload, promptVersion, targets, source } = await requestAssetExtraction(
+    episodeId,
+    requestedTargets,
+    stylePrompt,
+    engine,
+  );
+  return applyExtraction(episodeId, payload, promptVersion, targets, source);
 }
