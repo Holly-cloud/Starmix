@@ -2,6 +2,7 @@ import { SplitPriorContextView } from './SplitPriorContext';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import type {
+  PendingSegmentView,
   SegmentDetail,
   SegmentSummary,
   ShotAssetView,
@@ -13,7 +14,7 @@ import type {
 import { AssetBindDialog } from './AssetBindDialog';
 import { SplitDialog } from './SplitDialog';
 import { isDefaultModes, modeSummary } from '../contract';
-import { expectedShots, TARGETS } from '../contract';
+import { expectedShots } from '../contract';
 import { messageOf } from '../../../renderer/src/lib/errors';
 
 interface ShotDraft {
@@ -224,6 +225,12 @@ export function ShotsView({
     [board],
   );
 
+  /** 顶部只列真的存过分镜的档位，空档不占位置 */
+  const visibleDurations = useMemo(
+    () => (board?.durationSets ?? []).filter((item) => item.segmentCount > 0),
+    [board],
+  );
+
   const targetMs = (draft?.durationTarget ?? 30) * 1000;
   const expected = expectedShots(draft?.durationTarget ?? 30);
   const totalMs = draft ? draft.shots.reduce((sum, shot) => sum + shot.durationMs, 0) : 0;
@@ -292,6 +299,22 @@ export function ShotsView({
       setActiveId(next.id);
       await loadBoard(next.id);
       setToast('已新增段落');
+      onChanged();
+    } catch (cause) {
+      fail(cause);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const regeneratePending = async (item: PendingSegmentView): Promise<void> => {
+    if (!board?.activeSetId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const segmentId = await window.starmix.regenerateSetSegment(board.activeSetId, item.sourceIndex);
+      await loadBoard(segmentId);
+      setToast(`第 ${item.sourceIndex} 段已重新生成并存入`);
       onChanged();
     } catch (cause) {
       fail(cause);
@@ -416,7 +439,9 @@ export function ShotsView({
         <div className="view__actions">
           <span className="tag tag--muted">{sourceState?.label ?? (splitEngine === 'novel' ? '小说引擎' : '剧本引擎')}</span>
           <span className="shotcount">
-            {board ? `${board.segments.length} 段 · ${totalShots} 镜` : '—'}
+            {board
+              ? `${board.segments.length} 段 · ${totalShots} 镜${board.pending.length > 0 ? ` · ${board.pending.length} 段待生成` : ''}`
+              : '—'}
           </span>
           <button
             type="button"
@@ -452,28 +477,29 @@ export function ShotsView({
         </div>
       </header>
 
-      {board && (
+      {board && (visibleDurations.length > 0 || board.segmentSets.length > 0) && (
         <div className="view__tabs">
-          <div className="segdur">
-            {TARGETS.map((value) => {
-              const set = board.durationSets.find((item) => item.durationTarget === value);
-              const active = board.durationTarget === value;
-              return (
-                <button
-                  key={value}
-                  type="button"
-                  className={`segdur__item${active ? ' segdur__item--active' : ''}`}
-                  disabled={busy || (dirty && !active)}
-                  title={`${value} 秒版：${set?.segmentCount ?? 0} 段${
-                    set?.videoCount ? ` · ${set.videoCount} 条视频` : ''
-                  }`}
-                  onClick={() => switchDuration(value)}
-                >
-                  {value} 秒 · {set?.segmentCount ?? 0} 段
-                </button>
-              );
-            })}
-          </div>
+          {visibleDurations.length > 0 && (
+            <div className="segdur">
+              {visibleDurations.map((set) => {
+                const active = board.durationTarget === set.durationTarget;
+                return (
+                  <button
+                    key={set.durationTarget}
+                    type="button"
+                    className={`segdur__item${active ? ' segdur__item--active' : ''}`}
+                    disabled={busy || (dirty && !active)}
+                    title={`${set.durationTarget} 秒版：${set.segmentCount} 段${
+                      set.videoCount ? ` · ${set.videoCount} 条视频` : ''
+                    }`}
+                    onClick={() => switchDuration(set.durationTarget)}
+                  >
+                    {set.durationTarget} 秒 · {set.segmentCount} 段
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {board.segmentSets.length > 0 && (
             <div className="setbar" role="tablist" aria-label="分镜套">
               {board.segmentSets.map((item) => (
@@ -529,8 +555,10 @@ export function ShotsView({
         <div className="placeholder">读取分镜…</div>
       ) : board.segments.length === 0 ? (
         <div className="empty">
-          <div className="empty__title">{board.durationTarget} 秒这一档还没有段落</div>
-          <p className="empty__text">一个段落 = 一次 8 / 10 / 12 / 15 / 20 / 30 秒的生成单元。</p>
+          <div className="empty__title">
+            {visibleDurations.length > 0 ? `${board.durationTarget} 秒这一档还没有段落` : '这一集还没有分镜'}
+          </div>
+          <p className="empty__text">一个段落 = 一次视频生成单元，段长在自动拆分时选择。</p>
           <button
             type="button"
             className="btn btn--primary"
@@ -554,6 +582,30 @@ export function ShotsView({
                 active={segment.id === activeId}
                 onClick={() => selectSegment(segment.id)}
               />
+            ))}
+            {board.pending.map((item) => (
+              <div className="segitem segitem--pending" key={`pending_${item.sourceIndex}`}>
+                <span className="segitem__head">
+                  <span className="segitem__seq">{String(item.sourceIndex).padStart(2, '0')}</span>
+                  <span className="segitem__title">{item.preview || `第 ${item.sourceIndex} 段`}</span>
+                </span>
+                <span className="segitem__meta">
+                  <span className="segitem__bad">待生成</span>
+                  {item.reason && (
+                    <span className="segitem__reason" title={item.reason}>
+                      {item.reason}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn--small"
+                    disabled={busy}
+                    onClick={() => void regeneratePending(item)}
+                  >
+                    重新生成
+                  </button>
+                </span>
+              </div>
             ))}
           </aside>
 

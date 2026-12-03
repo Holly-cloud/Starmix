@@ -33,6 +33,7 @@ const destinations = [];
 let analysisOverride = null;
 let checkMatches = null;
 let failShot = false;
+let shotProblemSeq = null;
 let stallShot = false;
 let probeReply = 'pong';
 let probeFinish = 'stop';
@@ -109,6 +110,7 @@ globalThis.fetch = async (url, opts) => {
   const context = JSON.parse(body.messages[1].content.split('\n')[1]);
   inflight += 1; maxInflight = Math.max(maxInflight, inflight);
   const target = Number(body.messages[1].content.match(/段长：(\d+) 秒/)?.[1] ?? 15);
+  const seq = Number(body.messages[1].content.match(/段号：第 (\d+) 段/)?.[1] ?? 0);
   const shotCount = expectedShots(target);
   const durations = fitDurations(Array(shotCount).fill(3000), target);
   const payload = { title: '教室读书', carryIn: '模型错误的上塘村承接', carryOut: '模型擅自添加的结尾', soundscape: '教室翻书声', music: 'N/A', shots: Array.from({ length: shotCount }, (_, i) => ({
@@ -120,7 +122,8 @@ globalThis.fetch = async (url, opts) => {
     cast: [], // 故意漏填，验证主进程按实际资产绑定统一落库内容。
   })) };
   if (beforeShotResponse) { const effect = beforeShotResponse; beforeShotResponse = null; effect(); }
-  if (shotDelay) await shotDelay(Number(body.messages[1].content.match(/段号：第 (\d+) 段/)?.[1] ?? 0));
+  if (shotProblemSeq === seq) payload.shots = payload.shots.slice(0, -1);
+  if (shotDelay) await shotDelay(seq);
   inflight -= 1;
   if (streamReasoning) {
     const json = JSON.stringify(payload);
@@ -328,6 +331,44 @@ try {
     assert.equal(retried.drafts.length, snap.blocks.length); assert.equal(retried.errors.length, 0);
     assert.equal(calls.at(-1).model, 'frozen-model');
     assert.equal(api.getSplitJob(jobId).drafts[0].snapshotId, snap.id);
+  });
+  shotProblemSeq = 1;
+  const partialSnap = await prepare();
+  const partialJob = await waitJob(api.startSplitJob({ ...input, snapshotId: partialSnap.id, facts: partialSnap.facts }).jobId);
+  shotProblemSeq = null;
+  ok('有不合格段落时也自动另存可写草稿，不再等确认', () => {
+    assert.equal(partialJob.errors.length, 0);
+    assert.equal(partialJob.drafts.length, partialSnap.blocks.length);
+    assert.equal(partialJob.applied, true);
+    assert.equal(partialJob.applyError, null);
+    assert.equal(partialJob.applyResult.created, partialSnap.blocks.length - 1);
+    assert.match(partialJob.applyResult.setLabel, /草稿（1\/2 段）/);
+    const task = api.listTasks().tasks.find((item) => item.id === partialJob.id);
+    assert.ok(task, '任务页应能看到这次拆镜');
+    assert.equal(task.applied, true);
+    assert.match(task.detail, /已存入/);
+  });
+  const partialBoard = api.getShotsBoard(epId, 15, partialJob.applyResult.setId);
+  ok('分镜页能看到没写入的段与原因', () => {
+    assert.equal(partialBoard.pending.length, 1);
+    assert.equal(partialBoard.pending[0].sourceIndex, 1);
+    assert.ok(partialBoard.pending[0].reason);
+  });
+  assert.ok(partialBoard.activeSetId, '部分写入后应有一套可打开的分镜');
+  const regeneratedSegmentId = await api.regenerateSetSegment(partialBoard.activeSetId, 1);
+  const filledBoard = api.getShotsBoard(epId, 15, partialBoard.activeSetId);
+  ok('分镜页补生成后插回原套且顺序正确', () => {
+    assert.equal(filledBoard.pending.length, 0);
+    assert.equal(filledBoard.segments.length, partialSnap.blocks.length);
+    const layout = db
+      .prepare('SELECT id, seq, source_index FROM segments WHERE set_id = ? ORDER BY seq')
+      .all(partialBoard.activeSetId);
+    assert.deepEqual(layout.map((row) => row.source_index), [1, 2]);
+    assert.equal(layout[0].id, regeneratedSegmentId);
+    assert.deepEqual(filledBoard.segments.map((segment) => segment.seq), [1, 2]);
+    const refreshed = api.listTasks().tasks.find((item) => item.id === partialJob.id);
+    assert.ok(refreshed);
+    assert.ok(!refreshed.detail.includes('待处理'), refreshed.detail);
   });
   setSource(original + '\n新的一句。');
   const requestsBeforeStale = calls.length;

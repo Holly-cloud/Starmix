@@ -96,6 +96,7 @@ const api: StarmixApi = {
   retrySplitJob: (jobId: string, seq: number) => ipcRenderer.invoke(IPC.splitJobRetry, jobId, seq),
   splitSegment: (input) => ipcRenderer.invoke(IPC.splitSegment, input),
   applySplit: (input) => ipcRenderer.invoke(IPC.splitApply, input),
+  regenerateSetSegment: (setId: string, sourceIndex: number) => ipcRenderer.invoke(IPC.splitRegenerateSet, setId, sourceIndex),
   activateSegmentSet: (setId: string) => ipcRenderer.invoke(IPC.segmentSetActivate, setId),
   deleteSegmentSet: (setId: string) => ipcRenderer.invoke(IPC.segmentSetDelete, setId),
   listTasks: () => ipcRenderer.invoke(IPC.tasksList),

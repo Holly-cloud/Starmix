@@ -139,7 +139,7 @@ import {
 } from '../features/creation-canvas';
 import type { CreationCanvasDocument } from '../platform/contract';
 import { listLlmStreams, onLlmStreamEvent } from '../platform/render/llm-streams';
-import { getSplitJob, getSplitJobRun, markSplitJobApplied, retrySplitJob, startSplitJob } from '../features/split';
+import { getSplitJob, getSplitJobRun, markSplitJobApplied, regenerateSetSegment, retrySplitJob, startSplitJob } from '../features/split';
 import { cancelSplitSnapshot, prepareSplitSnapshot } from '../features/split';
 import type { StartSplitJobInput } from '../platform/contract';
 import type { AssetType } from '../platform/contract';
@@ -554,6 +554,9 @@ export function registerIpcHandlers(): void {
   });
   ipcMain.handle(IPC.splitSnapshotCancel, (_event, requestId: unknown) => cancelSplitSnapshot(asString(requestId, 'requestId')));
   ipcMain.handle(IPC.splitJobRetry, (_event, jobId: unknown, seq: unknown) => retrySplitJob(asString(jobId, 'jobId'), asNumber(seq, 'seq')));
+  ipcMain.handle(IPC.splitRegenerateSet, (_event, setId: unknown, sourceIndex: unknown) =>
+    regenerateSetSegment(asString(setId, 'setId'), asNumber(sourceIndex, 'sourceIndex')),
+  );
 
   ipcMain.handle(IPC.splitSegment, (_event, input: unknown) => {
     const payload = (input ?? {}) as Record<string, unknown>;

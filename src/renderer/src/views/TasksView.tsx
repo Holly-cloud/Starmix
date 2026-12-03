@@ -1,7 +1,7 @@
 // 任务页：后台生成的东西都在这里。
 //
 // 只读 jobs 表，不自己记状态；running 的时候每 2 秒刷一次，跑完就停。
-// 拆镜结果点「查看结果」会打开原来的确认对话框，写入仍走 applySplit。
+// 拆镜完成即自动存入分镜库，任务页直接给「去分镜」；只有没存成时才打开确认对话框。
 
 import { useCallback, useEffect, useState } from 'react';
 import type { JSX } from 'react';
@@ -118,6 +118,10 @@ export function TasksView({
       return;
     }
     if (task.kind === 'shot_split') {
+      if (task.applied && task.episodeId) {
+        onOpenShots(task.episodeId);
+        return;
+      }
       setReview(task);
       return;
     }
@@ -192,7 +196,15 @@ export function TasksView({
                   )}
                   {task.canOpen && (
                     <button type="button" className="btn btn--small" onClick={() => open(task)}>
-                      {task.kind === 'shot_split' ? (active ? '实时进度' : '查看结果') : task.creationCanvasId ? '创作画布' : '去画页'}
+                      {task.kind === 'shot_split'
+                        ? active
+                          ? '实时进度'
+                          : task.applied
+                            ? '去分镜'
+                            : '查看结果'
+                        : task.creationCanvasId
+                          ? '创作画布'
+                          : '去画页'}
                     </button>
                   )}
                 </div>

@@ -347,7 +347,7 @@ export function SplitRunPanel({
           </button>
         ) : (
           <button type="button" className="btn btn--primary" onClick={onReview}>
-            查看结果并写入
+            查看结果
           </button>
         )}
         <span className="splitrun__hint">关掉这个窗口不会中断，任务页随时能回来看。</span>

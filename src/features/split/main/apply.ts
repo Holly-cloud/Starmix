@@ -37,6 +37,115 @@ function validateSnapshotItems(
   }
 }
 
+function prepareSplitItem(item: SplitItemInput, durationTarget: number, label: number) {
+  const title = String(item.title ?? '').trim();
+  if (!title) throw new Error(`第 ${label} 段没有标题`);
+  if (title.length > 80) throw new Error(`第 ${label} 段的标题超过 80 字`);
+  if (item.durationTarget !== durationTarget) {
+    throw new Error(`第 ${label} 段的段长与本次拆分不一致`);
+  }
+
+  // 老调用方不带模式时按默认值落库；带了但不合法就拒绝，别把错值写进去
+  const performanceMode = item.performanceMode ?? 'normal';
+  const dialogueMode = item.dialogueMode ?? 'locked';
+  if (!isPerformanceMode(performanceMode)) throw new Error(`第 ${label} 段的表演模式不合法`);
+  if (!isDialogueMode(dialogueMode)) throw new Error(`第 ${label} 段的台词模式不合法`);
+
+  const shots = normalizeShots(item.shots);
+  if (shots.length === 0) throw new Error(`第 ${label} 段没有镜头`);
+
+  return {
+    sourceIndex: item.sourceIndex!,
+    provenance: item.shots.map((shot) => ({ sceneId: shot.sceneId, entityIds: shot.entityIds, sourceSpanIds: shot.sourceSpanIds, beatIds: shot.beatIds })),
+    title,
+    carryIn: textOrNull(item.carryIn, 1000, '承上'),
+    carryOut: textOrNull(item.carryOut, 1000, '衔接'),
+    performanceMode,
+    dialogueMode,
+    combat: Boolean(item.combat),
+    promptVersion: item.promptVersion ?? null,
+    missing: asNameList(item.missing),
+    combatBible: textOrNull(item.combatBible, 4000, '武戏设定'),
+    soundscape: textOrNull(item.soundscape, 1200, '音景'),
+    music: textOrNull(item.music, 800, '配乐'),
+    shots,
+  };
+}
+
+type PreparedSplitItem = ReturnType<typeof prepareSplitItem>;
+
+function insertPreparedSplitItem(params: {
+  db: ReturnType<typeof getDatabase>;
+  snapshot: ReturnType<typeof loadSplitSnapshot>;
+  setId: string;
+  episodeId: string;
+  sourceHash: string;
+  now: number;
+  seq: number;
+  item: PreparedSplitItem;
+  aliasIndex: ReturnType<typeof buildAliasIndex>;
+  entityAssetId: (entityId: string) => string | null;
+  bindableAsset: (assetId: string) => unknown;
+}): string {
+  const { db, snapshot, setId, episodeId, sourceHash, now, seq, item, aliasIndex, entityAssetId, bindableAsset } = params;
+  const segmentId = `seg_${randomUUID()}`;
+  db.prepare(
+    `INSERT INTO segments (id, set_id, episode_id, seq, title, duration_target, carry_in, carry_out,
+                           source_script_hash, source_kind, content_hash, prompt_version,
+                           performance_mode, dialogue_mode, combat, missing_assets, combat_bible,
+                           soundscape, music,
+                           created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    segmentId,
+    setId,
+    episodeId,
+    seq,
+    item.title,
+    snapshot.durationTarget,
+    item.carryIn,
+    item.carryOut,
+    sourceHash,
+    snapshot.source,
+    item.promptVersion,
+    item.performanceMode,
+    item.dialogueMode,
+    item.combat ? 1 : 0,
+    // 已经被资产名/别名认领的名字不再算缺失，避免分镜页反复提示
+    JSON.stringify(item.missing.filter((name) => !hasAliasHit(aliasIndex, name))),
+    item.combatBible,
+    item.soundscape,
+    item.music,
+    now,
+    now,
+  );
+
+  for (const [shotIndex, shot] of item.shots.entries()) {
+    const shotId = insertShot(db, segmentId, shot, now);
+    const provenance = item.provenance[shotIndex];
+    const entityIds = new Set(provenance.entityIds ?? []);
+    const assetIds = new Set<string>();
+    for (const entityId of entityIds) {
+      const assetId = entityAssetId(entityId);
+      if (assetId) assetIds.add(assetId);
+    }
+    // 每镜点名的名字命中别名时补绑定。这类资产没有 entity 依据，
+    // 是本需求的有意扩展：让「同一事物的不同叫法」也能挂上造型。
+    for (const name of shot.wanted) {
+      const hit = resolveAlias(aliasIndex, name);
+      if (hit && bindableAsset(hit.assetId)) assetIds.add(hit.assetId);
+    }
+    for (const asset of snapshot.assets.filter((entry) => assetIds.has(entry.id) && entry.versionId && entry.versionHash)) {
+      db.prepare('INSERT OR IGNORE INTO shot_assets (shot_id, asset_version_id, role, asset_version_hash, created_at) VALUES (?, ?, ?, ?, ?)').run(shotId, asset.versionId, asset.type === 'character' ? 'subject' : asset.type === 'scene' ? 'scene' : 'prop', asset.versionHash, now);
+    }
+    db.prepare('UPDATE shots SET source_json = ? WHERE id = ?').run(JSON.stringify(provenance), shotId);
+  }
+  db.prepare('UPDATE segments SET split_snapshot_id = ?, source_index = ? WHERE id = ?').run(snapshot.id, item.sourceIndex, segmentId);
+  // 必须在绑定之后再算指纹：绑定关系进 segments.content_hash，换过造型的旧视频才标黄
+  recomputeSegmentHash(db, segmentId);
+  return segmentId;
+}
+
 /**
  * 自动拆分的落库入口。
  *
@@ -77,40 +186,7 @@ export function applySplit(input: SplitApplyInput): SplitApplyResult {
     .slice(0, 20);
   const emptyCheck: SplitCheckResult = { status: 'skipped', matched: [], unresolved: [], warning: null };
 
-  const prepared = input.items.map((item, index) => {
-    const title = String(item.title ?? '').trim();
-    if (!title) throw new Error(`第 ${index + 1} 段没有标题`);
-    if (title.length > 80) throw new Error(`第 ${index + 1} 段的标题超过 80 字`);
-    if (item.durationTarget !== input.durationTarget) {
-      throw new Error(`第 ${index + 1} 段的段长与本次拆分不一致`);
-    }
-
-    // 老调用方不带模式时按默认值落库；带了但不合法就拒绝，别把错值写进去
-    const performanceMode = item.performanceMode ?? 'normal';
-    const dialogueMode = item.dialogueMode ?? 'locked';
-    if (!isPerformanceMode(performanceMode)) throw new Error(`第 ${index + 1} 段的表演模式不合法`);
-    if (!isDialogueMode(dialogueMode)) throw new Error(`第 ${index + 1} 段的台词模式不合法`);
-
-    const shots = normalizeShots(item.shots);
-    if (shots.length === 0) throw new Error(`第 ${index + 1} 段没有镜头`);
-
-    return {
-      sourceIndex: item.sourceIndex!,
-      provenance: item.shots.map((shot) => ({ sceneId: shot.sceneId, entityIds: shot.entityIds, sourceSpanIds: shot.sourceSpanIds, beatIds: shot.beatIds })),
-      title,
-      carryIn: textOrNull(item.carryIn, 1000, '承上'),
-      carryOut: textOrNull(item.carryOut, 1000, '衔接'),
-      performanceMode,
-      dialogueMode,
-      combat: Boolean(item.combat),
-      promptVersion: item.promptVersion ?? null,
-      missing: asNameList(item.missing),
-      combatBible: textOrNull(item.combatBible, 4000, '武戏设定'),
-      soundscape: textOrNull(item.soundscape, 1200, '音景'),
-      music: textOrNull(item.music, 800, '配乐'),
-      shots,
-    };
-  });
+  const prepared = input.items.map((item, index) => prepareSplitItem(item, input.durationTarget, index + 1));
 
   // replace 必须落在某一套上；这一档还没有套时退回 new
   const currentSets = segmentSetsOf(input.episodeId, input.durationTarget);
@@ -188,61 +264,19 @@ export function applySplit(input: SplitApplyInput): SplitApplyResult {
     }
 
     prepared.forEach((item, index) => {
-      const segmentId = `seg_${randomUUID()}`;
-      db.prepare(
-        `INSERT INTO segments (id, set_id, episode_id, seq, title, duration_target, carry_in, carry_out,
-                               source_script_hash, source_kind, content_hash, prompt_version,
-                               performance_mode, dialogue_mode, combat, missing_assets, combat_bible,
-                               soundscape, music,
-                               created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        segmentId,
-        setRef.id,
-        input.episodeId,
-        index + 1,
-        item.title,
-        input.durationTarget,
-        item.carryIn,
-        item.carryOut,
+      insertPreparedSplitItem({
+        db,
+        snapshot,
+        setId: setRef.id,
+        episodeId: input.episodeId,
         sourceHash,
-        snapshot.source,
-        item.promptVersion,
-        item.performanceMode,
-        item.dialogueMode,
-        item.combat ? 1 : 0,
-        // 已经被资产名/别名认领的名字不再算缺失，避免分镜页反复提示
-        JSON.stringify(item.missing.filter((name) => !hasAliasHit(aliasIndex, name))),
-        item.combatBible,
-        item.soundscape,
-        item.music,
         now,
-        now,
-      );
-
-      for (const [shotIndex, shot] of item.shots.entries()) {
-        const shotId = insertShot(db, segmentId, shot, now);
-        const provenance = item.provenance[shotIndex];
-        const entityIds = new Set(provenance.entityIds ?? []);
-        const assetIds = new Set<string>();
-        for (const entityId of entityIds) {
-          const assetId = entityAssetId(entityId);
-          if (assetId) assetIds.add(assetId);
-        }
-        // 每镜点名的名字命中别名时补绑定。这类资产没有 entity 依据，
-        // 是本需求的有意扩展：让「同一事物的不同叫法」也能挂上造型。
-        for (const name of shot.wanted) {
-          const hit = resolveAlias(aliasIndex, name);
-          if (hit && bindableAsset(hit.assetId)) assetIds.add(hit.assetId);
-        }
-        for (const asset of snapshot.assets.filter((entry) => assetIds.has(entry.id) && entry.versionId && entry.versionHash)) {
-          db.prepare('INSERT OR IGNORE INTO shot_assets (shot_id, asset_version_id, role, asset_version_hash, created_at) VALUES (?, ?, ?, ?, ?)').run(shotId, asset.versionId, asset.type === 'character' ? 'subject' : asset.type === 'scene' ? 'scene' : 'prop', asset.versionHash, now);
-        }
-        db.prepare('UPDATE shots SET source_json = ? WHERE id = ?').run(JSON.stringify(provenance), shotId);
-      }
-      db.prepare('UPDATE segments SET split_snapshot_id = ?, source_index = ? WHERE id = ?').run(snapshot.id, item.sourceIndex, segmentId);
-      // 必须在绑定之后再算指纹：绑定关系进 segments.content_hash，换过造型的旧视频才标黄
-      recomputeSegmentHash(db, segmentId);
+        seq: index + 1,
+        item,
+        aliasIndex,
+        entityAssetId,
+        bindableAsset,
+      });
     });
 
     db.prepare('UPDATE episodes SET updated_at = ? WHERE id = ?').run(now, input.episodeId);
@@ -272,5 +306,97 @@ export function applySplit(input: SplitApplyInput): SplitApplyResult {
     deletedVideos: oldVideos.length,
     check: input.check ?? emptyCheck,
   };
+}
+
+/**
+ * 把一段重新生成好的草稿补进已有的分镜套：按剧情段号插到正确位置，
+ * 后面的段落顺延，其他内容与视频记录都不动。
+ */
+export function insertSplitItemIntoSegmentSet(input: {
+  setId: string;
+  item: SplitItemInput;
+}): { segmentId: string } {
+  const db = getDatabase();
+  const set = db
+    .prepare('SELECT id, episode_id, duration_target FROM segment_sets WHERE id = ?')
+    .get(input.setId) as { id: string; episode_id: string; duration_target: number } | undefined;
+  if (!set) throw new Error('这一套分镜不存在');
+  const sourceIndex = Number(input.item.sourceIndex);
+  if (!Number.isInteger(sourceIndex) || sourceIndex <= 0) throw new Error('段号不合法');
+  if (!input.item.snapshotId) throw new Error('这份草稿没有固定的剧情依据，请先重新分析剧情');
+  const snapshot = loadSplitSnapshot(input.item.snapshotId, true);
+  if (snapshot.episodeId !== set.episode_id || snapshot.durationTarget !== set.duration_target) {
+    throw new Error('这份规划不属于当前分镜套');
+  }
+  assertSnapshotCurrent(snapshot);
+  const episode = db
+    .prepare('SELECT id, project_id FROM episodes WHERE id = ?')
+    .get(set.episode_id) as { id: string; project_id: string } | undefined;
+  if (!episode) throw new Error('这一集不存在');
+  validateSnapshotItems(snapshot, [input.item], { allowPartial: true });
+  const prepared = prepareSplitItem(input.item, set.duration_target, sourceIndex);
+  const now = Date.now();
+  const sourceHash = snapshot.sourceHash;
+
+  let segmentId = '';
+  db.exec('BEGIN');
+  try {
+    assertSnapshotCurrent(snapshot);
+    const aliasIndex = buildAliasIndex(listAliasAssets(episode.project_id));
+    const live = new Map(
+      (
+        db
+          .prepare(
+            `SELECT a.id, a.active_version_id AS versionId, v.content_hash AS hash
+               FROM assets a LEFT JOIN asset_versions v ON v.id = a.active_version_id
+              WHERE a.project_id = ?`,
+          )
+          .all(episode.project_id) as Array<{ id: string; versionId: string | null; hash: string | null }>
+      ).map((row) => [row.id, row]),
+    );
+    const bindableAsset = (assetId: string) => {
+      const asset = snapshot.assets.find((entry) => entry.id === assetId);
+      const current = live.get(assetId);
+      return asset && asset.versionId && asset.versionHash && current?.versionId === asset.versionId && current?.hash === asset.versionHash
+        ? asset
+        : null;
+    };
+    const entityAssetId = (entityId: string): string | null => {
+      const entity = snapshot.facts.entities.find((entry) => entry.id === entityId);
+      if (!entity) return null;
+      const assetId = entity.assetId ?? resolveAlias(aliasIndex, entity.name, entity.type)?.assetId ?? null;
+      return assetId && bindableAsset(assetId) ? assetId : null;
+    };
+
+    const before = db
+      .prepare('SELECT COUNT(*) AS n FROM segments WHERE set_id = ? AND source_index IS NOT NULL AND source_index < ?')
+      .get(set.id, sourceIndex) as { n: number };
+    const seq = Number(before.n) + 1;
+    const toShift = db
+      .prepare('SELECT id FROM segments WHERE set_id = ? AND seq >= ? ORDER BY seq DESC')
+      .all(set.id, seq) as Array<{ id: string }>;
+    for (const row of toShift) {
+      db.prepare('UPDATE segments SET seq = seq + 1 WHERE id = ?').run(row.id);
+    }
+    segmentId = insertPreparedSplitItem({
+      db,
+      snapshot,
+      setId: set.id,
+      episodeId: set.episode_id,
+      sourceHash,
+      now,
+      seq,
+      item: prepared,
+      aliasIndex,
+      entityAssetId,
+      bindableAsset,
+    });
+    db.prepare('UPDATE episodes SET updated_at = ? WHERE id = ?').run(now, set.episode_id);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+  return { segmentId };
 }
 

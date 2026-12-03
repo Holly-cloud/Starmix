@@ -3301,6 +3301,29 @@ button {
   color: var(--warn);
 }
 
+.segitem--pending {
+  cursor: default;
+  border: 1px dashed var(--line);
+  background: var(--bg-overlay);
+}
+
+.segitem--pending:hover {
+  background: var(--bg-overlay);
+}
+
+.segitem--pending .segitem__meta {
+  align-items: center;
+}
+
+.segitem__reason {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--warn);
+}
+
 .shots__editor {
   display: flex;
   flex-direction: column;

@@ -190,6 +190,7 @@ export function listTasks(limit = 60): TaskBoard {
           (row.status === 'succeeded' || row.status === 'running' || row.status === 'queued')) ||
         (row.kind === 'video_gen' && row.status === 'succeeded' && row.segment_seq !== null) ||
         (row.target_type === 'creation_canvas_node' && row.creation_canvas_id !== null),
+      applied: row.kind === 'shot_split' && output.applied === true,
       canRecover: row.status === 'failed' && row.kind === 'video_gen'
         && row.segment_seq !== null && typeof output.providerTaskId === 'string'
         && input.backend === 'api',

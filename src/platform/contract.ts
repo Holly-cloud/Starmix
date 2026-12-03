@@ -118,6 +118,7 @@ export const IPC = {
   splitJobRetry: 'tasks:split-retry',
   splitSegment: 'shots:split-segment',
   splitApply: 'shots:split-apply',
+  splitRegenerateSet: 'shots:split-regenerate',
   segmentSetActivate: 'shots:set-activate',
   segmentSetDelete: 'shots:set-delete',
   tasksList: 'tasks:list',
@@ -521,6 +522,17 @@ export interface ShotsBoard {
   /** 这一集的默认段长（新建段落、没选过档时用） */
   defaultDuration: number;
   segments: SegmentSummary[];
+  /** 当前这套里还没写进来的段落（后台拆镜时失败或不合格），可在分镜页逐段重新生成 */
+  pending: PendingSegmentView[];
+}
+
+export interface PendingSegmentView {
+  /** 在本次剧情规划里的段号，也是重新生成时要传的 seq */
+  sourceIndex: number;
+  /** 开头几十字，用来在列表里辨认是哪一段 */
+  preview: string;
+  /** 上次失败或不合格的原因；查不到记录时为 null */
+  reason: string | null;
 }
 
 /** 同一集、同一个段长的一份分镜。三档各存各的，互不覆盖（2026-11-02 用户要求）。 */
@@ -936,6 +948,8 @@ export interface TaskView {
   finishedAt: number | null;
   canCancel: boolean;
   canOpen: boolean;
+  /** 拆镜任务：本次结果是否已自动存入分镜库 */
+  applied: boolean;
   /** 线上任务已拿到远端 id，可继续轮询而不重新提交。 */
   canRecover: boolean;
 }
@@ -1718,6 +1732,8 @@ export interface StarmixApi {
   retrySplitJob(jobId: string, seq: number): Promise<SplitJobDetail>;
   splitSegment(input: SplitSegmentInput): Promise<SplitSegmentDraft>;
   applySplit(input: SplitApplyInput): Promise<SplitApplyResult>;
+  /** 重新生成当前分镜套里缺的那一段，成功后直接写入这一套 */
+  regenerateSetSegment(setId: string, sourceIndex: number): Promise<string>;
   /** 把这一套设为这一档默认打开的 */
   activateSegmentSet(setId: string): Promise<void>;
   /** 删掉一套分镜：段、镜头、视频记录与文件一起清 */

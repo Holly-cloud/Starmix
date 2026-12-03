@@ -12,6 +12,7 @@ import path from 'node:path';
 import type {
   AssetVersionOption,
   DurationSetView,
+  PendingSegmentView,
   SegmentDetail,
   SegmentSaveInput,
   SegmentSetView,
@@ -304,6 +305,57 @@ export function pickDuration(
   return first ? first.durationTarget : fallback;
 }
 
+/** 当前套里没有写进来的段落：段号取自封存的剧情规划，原因取自最近一次任务。 */
+function pendingSegmentsOfSet(rows: Array<Record<string, unknown>>): PendingSegmentView[] {
+  const snapshotId = rows
+    .map((row) => row['split_snapshot_id'])
+    .find((value): value is string => typeof value === 'string' && value.length > 0);
+  if (!snapshotId) return [];
+  let snapshot: ReturnType<typeof loadSplitSnapshot>;
+  try {
+    snapshot = loadSplitSnapshot(snapshotId, true);
+  } catch {
+    return [];
+  }
+  const present = new Set(
+    rows.map((row) => Number(row['source_index'])).filter((value) => Number.isFinite(value)),
+  );
+  const job = getDatabase()
+    .prepare(
+      `SELECT output_json FROM jobs
+        WHERE kind = 'shot_split' AND json_extract(input_json, '$.snapshotId') = ?
+        ORDER BY created_at DESC LIMIT 1`,
+    )
+    .get(snapshotId) as { output_json: string | null } | undefined;
+  let errors: Array<{ seq?: unknown; message?: unknown }> = [];
+  let drafts: Array<{ seq?: unknown; problem?: unknown }> = [];
+  if (job?.output_json) {
+    try {
+      const output = JSON.parse(job.output_json) as { errors?: unknown; drafts?: unknown };
+      if (Array.isArray(output.errors)) errors = output.errors as typeof errors;
+      if (Array.isArray(output.drafts)) drafts = output.drafts as typeof drafts;
+    } catch {
+      // 老任务输出坏了就只报段号，不报原因
+    }
+  }
+  return snapshot.blocks
+    .filter((block) => !present.has(block.index))
+    .map((block) => {
+      const failure = errors.find((item) => Number(item.seq) === block.index);
+      const draft = drafts.find((item) => Number(item.seq) === block.index);
+      return {
+        sourceIndex: block.index,
+        preview: block.preview,
+        reason:
+          typeof failure?.message === 'string' && failure.message
+            ? failure.message
+            : typeof draft?.problem === 'string' && draft.problem
+              ? draft.problem
+              : null,
+      };
+    });
+}
+
 export function getShotsBoard(
   episodeId: string,
   durationTarget: number | null = null,
@@ -334,12 +386,14 @@ export function getShotsBoard(
       activeSetId: null,
       defaultDuration: episode.duration_target,
       segments: [],
+      pending: [],
     };
   }
 
   const rows = db
     .prepare(
       `SELECT s.id, s.seq, s.title, s.duration_target,
+              s.split_snapshot_id, s.source_index,
               s.performance_mode, s.dialogue_mode, s.combat, s.missing_assets,
               v.expected_shots, v.shot_count, v.total_ms, v.is_valid, v.violation,
               CASE WHEN st.script_changed = 1 OR st.asset_changed = 1 THEN 1 ELSE 0 END AS stale,
@@ -365,6 +419,7 @@ export function getShotsBoard(
     activeSetId: set.id,
     defaultDuration: episode.duration_target,
     segments: rows.map(row => toSummary({ ...row, stale: sourceStale.has(String(row.id)) ? 1 : row.stale })),
+    pending: pendingSegmentsOfSet(rows),
   };
 }
 

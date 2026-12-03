@@ -3,8 +3,8 @@
 // 这样做的唯一理由：拆 6–11 段要好几分钟，人不能一直被一个弹窗按在椅子上。
 // 任务状态写 jobs 表，进度与草稿写 output_json；对话框关掉、切页、去干别的都不影响。
 //
-// 全部段落生成并校验通过后，这里直接落库（新建一套，旧套保留），
-// 用户不用再去任务里点「写入分镜」；有缺段或不合格段落时仍保留确认页手动补写。
+// 段落生成结束后这里直接落库（新建一套，旧套保留）：可写入的段落先存入，
+// 失败或不合格的段落留在任务记录里，不用再去任务里点「写入分镜」。
 
 import { randomUUID } from 'node:crypto';
 import type {
@@ -19,6 +19,7 @@ import type {
   SplitSegmentDraft,
   SplitSegmentRun,
   SplitShotDraft,
+  SplitItemInput,
   StartSplitJobInput,
   TaskStatus,
 } from '../../../platform/contract';
@@ -28,6 +29,7 @@ import { assertSplitTarget, engineAllowsCombat } from './engines.mjs';
 import { getDatabase } from '../../../platform/core/db';
 import { loadConfig } from '../../../platform/config/config';
 import { applySplitChecked } from './split-check';
+import { insertSplitItemIntoSegmentSet } from './apply';
 import { splitSegment } from './generate';
 import { prepareSplitSnapshot } from './split-plan';
 import { assertSnapshotCurrent, loadSplitSnapshot, sealSplitSnapshot, snapshotIssue, splitSnapshotView } from './split-snapshots';
@@ -352,11 +354,13 @@ async function runJob(
       ).run(now, first.slice(0, 500), jobId);
       return;
     }
-    // 全部段落都齐且都通过校验才自动落库：缺段或不合格的留在任务里等人补。
-    // 落库失败不回滚生成结果——草稿仍是完整的，确认页还能手动写入。
+    // 可写入的段落直接落库；失败或不合格的留在任务里，不再等人确认。
+    // 落库失败不回滚生成结果——草稿仍在，确认页还能手动写入。
     let applyResult: SplitApplyResult | null = null;
     let applyError: string | null = null;
-    if (drafts.length === total && drafts.every(isDraftWritable)) {
+    const writable = drafts.filter(isDraftWritable).sort((a, b) => a.seq - b.seq);
+    if (writable.length > 0) {
+      const partial = writable.length < total;
       stage = 'checking';
       save(100);
       try {
@@ -365,8 +369,9 @@ async function runJob(
           episodeId,
           durationTarget: input.durationTarget,
           mode: 'new',
-          allowPartial: false,
-          items: [...drafts].sort((a, b) => a.seq - b.seq),
+          label: partial ? `草稿（${writable.length}/${total} 段）` : null,
+          allowPartial: partial,
+          items: writable,
           signal,
         });
       } catch (cause) {
@@ -631,6 +636,90 @@ function reviveDrafts(list: unknown): SplitSegmentDraft[] {
 
 function namesOf(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+}
+
+/**
+ * 分镜页补生成：只重跑当前套里缺的那一段，成功后按段号插回这一套。
+ * 失败或不合格仍抛错，段落继续留在「待生成」里。
+ */
+export async function regenerateSetSegment(setId: string, sourceIndex: number): Promise<string> {
+  const db = getDatabase();
+  const set = db
+    .prepare('SELECT id, episode_id, duration_target FROM segment_sets WHERE id = ?')
+    .get(setId) as { id: string; episode_id: string; duration_target: number } | undefined;
+  if (!set) throw new Error('这一套分镜不存在');
+  const present = db.prepare('SELECT 1 FROM segments WHERE set_id = ? AND source_index = ?').get(setId, sourceIndex);
+  if (present) throw new Error('这一段已经存在，不用重新生成');
+  const row = db
+    .prepare('SELECT split_snapshot_id FROM segments WHERE set_id = ? AND split_snapshot_id IS NOT NULL LIMIT 1')
+    .get(setId) as { split_snapshot_id: string } | undefined;
+  if (!row) throw new Error('这一套分镜没有剧情规划依据，请重新拆分');
+  const snapshot = loadSplitSnapshot(row.split_snapshot_id, true);
+  assertSnapshotCurrent(snapshot);
+  if (snapshot.episodeId !== set.episode_id || snapshot.durationTarget !== set.duration_target) {
+    throw new Error('这一套分镜与剧情规划不一致');
+  }
+  const block = snapshot.blocks.find((item) => item.index === sourceIndex);
+  if (!block) throw new Error('这一段不属于本次剧情规划');
+
+  const draft = await splitSegment(
+    {
+      snapshotId: snapshot.id,
+      episodeId: snapshot.episodeId,
+      seq: sourceIndex,
+      text: block.text,
+      durationTarget: snapshot.durationTarget,
+      carryIn: null,
+      performanceMode: snapshot.performanceMode,
+      dialogueMode: snapshot.dialogueMode,
+      combat: snapshot.combat,
+      extraPrompt: snapshot.extraPrompt,
+    },
+    { signal: new AbortController().signal },
+  );
+  if (!isDraftWritable(draft)) throw new Error(draft.problem ?? '这一段没有通过校验，请再试一次');
+
+  const item: SplitItemInput = {
+    snapshotId: snapshot.id,
+    sourceIndex: draft.sourceIndex,
+    title: draft.title,
+    durationTarget: draft.durationTarget,
+    carryIn: draft.carryIn,
+    carryOut: draft.carryOut,
+    performanceMode: draft.performanceMode,
+    dialogueMode: draft.dialogueMode,
+    combat: draft.combat,
+    promptVersion: draft.promptVersion,
+    missing: draft.missing ?? [],
+    combatBible: draft.combatBible,
+    soundscape: draft.soundscape,
+    music: draft.music,
+    shots: draft.shots,
+  };
+  const segmentId = insertSplitItemIntoSegmentSet({ setId, item }).segmentId;
+  syncJobDraftAfterRegenerate(snapshot.id, draft);
+  return segmentId;
+}
+
+function syncJobDraftAfterRegenerate(snapshotId: string, draft: SplitSegmentDraft): void {
+  const db = getDatabase();
+  const job = db
+    .prepare(
+      `SELECT id, output_json FROM jobs
+        WHERE kind = 'shot_split' AND json_extract(input_json, '$.snapshotId') = ?
+        ORDER BY created_at DESC LIMIT 1`,
+    )
+    .get(snapshotId) as { id: string; output_json: string | null } | undefined;
+  if (!job) return;
+  const output = readOutput(job.output_json);
+  const drafts = (output.drafts ?? []).filter((item) => item.seq !== draft.seq);
+  drafts.push(draft);
+  drafts.sort((a, b) => a.seq - b.seq);
+  const errors = (output.errors ?? []).filter((item) => item.seq !== draft.seq);
+  db.prepare('UPDATE jobs SET output_json = ? WHERE id = ?').run(
+    JSON.stringify({ ...output, drafts, errors }),
+    job.id,
+  );
 }
 
 export function markSplitJobApplied(jobId: string): void {
