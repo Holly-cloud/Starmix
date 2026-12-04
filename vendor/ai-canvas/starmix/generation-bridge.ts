@@ -122,7 +122,8 @@ export async function executeStarmixGeneration(input: {
           requestId,
           prompt: generationPrompt,
           providerId,
-          aspectRatio: input.data.aspectRatio,
+          // 参数面板写的是 seedanceRatio；节点自带的 aspectRatio 只在没选过时兜底。
+          aspectRatio: input.data.seedanceRatio ?? input.data.aspectRatio,
           resolution: input.data.seedanceResolution
             ?? (input.data.videoResolution ? String(input.data.videoResolution) : undefined),
           durationSeconds: input.data.seedanceDuration,
@@ -179,7 +180,7 @@ export async function executeStarmixGeneration(input: {
       params: input.data.type === 'ai-image'
         ? { aspectRatio: input.data.aspectRatio, imageSize: input.data.imageSize }
         : {
-            aspectRatio: input.data.aspectRatio,
+            aspectRatio: input.data.seedanceRatio ?? input.data.aspectRatio,
             resolution: input.data.seedanceResolution ?? input.data.videoResolution,
             durationSeconds: input.data.seedanceDuration,
           },

@@ -2,6 +2,7 @@
 // 用法：node scripts/test-video.mjs
 
 import { capsOf, comfyCapsOf, ratioOf } from '../../src/platform/video/caps.mjs';
+import { canvasVideoCapability } from '../../src/platform/video/canvas-capability.mjs';
 import { knownVideoModels, modelSupportsBackend, normalizeVideoSettings, videoInputProblems, videoModelOf } from '../../src/platform/video/models.mjs';
 import { buildNewApiVideoBody, newApiPollState, newApiTaskId } from '../../src/platform/video/newapi-request.mjs';
 import { buildMinimaxH3Body, isMinimaxH3 } from '../../src/platform/video/h3-request.mjs';
@@ -635,6 +636,46 @@ check('任务号与轮询状态兼容 data 包装', () => {
   eq(newApiPollState({ status: 'in_progress', progress: 0.5 }).progress, 50, '0–1 进度换算成百分数');
   eq(newApiPollState({ data: { status: 'completed' } }).status, 'completed', 'data 包装的状态');
   eq(newApiPollState({ status: 'failed', error: { message: 'bad' } }).message, 'bad', '错误信息');
+});
+
+console.log('\n[13] 画布服务能力');
+check('Seedance 2.5：4–30 秒、只有 720p、不接首尾帧、没有 H3', () => {
+  const capability = canvasVideoCapability({ model: '【满血】SD-2.5-720p', params: { videoBackend: 'newapi' } });
+  eq(capability.minSeconds, 4, '最短 4 秒');
+  eq(capability.maxSeconds, 30, '最长 30 秒');
+  eq(capability.resolutions.join(','), '720p', '只出 720p');
+  eq(capability.ratios.join(','), '16:9,9:16,1:1', '三种画幅');
+  eq(capability.frameRoles.length, 0, '不给首尾帧槽位');
+  eq(capability.maxImageReferences, 30, '参考图上限');
+  eq(capability.promptSkill, false, '不支持 H3 转化');
+});
+check('MiniMax H3：1080p 单独限 10 秒，首尾帧成对，能用 H3', () => {
+  const capability = canvasVideoCapability({ model: 'minimax-h3-2025', params: { videoBackend: 'api' } });
+  eq(capability.minSeconds, 1, '最短 1 秒');
+  eq(capability.maxSeconds, 15, '最长 15 秒');
+  eq(capability.resolutionMaxSeconds['1080p'], 10, '1080p 只到 10 秒');
+  eq(capability.frameRoles.join(','), 'first_frame,last_frame', '首尾帧角色');
+  eq(capability.promptSkill, true, '支持 H3 转化');
+});
+check('H3 走非 api 后端时不给转化入口', () => {
+  eq(canvasVideoCapability({ model: 'minimax-h3', params: { videoBackend: 'newapi' } }).promptSkill, false, 'newapi 不给');
+});
+check('本地 ComfyUI：只吃一张图当首帧，时长认服务设置', () => {
+  const capability = canvasVideoCapability({ model: '', params: { videoBackend: 'comfy', videoMaxSeconds: 12 } });
+  eq(capability.maxSeconds, 12, '服务设置优先');
+  eq(capability.maxImageReferences, 1, '工作流只用第一张');
+  eq(capability.frameRoles.length, 0, '没有独立首尾帧参数');
+  eq(capability.resolutions.join(','), '720p', '单一分辨率');
+  eq(capability.promptSkill, false, '不支持 H3');
+});
+check('未登记模型按兜底给，不猜首尾帧', () => {
+  const capability = canvasVideoCapability({ model: 'wan-3.0', params: {} });
+  eq(capability.maxSeconds, 30, 'wan-3 上限 30 秒');
+  eq(capability.frameRoles.length, 0, '不猜首尾帧');
+  eq(capability.ratios.includes('1:1'), true, '比例串模式可给 1:1');
+  const unknown = canvasVideoCapability({ model: '某家新模型', params: {} });
+  eq(unknown.maxSeconds, 10, '未知模型按 10 秒');
+  eq(unknown.ratios.join(','), '16:9,9:16,1:1', '未知模型画幅');
 });
 
 console.log(`\n${pass} 项通过，${failures.length} 项失败`);

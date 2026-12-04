@@ -1,4 +1,10 @@
 export { getCreationCanvas, listCreationCanvasAssets } from './main/canvas';
+export type {
+  AiCanvasFrameRole,
+  AiCanvasMediaPreset,
+  AiCanvasMediaPresetList,
+  AiCanvasVideoCapability,
+} from './contract';
 export {
   cancelAiCanvasGeneration,
   generateAiCanvasImage,

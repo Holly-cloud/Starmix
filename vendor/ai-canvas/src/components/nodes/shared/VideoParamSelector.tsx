@@ -37,6 +37,10 @@ import {
 } from '../../../services/aiDimensions';
 import { useAppStore, type AppState } from '../../../store/useAppStore';
 import { hasStarmixHost } from '../../../../starmix/host';
+import {
+  starmixVideoModelCapability,
+  useStarmixVideoCapability,
+} from '../../../../starmix/video-capability';
 import { createCanvasNodeDataSelector, type CanvasNodeDataView } from '../../../utils/canvasNodeDataSelector';
 import { getCanvasConnectedSourceNodes } from '../../../utils/canvasConnectionIndex';
 
@@ -317,6 +321,8 @@ export default function VideoParamSelector({
 }: VideoParamSelectorProps) {
   const t = useT();
   const [open, setOpen] = useState(false);
+  // Starmix 宿主里，参数只看服务声明的能力；认不出服务时不套上游的 2–15 秒默认值。
+  const hostCapability = useStarmixVideoCapability(provider);
   const fieldsVisible = open || Boolean(inlineFields);
   // 正在展开的来源选择器：frame = 加参考帧，character = 加参考角色
   const [pickerFor, setPickerFor] = useState<'frame' | 'character' | null>(null);
@@ -372,7 +378,9 @@ export default function VideoParamSelector({
       return;
     }
     if (references.some((item) => item.id === option.id && item.kind === kind)) return;
-    const role: VideoReferenceItem['role'] = supportsKeyframes
+    // Starmix 里新加的图先是普通参考图；首/尾帧由用户自己指，
+    // 免得一张图被自动当首帧，提交时才撞「首尾帧必须成对」。
+    const role: VideoReferenceItem['role'] = !hostCapability && supportsKeyframes
       ? frameReferences.some((item) => item.role === 'first_frame')
         ? provider === 'muse' ? 'reference' : 'last_frame' : 'first_frame'
       : 'reference';
@@ -470,11 +478,16 @@ export default function VideoParamSelector({
         : {}),
     }
     : undefined;
-  const baseParameterCapability = nativeParameterCapability
+  const baseParameterCapability = hostCapability
+    ? starmixVideoModelCapability(hostCapability, seedanceResolution)
+    : nativeParameterCapability
     ?? grsaiCapability
     ?? workflowApiCapability
     ?? generalCapability;
-  const supportsKeyframes = baseParameterCapability?.supportsKeyframes !== false;
+  const supportsKeyframes = hostCapability
+    ? hostCapability.frameRoles.length > 0
+    : baseParameterCapability?.supportsKeyframes !== false;
+  const hostFrameRoles = hostCapability ? new Set<string>(hostCapability.frameRoles) : null;
   const selectedInputMode = resolveVideoParameterInputMode(
     frameReferences,
     characterReferences.length,
@@ -517,7 +530,8 @@ export default function VideoParamSelector({
   // 本地工作流（ComfyUI / RunningHub）才按像素分辨率 + 帧率走；
   // 其余接口模型使用按秒表达的 API 布局；具体控件仍只由 capability 决定。
   const isWorkflowProvider = provider === 'comfyui' || provider === 'runninghub' || !provider;
-  const usesDurationControls = isNativeSeedance || !isWorkflowProvider;
+  // Starmix 的服务都由能力表描述，一律按秒表达；没选服务时也走默认服务的能力，不落回像素+帧率那套。
+  const usesDurationControls = hostCapability ? true : isNativeSeedance || !isWorkflowProvider;
   const legacyVideoResolution = videoResolution ?? 832;
   const legacyVideoFps = videoFps ?? 24;
   const legacySeedanceRatio = seedanceRatio ?? '16:9';
@@ -544,7 +558,12 @@ export default function VideoParamSelector({
       ? generalModel ? [] : SEEDANCE_RATIOS
       : genericRatios;
   // 参考素材上限只能读模型真正声明的值，不能用 UI 兼容默认值充当模型约束。
-  const referenceLimits = apimartCapability
+  const referenceLimits: Pick<
+    VideoModelCapability,
+    'maxImageReferences' | 'maxVideoReferences' | 'maxAudioReferences'
+  > | undefined = hostCapability
+    ? { maxImageReferences: hostCapability.maxImageReferences }
+    : apimartCapability
     ?? grsaiCapability
     ?? volcengineCapability
     ?? dreaminaCapability
@@ -648,22 +667,36 @@ export default function VideoParamSelector({
   for (let v = minDuration; v <= maxDuration; v += labelStep) {
     durationLabelValues.add(v);
   }
+  // 标签宽度有限：紧挨上限的那个中间标签让位，免得出现「2930s」这种叠字。
+  const lastLabel = [...durationLabelValues].at(-1);
+  if (lastLabel !== undefined && maxDuration - lastLabel < labelStep) {
+    durationLabelValues.delete(lastLabel);
+  }
   durationLabelValues.add(maxDuration);
   // 每一秒都保留一个等宽刻度槽，只隐藏中间文字；位置因此和原生 range 的步进严格一致。
   const durationTicks = Array.from(
     { length: Math.max(1, maxDuration - minDuration + 1) },
     (_, index) => minDuration + index,
   );
-  const showResolutionControl = isNativeSeedance || generalControlSupport.resolution;
-  const showRatioControl = showSeedanceRatio && (isNativeSeedance || generalControlSupport.ratio);
+  // Starmix 服务只声明一档分辨率时（如 Seedance 2.5 只有 720p）就不摆一排死按钮。
+  const showResolutionControl = hostCapability
+    ? hostCapability.resolutions.length > 1
+    : isNativeSeedance || generalControlSupport.resolution;
+  const showRatioControl = showSeedanceRatio
+    && (hostCapability ? hostCapability.ratios.length > 1 : isNativeSeedance || generalControlSupport.ratio);
   // 自定义 API 只有 capability 声明了时长语义才显示；内置 API 保留原有时长控件。
-  const showDurationControl = apimartCapability?.durationMode === 'automatic'
-    ? false
-    : generalModel ? generalControlSupport.duration : true;
+  const showDurationControl = hostCapability
+    ? true
+    : apimartCapability?.durationMode === 'automatic'
+      ? false
+      : generalModel ? generalControlSupport.duration : true;
   const showFrameRateControl = Boolean(generalModel && generalControlSupport.frameRate);
-  const supportsAudio = isNativeSeedance
-    ? Boolean(nativeCapability?.audioField)
-    : generalControlSupport.audio;
+  // Starmix 视频服务没有音频开关；有声与否由服务本身决定。
+  const supportsAudio = hostCapability
+    ? false
+    : isNativeSeedance
+      ? Boolean(nativeCapability?.audioField)
+      : generalControlSupport.audio;
   // 音频能力必须由模型 capability 明确声明，未知能力保持关闭。
   const displayedGenerateAudio = generateAudio
     ?? nativeCapability?.defaultAudio
@@ -674,16 +707,23 @@ export default function VideoParamSelector({
   useEffect(() => {
     if (!parameterCapability) return;
     if (displayedResolution !== undefined
-      && (isNativeSeedance || generalCapability?.defaultResolution !== undefined)
+      && (isNativeSeedance || Boolean(hostCapability) || generalCapability?.defaultResolution !== undefined)
       && displayedResolution !== seedanceResolution) {
       onChangeSeedanceResolution?.(displayedResolution);
     }
     if (displayedDuration !== undefined
       && (isNativeSeedance
+        || Boolean(hostCapability)
         || generalCapability?.defaultDuration !== undefined
         || generalCapability?.automaticDurationValue !== undefined)
       && displayedDuration !== seedanceDuration) {
+      // 换服务后越界的秒数在这里收敛，不必等提交才报错。
       onChangeSeedanceDuration?.(displayedDuration);
+    }
+    // 提交读的是节点里的比例，界面选了却没写回等于没选。
+    if (hostCapability && showRatioControl
+      && displayedRatio !== undefined && displayedRatio !== seedanceRatio) {
+      onChangeSeedanceRatio?.(displayedRatio);
     }
     if (generateAudio === true && explicitlyUnsupportedAudio) {
       onChangeGenerateAudio?.(undefined);
@@ -697,6 +737,7 @@ export default function VideoParamSelector({
   }, [
     parameterCapability,
     displayedDuration,
+    displayedRatio,
     displayedResolution,
     displayedFrameRate,
     generalCapability?.defaultDuration,
@@ -705,22 +746,41 @@ export default function VideoParamSelector({
     generalCapability?.defaultResolution,
     explicitlyUnsupportedAudio,
     generateAudio,
+    hostCapability,
     isNativeSeedance,
     onChangeSeedanceDuration,
     onChangeGenerateAudio,
+    onChangeSeedanceRatio,
     onChangeSeedanceResolution,
     onChangeFps,
     seedanceDuration,
+    seedanceRatio,
     seedanceResolution,
     showFrameRateControl,
+    showRatioControl,
     videoFps,
   ]);
+
+  // 换了服务后，旧数据里服务不认识的首/尾帧角色退回参考图，避免提交时才被拒。
+  useEffect(() => {
+    if (!hostCapability || !onChangeVideoReferences) return;
+    const illegal = references.some((item) => item.kind === 'frame'
+      && item.role !== 'reference'
+      && !hostCapability.frameRoles.includes(item.role as 'first_frame' | 'last_frame'));
+    if (!illegal) return;
+    onChangeVideoReferences(references.map((item) => (
+      item.kind === 'frame'
+        && item.role !== 'reference'
+        && !hostCapability.frameRoles.includes(item.role as 'first_frame' | 'last_frame')
+        ? { ...item, role: 'reference' as const }
+        : item
+    )));
+  }, [hostCapability, onChangeVideoReferences, references]);
 
   // 角色库是懒加载的，打开来源选择器时补一次全局角色
   useEffect(() => {
     if (pickerFor === 'character' && globalCharacters.length === 0) void loadGlobalCharacters();
   }, [globalCharacters.length, loadGlobalCharacters, pickerFor]);
-
   // Close popup on outside click
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -809,7 +869,9 @@ export default function VideoParamSelector({
         <span>
           {t(supportsKeyframes ? '参考帧' : '参考图')}
           <span className="rh-tip" data-tooltip={`${t(supportsKeyframes
-            ? '可选：指定某张图作为视频的首帧或尾帧，其余作为中间参考帧。不添加时按连线顺序交给模型。'
+            ? hostFrameRoles && hostFrameRoles.size === 2
+              ? '可选：指定某张图作为首帧或尾帧，其余作为参考图；首尾帧要成对出现。不添加时按连线顺序交给模型。'
+              : '可选：指定某张图作为视频的首帧或尾帧，其余作为参考图。不添加时按连线顺序交给模型。'
             : '普通参考图')}${referenceLimitTip ? `
 ${t('该模型：{limits}（连线带入的素材一并计数）。', { limits: referenceLimitTip })}` : ''}`}>!</span>
         </span>
@@ -824,7 +886,9 @@ ${t('该模型：{limits}（连线带入的素材一并计数）。', { limits: 
               <ViewportImage className="rh-video-frame-thumb" src={getReferencePreviewUrl(item)} alt={item.label || t('参考帧')} title={item.label} loading="lazy" />
               <div className="img-rp-quality-segmented rh-video-frame-seg">
                 {FRAME_ROLE_OPTIONS.filter((option) => option.value === 'reference'
-                  || (supportsKeyframes || option.value === item.role) && (provider !== 'muse' || option.value !== 'last_frame')).map((option) => (
+                  || (supportsKeyframes || option.value === item.role)
+                    && (provider !== 'muse' || option.value !== 'last_frame')
+                    && (!hostFrameRoles || hostFrameRoles.has(option.value))).map((option) => (
                   <AnimatedButton
                     key={option.value}
                     type="button"

@@ -32,6 +32,7 @@ import { ANIMATION_ACTION_LABELS, PRESET_NODE_TYPES } from '../../../types';
 import { hasStarmixPromptBridge, transformStarmixPrompt } from '../../../../starmix/prompt-bridge';
 import StarmixPresetSelect from '../../../../starmix/preset-select';
 import { hasStarmixHost } from '../../../../starmix/host';
+import { useStarmixVideoCapability } from '../../../../starmix/video-capability';
 import { resolveAppearanceMode } from '../../../services/appearance/appearanceRuntime';
 import type { PresetOverride } from './SlashCommandMenu';
 import { useAppStore } from '../../../store/useAppStore';
@@ -556,7 +557,11 @@ export default function PromptPanel({
   const projectId = useAppStore((state) => state.currentProjectId ?? undefined);
   const reduceMotion = useReducedMotion();
   const [h3Busy, setH3Busy] = useState(false);
-  const canH3Transform = nodeType === 'ai-video' && hasStarmixPromptBridge();
+  // 转化只对声明了 H3 提示词能力的服务开放；否则点了必然报「只有 minimax-h3 支持」。
+  const hostVideoCapability = useStarmixVideoCapability(selectedProvider);
+  const canH3Transform = nodeType === 'ai-video'
+    && hasStarmixPromptBridge()
+    && hostVideoCapability?.promptSkill === true;
   const runH3Transform = useCallback(async () => {
     if (!nodeId || h3Busy || !prompt.trim()) return;
     setH3Busy(true);

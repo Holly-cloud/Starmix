@@ -329,6 +329,19 @@ Tauri 兼容面统计（前端文件）：
 - 安装包：`npm run pack:trial` 成功，`win-unpacked/resources/canvas/index.html` 存在（250 个文件，约 23.9 MB）；在打包后的 exe 里复跑图片生成自检，协议读取、媒体落盘与另存为均通过。
 - 仍待人工确认：真实图片 / 视频预设各生成一次，以及真实 H3 模型转化（需要用户批准消耗配额）。
 
+### Phase 9 · 视频参数接服务能力（2026-12-04）
+
+- 问题：参数面板拿不到 Starmix 服务的能力，整段落到上游通用分支——时长是上游的 2–15 秒、参考帧无条件给「首帧 / 中间帧 / 尾帧」、分辨率与宽高比不显示；「H3 转化」对任何视频节点都出现，点了必报「只有 minimax-h3 支持」。另有一处口径不一致：面板选宽高比写 `seedanceRatio`，提交读 `aspectRatio`，选了不生效。
+- 改法：
+  - 新增 `src/platform/video/canvas-capability.mjs`：把「一条视频服务 → 画布能显示的参数」收成一处，判据复用 `models.mjs` / `caps.mjs` / `comfyCapsOf` / `isH3PromptModel`，不建第二张能力表。
+  - `ai-canvas:media-presets` 每条视频服务多返回 `video` 能力（时长区间、分辨率与 `resolutionMaxSeconds`、画幅、`frameRoles`、参考图上限、`promptSkill`），并补 `defaultVideoId`；节点没选服务时按同一条兜底。
+  - 画布侧新增 `vendor/ai-canvas/starmix/video-capability.ts`，把能力映射成上游 `VideoModelCapability` 形状，`VideoParamSelector` 在宿主里优先用它；未登记服务走 Starmix 的 `capsOf`，不再用上游的 2–15 秒。
+  - 时长滑杆按服务区间与当前分辨率收窄，越界值在面板里收敛写回节点；换服务时 `preset-select` 同步收敛时长 / 分辨率 / 宽高比，并把服务不认识的首尾帧角色退回参考图。
+  - 「H3 转化」只在 `promptSkill` 为真的服务出现；提交改为 `aspectRatio: seedanceRatio ?? aspectRatio`。
+  - 参考帧：服务只给普通参考图时（Seedance 2.5、本地 ComfyUI、未登记模型）不摆首/尾帧按钮，新加的图默认是参考图；H3 保留首尾帧并提示要成对。
+- 自检：`STARMIX_QA=ai-canvas STARMIX_AI_CANVAS_VIDEO=1 STARMIX_AI_CANVAS_GENERATE=1` 增加「视频参数面板」读数（滑杆上下限、参考帧标签、分辨率档位、H3 入口），截图 `qa-ai-canvas-video-params.png`。
+- 单测：`scripts/test/test-video.mjs` 第 [13] 段覆盖 Seedance 2.5 / H3 / ComfyUI / 未登记模型四类能力。
+
 ---
 
 ## 七、风险与待确认

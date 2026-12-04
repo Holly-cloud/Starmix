@@ -6,10 +6,12 @@ import { loadConfig } from '../../../platform/config/config';
 import { fileFromMediaUrl, mediaRoot, toMediaUrl } from '../../../platform/core/media-paths';
 import { extOf, submitTask, waitForTask } from '../../../platform/render/grsai';
 import { capsOf, comfyCapsOf, ratioOf } from '../../../platform/video/caps.mjs';
+import { canvasVideoCapability } from '../../../platform/video/canvas-capability.mjs';
 import { normalizeVideoSettings, videoModelOf } from '../../../platform/video/models.mjs';
 import { videoBackendOf } from '../../../platform/video/videobackend-registry';
 import type { VideoRequest } from '../../../platform/video/videobackends';
 import type { AiCanvasImageInput, AiCanvasMediaResult, AiCanvasVideoInput } from '../../../platform/contract';
+import type { AiCanvasMediaPresetList } from '../contract';
 import { getProjectAssetStyle } from '../../asset';
 import { imageDataUrl } from '../../asset/generate';
 import { imageProvider, videoProvider } from './canvas';
@@ -23,16 +25,22 @@ export function cancelAiCanvasGeneration(requestId: string): void {
   controllers.get(requestId)?.abort();
 }
 
-export function listAiCanvasMediaPresets(): {
-  image: Array<{ id: string; name: string; model: string }>;
-  video: Array<{ id: string; name: string; model: string }>;
-} {
+export function listAiCanvasMediaPresets(): AiCanvasMediaPresetList {
   const config = loadConfig();
-  const pick = (kind: 'image' | 'video') =>
-    config.providers
-      .filter((provider) => provider.kind === kind)
-      .map((provider) => ({ id: provider.id, name: provider.name, model: provider.model }));
-  return { image: pick('image'), video: pick('video') };
+  const videos = config.providers.filter((provider) => provider.kind === 'video');
+  return {
+    image: config.providers
+      .filter((provider) => provider.kind === 'image')
+      .map((provider) => ({ id: provider.id, name: provider.name, model: provider.model })),
+    video: videos.map((provider) => ({
+      id: provider.id,
+      name: provider.name,
+      model: provider.model,
+      video: canvasVideoCapability(provider),
+    })),
+    // 与 videoProvider() 的兜底顺序一致：绑定 → 第一条视频服务
+    defaultVideoId: config.videoProviderId ?? videos[0]?.id ?? null,
+  };
 }
 
 async function saveOutput(projectId: string, buffer: Buffer, ext: string): Promise<{ filePath: string; fileUrl: string }> {

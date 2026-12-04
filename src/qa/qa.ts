@@ -4049,6 +4049,41 @@ async function runAiCanvasImageQa(target: BrowserWindow): Promise<void> {
   console.log('[qa] AI 画布图片模式截图 →', shot);
 }
 
+/** 读视频参数面板：滑杆上下限、参考帧角色、分辨率档位、H3 入口是否跟服务能力一致。 */
+async function readAiCanvasVideoParams(target: BrowserWindow, nodeId: string): Promise<Record<string, unknown>> {
+  // 生成完的节点点开的是播放器，直接用 store 打开弹层，免得点到播放器上。
+  const clicked = (await target.webContents.executeJavaScript(`(() => {
+    const store = window.__starmixCanvasQa.state();
+    if (!store.openNodeDialog) return false;
+    store.openNodeDialog(${JSON.stringify(nodeId)});
+    return true;
+  })()`)) as boolean;
+  if (!(await waitFor(target, `Boolean(document.querySelector('.ai-dialog-float'))`, 5000))) {
+    return { clicked, dialog: false };
+  }
+  await writeFile(path.join(qaArtifactDir(), 'qa-ai-canvas-video-dialog.png'), (await target.webContents.capturePage()).toPNG());
+  await target.webContents.executeJavaScript(`(() => {
+    const pill = document.querySelector('.ai-dialog-float .ui-schema-menu-trigger');
+    if (pill) pill.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+    return Boolean(pill);
+  })()`);
+  await waitFor(target, `Boolean(document.querySelector('.rh-duration-input'))`, 4000);
+  await delay(300);
+  await writeFile(path.join(qaArtifactDir(), 'qa-ai-canvas-video-params.png'), (await target.webContents.capturePage()).toPNG());
+  return (await target.webContents.executeJavaScript(`(() => {
+    const slider = document.querySelector('.rh-duration-input');
+    return {
+      clicked: true,
+      sliderMin: slider ? slider.getAttribute('min') : null,
+      sliderMax: slider ? slider.getAttribute('max') : null,
+      sections: [...document.querySelectorAll('.ai-dialog-float .img-rp-section-label')]
+        .map((el) => (el.textContent || '').replace('＋ 添加', '').replace('!', '').replace(/\\s+/g, '').trim())
+        .filter(Boolean),
+      h3Entry: [...document.querySelectorAll('button')].some((el) => (el.textContent || '').trim() === 'H3 转化'),
+    };
+  })()`)) as Record<string, unknown>;
+}
+
 async function runAiCanvasVideoQa(target: BrowserWindow): Promise<void> {
   if (!(await waitFor(target, `Boolean(window.__starmixCanvasQa)`, 8000))) {
     console.log('[qa] AI 画布自检钩子未就绪');
@@ -4138,6 +4173,8 @@ async function runAiCanvasVideoQa(target: BrowserWindow): Promise<void> {
     } finally {
       server.close();
     }
+    const panel = await readAiCanvasVideoParams(target, nodeId);
+    console.log('[qa] 视频参数面板 =', JSON.stringify(panel));
   }
 
   await delay(1000);
