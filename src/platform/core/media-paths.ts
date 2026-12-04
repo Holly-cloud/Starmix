@@ -3,6 +3,7 @@
 
 import { app } from 'electron';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { isPackagedRuntime } from './app-paths';
 
 export function mediaRoot(): string {
@@ -14,4 +15,21 @@ export function mediaRoot(): string {
 
 export function toMediaUrl(filePath: string): string {
   return `starmix-media://local/${filePath.split(path.sep).join('/')}`;
+}
+
+/** 画布等界面传回的媒体地址还原成本地路径；不认识的协议返回 null。 */
+export function fileFromMediaUrl(url: string): string | null {
+  const value = url.trim();
+  if (!value) return null;
+  if (value.startsWith('starmix-media://local/')) {
+    return path.join(mediaRoot(), decodeURIComponent(value.slice('starmix-media://local/'.length)));
+  }
+  if (value.startsWith('file://')) {
+    try {
+      return fileURLToPath(value);
+    } catch {
+      return null;
+    }
+  }
+  return path.isAbsolute(value) ? value : null;
 }

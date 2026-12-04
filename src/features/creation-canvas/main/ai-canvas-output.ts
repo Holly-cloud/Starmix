@@ -3,29 +3,16 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { AiCanvasSaveAssetInput, AiCanvasSaveOutputInput } from '../../../platform/contract';
 import { getDatabase } from '../../../platform/core/db';
-import { mediaRoot } from '../../../platform/core/media-paths';
+import { fileFromMediaUrl, mediaRoot } from '../../../platform/core/media-paths';
 import { addCanvasImageToVersion, getProjectAssetStyle } from '../../asset';
 
 function sourceFile(input: AiCanvasSaveOutputInput): string | null {
   if (input.filePath) {
     return path.isAbsolute(input.filePath) ? input.filePath : path.join(mediaRoot(), input.filePath);
   }
-  const url = input.fileUrl?.trim();
-  if (!url) return null;
-  if (url.startsWith('starmix-media://local/')) {
-    return path.join(mediaRoot(), decodeURIComponent(url.slice('starmix-media://local/'.length)));
-  }
-  if (url.startsWith('file://')) {
-    try {
-      return fileURLToPath(url);
-    } catch {
-      return null;
-    }
-  }
-  return null;
+  return input.fileUrl ? fileFromMediaUrl(input.fileUrl) : null;
 }
 
 /** 把画布生成结果复制进资产媒体目录，登记成目标资产版本的新图。 */

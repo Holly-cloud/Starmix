@@ -111,6 +111,7 @@ export async function deleteProject(id: string): Promise<ProjectDeleteResult> {
     ...assetIds.map((assetId) => path.join(root, 'assets', assetId)),
     ...episodeIds.map((episodeId) => path.join(root, 'outputs', episodeId)),
     ...creationCanvasIds.map((canvasId) => path.join(root, 'creation-canvas', canvasId)),
+    path.join(root, 'ai-canvas', id),
   ].filter((dir) => existsSync(dir));
 
   let files = 0;

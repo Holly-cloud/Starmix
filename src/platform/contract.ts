@@ -1571,21 +1571,14 @@ export interface CreationCanvasNode {
   y: number;
   data: Record<string, unknown>;
   title: string;
-  subtitle: string;
   previewUrl: string | null;
   selectedRunId: string | null;
-  isStale: boolean;
   runs: Array<{
     id: string;
-    jobId: string;
     status: TaskStatus;
-    progress: number;
     prompt: string;
     createdAt: number;
     fileUrl: string | null;
-    missing: boolean;
-    error: string | null;
-    provider: string;
   }>;
 }
 
@@ -1605,7 +1598,6 @@ export interface CreationCanvasEdge {
   id: string;
   source: string;
   target: string;
-  position: number;
   /** 素材位：首帧 / 尾帧 / 参考图 / 参考音频；老数据为 null，按来源类型兜底 */
   slot: CreationCanvasEdgeSlot | null;
 }
@@ -1614,10 +1606,6 @@ export interface CreationCanvasEdge {
 export type CreationCanvasEdgeSlot = 'first' | 'last' | 'image' | 'audio';
 
 export interface CreationCanvasDocument {
-  id: string;
-  projectId: string;
-  name: string;
-  updatedAt: number;
   nodes: CreationCanvasNode[];
   edges: CreationCanvasEdge[];
 }
@@ -1688,12 +1676,6 @@ export interface AiCanvasPromptInput {
   resolution?: string;
   durationSeconds?: number;
   references?: AiCanvasPromptReference[];
-}
-
-export interface AiCanvasMediaPreset {
-  id: string;
-  name: string;
-  model: string;
 }
 
 export interface StarmixApi {

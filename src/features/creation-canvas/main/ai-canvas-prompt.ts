@@ -4,8 +4,8 @@ import { imageUploadDataUrl } from '../../../platform/core/image-upload';
 import { chatText, LlmOutputTruncatedError } from '../../../platform/render/llm';
 import { renderPrompt, skillForTask } from '../../../platform/render/skills';
 import { h3ModeOf, isH3PromptModel, parseH3TransformOutput } from '../../../platform/video/h3-prompt-state.mjs';
+import { fileFromMediaUrl } from '../../../platform/core/media-paths';
 import { normalizeVideoSettings, videoModelOf } from '../../../platform/video/models.mjs';
-import { mediaFileFromUrl } from './ai-canvas-generation';
 import { videoProvider } from './canvas';
 
 const PROMPT_LIMIT = 8000;
@@ -43,7 +43,7 @@ export async function transformAiCanvasPrompt(input: AiCanvasPromptInput): Promi
   if (normalized.problems.length > 0) throw new Error(normalized.problems[0]);
 
   const refs = (input.references ?? []).map((reference, index) => {
-    const file = mediaFileFromUrl(reference.url);
+    const file = fileFromMediaUrl(reference.url);
     if (!file) throw new Error(`参考素材不可用：${reference.url}`);
     return { ...reference, file, label: `Picture ${index + 1}` };
   });

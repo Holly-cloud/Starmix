@@ -2,9 +2,8 @@ import { nativeImage } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../../../platform/config/config';
-import { mediaRoot, toMediaUrl } from '../../../platform/core/media-paths';
+import { fileFromMediaUrl, mediaRoot, toMediaUrl } from '../../../platform/core/media-paths';
 import { extOf, submitTask, waitForTask } from '../../../platform/render/grsai';
 import { capsOf, comfyCapsOf, ratioOf } from '../../../platform/video/caps.mjs';
 import { normalizeVideoSettings, videoModelOf } from '../../../platform/video/models.mjs';
@@ -45,26 +44,10 @@ async function saveOutput(projectId: string, buffer: Buffer, ext: string): Promi
 }
 
 /** 画布传来的媒体地址转本地文件；starmix-media 与 file:// 都能还原，其他来源不接管。 */
-export function mediaFileFromUrl(url: string): string | null {
-  const value = url.trim();
-  if (!value) return null;
-  if (value.startsWith('starmix-media://local/')) {
-    return path.join(mediaRoot(), decodeURIComponent(value.slice('starmix-media://local/'.length)));
-  }
-  if (value.startsWith('file://')) {
-    try {
-      return fileURLToPath(value);
-    } catch {
-      return null;
-    }
-  }
-  return path.isAbsolute(value) ? value : null;
-}
-
 function resolveReferenceFiles(urls: string[] | undefined): string[] {
   if (!urls?.length) return [];
   return urls.map((url) => {
-    const file = mediaFileFromUrl(url);
+    const file = fileFromMediaUrl(url);
     if (!file) throw new Error(`参考素材不可用：${url}`);
     return file;
   });
@@ -156,8 +139,8 @@ export async function generateAiCanvasVideo(input: AiCanvasVideoInput): Promise<
   const style = getProjectAssetStyle(input.projectId);
   const fullPrompt = [prompt, style.prompt].filter(Boolean).join('\n\n');
   const referenceFiles = resolveReferenceFiles(input.referenceUrls);
-  const firstFrame = input.firstFrameUrl ? mediaFileFromUrl(input.firstFrameUrl) : null;
-  const lastFrame = input.lastFrameUrl ? mediaFileFromUrl(input.lastFrameUrl) : null;
+  const firstFrame = input.firstFrameUrl ? fileFromMediaUrl(input.firstFrameUrl) : null;
+  const lastFrame = input.lastFrameUrl ? fileFromMediaUrl(input.lastFrameUrl) : null;
   // Comfy 后端不吃独立首尾帧参数，把它们并进参考图，避免素材被静默丢掉。
   const referenceImages = backendId === 'comfy'
     ? [...referenceFiles, ...(firstFrame ? [firstFrame] : []), ...(lastFrame ? [lastFrame] : [])]

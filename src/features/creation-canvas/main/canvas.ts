@@ -16,9 +16,9 @@ import type { Provider } from '../../../platform/config/config';
 import { loadSecrets } from '../../../platform/config/secrets';
 import { EDGE_SLOTS, defaultSlotOf } from '../../../platform/canvas/edge-rules.mjs';
 
-type CanvasNodeRow = { id: string; kind: CreationCanvasNodeKind; position_x: number; position_y: number; data_json: string; created_at: number };
-type CanvasEdgeRow = { id: string; source: string; target: string; position: number; slot: string | null };
-type CanvasRunRow = { id: string; job_id: string; node_id: string; kind: 'image' | 'video'; status: CreationCanvasNode['runs'][number]['status']; progress: number; prompt: string; input_json: string; file_path: string | null; error_message: string | null; created_at: number; provider: string };
+type CanvasNodeRow = { id: string; kind: CreationCanvasNodeKind; position_x: number; position_y: number; data_json: string };
+type CanvasEdgeRow = { id: string; source: string; target: string; slot: string | null };
+type CanvasRunRow = { id: string; node_id: string; status: CreationCanvasNode['runs'][number]['status']; prompt: string; file_path: string | null; created_at: number };
 
 function jsonOf(raw: string | null | undefined): Record<string, unknown> {
   try { const value = JSON.parse(raw ?? '{}'); return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; }
@@ -29,14 +29,14 @@ function ensureProject(projectId: string): void {
   if (!getDatabase().prepare('SELECT 1 FROM projects WHERE id = ?').get(projectId)) throw new Error('项目不存在');
 }
 
-export function canvasOf(projectId: string): { id: string; name: string; updated_at: number } {
+function canvasOf(projectId: string): { id: string } {
   ensureProject(projectId);
   const db = getDatabase();
-  let row = db.prepare('SELECT id, name, updated_at FROM creation_canvases WHERE project_id = ?').get(projectId) as { id: string; name: string; updated_at: number } | undefined;
+  let row = db.prepare('SELECT id FROM creation_canvases WHERE project_id = ?').get(projectId) as { id: string } | undefined;
   if (!row) {
     const now = Date.now();
-    row = { id: `cc_${randomUUID()}`, name: '创作画布', updated_at: now };
-    db.prepare('INSERT INTO creation_canvases (id, project_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(row.id, projectId, row.name, now, now);
+    row = { id: `cc_${randomUUID()}` };
+    db.prepare('INSERT INTO creation_canvases (id, project_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(row.id, projectId, '创作画布', now, now);
     // 旧画布文档只作为迁移来源；新画布打开时不读取这两条空节点。
     const addNode = db.prepare('INSERT INTO creation_canvas_nodes (id, canvas_id, kind, position_x, position_y, data_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
     addNode.run(`ccn_${randomUUID()}`, row.id, 'image', 460, 100, JSON.stringify({ title: '图片生成', prompt: '', aspectRatio: '16:9', imageSize: '1K' }), now, now);
@@ -60,69 +60,45 @@ function titleOf(kind: CreationCanvasNodeKind, data: Record<string, unknown>): s
   return typeof data.assetName === 'string' ? data.assetName : '图片素材';
 }
 
-function previewPath(kind: CreationCanvasNodeKind, data: Record<string, unknown>, run: CanvasRunRow | undefined): { path: string | null; stale: boolean } {
-  if (kind === 'asset_image' || kind === 'local_image') {
-    const relative = typeof data.filePath === 'string' ? data.filePath : null;
-    return { path: fileExists(relative) ? relative : null, stale: false };
-  }
-  if (!run?.file_path || !fileExists(run.file_path)) return { path: null, stale: false };
-  let stale = false;
-  try {
-    const input = JSON.parse(run.input_json) as { upstream?: Array<{ nodeId?: string; runId?: string; kind?: string; imageId?: string; filePath?: string }> };
-    for (const source of input.upstream ?? []) {
-      if (!source.nodeId) continue;
-      const current = getDatabase().prepare('SELECT data_json FROM creation_canvas_nodes WHERE id = ?').get(source.nodeId) as { data_json: string } | undefined;
-      if (!current || (source.filePath && !fileExists(source.filePath))) { stale = true; continue; }
-      if (source.runId && jsonOf(current.data_json).selectedRunId !== source.runId) stale = true;
-      if (source.kind === 'asset_image') {
-        const imageId = source.imageId ?? jsonOf(current.data_json).imageId;
-        const asset = getDatabase().prepare('SELECT file_path FROM asset_images WHERE id = ?').get(imageId) as { file_path: string } | undefined;
-        if (!asset || asset.file_path !== source.filePath) stale = true;
-      }
-    }
-  } catch { /* old or incomplete run snapshot */ }
-  return { path: run.file_path, stale };
+function previewOf(kind: CreationCanvasNodeKind, data: Record<string, unknown>, run: CanvasRunRow | undefined): string | null {
+  const relative = kind === 'asset_image' || kind === 'local_image'
+    ? (typeof data.filePath === 'string' ? data.filePath : null)
+    : (run?.file_path ?? null);
+  return fileExists(relative) ? relative : null;
 }
 
-export function readDocument(projectId: string): CreationCanvasDocument {
+function readDocument(projectId: string): CreationCanvasDocument {
   const canvas = canvasOf(projectId);
   const db = getDatabase();
-  const nodeRows = db.prepare('SELECT id, kind, position_x, position_y, data_json, created_at FROM creation_canvas_nodes WHERE canvas_id = ? ORDER BY created_at, id').all(canvas.id) as CanvasNodeRow[];
-  const runRows = db.prepare(`SELECT r.id, r.job_id, r.node_id, r.kind, r.status, r.progress, r.prompt, r.input_json,
-                                     r.file_path, r.error_message, r.created_at,
-                                     COALESCE(json_extract(r.input_json, '$.providerName'), json_extract(r.input_json, '$.provider'), '生成服务') AS provider
-                                FROM creation_canvas_runs r WHERE r.canvas_id = ? ORDER BY r.created_at DESC`).all(canvas.id) as CanvasRunRow[];
+  const nodeRows = db.prepare('SELECT id, kind, position_x, position_y, data_json FROM creation_canvas_nodes WHERE canvas_id = ? ORDER BY created_at, id').all(canvas.id) as CanvasNodeRow[];
+  const runRows = db.prepare('SELECT id, node_id, status, prompt, file_path, created_at FROM creation_canvas_runs WHERE canvas_id = ? ORDER BY created_at DESC').all(canvas.id) as CanvasRunRow[];
   const byNode = new Map<string, CanvasRunRow[]>();
   for (const row of runRows) byNode.set(row.node_id, [...(byNode.get(row.node_id) ?? []), row]);
   const nodes = nodeRows.map((row): CreationCanvasNode => {
     const data = jsonOf(row.data_json);
     const runs = byNode.get(row.id) ?? [];
     const selectedRunId = typeof data.selectedRunId === 'string' && runs.some((run) => run.id === data.selectedRunId) ? data.selectedRunId : (runs.find((run) => run.status === 'succeeded')?.id ?? null);
-    const selected = runs.find((run) => run.id === selectedRunId);
-    const preview = previewPath(row.kind, data, selected);
+    const preview = previewOf(row.kind, data, runs.find((run) => run.id === selectedRunId));
     return {
       id: row.id, kind: row.kind, x: row.position_x, y: row.position_y, data,
       title: titleOf(row.kind, data),
-      subtitle: row.kind === 'asset_image' ? `${String(data.assetType ?? '素材')} · ${String(data.versionLabel ?? '')}` : row.kind === 'local_image' ? '本地图片' : row.kind === 'video' ? String(data.durationSeconds ?? 5) + ' 秒' : String(data.aspectRatio ?? '16:9'),
-      previewUrl: preview.path ? toMediaUrl(preview.path) : null,
+      previewUrl: preview ? toMediaUrl(preview) : null,
       selectedRunId,
-      isStale: preview.stale,
-      runs: runs.map((run) => ({ id: run.id, jobId: run.job_id, status: run.status, progress: run.progress, prompt: run.prompt, createdAt: run.created_at, fileUrl: fileExists(run.file_path) ? toMediaUrl(run.file_path!) : null, missing: Boolean(run.file_path && !fileExists(run.file_path)), error: run.error_message, provider: run.provider })),
+      runs: runs.map((run) => ({ id: run.id, status: run.status, prompt: run.prompt, createdAt: run.created_at, fileUrl: fileExists(run.file_path) ? toMediaUrl(run.file_path!) : null })),
     };
   });
   const kindById = new Map(nodes.map((node) => [node.id, node.kind]));
-  const edgeRows = db.prepare('SELECT id, source_node_id AS source, target_node_id AS target, position, slot FROM creation_canvas_edges WHERE canvas_id = ? ORDER BY position, id').all(canvas.id) as CanvasEdgeRow[];
+  const edgeRows = db.prepare('SELECT id, source_node_id AS source, target_node_id AS target, slot FROM creation_canvas_edges WHERE canvas_id = ? ORDER BY position, id').all(canvas.id) as CanvasEdgeRow[];
   // 老数据 slot 为空：按来源类型兜底成 image / audio，不回写历史行
   const edges: CreationCanvasEdge[] = edgeRows.map((row) => ({
     id: row.id,
     source: row.source,
     target: row.target,
-    position: row.position,
     slot: (EDGE_SLOTS as string[]).includes(row.slot ?? '')
       ? (row.slot as CreationCanvasEdgeSlot)
       : (defaultSlotOf(kindById.get(row.source) ?? '') as CreationCanvasEdgeSlot),
   }));
-  return { id: canvas.id, projectId, name: canvas.name, updatedAt: canvas.updated_at, nodes, edges };
+  return { nodes, edges };
 }
 
 /** 旧画布文档只读接口：新画布首次打开时读取它完成一次性迁移；项目不存在时返回 null。 */
