@@ -1,5 +1,5 @@
-import { computeImageNodeDimensions, generateId, useAppStore } from '../src/store/useAppStore';
-import type { BaseNodeData } from '../src/types';
+import { computeImageNodeDimensions, generateId, useAppStore } from '@canvas/store/useAppStore';
+import type { BaseNodeData } from '@canvas/types';
 
 export const STARMIX_ASSET_DRAG_TYPE = 'application/x-starmix-asset-image';
 

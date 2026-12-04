@@ -14,6 +14,11 @@
     "moduleDetection": "force",
     "noEmit": true,
     "jsx": "react-jsx",
+    "paths": {
+      "@canvas/*": ["./src/*"],
+      "@starmix-host/*": ["../../src/features/creation-canvas/renderer/*"],
+      "@xyflow/react": ["./node_modules/@xyflow/react"]
+    },
 
     /* Linting */
     "noUnusedLocals": true,
@@ -21,5 +26,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "starmix/main.tsx", "starmix/generation-bridge.ts", "starmix/canvas-catalog.ts", "starmix/canvas-summaries.ts", "starmix/canvas-home.tsx"]
+  "include": ["src", "starmix/entry.ts", "../../src/features/creation-canvas/renderer"]
 }

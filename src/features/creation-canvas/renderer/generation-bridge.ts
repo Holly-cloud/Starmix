@@ -1,7 +1,7 @@
-import { useAppStore } from '../src/store/useAppStore';
-import { collectConnectedReferenceMedia } from '../src/services/ai/connectedReferenceMedia';
-import type { BaseNodeData, NodeType } from '../src/types';
-import type { GenerationResult } from '../src/services/generationService';
+import { useAppStore } from '@canvas/store/useAppStore';
+import { collectConnectedReferenceMedia } from '@canvas/services/ai/connectedReferenceMedia';
+import type { BaseNodeData, NodeType } from '@canvas/types';
+import type { GenerationResult } from '@canvas/services/generationService';
 import { resolveMentionImageReferences } from './mention-references';
 
 interface HostMediaResult {

@@ -4,6 +4,7 @@ export default {
     "./index.html",
     "./src/**/*.{js,ts,jsx,tsx}",
     "./starmix/**/*.{js,ts,jsx,tsx}",
+    "../../src/features/creation-canvas/renderer/**/*.{js,ts,jsx,tsx}",
   ],
   theme: {
     extend: {

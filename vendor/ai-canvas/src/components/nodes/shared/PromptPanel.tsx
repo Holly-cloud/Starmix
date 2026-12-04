@@ -29,10 +29,10 @@ import type {
 } from '../../../types';
 import type { SkillPickerOption } from '../../../types/agentPackage';
 import { ANIMATION_ACTION_LABELS, PRESET_NODE_TYPES } from '../../../types';
-import { hasStarmixPromptBridge, transformStarmixPrompt } from '../../../../starmix/prompt-bridge';
-import StarmixPresetSelect from '../../../../starmix/preset-select';
-import { hasStarmixHost } from '../../../../starmix/host';
-import { useStarmixVideoCapability } from '../../../../starmix/video-capability';
+import { hasStarmixPromptBridge, transformStarmixPrompt } from '@starmix-host/prompt-bridge';
+import StarmixPresetSelect from '@starmix-host/preset-select';
+import { hasStarmixHost } from '@starmix-host/host';
+import { useStarmixVideoCapability } from '@starmix-host/video-capability';
 import { resolveAppearanceMode } from '../../../services/appearance/appearanceRuntime';
 import type { PresetOverride } from './SlashCommandMenu';
 import { useAppStore } from '../../../store/useAppStore';

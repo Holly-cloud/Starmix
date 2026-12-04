@@ -6,7 +6,7 @@ import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from '@iconify/react';
 import AnimatedButton from '../../shared/AnimatedButton';
 import NodeToolbarLayout, { type RenderedToolbarButton } from './toolbar/NodeToolbarLayout';
-import { hasStarmixHost } from '../../../../starmix/host';
+import { hasStarmixHost } from '@starmix-host/host';
 
 // Electron 宿主里没有 Tauri 的系统剪贴板文件协议，音频提取也依赖原生能力；隐藏而不是报错。
 const STARMIX_HIDDEN_VIDEO_ACTIONS = new Set(['copyFile', 'extractAudio', 'reversePrompt']);

@@ -17,8 +17,8 @@ import { executeGenerationWithImagePromptChoice as executeGeneration } from '../
 import { requestPresetSequence } from '../../../../services/presetSequenceService';
 import { useAppStore } from '../../../../store/useAppStore';
 import type { Node } from '@xyflow/react';
-import { hasStarmixHost } from '../../../../../starmix/host';
-import StarmixSaveAssetDialog from '../../../../../starmix/save-asset-dialog';
+import { hasStarmixHost } from '@starmix-host/host';
+import StarmixSaveAssetDialog from '@starmix-host/save-asset-dialog';
 
 const ImageGenerationHistoryDialog = lazy(() => import('./ImageGenerationHistoryDialog'));
 

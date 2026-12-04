@@ -1,14 +1,14 @@
 import { StrictMode, Suspense, lazy, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import '../src/index.css';
-import Canvas from '../src/components/Canvas';
-import Toast from '../src/components/Toast';
-import { useAutoSave } from '../src/hooks/useAutoSave';
-import { useAppStore } from '../src/store/useAppStore';
-import { initializeIconCache } from '../src/services/iconCacheService';
-import { applyAppearanceTheme } from '../src/services/appearance/appearanceRuntime';
-import { getAppearanceForConfig } from '../src/services/appearance/appearanceMigration';
-import { installAbortSignalCompatibility } from '../src/utils/abortSignalCompatibility';
+import '@canvas/index.css';
+import Canvas from '@canvas/components/Canvas';
+import Toast from '@canvas/components/Toast';
+import { useAutoSave } from '@canvas/hooks/useAutoSave';
+import { useAppStore } from '@canvas/store/useAppStore';
+import { initializeIconCache } from '@canvas/services/iconCacheService';
+import { applyAppearanceTheme } from '@canvas/services/appearance/appearanceRuntime';
+import { getAppearanceForConfig } from '@canvas/services/appearance/appearanceMigration';
+import { installAbortSignalCompatibility } from '@canvas/utils/abortSignalCompatibility';
 import { seedLegacyCanvas, type LegacyCanvasDocument } from './legacy-migration';
 import { applyCanvasSeed, type CanvasSeed } from './seed-canvas';
 import CanvasHome from './canvas-home';
@@ -31,8 +31,8 @@ const starmixHome = params.get('home') === '1';
 const mappingKey = starmixEpisodeId
   ? `starmix.canvasEpisode.${starmixEpisodeId}.${starmixSetId || 'default'}`
   : `starmix.canvasProject.${starmixProjectId}`;
-const AINodeDialog = lazy(() => import('../src/components/nodes/AINodeDialog'));
-const OutputHistoryPanel = lazy(() => import('../src/components/OutputHistoryPanel'));
+const AINodeDialog = lazy(() => import('@canvas/components/nodes/AINodeDialog'));
+const OutputHistoryPanel = lazy(() => import('@canvas/components/OutputHistoryPanel'));
 
 interface SeedHostApi {
   getCanvasSeed?: (input: { episodeId: string; durationTarget: number; setId: string | null }) => Promise<CanvasSeed>;
@@ -378,7 +378,7 @@ if (params.get('qa') === '1') {
     },
     generate: async (nodeId: string) => {
       await ensureBoot();
-      const { executeGeneration } = await import('../src/services/generationService');
+      const { executeGeneration } = await import('@canvas/services/generationService');
       return executeGeneration(nodeId);
     },
   };

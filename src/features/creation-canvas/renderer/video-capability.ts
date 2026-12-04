@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { VideoModelCapability } from '../src/types/aiTypes';
+import type { VideoModelCapability } from '@canvas/types/aiTypes';
 import {
   hasStarmixHost,
   starmixHost,

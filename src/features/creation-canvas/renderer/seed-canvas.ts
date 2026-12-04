@@ -1,6 +1,6 @@
 import type { Edge, Node } from '@xyflow/react';
-import { useAppStore } from '../src/store/useAppStore';
-import type { BaseNodeData } from '../src/types';
+import { useAppStore } from '@canvas/store/useAppStore';
+import type { BaseNodeData } from '@canvas/types';
 
 /** 主进程给的清单；只有语义与初始坐标，节点形态由这里决定 */
 export interface CanvasSeedAsset {

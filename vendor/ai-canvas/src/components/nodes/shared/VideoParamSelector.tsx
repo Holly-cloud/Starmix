@@ -36,11 +36,11 @@ import {
   VIDEO_DURATION_MIN_SECONDS,
 } from '../../../services/aiDimensions';
 import { useAppStore, type AppState } from '../../../store/useAppStore';
-import { hasStarmixHost } from '../../../../starmix/host';
+import { hasStarmixHost } from '@starmix-host/host';
 import {
   starmixVideoModelCapability,
   useStarmixVideoCapability,
-} from '../../../../starmix/video-capability';
+} from '@starmix-host/video-capability';
 import { createCanvasNodeDataSelector, type CanvasNodeDataView } from '../../../utils/canvasNodeDataSelector';
 import { getCanvasConnectedSourceNodes } from '../../../utils/canvasConnectionIndex';
 

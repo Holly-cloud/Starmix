@@ -45,7 +45,7 @@ import MultiSelectToolbar from './canvas/MultiSelectToolbar';
 import SelectionConnectionHandle from './canvas/SelectionConnectionNode';
 import CanvasEmptyState from './canvas/CanvasEmptyState';
 import HistoryTimelinePanel from './canvas/HistoryTimelinePanel';
-import StarmixAssetPanel from '../../starmix/asset-panel';
+import StarmixAssetPanel from '@starmix-host/asset-panel';
 import SelectedNodeFlowEdge from './canvas/SelectedNodeFlowEdge';
 import CanvasEdgeLayer from './canvas/CanvasEdgeLayer';
 import CanvasFarNodeLayer from './canvas/CanvasFarNodeLayer';

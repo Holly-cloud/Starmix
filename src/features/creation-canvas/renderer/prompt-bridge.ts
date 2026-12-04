@@ -1,6 +1,6 @@
-import { collectConnectedReferenceMedia } from '../src/services/ai/connectedReferenceMedia';
-import { useAppStore } from '../src/store/useAppStore';
-import type { BaseNodeData } from '../src/types';
+import { collectConnectedReferenceMedia } from '@canvas/services/ai/connectedReferenceMedia';
+import { useAppStore } from '@canvas/store/useAppStore';
+import type { BaseNodeData } from '@canvas/types';
 import { resolveMentionImageReferences } from './mention-references';
 
 type ReferenceRole = 'reference' | 'first_frame' | 'last_frame';

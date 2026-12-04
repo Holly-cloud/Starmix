@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Panel, useReactFlow } from '@xyflow/react';
-import { computeImageNodeDimensions, generateId, useAppStore } from '../src/store/useAppStore';
-import type { BaseNodeData } from '../src/types';
+import { computeImageNodeDimensions, generateId, useAppStore } from '@canvas/store/useAppStore';
+import type { BaseNodeData } from '@canvas/types';
 import { startStarmixAssetDrag } from './asset-drag';
 
 interface HostAsset {

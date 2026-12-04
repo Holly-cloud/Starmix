@@ -9,7 +9,7 @@ import { pickImageOutputParameters, resolveConfiguredImageOutput } from './ai/im
 import { buildAnimationSpritePrompt, resolveAnimationSheetAspectRatio } from './ai/animationPrompt';
 import { animationProcessing, animationResultPatch } from './animationService';
 import { resolveGenerationSelection } from './generationInput';
-import { executeStarmixGeneration, hasStarmixCanvasBridge } from '../../starmix/generation-bridge';
+import { executeStarmixGeneration, hasStarmixCanvasBridge } from '@starmix-host/generation-bridge';
 import type { AppConfig, BaseNodeData, ImagePostProcess } from '../types';
 import { MAX_IMAGE_BATCH_COUNT, type GenerationRecovery, type MediaTaskReceipt, type TextGenerationResult } from '../types/aiTypes';
 import { generateText, generateTextResult, generateImage, generateImagesBatch, generateVideo, generateAudio, buildPanoramaPrompt } from './aiService';

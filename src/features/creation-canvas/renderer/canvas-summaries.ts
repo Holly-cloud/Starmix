@@ -1,6 +1,6 @@
-import type { CanvasProject } from '../src/types';
-import type { NativeProjectViewItem } from '../src/store/nativeProjectView';
-import { useAppStore } from '../src/store/useAppStore';
+import type { CanvasProject } from '@canvas/types';
+import type { NativeProjectViewItem } from '@canvas/store/nativeProjectView';
+import { useAppStore } from '@canvas/store/useAppStore';
 import type { StarmixCanvasSummary } from './canvas-catalog';
 
 /**
@@ -20,7 +20,7 @@ export async function listCanvasSummaries(): Promise<StarmixCanvasSummary[]> {
 
   const snapshots = new Map<string, string>();
   if (covers.length) {
-    const { readNativeCanvasPreviews } = await import('../src/services/indexedDb/nativeProjectRepository');
+    const { readNativeCanvasPreviews } = await import('@canvas/services/indexedDb/nativeProjectRepository');
     const previews = await readNativeCanvasPreviews(covers);
     for (const [canvasId, preview] of previews) {
       if (preview.snapshot) snapshots.set(canvasId, preview.snapshot);

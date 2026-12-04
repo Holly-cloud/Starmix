@@ -14,7 +14,7 @@ import type { MediaDownloadRequest } from './ai/mediaDownloadAccess';
 import { downloadGithubBytes, githubMirrorUrl } from './githubDownloadService';
 import { identifyAsset, getRelativeAssetPath } from './fs/assetIndex';
 import { readAssetTextFile } from './fs/assetTextFiles';
-import { saveNodeOutputViaHost } from '../../starmix/file-bridge';
+import { saveNodeOutputViaHost } from '@starmix-host/file-bridge';
 import { canReuseProjectFile, type ProjectFileStaging } from './fs/projectFileStaging';
 import { walkDirectoryFiles, type AssetScanOptions } from './fs/assetLibrary';
 import { isNativeProjectMediaContentPath } from './ai/nativeMedia/nativeMediaContentPath';

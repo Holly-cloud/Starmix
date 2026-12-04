@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useAppStore } from '../src/store/useAppStore';
-import type { BaseNodeData } from '../src/types';
+import { useAppStore } from '@canvas/store/useAppStore';
+import type { BaseNodeData } from '@canvas/types';
 import type { StarmixFrameRole, StarmixMediaPreset, StarmixVideoCapability } from './host';
 import { clampStarmixDuration, loadStarmixPresets } from './video-capability';
 

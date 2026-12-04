@@ -1,5 +1,5 @@
-import { useAppStore } from '../src/store/useAppStore';
-import type { BaseNodeData } from '../src/types';
+import { useAppStore } from '@canvas/store/useAppStore';
+import type { BaseNodeData } from '@canvas/types';
 
 interface LegacyRun {
   id: string;

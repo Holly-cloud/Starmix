@@ -1,6 +1,6 @@
-import { getCanvasNodeById } from '../src/utils/canvasRenderProjection';
-import { useAppStore } from '../src/store/useAppStore';
-import type { BaseNodeData } from '../src/types';
+import { getCanvasNodeById } from '@canvas/utils/canvasRenderProjection';
+import { useAppStore } from '@canvas/store/useAppStore';
+import type { BaseNodeData } from '@canvas/types';
 
 const MENTION_TOKEN = /@\{([^:}]+):([^}]*)\}/g;
 // 宿主只能直接读取本地媒体；data: 或远程地址不作为参考图提交。
