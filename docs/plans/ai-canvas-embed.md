@@ -357,6 +357,17 @@ Tauri 兼容面统计（前端文件）：
 - 自检：`STARMIX_QA=ai-canvas STARMIX_AI_CANVAS_HOME=1`（外部驱动 `scripts/qa/qa-canvas-home-electron.mjs`）验证首页渲染出两组、点卡片进画布；截图 `qa-ai-canvas-home.png`。
 - 已知边界：宿主不知道画布文档存在哪，画布侧不知道宿主有哪些项目与集，所以清单要两边各取一半再合；这是有意为之，不是漏接线。
 
+### Phase 11 · 画布成为原生模块（2026-12-05）
+
+- 问题：画布项目模型已衔接，但宿主壳与契约仍住在 `vendor/ai-canvas/starmix/`，素材归属、类型与 IPC 面各自为政；上游对「项目文件夹」的假设在 Electron 里直接引发自动保存失败（见 [ai-canvas-external-asset-autosave.md](ai-canvas-external-asset-autosave.md)）。
+- 改法：
+  - 自动保存回归：宿主模式序列化 context 增加 `hostOwnedMedia`，所有 native 判定改走 `usesNativeProjectMedia`，不再尝试复制到不存在的作品根；`runAiCanvasHomeEpisodeQa` 补「自动保存无失败」断言。
+  - 宿主壳搬入 `src/features/creation-canvas/renderer/`：`entry.tsx` 入口、`host/` 桥、`canvas/` 铺节点与迁移、`ui/` 首页与面板。`vendor/ai-canvas/starmix/` 只保留 `entry.ts`（转接到新入口）与 `vite.config.ts`。
+  - 契约收敛到 `src/features/creation-canvas/contract.ts`，`src/platform/contract.ts` 只转发；preload 按 `StarmixCanvasApi` 绑定 `window.starmixCanvas`。画布侧统一经 `host/access.ts` 取宿主能力。
+  - 构建别名：`@canvas/*` → 上游 `src/*`，`@starmix-host/*` → `src/features/creation-canvas/renderer/*`；React / React DOM / `@xyflow/react` 固定到 vendor 依赖并 dedupe。
+- 边界：不迁画布 IndexedDB 到 SQLite、不重写渲染层、保持独立最大化窗口；根 `typecheck` 排除画布 renderer，由 `canvas:build` 的 `tsc -b` 负责。
+- 验证：`npm run typecheck`、`npm run canvas:build`、`npm test`；自检 `STARMIX_QA=ai-canvas` 的 `HOME_EPISODE` / `INLINE` / `HOME` 三条。
+
 ---
 
 ## 七、风险与待确认

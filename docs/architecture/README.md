@@ -10,7 +10,7 @@
 | 文 | 原文 / 剧本稿 | `src/features/project/` `src/features/script/` `src/features/split/` | `ProjectsView` `ImportView` `ScriptView` |
 | 图 | 资产 | `src/features/asset/extract/` `src/features/asset/generate/` | `AssetWorkspace` |
 | 镜 | 分镜 | `src/features/split/` | `ShotsView` `SplitDialog` |
-| 画 | 成片 | `src/features/compose/` `src/platform/render/` `src/platform/video/` `src/platform/comfy/` | `CanvasView` |
+| 画 | 成片 | `src/features/compose/` `src/features/creation-canvas/` `src/platform/render/` `src/platform/video/` `src/platform/comfy/` | `CanvasView` |
 
 ## 目录清单
 
@@ -25,7 +25,8 @@
 | `src/features/asset/extract/` | 图 | 资产档案、别名与提取 |
 | `src/features/asset/generate/` | 图 | 项目全局风格、提示词、出图 |
 | `src/features/compose/` | 画 | 视频提示词拼装、参考图与成片界面（门面 `index.ts`；与 `creation-canvas` 独立窗口区分） |
-| `src/features/creation-canvas/` | 傍支 | 创作画布独立窗口：AI Canvas 宿主、生成桥、画布目标清单（首页用）、旧画布迁移 |
+| `src/features/creation-canvas/` | 画 | 创作画布独立窗口：AI Canvas 宿主、生成桥、画布目标清单（首页用）、旧画布迁移 |
+| `src/features/creation-canvas/renderer/` | 画 | 画布宿主界面（独立构建）：`host/` 宿主桥、`canvas/` 铺节点与迁移、`ui/` 首页与面板 |
 | `src/features/project/` | 文 | 项目、集、导入与查询 |
 | `src/features/script/` | 文 | 小说 → 剧本稿转换与解析 |
 | `src/features/split/` | 镜 | 拆镜多引擎（剧本 / 小说）+ 段落/镜头 CRUD、分镜板、资产绑定、审阅 |
@@ -59,3 +60,4 @@
 ## 已知债务
 
 1. 旧画布渲染层、保存 / 运行 / H3 转化 / 素材下载等 IPC 与 `runCanvasH3Qa` 已删除；`creation-canvas` 主进程只保留新画布需要的只读迁移（`getCreationCanvas`）、资产列表与生成服务解析。下一步可在旧项目迁移完成后移除迁移读取。
+2. `creation-canvas/renderer/` 由 `vendor/ai-canvas` 的独立 `tsc -b` 负责类型检查，根 `npm run typecheck` 明确排除它（两套 React Flow / Tailwind 版本不能合并编译）。画布迁回主构建前，这条检查不会出现在根类型检查里。

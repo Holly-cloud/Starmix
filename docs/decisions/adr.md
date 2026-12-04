@@ -3009,3 +3009,15 @@ SQL 里的列名 tsc 看不见。这次把 `ai.visual_brief` 写成 `i.visual_br
 - 版式失败先补一句重试一次，仍失败保留整图、不抢主图，并回 warning；不丢已付费结果。
 - 迁移 `0033_scene_four_view.sql`；界面在场景生成区加「单图 / 四视图」分段。
 - 边界：不改 ComfyUI/H3 只用第一张首帧的现状；不做九宫格、场景族组与状态继承。
+
+## 画布成为原生模块的宿主契约（2026-12-05）
+
+画布此前是「傍支」：宿主壳住在 `vendor/ai-canvas/starmix/`，类型与 IPC 面由上游目录各自声明。用户要求把画布改造成 Starmix 的原生模块：项目模型保持衔接，同时把宿主壳、契约与类型归属收进仓库自己的结构。
+
+- 宿主壳搬入 `src/features/creation-canvas/renderer/`，按职责分 `host/`（宿主桥）、`canvas/`（铺节点、迁移、清单）、`ui/`（首页与面板）。`vendor/ai-canvas/starmix/` 只留 `entry.ts` 与 `vite.config.ts` 构建基础设施，不再承载界面代码。
+- 契约归 `src/features/creation-canvas/contract.ts`：`AiCanvasHostPolicy`、`AiCanvasProjectIdentity`、`StarmixCanvasApi` 及画布输入输出类型。`src/platform/contract.ts` 只转发，preload 用 `const canvasApi: StarmixCanvasApi = {...}` 绑定，`window.starmixCanvas` 的形态由类型保证。
+- 画布侧统一经 `renderer/host/access.ts` 的 `starmixCanvasApi()` 取宿主能力，删掉各文件自己声明的局部 `HostApi`；上游源码里的宿主引用改走 `@starmix-host/*` 别名。
+- 自动保存回归：宿主模式素材归属加 `hostOwnedMedia` 标志，不再尝试复制到 Electron 里不存在的作品根，修复见 [ai-canvas-external-asset-autosave.md](../plans/ai-canvas-external-asset-autosave.md)。
+- 不迁 IndexedDB 到 SQLite、不重写上游渲染层、保持独立最大化窗口；两套 React Flow / Tailwind 版本继续独立构建，根 `npm run typecheck` 排除画布 renderer，由 `canvas:build` 内的 `tsc -b` 负责。
+
+验证：`npm run typecheck`、`npm run canvas:build`、`npm test`（含结构回归）；自检见 `docs/plans/ai-canvas-embed.md` 的 Phase 11。

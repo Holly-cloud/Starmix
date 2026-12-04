@@ -2,7 +2,12 @@
 
 ## 状态
 
-待修，未改代码。本文只做只读定位，把现场、链路、边界与待批方案记下来，方便接手的人直接动手。
+已修（2026-12-05，方向 A）。宿主模式的序列化 context 增加 `hostOwnedMedia` 标志，素材归属判定改走 `usesNativeProjectMedia(projectId, context)`；宿主分支不再尝试复制到不存在的作品根，直接保留宿主给的 `filePath` 与 `starmix-media://` 地址。
+
+- 代码：`vendor/ai-canvas/src/services/storageService.ts` 的 `MediaSerializationContext.hostOwnedMedia` 与 `usesNativeProjectMedia`；宿主 context 置为 `true`。
+- 回归：`src/qa/qa.ts` 的 `runAiCanvasHomeEpisodeQa` 在铺完分镜后断言 `autoSaveFailure === null`，重开画布再断言一次。
+- 验证：`npm run typecheck`、`npm run canvas:build`、`npm test`；`STARMIX_QA=ai-canvas STARMIX_AI_CANVAS_HOME_EPISODE=1`。
+- 本文正文提到的 `vendor/ai-canvas/starmix/*` 是修复前的现场；宿主壳已于同日搬到 `src/features/creation-canvas/renderer/`，对应关系见文末「相关位置」。
 
 ## 现场
 
@@ -167,7 +172,7 @@ A 的落点大致是：
 | 环境判定与项目目录 | `../../vendor/ai-canvas/src/services/fs/core.ts` |
 | 失败文案与去重 | `../../vendor/ai-canvas/src/store/store.projects.ts` |
 | 自动保存与暂停 | `../../vendor/ai-canvas/src/hooks/useAutoSave.ts` |
-| 宿主侧写 `filePath` 的三处 | `../../vendor/ai-canvas/starmix/seed-canvas.ts`、`starmix/generation-bridge.ts`、`starmix/asset-drag.ts` |
+| 宿主侧写 `filePath` 的三处 | `../../src/features/creation-canvas/renderer/canvas/seed-canvas.ts`、`renderer/host/generation-bridge.ts`、`renderer/canvas/asset-drag.ts` |
 | 宿主模式分支的由来 | [ai-canvas-inline-media-autosave.md](ai-canvas-inline-media-autosave.md) |
 | 画布整体嵌入方案 | [ai-canvas-embed.md](ai-canvas-embed.md) |
 | 分镜铺入画布 | [shots-to-canvas.md](shots-to-canvas.md) |
