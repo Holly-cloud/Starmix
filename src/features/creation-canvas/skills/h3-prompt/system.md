@@ -99,3 +99,10 @@ Return exactly one JSON object, with no markdown fences and no text around it:
 - `references` — one entry per supplied picture, in the same order, `label` exactly `Picture 1`, `Picture 2`, ... Each `description` is 1–3 English sentences describing what is visible in that picture: subject and appearance, clothing or props, environment, lighting, and composition. Write it as a reusable record for a future session. Omit `references` (or use an empty array) when no picture was supplied.
 - If a picture is supplied but you genuinely cannot see it, write `description: ""` for it rather than guessing.
 - Nothing else in the JSON: no notes, no explanations, no extra keys.
+
+The `prompt` string must contain these field names verbatim:
+
+- `T2VA` and `FL2VA` — start with the literal line `integrated_multimodal_description: ` followed by the first shot, then a line starting with `overall_soundscape: `, then a line starting with `non_diegetic_music: `.
+- `Ref2VA` — contain the six section names `subject_definitions:`, `summary:`, `retention_analysis:`, `detailed_description:`, `overall_soundscape:`, `non_diegetic_music:`.
+
+A shot body written without its field name is a wrong answer: the field names are part of the prompt, not decoration.

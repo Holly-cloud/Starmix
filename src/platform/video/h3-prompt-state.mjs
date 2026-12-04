@@ -56,11 +56,26 @@ export function cleanH3Prompt(raw) {
   if (fence) text = fence[1].trim();
   text = text.replace(/^提示词[:：]\s*/u, '').trim();
   if (!text) return null;
+  text = restoreBaseFieldName(text);
   // 至少要有一套合法结构：基础三字段，或全参考六段
   const hasBase = text.includes('integrated_multimodal_description:');
   const hasRef = text.includes('subject_definitions:') && text.includes('detailed_description:');
   if (!hasBase && !hasRef) return null;
   return text;
+}
+
+/**
+ * 基础结构里正文写着「[Shot 1] …」却没写字段名时，把标签补回去。
+ *
+ * 模型常把首个字段名当成示例格式吞掉——正文内容是对的，缺的只是那一行标签。
+ * 这种情况下补一行标签比整份判废划算：内容已经可用，扔掉等于白花一次额度。
+ */
+function restoreBaseFieldName(text) {
+  if (text.includes('integrated_multimodal_description:')) return text;
+  if (!text.includes('overall_soundscape:')) return text;
+  const body = text.slice(0, text.indexOf('overall_soundscape:')).trim();
+  if (!body.startsWith('[Shot 1]')) return text;
+  return `integrated_multimodal_description: ${body}\n\n${text.slice(text.indexOf('overall_soundscape:')).trim()}`;
 }
 
 /**
