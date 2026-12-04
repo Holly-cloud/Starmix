@@ -28,12 +28,9 @@ import { saveDataUrlToProjectData, buildNodeFileName } from '../../services/file
 import { copyImage as copyImageToClipboard } from '../../services/clipboardService';
 import { startImageOutpaint } from '../../services/imageOutpaintService';
 import type { OutpaintSettings } from '../../types/media';
-import { executeGenerationWithImagePromptChoice as executeGeneration } from '../../services/imagePromptOverflowService';
 import { useCompletionFlash } from '../../hooks/useCompletionFlash';
 import { flushPendingAutoSave } from '../../hooks/useAutoSave';
 import { useCanvasNodeLodPreviewRevision, useCanvasNodeLodProtection } from '../../hooks/useCanvasNodeLod';
-import { createPresetNode } from './shared/toolbar/presetAction';
-import type { CameraStudioResult } from './shared/image/cameraStudio';
 import {
   useReferencedImageRevisions,
   withPreviewRevision,
@@ -57,7 +54,6 @@ const CustomGridEditor = lazy(() => import('./shared/image/CustomGridEditor'));
 const ExpandEditor = lazy(() => import('./shared/image/ExpandEditor'));
 const CropEditor = lazy(() => import('./shared/image/CropEditor'));
 const ImageComposerEditor = lazy(() => import('./shared/image/composer/ImageComposerEditor'));
-const CameraStudioPanel = lazy(() => import('./shared/image/CameraStudioPanel'));
 const gridSourceFields = ['type', 'imageUrl', 'thumbnailUrl', 'sourceUrl', 'filePath', 'relativePath',
   'storageRootRef', 'assetId', 'artifactId', 'mediaVersion'] as const;
 interface ImageGridRequest {
@@ -218,7 +214,6 @@ function AIImageNode({ id, data, selected }: { id: string; data: BaseNodeData; s
     img.src = result.dataUrl;
   }, [doUpload, id, nodeWidth, updateNodeData]);
 
-  const [isCameraStudio, setIsCameraStudio] = useState(false);
   // 加载状态按来源记账：来源一变旧状态自然失效，无需 effect 逐个重置
   const [imgState, setImgState] = useState<{
     src?: string;
@@ -300,34 +295,6 @@ function AIImageNode({ id, data, selected }: { id: string; data: BaseNodeData; s
     imageRetryRef.current = { src: displaySrc, scheduledAttempts: 0 };
     setImgState({});
   }, [displaySrc]);
-
-  const handleOpenCameraStudio = useCallback(() => setIsCameraStudio(true), []);
-  const handleCloseCameraStudio = useCallback(() => setIsCameraStudio(false), []);
-
-  const handleCameraStudioGenerate = useCallback((result: CameraStudioResult) => {
-    const store = useAppStore.getState();
-    const sourceNode = store.nodes.find((node) => node.id === id) as Node<BaseNodeData> | undefined;
-    if (!sourceNode) {
-      store.showToast(t('图片节点不存在'), 'error');
-      return;
-    }
-
-    const modeLabel = result.mode === 'camera'
-      ? t('摄影机视角')
-      : result.mode === 'lighting'
-        ? t('摄影棚打光')
-        : t('视角与打光');
-    const { node, edge } = createPresetNode(sourceNode, {
-      label: modeLabel,
-      icon: 'mdi:camera-control',
-      filledPrompt: result.prompt,
-      shouldTrigger: true,
-    });
-
-    store.addNodeWithEdge(node, edge);
-    setIsCameraStudio(false);
-    void executeGeneration(node.id, node.data.prompt, undefined, node.data);
-  }, [id, t]);
 
   /* ════════════════════════════════════════════
      Crop State
@@ -747,7 +714,6 @@ function AIImageNode({ id, data, selected }: { id: string; data: BaseNodeData; s
     || isExpand
     || isCrop
     || !!customGrid
-    || isCameraStudio
     || isCompose;
 
   useCanvasNodeLodProtection(id, shouldSuspendCanvasPreview || isUploading || isUpscaling
@@ -947,7 +913,6 @@ function AIImageNode({ id, data, selected }: { id: string; data: BaseNodeData; s
               onUpload={handleUpload}
               onMatting={handleOpenMatting}
               onSubjectMatting={handleSubjectMatting}
-              onCameraStudio={handleOpenCameraStudio}
               onExpand={handleOpenExpand}
               onMultiGrid={handleMultiGrid}
               onCustomGrid={handleOpenCustomGrid}
@@ -1023,17 +988,6 @@ function AIImageNode({ id, data, selected }: { id: string; data: BaseNodeData; s
           />
         )}
       </Suspense>
-
-      {isCameraStudio && (
-        <Suspense fallback={null}>
-          <CameraStudioPanel
-            isOpen={isCameraStudio}
-            imageUrl={(data.imageUrl || data.thumbnailUrl) as string | undefined}
-            onClose={handleCloseCameraStudio}
-            onGenerate={handleCameraStudioGenerate}
-          />
-        </Suspense>
-      )}
 
       {/* 多图自由编辑 / 合成（konva 懒加载，首次打开时才拉取 chunk） */}
       {isCompose && (

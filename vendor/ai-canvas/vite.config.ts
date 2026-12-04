@@ -42,11 +42,9 @@ export default defineConfig({
   build: {
     // 桌面端直接使用打包后的本地资源，省去逐个计算 gzip 体积。
     reportCompressedSize: false,
-    // 插件自定义界面是第二个入口：它跑在主窗口内的 sandboxed iframe 中。
     rollupOptions: {
       input: {
         main: "index.html",
-        pluginUiHost: "plugin-ui-host.html",
       },
       output: {
         // PDF.js 的无 Wasm 解码器按固定名称加载，保留这两个本地资源名。
@@ -57,7 +55,7 @@ export default defineConfig({
     },
   },
   optimizeDeps: {
-    entries: ["index.html", "plugin-ui-host.html"],
+    entries: ["index.html"],
     exclude: ["@xyflow/react"],
     include: CANVAS_EDGE_LAYER_OPTIMIZE_INCLUDE,
   },

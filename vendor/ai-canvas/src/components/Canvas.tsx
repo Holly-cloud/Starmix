@@ -37,7 +37,6 @@ import NodeContextMenu from './canvas/NodeContextMenu';
 import CanvasToolbar from './canvas/CanvasToolbar';
 import { CanvasGrid, ConnectionDropPreview, SnapLinesOverlay } from './canvas/CanvasGuides';
 import { useCanvasViewportInteraction } from './canvas/useCanvasViewportInteraction';
-import EpisodeWorkbench from './canvas/EpisodeWorkbench';
 import CanvasDrawingToolbar from './canvas/CanvasDrawingToolbar';
 import CanvasNoteStylePanel from './canvas/CanvasNoteStylePanel';
 import RoundedMiniMapMask from './canvas/RoundedMiniMapMask';
@@ -1200,7 +1199,6 @@ function CanvasInner({ onReady }: CanvasProps) {
         )}
 
       </ReactFlow>
-      <EpisodeWorkbench key={currentProjectId} />
 
       <SelectionConnectionHandle rootRef={canvasRootRef} onBlankDrop={openSelectionMenu} />
 

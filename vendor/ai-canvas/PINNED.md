@@ -41,6 +41,10 @@
 18. 新增 `starmix/legacy-migration.ts`；`starmix/main.tsx` 在首次创建画布项目时读取旧 SQLite 画布文档，把图片 / 视频 / 资产图 / 本地图与连线迁入新画布。
 19. `starmix/main.tsx` 在 Canvas 之外补挂 `AINodeDialog` 与 `Toast`；上游这两块由 `App.tsx` 装配，宿主只渲染 Canvas 时会导致点节点没有生成对话框、提示也看不到。
 20. 新增 `starmix/host.ts` 与 `starmix/preset-select.tsx`；`PromptPanel` 在宿主环境用 Starmix 图片/视频服务替换上游模型选择器，并隐藏 `/` 预设与 AI 润色；节点右键菜单隐藏 Photoshop / 剪映 / Premiere / 在文件夹中显示 / 复制媒体等 Tauri 专属入口；`AINodeDialog` 在宿主环境改用「连线即参考」的提示词占位文案。
+21. i18n 只保留中文：`src/i18n/index.ts` 的 `LOCALES` / `DICTS` / `normalizeLocale` 收敛为 zh-CN，删除 `src/i18n/locales/{en-US,ja-JP,ko-KR}`。
+22. 删除 `public/fonts/Xiaolai-Regular.woff2` 与 `public/licenses/Xiaolai-OFL.txt`，移除 `canvas-drawing.css` 的 `@font-face`；手写笔记回落系统字体。
+23. 删除 `public/screenshot.png`、`public/ai-app-bootstrap.js`、`public/ai-app-host.html`；`vite.config.ts` 移除 `plugin-ui-host.html` 第二入口。
+24. `Canvas.tsx` 不再挂载 `EpisodeWorkbench`；`ImageNode.tsx` 移除相机棚面板与相关入口（宿主原本就隐藏该按钮）。
 
 ## 同步步骤
 

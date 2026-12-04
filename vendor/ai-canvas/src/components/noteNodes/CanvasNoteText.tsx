@@ -15,7 +15,7 @@ interface CanvasNoteTextProps {
 }
 
 const FONT_FAMILIES = {
-  hand: '"Xiaolai", "Segoe Print", "Bradley Hand", cursive',
+  hand: '"Segoe Print", "Bradley Hand", cursive',
   sans: '"Trebuchet MS", sans-serif',
   mono: '"Cascadia Code", "Consolas", monospace',
   serif: '"Georgia", serif',
