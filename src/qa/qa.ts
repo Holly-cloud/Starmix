@@ -2505,6 +2505,18 @@ export async function runImageGenQa(window: BrowserWindow): Promise<void> {
   const jobsAfterClick = (db.prepare("SELECT COUNT(*) n FROM jobs WHERE kind='image_gen'").get() as { n: number }).n;
   if (jobsAfterClick !== jobsBefore + 1) throw new Error('点生成没有创建生图任务');
 
+  // 生成中切走再回来：指示不能丢（状态在渲染进程模块里，不随组件卸载）
+  await window.webContents.executeJavaScript(`document.querySelector('.navitem[data-page="script"]')?.click()`);
+  const leftPage = await waitFor(window, `!document.querySelector('.assetitem')`, 6000);
+  if (!leftPage) throw new Error('没能切到别的页面');
+  await delay(600);
+  await window.webContents.executeJavaScript(`document.querySelector('.navitem[data-page="assets"]')?.click()`);
+  await waitFor(window, `Boolean(document.querySelector('.assetitem'))`, 8000);
+  const busyAfterSwitch = await waitFor(window, `Boolean(document.querySelector('.assetitem .assetbusy__ring'))`, 8000);
+  if (!busyAfterSwitch) throw new Error('切页回来生成指示丢了');
+  await window.webContents.executeJavaScript(`document.querySelector('.assetitem').click()`);
+  console.log('[qa] 切页回来仍在生成中 =', busyAfterSwitch);
+
   const running = await waitFor(
     window,
     `Boolean([...document.querySelectorAll('.thumb--gen')].find((el) => (el.textContent || '').includes('生成中')))`,

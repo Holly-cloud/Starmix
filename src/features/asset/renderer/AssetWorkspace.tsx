@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { JSX } from 'react';
 import { History, PanelRightClose, PenLine, ScanFace, Tags, Trash2, Type } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -20,6 +20,7 @@ import { AssetPromptDraftDialog } from '../generate/renderer/AssetPromptDraftDia
 import { AssetStylePills } from '../generate/renderer/AssetStylePills';
 import type { AssetStyleField } from '../generate/renderer/AssetStylePills';
 import { Lightbox } from './Lightbox';
+import { clearGeneration, getGeneration, startGeneration, subscribeGeneration } from './generation-state';
 import { ConfirmDialog } from '../../../renderer/src/components/ConfirmDialog';
 import { messageOf } from '../../../renderer/src/lib/errors';
 
@@ -72,9 +73,12 @@ export function AssetWorkspace({
   const [detailOpen, setDetailOpen] = useState(false);
   const [versionId, setVersionId] = useState('');
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<null | 'extract' | 'extract-missing' | 'save' | 'image' | 'gen' | 'prompt' | 'style' | 'brief'>(null);
-  /** 正在出图的资产；生成要跑几分钟，卡片与主图台都要能看出是哪一张在等图 */
-  const [generatingId, setGeneratingId] = useState('');
+  const [busy, setBusy] = useState<null | 'extract' | 'extract-missing' | 'save' | 'image' | 'prompt' | 'style' | 'brief'>(null);
+  const generation = useSyncExternalStore(subscribeGeneration, getGeneration);
+  const generating = generation?.running === true;
+  /** 正在出图的资产；生成跑在主进程，切页回来仍然有效 */
+  const generatingId = generation?.running ? generation.assetId : '';
+  const busyNow = busy !== null || generating;
   const [extractionPreview, setExtractionPreview] = useState<AssetExtractionPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -163,6 +167,23 @@ export function AssetWorkspace({
     },
     [loadDetail, loadMissing, projectId, selectedId],
   );
+
+  // 出图跑在主进程：切走再回来时用这份状态把「正在生成」与结果补回来
+  useEffect(() => {
+    if (!generation || generation.running || generation.projectId !== projectId) return;
+    const outcome = generation.outcome;
+    clearGeneration();
+    if (!outcome) return;
+    if (!outcome.ok) {
+      setError(outcome.message);
+      return;
+    }
+    // 新图就是主图，主图台要切到它，不能停在上一张候选
+    setStageImageId('');
+    setBroken([]);
+    setToast(outcome.message);
+    void refresh();
+  }, [generation, projectId, refresh]);
 
   useEffect(() => {
     let cancelled = false;
@@ -437,7 +458,7 @@ export function AssetWorkspace({
 
   const addAlias = async (): Promise<void> => {
     const alias = aliasDraft.trim();
-    if (!detail || !alias || busy !== null) return;
+    if (!detail || !alias || busyNow) return;
     try {
       await window.starmix.addAssetAlias(detail.id, alias);
       setAliasDraft('');
@@ -449,7 +470,7 @@ export function AssetWorkspace({
   };
 
   const removeAlias = async (alias: string): Promise<void> => {
-    if (!detail || busy !== null) return;
+    if (!detail || busyNow) return;
     try {
       await window.starmix.removeAssetAlias(detail.id, alias);
       await refresh(detail.id);
@@ -461,7 +482,7 @@ export function AssetWorkspace({
 
   /** 让模型看一眼这张图，写一句外形描述并绑定在图上 */
   const generateBrief = async (imageId: string): Promise<void> => {
-    if (busy !== null) return;
+    if (busyNow) return;
     setBusy('brief');
     setError(null);
     setBriefTarget(imageId);
@@ -516,7 +537,7 @@ export function AssetWorkspace({
    * 草稿经用户编辑、逐项选择并应用后才进入编辑框，另行保存后用于生图。
    */
   const regeneratePrompt = async (): Promise<void> => {
-    if (!version || busy !== null) return;
+    if (!version || busyNow) return;
     if (dirty || styleDirty) { setError('请先保存造型文字与全局风格，再重新生成提示词'); return; }
     setBusy('prompt');
     setError(null);
@@ -604,7 +625,7 @@ export function AssetWorkspace({
   };
 
   const saveStyleDraft = async (): Promise<void> => {
-    if (!styleState || busy !== null) return;
+    if (!styleState || busyNow) return;
     setBusy('style');
     setStyleError(null);
     try {
@@ -640,33 +661,17 @@ export function AssetWorkspace({
     }).catch((cause) => setStyleError(messageOf(cause)));
   };
 
-  /** 一键出图：取一份当前提示词快照直接提交，界面在卡片与主图台上转圈 */
+  /** 一键出图：交给模块级状态跑，界面切走再回来也不会丢进度 */
   const generateImage = async (): Promise<void> => {
-    if (!version || !detail || busy !== null) return;
+    if (!version || !detail || busyNow) return;
     if (dirty || styleDirty) { setError('请先保存造型文字与全局风格，再生成'); return; }
-    const assetId = detail.id;
-    setBusy('gen');
-    setGeneratingId(assetId);
     setError(null);
-    try {
-      const preview = await window.starmix.previewAssetImage(version.id, characterImageMode);
-      await window.starmix.generateAssetImage(preview.versionId, preview.mode, preview.fingerprint);
-      // 新图就是主图，主图台要切到它，不能停在上一张候选
-      setStageImageId('');
-      await refresh(assetId);
-      setBroken([]);
-      setToast('参考图已按项目全局风格生成');
-    } catch (cause) {
-      fail(cause);
-    } finally {
-      setGeneratingId('');
-      setBusy(null);
-    }
+    await startGeneration({ projectId, assetId: detail.id, versionId: version.id, mode: characterImageMode });
   };
 
   /** 右键候选图 = 设为主图：列表封面、主图台与图片顺序都跟着换 */
   const promoteImage = async (imageId: string): Promise<void> => {
-    if (!detail || busy !== null) return;
+    if (!detail || busyNow) return;
     const image = detail.images.find((item) => item.id === imageId);
     if (!image || image.isPrimary) return;
     setBusy('image');
@@ -758,7 +763,7 @@ export function AssetWorkspace({
           <button
             type="button"
             className="btn btn--primary"
-            disabled={busy !== null || styleDirty || !sourceReady}
+            disabled={busyNow || styleDirty || !sourceReady}
             title={
               !sourceReady
                 ? (sourceState?.reason ?? '这一集还没有原文')
@@ -821,13 +826,13 @@ export function AssetWorkspace({
                     <span>勾选后只从{sourceLabel}抽取这些缺失资产。</span>
                   </div>
                   <div className="assetmissing__actions">
-                    <button type="button" className="btn btn--ghost btn--small" disabled={busy !== null} onClick={toggleAllMissing}>
+                    <button type="button" className="btn btn--ghost btn--small" disabled={busyNow} onClick={toggleAllMissing}>
                       {missingSelected.length === missingAssets.length ? '取消全选' : '全选'}
                     </button>
                     <button
                       type="button"
                       className="btn btn--primary btn--small"
-                      disabled={busy !== null || styleDirty || !sourceReady || missingSelected.length === 0}
+                      disabled={busyNow || styleDirty || !sourceReady || missingSelected.length === 0}
                       title={
                         !sourceReady
                           ? (sourceState?.reason ?? '这一集还没有原文')
@@ -850,7 +855,7 @@ export function AssetWorkspace({
                       <input
                         type="checkbox"
                         checked={missingSelected.includes(name)}
-                        disabled={busy !== null}
+                        disabled={busyNow}
                         onChange={() => toggleMissing(name)}
                       />
                       <span>{name}</span>
@@ -1002,7 +1007,7 @@ export function AssetWorkspace({
                 <button
                   type="button"
                   className="thumb thumb--add thumb--gen"
-                  disabled={busy !== null || dirty || styleDirty || !styleState?.configured}
+                  disabled={busyNow || dirty || styleDirty || !styleState?.configured}
                   title={
                     dirty || styleDirty
                       ? '请先保存修改'
@@ -1023,7 +1028,7 @@ export function AssetWorkspace({
                 <button
                   type="button"
                   className="thumb thumb--add"
-                  disabled={busy !== null}
+                  disabled={busyNow}
                   onClick={() => void addImage()}
                 >
                   <span>+ 上传</span>
@@ -1032,7 +1037,7 @@ export function AssetWorkspace({
                   <button
                     type="button"
                     className="thumb assetrail__delete"
-                    disabled={busy !== null}
+                    disabled={busyNow}
                     title="删除当前参考图"
                     aria-label="删除当前参考图"
                     onClick={() => void removeImage(stageImage.id)}
@@ -1122,7 +1127,7 @@ export function AssetWorkspace({
                 <button
                   type="button"
                   className="btn btn--primary"
-                  disabled={busy !== null || !newName.trim() || !newDesc.trim()}
+                  disabled={busyNow || !newName.trim() || !newDesc.trim()}
                   onClick={() => void createAsset()}
                 >
                   创建
@@ -1213,7 +1218,7 @@ export function AssetWorkspace({
                         <button
                           type="button"
                           className="btn btn--primary btn--small"
-                          disabled={busy !== null || dirty || styleDirty || !styleState?.configured}
+                          disabled={busyNow || dirty || styleDirty || !styleState?.configured}
                           onClick={() => void generateImage()}
                         >
                           {generatingId === detail.id ? '生成中…' : '✦ 生成第一张'}
@@ -1310,13 +1315,13 @@ export function AssetWorkspace({
 
                           <div className="formrow formrow--act assetedit__act">
                             <label className="checkline" title="模型可提出美术补全建议，逐项确认后采用">
-                              <input type="checkbox" aria-label="允许提出美术补全建议" disabled={busy !== null} checked={allowDesignDetails} onChange={e => setAllowDesignDetails(e.target.checked)} />
+                              <input type="checkbox" aria-label="允许提出美术补全建议" disabled={busyNow} checked={allowDesignDetails} onChange={e => setAllowDesignDetails(e.target.checked)} />
                               允许美术补全
                             </label>
                             <button
                               type="button"
                               className="btn btn--small"
-                              disabled={busy !== null || !version || dirty || styleDirty}
+                              disabled={busyNow || !version || dirty || styleDirty}
                               title={dirty || styleDirty ? '请先保存修改' : '结合原文依据与同类资产展开专属视觉细节'}
                               onClick={() => void regeneratePrompt()}
                             >
@@ -1329,11 +1334,11 @@ export function AssetWorkspace({
                               {dirty ? '有未保存的改动' : `当前版本 ${version.contentHash}`}
                             </span>
                             <div className="assetedit__footact">
-                              <button type="button" className="btn btn--ghost btn--small" disabled={busy !== null || promptDraft === (version.genPrompt ?? '')} onClick={() => { setPromptDraft(version.genPrompt ?? ''); setPromptSourceFingerprint(null); setError(null); }}>撤销提示词修改</button>
+                              <button type="button" className="btn btn--ghost btn--small" disabled={busyNow || promptDraft === (version.genPrompt ?? '')} onClick={() => { setPromptDraft(version.genPrompt ?? ''); setPromptSourceFingerprint(null); setError(null); }}>撤销提示词修改</button>
                               <button
                                 type="button"
                                 className="btn btn--primary btn--small"
-                                disabled={!dirty || busy !== null}
+                                disabled={!dirty || busyNow}
                                 onClick={() => void saveVersion()}
                               >
                                 {busy === 'save' ? '保存中…' : '保存'}
@@ -1384,7 +1389,7 @@ export function AssetWorkspace({
                               type="button"
                               aria-label={`删除别名 ${alias}`}
                               title="删除这个别名"
-                              disabled={busy !== null}
+                              disabled={busyNow}
                               onClick={() => void removeAlias(alias)}
                             >
                               ×
@@ -1410,7 +1415,7 @@ export function AssetWorkspace({
                       </label>
                       <div className="formrow formrow--act assetedit__act">
                         <span className="muted">别名只用于按名字绑定资产，不改造型，也不会让旧视频标黄。</span>
-                        <button type="button" className="btn btn--small" disabled={busy !== null || !aliasDraft.trim()} onClick={() => void addAlias()}>
+                        <button type="button" className="btn btn--small" disabled={busyNow || !aliasDraft.trim()} onClick={() => void addAlias()}>
                           添加
                         </button>
                       </div>
@@ -1434,7 +1439,7 @@ export function AssetWorkspace({
                               <button
                                 type="button"
                                 className="btn btn--small"
-                                disabled={busy !== null}
+                                disabled={busyNow}
                                 onClick={() => void generateBrief(briefImage.id)}
                               >
                                 {busy === 'brief' ? '看图生成中…' : briefImage.brief ? '✦ 重新看图生成' : '✦ 看图生成'}
