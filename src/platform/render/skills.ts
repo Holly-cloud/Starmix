@@ -15,19 +15,17 @@
 // 换一套提示词，版本就变；产物里记的是这个号，旧产物仍能说清用了哪版。
 
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import type { SkillDetail, SkillFileDetail, SkillSaveResult, SkillSummary } from '../contract';
+import type { SkillFileDetail, SkillSummary } from '../contract';
 import { parseModeSections } from './skill-sections.mjs';
 import { parseExtensionCatalog } from './skill-extensions.mjs';
 import type { SkillExtension } from './skill-extensions.mjs';
 import { resourceRoots, userDataRoot } from '../core/app-paths';
-import { writeFileAtomic } from '../core/atomic';
 import { KNOWN_CHECKS as CHECK_TYPES } from './skill-checks.mjs';
 import { loadConfig, writeConfig } from '../config/config';
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
-const FILE_PATTERN = /^[a-z0-9][a-z0-9.-]*\.(md|json)$/;
 
 export type SkillKind = 'json' | 'text';
 
@@ -40,7 +38,7 @@ export interface SkillManifest {
   kind: SkillKind;
   system: string;
   prompt: string;
-  /** 工作台里可以打开编辑的文件 */
+  /** 可编辑的文件清单；用户覆盖按文件生效 */
   files: string[];
   /** prompt.md 里允许出现的变量；对不上会在加载期报 */
   vars: string[];
@@ -112,10 +110,6 @@ function overrideDir(id: string): string {
 
 function assertId(id: string): void {
   if (!ID_PATTERN.test(id)) throw new Error('技能标识不合法');
-}
-
-function assertFile(name: string): void {
-  if (!FILE_PATTERN.test(name)) throw new Error('文件名不合法');
 }
 
 function digest(text: string): string {
@@ -323,60 +317,6 @@ export function listSkills(): SkillSummary[] {
       provides: manifest.provides ?? [],
     };
   });
-}
-
-export function readSkill(id: string): SkillDetail {
-  assertId(id);
-  const manifest = readBuiltinManifest(id);
-  const files: SkillFileDetail[] = manifest.files.map((name) => ({
-    name,
-    text: effectiveText(id, name) ?? '',
-    overridden: existsSync(path.join(overrideDir(id), name)),
-  }));
-  return {
-    id,
-    label: manifest.label,
-    task: manifest.task,
-    version: versionOf(id, manifest),
-    kind: manifest.kind,
-    active: activeSkillId(manifest.task) === id,
-    issues: inspect(id, manifest),
-    files,
-    vars: manifest.vars,
-    requires: manifest.requires ?? [],
-    provides: manifest.provides ?? [],
-  };
-}
-
-export function saveSkillFile(id: string, name: string, text: string): SkillSaveResult {
-  assertId(id);
-  assertFile(name);
-  const manifest = readBuiltinManifest(id);
-  if (!manifest.files.includes(name)) throw new Error(`${name} 不在这个技能的可编辑清单里`);
-  if (typeof text !== 'string') throw new Error('内容不合法');
-
-  const next = text.replace(/\r\n/g, '\n');
-  const builtin = existsSync(path.join(builtinDir(id), name)) ? readText(path.join(builtinDir(id), name)) : null;
-
-  if (builtin !== null && next === builtin) {
-    // 改回与内置完全一致：删掉覆盖文件，不留「看着改过其实没改」的副本
-    const custom = path.join(overrideDir(id), name);
-    if (existsSync(custom)) rmSync(custom);
-    return { version: versionOf(id, manifest), issues: inspect(id, manifest), overridden: false };
-  }
-
-  mkdirSync(overrideDir(id), { recursive: true });
-  writeFileAtomic(path.join(overrideDir(id), name), next, 0o644);
-  return { version: versionOf(id, manifest), issues: inspect(id, manifest), overridden: true };
-}
-
-export function resetSkillFile(id: string, name: string): SkillSaveResult {
-  assertId(id);
-  assertFile(name);
-  const manifest = readBuiltinManifest(id);
-  const custom = path.join(overrideDir(id), name);
-  if (existsSync(custom)) rmSync(custom);
-  return { version: versionOf(id, manifest), issues: inspect(id, manifest), overridden: false };
 }
 
 export function activateSkill(task: string, id: string): void {

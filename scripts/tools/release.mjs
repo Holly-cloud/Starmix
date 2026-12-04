@@ -246,11 +246,11 @@ async function verifyInstaller(dir) {
       throw new Error('包内发行号或更新版本号与当前批准的发行号不一致');
     }
 
-    // 技能目录必须进包：它是运行时要读的资源，漏了工作台就是空的
+    // 技能目录必须进包：它是运行时要读的资源，漏了生成就会失败
     const skillsDir = path.join(stage, 'resources', 'skills');
     const skills = existsSync(skillsDir) ? readdirSync(skillsDir) : [];
     if (!skills.length) {
-      throw new Error('安装包里没有 skills 目录：技能没被打进去，工作台会是空的');
+      throw new Error('安装包里没有 skills 目录：技能没被打进去，生成会失败');
     }
 
     // 真的跑一遍：起自检流程，它有明确的退出点。

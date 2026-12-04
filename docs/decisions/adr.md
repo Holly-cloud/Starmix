@@ -694,7 +694,7 @@ segments.combat            INTEGER NOT NULL DEFAULT 0      CHECK IN (0,1)
 ### 现在是什么样
 
 - 第 1 集可以同时有 15 秒版与 30 秒版两份分镜，各自有第 1 段、第 2 段，互不覆盖。
-- 分镜页与画页顶部一排三个按钮：`15 秒 · 3 段` / `20 秒 · 0 段` / `30 秒 · 5 段`。切哪个就看哪个、改哪个。
+- 分镜页与画页顶部只列已经有分镜的档位（如 `15 秒 · 3 段` / `30 秒 · 5 段`）；空档不显示，新建档位在自动拆分的段长里选。切哪个就看哪个、改哪个。
 - 再拆 30 秒版时，只删 30 秒版旧段落；15 秒版一个字节都不动。旧段落下的视频记录与文件一起删掉。
 - 准备页把「写入方式」换成「覆盖」：`这一档已有 5 段 · 2 条视频，拆分后一起删掉；其他段长不动`，有视频时用强调色。按钮写「覆盖 N 段」，完成后 toast 写明删了几段、几条视频。
 - 默认打开哪一档：先看这一集的默认段长，默认档是空的就退到第一个有段落的档；三档都空就停在默认段长。
@@ -2974,3 +2974,25 @@ SQL 里的列名 tsc 看不见。这次把 `ai.visual_brief` 写成 `i.visual_br
 - 自检同步：`runRailAnimQa()` 的侧栏入口顺序改为 `home → script → assets → shots → canvas → creation → studio → tasks → settings`，分组只剩「生产」「导航」；开合追踪里项目块指标换成首页入口。
 
 验证：`npm run typecheck`、`npm run build`、`npm test`。
+
+## 移除「工作台」技能编辑页（2026-12-03）
+
+用户要求彻底移除侧栏「导航」组与首页「更多」菜单里的「工作台」。该页负责选技能、改提示词 / 契约 / 检查器、切换生效技能，但编辑入口只有这一处，保留会留下无入口的功能。
+
+- 删除 `StudioView` 与侧栏 / 首页入口、`studio` 路由与面包屑、工作台专属样式；侧栏「导航」组只剩「创作画布」。
+- 同步删除只服务该页的失效接口：`skills:list|read|save|reset|activate` IPC、preload 暴露、`StarmixApi` 方法，以及 `skills.ts` 的 `readSkill` / `saveSkillFile` / `resetSkillFile`。
+- 保留技能装载与激活（`listSkills` / `activateSkill` / `skillForTask` / `activeSkillId`），生成流程、分镜测试和 QA 仍依赖它们；用户已有的 `userData/skills` 覆盖文件与备份 / 重置逻辑不变。
+- 自检同步：删除 `runStudioQa` 与 `prompt-edit` / `studio` 流程分支；`runRailAnimQa` 的入口顺序去掉 `studio`，换页不收起改在 `tasks → settings` 之间验证。
+- 品牌副标题与 README 中的「短剧生产工作台」是产品定位描述，保留不改。
+
+验证：`npm run typecheck`、`npm test`（含 `test:structure`、`db:verify`）。
+
+## 分镜格式 v2：每镜来源拆列、清空旧分镜（2026-12-04）
+
+用户确认重做分镜格式：每镜来源从 `source_json` 拆成独立列，界面补折叠依据，Markdown 导出补段级音景/配乐/武戏与依据列。
+
+- 破坏性：`0032_storyboard_format_v2.sql` 清空旧分镜、绑定、分镜套、拆镜快照、拆镜任务与关联视频记录；迁移执行器随后删除一次 `media/outputs`。升级前需备份。
+- `shots` 删除 `prompt` 与 `source_json`，新增 `scene_id`、`entity_ids_json`、`source_span_ids_json`、`beat_ids_json`。
+- `ShotView` 新增 `provenance`，界面每镜底部折叠展示场景/人物/事件/原文与编号；手工新增镜头显示无来源记录。
+- `buildShotsMarkdown` 增加段级原文依据、场景、人物、音景、画外配乐、武戏设定，镜头表增加「依据」列与依据编号行。
+- 验证：`npm run typecheck`、`npm test`（含 `test:split`、`test:structure`、`db:verify`）。

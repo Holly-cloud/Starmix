@@ -205,11 +205,6 @@ const api: StarmixApi = {
   setVideoProvider: (providerId: string | null) => ipcRenderer.invoke(IPC.configSetVideoProvider, providerId),
   saveComfySettings: (input) => ipcRenderer.invoke(IPC.configSaveComfy, input),
   saveAppearance: (input) => ipcRenderer.invoke(IPC.configSaveAppearance, input),
-  listSkills: () => ipcRenderer.invoke(IPC.skillsList),
-  readSkill: (id: string) => ipcRenderer.invoke(IPC.skillsRead, id),
-  saveSkillFile: (id: string, file: string, text: string) => ipcRenderer.invoke(IPC.skillsSave, id, file, text),
-  resetSkillFile: (id: string, file: string) => ipcRenderer.invoke(IPC.skillsReset, id, file),
-  activateSkill: (task: string, id: string) => ipcRenderer.invoke(IPC.skillsActivate, task, id),
   revealPath: (target) => ipcRenderer.invoke(IPC.configReveal, target),
 };
 

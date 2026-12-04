@@ -13,7 +13,7 @@ import { loadConfig } from '../platform/config/config';
 import { THEME_MODES } from '../platform/contract';
 import type { ThemeMode } from '../platform/contract';
 import { initUpdater, setUpdaterWindow, shutdownUpdater } from '../platform/updater/updater';
-import { runComfyQa, runComfyRealQa, runH3SkillQa, runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runStudioQa, runWuxiQa, runProjectQa, runRailAnimQa, runLlmMonitorQa, runSettingsAddQa, runSettingsTabQa, runResetQa, runResetCheckQa, runResetLiveQa, runShotsBindQa, runShotsExportQa, runSplitSetsQa, runSplitWriteQa, runVideoPlayQa, runVideoDiagQa, runVideoFramesQa, runVideoStallQa, dropQaProviders, runCanvasEmptyQa, runCanvasBriefQa, runCanvasH3Qa, runCanvasQa, runImageGenQa, runAssetBriefQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from '../qa/qa';
+import { runComfyQa, runComfyRealQa, runH3SkillQa, runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runWuxiQa, runProjectQa, runRailAnimQa, runLlmMonitorQa, runSettingsAddQa, runSettingsTabQa, runResetQa, runResetCheckQa, runResetLiveQa, runShotsBindQa, runShotsExportQa, runSplitSetsQa, runSplitWriteQa, runVideoPlayQa, runVideoDiagQa, runVideoFramesQa, runVideoStallQa, dropQaProviders, runCanvasEmptyQa, runCanvasBriefQa, runCanvasH3Qa, runCanvasQa, runImageGenQa, runAssetBriefQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from '../qa/qa';
 import { mediaRoot } from '../platform/core/media-paths';
 import { runThemeQa } from '../qa/qa';
 import { registerTaskCanceller } from '../platform/render/tasks';
@@ -100,8 +100,6 @@ function createWindow(): BrowserWindow {
             await runVideoStallQa(window);
           } else if (qaFlow === 'config-test') {
             await runConfigQa(window);
-          } else if (qaFlow === 'prompt-edit' || qaFlow === 'studio') {
-            await runStudioQa(window);
           } else if (qaFlow === 'wuxi') {
             await runWuxiQa();
           } else if (qaFlow === 'comfy') {

@@ -121,7 +121,7 @@ import {
   readOutputWorkflow,
   selectCanvasOutput,
 } from '../features/compose';
-import { activateSkill, listSkills, readSkill, resetSkillFile, saveSkillFile, skillsOverrideDir } from '../platform/render/skills';
+import { skillsOverrideDir } from '../platform/render/skills';
 import { cancelTask, listTasks } from '../platform/render/tasks';
 import {
   addCreationCanvasImagesFromDialog,
@@ -965,24 +965,6 @@ export function registerIpcHandlers(): void {
     };
     const targetPath = paths[resolved];
     void shell.openPath(existsSync(targetPath) ? targetPath : userDataRoot());
-  });
-
-  ipcMain.handle(IPC.skillsList, () => listSkills());
-
-  ipcMain.handle(IPC.skillsRead, (_event, id: unknown) => readSkill(asString(id, 'id')));
-
-  ipcMain.handle(IPC.skillsSave, (_event, id: unknown, file: unknown, text: unknown) => {
-    return saveSkillFile(asString(id, 'id'), asString(file, 'file'), asString(text, 'text'));
-  });
-
-  ipcMain.handle(IPC.skillsReset, (_event, id: unknown, file: unknown) => {
-    return resetSkillFile(asString(id, 'id'), asString(file, 'file'));
-  });
-
-  // 切换槽位生效的技能：返回刷新后的清单，界面不用再拉一次
-  ipcMain.handle(IPC.skillsActivate, (_event, task: unknown, id: unknown) => {
-    activateSkill(asString(task, 'task'), asString(id, 'id'));
-    return listSkills();
   });
 
   // 流式模型输出：不管任务从哪一页发起，都广播给所有窗口的监控按钮。

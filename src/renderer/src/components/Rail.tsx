@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 
-export type RailPage = 'home' | 'script' | 'assets' | 'shots' | 'canvas' | 'tasks' | 'studio' | 'settings';
+export type RailPage = 'home' | 'script' | 'assets' | 'shots' | 'canvas' | 'tasks' | 'settings';
 
 interface RailProps {
   /** 有没有选中集。文图镜画四页都挂在某一集下面，没集时点不动。 */
@@ -123,20 +123,6 @@ const ICONS: Record<string, JSX.Element> = {
       <path d="M4 17.6h6.6" />
     </svg>
   ),
-  studio: (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <rect x="4" y="5" width="16" height="14" rx="2.2" />
-      <rect x="5.8" y="6.8" width="3.6" height="10.4" rx="1" fill="currentColor" stroke="none" />
-    </svg>
-  ),
   settings: (
     <svg
       viewBox="0 0 24 24"
@@ -178,7 +164,6 @@ type NavItem = { label: string; page: RailPage } | { label: string; action: 'cre
 
 const NAV_ITEMS: NavItem[] = [
   { label: '创作画布', action: 'creation' },
-  { label: '工作台', page: 'studio' },
 ];
 
 function isCurrent(itemPage: RailPage, page: RailPage): boolean {
@@ -188,7 +173,6 @@ function isCurrent(itemPage: RailPage, page: RailPage): boolean {
 function iconOf(page: RailPage | 'creation'): JSX.Element {
   if (page === 'settings') return ICONS.settings;
   if (page === 'tasks') return ICONS.tasks;
-  if (page === 'studio') return ICONS.studio;
   if (page === 'assets') return ICONS.assets;
   if (page === 'script') return ICONS.script;
   if (page === 'shots') return ICONS.shots;

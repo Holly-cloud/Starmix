@@ -170,11 +170,6 @@ export const IPC = {
   configSaveComfy: 'config:save-comfy',
   configSaveAppearance: 'config:save-appearance',
   configReveal: 'config:reveal',
-  skillsList: 'skills:list',
-  skillsRead: 'skills:read',
-  skillsSave: 'skills:save',
-  skillsReset: 'skills:reset',
-  skillsActivate: 'skills:activate',
   splitSettingsGet: 'split:settings-get',
   splitSettingsSet: 'split:settings-set',
   splitSourceState: 'split:source-state',
@@ -1345,14 +1340,6 @@ export interface SkillSummary {
   provides: string[];
 }
 
-export type SkillDetail = SkillSummary;
-
-export interface SkillSaveResult {
-  version: string;
-  issues: string[];
-  overridden: boolean;
-}
-
 export type RevealTarget = 'skills' | 'config' | 'data' | 'media' | 'app' | 'cache';
 
 /** 更新缓存：electron-updater 下载安装包时用的临时目录，装完/清空后就该是空的 */
@@ -1861,10 +1848,5 @@ export interface StarmixApi {
   saveComfySettings(input: { turboMode: boolean; turboSteps: number }): Promise<ConfigView>;
   /** 保存外观主题；主进程同时切换 nativeTheme，两个窗口立即跟随 */
   saveAppearance(input: { theme: ThemeMode }): Promise<ConfigView>;
-  listSkills(): Promise<SkillSummary[]>;
-  readSkill(id: string): Promise<SkillDetail>;
-  saveSkillFile(id: string, file: string, text: string): Promise<SkillSaveResult>;
-  resetSkillFile(id: string, file: string): Promise<SkillSaveResult>;
-  activateSkill(task: string, id: string): Promise<SkillSummary[]>;
   revealPath(target: RevealTarget): Promise<void>;
 }
