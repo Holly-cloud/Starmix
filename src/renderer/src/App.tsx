@@ -18,7 +18,6 @@ import { ShotsView } from '../../features/split/renderer/ShotsView';
 import { ImportView } from '../../features/project/renderer/ImportView';
 import { CanvasView } from '../../features/compose/renderer/CanvasView';
 import { TasksView } from './views/TasksView';
-import { StudioView } from './views/StudioView';
 import { LlmStreamMonitor } from './components/LlmStreamMonitor';
 import { ThemeMenu } from './components/ThemeMenu';
 import { HomeBar } from './components/HomeBar';
@@ -39,7 +38,6 @@ export default function App(): JSX.Element {
       view === 'shots' ||
       view === 'canvas' ||
       view === 'tasks' ||
-      view === 'studio' ||
       view === 'settings' ||
       view === 'import'
       ? view
@@ -331,7 +329,6 @@ export default function App(): JSX.Element {
             themeMode={themeMode}
             busy={busy}
             onRefresh={() => void refresh()}
-            onOpenStudio={() => navigate('studio')}
             onOpenTasks={() => navigate('tasks')}
             onOpenSettings={() => navigate('settings')}
             onChangeTheme={(next) => void changeTheme(next)}
@@ -344,7 +341,7 @@ export default function App(): JSX.Element {
               </button>
               <span className="crumb__sep">/</span>
               <span className="crumb crumb--strong">
-                {page === 'settings' ? '配置中心' : page === 'studio' ? '工作台' : page === 'tasks' ? '任务' : episode ? `第 ${episode.seq} 集` : '—'}
+                {page === 'settings' ? '配置中心' : page === 'tasks' ? '任务' : episode ? `第 ${episode.seq} 集` : '—'}
                 {page === 'script' && episode
                   ? ' · 文'
                   : page === 'assets' && episode
@@ -483,8 +480,6 @@ export default function App(): JSX.Element {
                 void openCreationCanvas(nextProjectId ?? projectId);
               }}
             />
-          ) : page === 'studio' ? (
-            <StudioView onBack={goProjects} />
           ) : page === 'settings' ? (
             <SettingsView onBack={goProjects} />
           ) : null}

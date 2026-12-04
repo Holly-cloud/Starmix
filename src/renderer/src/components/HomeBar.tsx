@@ -2,24 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import type { ThemeMode } from '../../../platform/contract';
 import { BrandMark } from './Rail';
-
-const THEME_LABEL: Record<ThemeMode, string> = {
-  system: '跟随系统',
-  light: '浅色',
-  dark: '深色',
-};
-
-const THEME_ORDER: ThemeMode[] = ['system', 'light', 'dark'];
+import { ThemeMenu } from './ThemeMenu';
 
 /***
- * 首页轻顶栏：左侧品牌，右侧只有一个「更多」。
- * 刷新、工作台、任务、设置与外观都收进菜单，首页不再出现工作区顶栏。
+ * 首页轻顶栏：左侧品牌，右侧设置、外观与「更多」。
+ * 刷新、任务收进菜单；设置与深浅色切换常驻在顶栏。
  */
 export function HomeBar({
   themeMode,
   busy,
   onRefresh,
-  onOpenStudio,
   onOpenTasks,
   onOpenSettings,
   onChangeTheme,
@@ -27,7 +19,6 @@ export function HomeBar({
   themeMode: ThemeMode;
   busy: boolean;
   onRefresh: () => void;
-  onOpenStudio: () => void;
   onOpenTasks: () => void;
   onOpenSettings: () => void;
   onChangeTheme: (mode: ThemeMode) => void;
@@ -68,75 +59,65 @@ export function HomeBar({
         <span>织星 Starmix</span>
       </div>
 
-      <div className="homebar__switch" ref={wrapRef}>
+      <div className="homebar__actions">
         <button
-          ref={buttonRef}
           type="button"
-          className="homebar__more"
-          aria-haspopup="menu"
-          aria-expanded={open}
-          title="更多"
-          onClick={() => setOpen((value) => !value)}
+          className="homebar__icon"
+          aria-label="设置"
+          title="设置"
+          onClick={onOpenSettings}
         >
-          更多 <span className="homebar__caret" aria-hidden="true">▾</span>
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="3.2" />
+            <path d="M19.4 15a1.6 1.6 0 0 0 .32 1.77l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.6 1.6 0 0 0-1.77-.32 1.6 1.6 0 0 0-1 1.47V21a2 2 0 1 1-4 0v-.11a1.6 1.6 0 0 0-1.05-1.47 1.6 1.6 0 0 0-1.77.32l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.6 1.6 0 0 0 .32-1.77 1.6 1.6 0 0 0-1.47-1H3a2 2 0 1 1 0-4h.11a1.6 1.6 0 0 0 1.47-1.05 1.6 1.6 0 0 0-.32-1.77l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.6 1.6 0 0 0 1.77.32H9a1.6 1.6 0 0 0 1-1.47V3a2 2 0 1 1 4 0v.11a1.6 1.6 0 0 0 1 1.47 1.6 1.6 0 0 0 1.77-.32l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.6 1.6 0 0 0-.32 1.77V9a1.6 1.6 0 0 0 1.47 1H21a2 2 0 1 1 0 4h-.11a1.6 1.6 0 0 0-1.49 1Z" />
+          </svg>
         </button>
 
-        {open && (
-          <div className="homebar__menu" role="menu" aria-label="更多">
-            <button
-              type="button"
-              role="menuitem"
-              className="homebar__item"
-              disabled={busy}
-              onClick={() => closeThen(onRefresh)}
-            >
-              {busy ? '刷新中…' : '刷新列表'}
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className="homebar__item"
-              onClick={() => closeThen(onOpenStudio)}
-            >
-              工作台
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className="homebar__item"
-              onClick={() => closeThen(onOpenTasks)}
-            >
-              任务
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className="homebar__item"
-              onClick={() => closeThen(onOpenSettings)}
-            >
-              设置
-            </button>
+        <ThemeMenu mode={themeMode} onChange={onChangeTheme} />
 
-            <div className="homebar__label">外观</div>
-            {THEME_ORDER.map((mode) => (
+        <div className="homebar__switch" ref={wrapRef}>
+          <button
+            ref={buttonRef}
+            type="button"
+            className="homebar__more"
+            aria-haspopup="menu"
+            aria-expanded={open}
+            title="更多"
+            onClick={() => setOpen((value) => !value)}
+          >
+            更多 <span className="homebar__caret" aria-hidden="true">▾</span>
+          </button>
+
+          {open && (
+            <div className="homebar__menu" role="menu" aria-label="更多">
               <button
-                key={mode}
                 type="button"
-                role="menuitemradio"
-                aria-checked={mode === themeMode}
-                className={`homebar__item${mode === themeMode ? ' homebar__item--active' : ''}`}
-                onClick={() => closeThen(() => onChangeTheme(mode))}
+                role="menuitem"
+                className="homebar__item"
+                disabled={busy}
+                onClick={() => closeThen(onRefresh)}
               >
-                <span>{THEME_LABEL[mode]}</span>
-                {mode === themeMode && (
-                  <span className="homebar__check" aria-hidden="true">
-                    ✓
-                  </span>
-                )}
+                {busy ? '刷新中…' : '刷新列表'}
               </button>
-            ))}
-          </div>
-        )}
+              <button
+                type="button"
+                role="menuitem"
+                className="homebar__item"
+                onClick={() => closeThen(onOpenTasks)}
+              >
+                任务
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </header>
   );

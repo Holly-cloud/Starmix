@@ -35,7 +35,7 @@ export function ProjectsView({
   onRename: (id: string, name: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
 }): JSX.Element {
-  const [creating, setCreating] = useState(projects.length === 0);
+  const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -76,23 +76,17 @@ export function ProjectsView({
   };
 
   const empty = projects.length === 0;
-  // 一个项目都没有时必须把表单摊开：删掉最后一个项目以后，creating 会停在 false
-  const showForm = creating || empty;
+  const showForm = creating;
 
   return (
-    <div className="projects">
-      <header className="projects__head">
-        <div>
-          <div className="view__eyebrow">项目</div>
-          <h1 className="projects__title">{empty ? '第一个项目' : '剧目表'}</h1>
-          {!empty && <p className="projects__count">共 {projects.length} 部 · 点卡片进入</p>}
-        </div>
-        {!empty && !showForm && (
+    <div className={`projects${empty && !showForm ? ' projects--empty' : ''}`}>
+      {!empty && !showForm && (
+        <header className="projects__head">
           <button type="button" className="btn btn--primary" onClick={() => setCreating(true)}>
             ＋ 新建项目
           </button>
-        )}
-      </header>
+        </header>
+      )}
 
       {error && (
         <div className="alert">
@@ -101,7 +95,14 @@ export function ProjectsView({
         </div>
       )}
 
-      {empty && <p className="projects__lead">一个项目装一部作品的全部剧本、资产、分镜与成片。</p>}
+      {empty && !showForm && (
+        <>
+          <p className="projects__emptyhint">当前没有项目，点击新建</p>
+          <button type="button" className="btn btn--primary" onClick={() => setCreating(true)}>
+            ＋ 新建项目
+          </button>
+        </>
+      )}
 
       {showForm && (
         <div className="projnew">
@@ -115,16 +116,14 @@ export function ProjectsView({
               onChange={(event) => setName(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') submitCreate();
-                if (event.key === 'Escape' && !empty) setCreating(false);
+                if (event.key === 'Escape') setCreating(false);
               }}
             />
           </label>
           <div className="projnew__foot">
-            {!empty && (
-              <button type="button" className="btn" disabled={busy} onClick={() => setCreating(false)}>
-                取消
-              </button>
-            )}
+            <button type="button" className="btn" disabled={busy} onClick={() => setCreating(false)}>
+              取消
+            </button>
             <button
               type="button"
               className="btn btn--primary"
@@ -160,41 +159,47 @@ export function ProjectsView({
                 }
               }}
             >
-              <div className="projcard__name" title={item.name}>
-                {item.name}
+              <div className="projcard__cover" aria-hidden="true">
+                <span className="projcard__monogram">{Array.from(item.name.trim())[0] ?? '剧'}</span>
               </div>
-              <div className="projcard__time">编辑于 {editedAt(item.updatedAt)}</div>
 
-              <div className="projcard__foot">
-                <div className="projcard__acts">
-                  <button
-                    type="button"
-                    className="btn btn--small btn--ghost"
-                    disabled={busy}
-                    onClick={() => {
-                      setEditingId(item.id);
-                      setEditName(item.name);
-                      setConfirmId(null);
-                    }}
-                  >
-                    改名
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn--small btn--ghost"
-                    disabled={busy}
-                    onClick={() => {
-                      setConfirmId(item.id);
-                      setEditingId(null);
-                    }}
-                  >
-                    删除
-                  </button>
+              <div className="projcard__body">
+                <div className="projcard__name" title={item.name}>
+                  {item.name}
+                </div>
+
+                <div className="projcard__foot">
+                  <div className="projcard__time">编辑于 {editedAt(item.updatedAt)}</div>
+                  <div className="projcard__acts">
+                    <button
+                      type="button"
+                      className="btn btn--small btn--ghost"
+                      disabled={busy}
+                      onClick={() => {
+                        setEditingId(item.id);
+                        setEditName(item.name);
+                        setConfirmId(null);
+                      }}
+                    >
+                      改名
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn--small btn--ghost"
+                      disabled={busy}
+                      onClick={() => {
+                        setConfirmId(item.id);
+                        setEditingId(null);
+                      }}
+                    >
+                      删除
+                    </button>
+                  </div>
                 </div>
               </div>
 
               {editingId === item.id && (
-                <div className="projcard__panel projcard__panel--row" onClick={(event) => event.stopPropagation()}>
+                <div className="projcard__panel" onClick={(event) => event.stopPropagation()}>
                   <input
                     value={editName}
                     autoFocus
@@ -205,17 +210,19 @@ export function ProjectsView({
                       if (event.key === 'Escape') setEditingId(null);
                     }}
                   />
-                  <button
-                    type="button"
-                    className="btn btn--small btn--primary"
-                    disabled={busy || !editName.trim()}
-                    onClick={() => submitRename(item.id)}
-                  >
-                    保存
-                  </button>
-                  <button type="button" className="btn btn--small" onClick={() => setEditingId(null)}>
-                    取消
-                  </button>
+                  <div className="projcard__panelacts">
+                    <button type="button" className="btn btn--small" onClick={() => setEditingId(null)}>
+                      取消
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn--small btn--primary"
+                      disabled={busy || !editName.trim()}
+                      onClick={() => submitRename(item.id)}
+                    >
+                      保存
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -224,22 +231,24 @@ export function ProjectsView({
                   <span>
                     删除「{item.name}」？{item.episodeCount} 集剧本、{item.assetCount} 个资产，以及已生成的图与视频会一起删掉，不能恢复。
                   </span>
-                  <button type="button" className="btn btn--small" disabled={busy} onClick={() => setConfirmId(null)}>
-                    取消
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn--small btn--danger"
-                    disabled={busy}
-                    onClick={() =>
-                      void run(async () => {
-                        await onDelete(item.id);
-                        setConfirmId(null);
-                      })
-                    }
-                  >
-                    确认删除
-                  </button>
+                  <div className="projcard__confirmacts">
+                    <button type="button" className="btn btn--small" disabled={busy} onClick={() => setConfirmId(null)}>
+                      取消
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn--small btn--danger"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(async () => {
+                          await onDelete(item.id);
+                          setConfirmId(null);
+                        })
+                      }
+                    >
+                      确认删除
+                    </button>
+                  </div>
                 </div>
               )}
             </article>
