@@ -10,6 +10,7 @@ import type {
   AiCanvasVideoInput,
   CanvasProgress,
   CreationCanvasAssetOption,
+  CreationCanvasTargetList,
   LlmStreamEvent,
   ScreenplayProgress,
   SplitAnalysisProgress,
@@ -200,6 +201,8 @@ contextBridge.exposeInMainWorld('starmixCanvas', {
   listMediaPresets: () => ipcRenderer.invoke(IPC.aiCanvasMediaPresets),
   listAssets: (projectId: string): Promise<CreationCanvasAssetOption[]> =>
     ipcRenderer.invoke(IPC.creationCanvasAssets, projectId),
+  listTargets: (): Promise<CreationCanvasTargetList> =>
+    ipcRenderer.invoke(IPC.creationCanvasTargets),
   getLegacyCanvas: (projectId: string) => ipcRenderer.invoke(IPC.creationCanvasGet, projectId),
   getCanvasSeed: (input: { episodeId: string; durationTarget: number; setId: string | null }) =>
     ipcRenderer.invoke(IPC.creationCanvasSeed, input),

@@ -184,14 +184,17 @@ export default function App(): JSX.Element {
     setRoute(next);
   };
 
-  /** 创作画布在独立的强制最大化窗口里打开，不再占用主窗口路由 */
-  const openCreationCanvas = async (targetProjectId = projectId): Promise<void> => {
-    if (!targetProjectId) {
+  /**
+   * 创作画布在独立的强制最大化窗口里打开，不再占用主窗口路由。
+   * home 为真时打开画布首页：先看所有落点，再挑一份进去。
+   */
+  const openCreationCanvas = async (targetProjectId = projectId, home = false): Promise<void> => {
+    if (!targetProjectId && !home) {
       notify('先选择或新建一个项目', 3000);
       return;
     }
     try {
-      await window.starmix.openCreationCanvasWindow(targetProjectId);
+      await window.starmix.openCreationCanvasWindow(targetProjectId ?? '', { home });
     } catch (cause) {
       notify(messageOf(cause), 5000);
     }
@@ -319,7 +322,7 @@ export default function App(): JSX.Element {
           collapsed={!railOpen}
           onNavigate={navigate}
           onToggle={() => setRailOpen((value) => !value)}
-          onOpenCreationCanvas={() => void openCreationCanvas()}
+          onOpenCreationCanvas={() => void openCreationCanvas(projectId, true)}
         />
       )}
 

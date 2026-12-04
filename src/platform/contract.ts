@@ -148,6 +148,7 @@ export const IPC = {
   canvasOutputWorkflow: 'canvas:output-workflow',
   creationCanvasGet: 'creation-canvas:get',
   creationCanvasAssets: 'creation-canvas:assets',
+  creationCanvasTargets: 'creation-canvas:targets',
   creationCanvasWindowOpen: 'creation-canvas:window-open',
   creationCanvasSeed: 'creation-canvas:seed',
   creationCanvasSeedOpen: 'creation-canvas:seed-open',
@@ -1598,6 +1599,32 @@ export interface CreationCanvasAssetOption {
   filePath: string;
 }
 
+/**
+ * 画布首页的「目标」：宿主侧存在的、可以被打开的画布落点。
+ *
+ * 全局画布按项目一个，集绑定画布按「集 + 套」一个。
+ * 画布侧据此把自己的文档目录对上号：目标与画布文档的对应关系由画布侧自己记，
+ * 宿主不知道画布窗口的 IndexedDB 里存了什么。
+ */
+export interface CreationCanvasTarget {
+  /** 全局画布绑定项目；集绑定画布绑定集 */
+  kind: 'project' | 'episode';
+  projectId: string;
+  projectName: string;
+  episodeId: string | null;
+  episodeSeq: number | null;
+  episodeTitle: string | null;
+  /** 集绑定画布落在哪一套分镜上；全局画布为 null */
+  setId: string | null;
+  setLabel: string | null;
+  durationTarget: number | null;
+}
+
+/** 画布首页要列的全部目标 */
+export interface CreationCanvasTargetList {
+  targets: CreationCanvasTarget[];
+}
+
 /** 分镜铺入画布：一张资产图一个节点，多段共用 */
 export interface CanvasSeedAsset {
   /** 去重键 = 图片 id，画布端据此生成稳定节点 id */
@@ -1657,6 +1684,8 @@ export interface CreationCanvasOpenOptions {
   durationTarget?: number | null;
   /** 画布项目名；只在新画布首次创建时用 */
   name?: string | null;
+  /** 打开画布首页：先看所有落点，再挑一份进去 */
+  home?: boolean;
 }
 
 export interface CreationCanvasEdge {

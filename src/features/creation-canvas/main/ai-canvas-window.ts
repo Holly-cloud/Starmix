@@ -36,6 +36,7 @@ function focusCanvas(window: BrowserWindow): void {
  * 与旧画布窗口一样只保留一个实例；切换项目时重新加载入口，
  * 由入口按 projectId 找到或创建对应的画布文档。
  * 带 episodeId 时打开的是「本集画布」，入口会再按分镜清单补节点。
+ * 带 home 时打开的是「画布首页」，先列全部落点再挑一份进去。
  */
 export function openAiCanvasWindow(projectId: string, options: CreationCanvasOpenOptions = {}): void {
   const entry = canvasEntry();
@@ -43,7 +44,10 @@ export function openAiCanvasWindow(projectId: string, options: CreationCanvasOpe
 
   const episodeId = options.episodeId ?? null;
   const query: Record<string, string> = { projectId };
-  if (episodeId) {
+  if (options.home) {
+    // 首页模式下不带落点参数：画布窗口据此渲染首页，而不是直接落到某一份画布。
+    query['home'] = '1';
+  } else if (episodeId) {
     query['episodeId'] = episodeId;
     if (options.setId) query['setId'] = options.setId;
     if (options.durationTarget != null) query['durationTarget'] = String(options.durationTarget);

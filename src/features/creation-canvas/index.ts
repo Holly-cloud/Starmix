@@ -1,4 +1,5 @@
 export { getCreationCanvas, listCreationCanvasAssets } from './main/canvas';
+export { listCreationCanvasTargets } from './main/canvas-targets';
 export type {
   AiCanvasFrameRole,
   AiCanvasMediaPreset,

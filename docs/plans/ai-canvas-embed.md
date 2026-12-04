@@ -342,6 +342,21 @@ Tauri 兼容面统计（前端文件）：
 - 自检：`STARMIX_QA=ai-canvas STARMIX_AI_CANVAS_VIDEO=1 STARMIX_AI_CANVAS_GENERATE=1` 增加「视频参数面板」读数（滑杆上下限、参考帧标签、分辨率档位、H3 入口），截图 `qa-ai-canvas-video-params.png`。
 - 单测：`scripts/test/test-video.mjs` 第 [13] 段覆盖 Seedance 2.5 / H3 / ComfyUI / 未登记模型四类能力。
 
+### Phase 10 · 画布首页（2026-12-04）
+
+- 问题：侧栏「创作画布」直接落进当前项目（或当前集）的那份画布，想看别的画布只能先知道它挂在哪儿，没有总览。
+- 改法：
+  - 侧栏入口改为打开**画布首页**（`home=1`）；分镜页「送入画布」与任务页的具体任务入口仍直达对应画布。
+  - 首页分两组：**全局画布**（每个 Starmix 项目一份）与**集绑定画布**（每集的每套分镜一份）。已建过的显示缩略图与最近改动，未建过的显示占位、点进去现建。
+  - 两边数据靠两样东西会合，宿主与画布侧各自只知道自己那半：
+    - 宿主新增 `creation-canvas:targets`（`listCreationCanvasTargets`），列出所有落点：项目、集、套。没有分镜套的集不占位置。
+    - 画布侧用 localStorage 的映射键（`starmix.canvasProject.<projectId>` / `starmix.canvasEpisode.<episodeId>.<setId>`）把落点对上自己的画布文档；键规则收在 `starmix/canvas-catalog.ts` 一处，入口与首页共用。
+  - 首页点卡片不重载窗口：走同一套 `bootstrap(target)`，有映射就切画布，没映射就新建；集绑定画布照常按分镜清单铺节点。
+  - 画布侧新增 `starmix/canvas-home.tsx`（首页）、`starmix/canvas-catalog.ts`（映射键与合并）、`starmix/canvas-summaries.ts`（文档摘要与缩略图）。
+  - 视口适配：从首页进来时节点铺在视口外，不适配就看不见。适配要等「画布已挂载 + 节点已被测量 + React Flow 已登记节点」三者齐备，早一步适配会停在默认位置（上游 `fitView` 只认已测量的节点）。宿主按节点是否进入视野中央来重试，直到适配真的生效。
+- 自检：`STARMIX_QA=ai-canvas STARMIX_AI_CANVAS_HOME=1`（外部驱动 `scripts/qa/qa-canvas-home-electron.mjs`）验证首页渲染出两组、点卡片进画布；截图 `qa-ai-canvas-home.png`。
+- 已知边界：宿主不知道画布文档存在哪，画布侧不知道宿主有哪些项目与集，所以清单要两边各取一半再合；这是有意为之，不是漏接线。
+
 ---
 
 ## 七、风险与待确认

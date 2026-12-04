@@ -25,7 +25,7 @@
 | `src/features/asset/extract/` | 图 | 资产档案、别名与提取 |
 | `src/features/asset/generate/` | 图 | 项目全局风格、提示词、出图 |
 | `src/features/compose/` | 画 | 视频提示词拼装、参考图与成片界面（门面 `index.ts`；与 `creation-canvas` 独立窗口区分） |
-| `src/features/creation-canvas/` | 傍支 | 创作画布独立窗口：AI Canvas 宿主、生成桥、旧画布迁移 |
+| `src/features/creation-canvas/` | 傍支 | 创作画布独立窗口：AI Canvas 宿主、生成桥、画布目标清单（首页用）、旧画布迁移 |
 | `src/features/project/` | 文 | 项目、集、导入与查询 |
 | `src/features/script/` | 文 | 小说 → 剧本稿转换与解析 |
 | `src/features/split/` | 镜 | 拆镜多引擎（剧本 / 小说）+ 段落/镜头 CRUD、分镜板、资产绑定、审阅 |

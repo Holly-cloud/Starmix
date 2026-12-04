@@ -11,6 +11,8 @@ import { getAppearanceForConfig } from '../src/services/appearance/appearanceMig
 import { installAbortSignalCompatibility } from '../src/utils/abortSignalCompatibility';
 import { seedLegacyCanvas, type LegacyCanvasDocument } from './legacy-migration';
 import { applyCanvasSeed, type CanvasSeed } from './seed-canvas';
+import CanvasHome from './canvas-home';
+import { canvasMappingKey, type StarmixCanvasEntry } from './canvas-catalog';
 
 installAbortSignalCompatibility();
 initializeIconCache();
@@ -24,6 +26,8 @@ const starmixSetId = params.get('setId') || '';
 const starmixDurationTarget = Number(params.get('durationTarget')) || 30;
 const starmixCanvasName = params.get('name') || '';
 const starmixWantsSeed = params.get('seed') === '1' && Boolean(starmixEpisodeId);
+/** 首页模式：先列全部落点，挑一份再进去 */
+const starmixHome = params.get('home') === '1';
 const mappingKey = starmixEpisodeId
   ? `starmix.canvasEpisode.${starmixEpisodeId}.${starmixSetId || 'default'}`
   : `starmix.canvasProject.${starmixProjectId}`;
@@ -44,15 +48,35 @@ interface SeedPlayback {
   missing: number;
 }
 
+/** 一次要打开的画布落点；首页点卡片时带全套参数，直达时只有 URL 上有的那些 */
+interface CanvasTarget {
+  projectId: string;
+  episodeId: string;
+  setId: string;
+  durationTarget: number;
+  name: string;
+  /** 集绑定画布才铺分镜 */
+  seed: boolean;
+}
+
+const urlTarget: CanvasTarget = {
+  projectId: starmixProjectId,
+  episodeId: starmixEpisodeId,
+  setId: starmixSetId,
+  durationTarget: starmixDurationTarget,
+  name: starmixCanvasName,
+  seed: starmixWantsSeed,
+};
+
 /** 本集分镜按清单补进画布；已经铺过的节点原样保留 */
-async function seedFromShots(): Promise<SeedPlayback | null> {
-  if (!starmixWantsSeed) return null;
+async function seedFromShots(target: CanvasTarget): Promise<SeedPlayback | null> {
+  if (!target.seed || !target.episodeId) return null;
   const host = (window as unknown as { starmixCanvas?: SeedHostApi }).starmixCanvas;
   if (!host?.getCanvasSeed) return null;
   const seed = await host.getCanvasSeed({
-    episodeId: starmixEpisodeId,
-    durationTarget: starmixDurationTarget,
-    setId: starmixSetId || null,
+    episodeId: target.episodeId,
+    durationTarget: target.durationTarget,
+    setId: target.setId || null,
   });
   const stats = applyCanvasSeed(seed);
   if (stats.addedSegments === 0 && stats.addedAssets === 0 && stats.addedEdges === 0) return null;
@@ -64,27 +88,37 @@ async function seedFromShots(): Promise<SeedPlayback | null> {
 }
 
 function ensureBoot(): Promise<SeedPlayback | null> {
-  bootPromise ??= bootstrap();
+  bootPromise ??= bootstrap(urlTarget);
   return bootPromise;
 }
 
-async function bootstrap(): Promise<SeedPlayback | null> {
+/** 初始化存储与主题；首页模式只需要这一步，不进任何画布。 */
+async function initStore(): Promise<void> {
   const store = useAppStore.getState();
   await store.initFromDb();
   applyAppearanceTheme(getAppearanceForConfig(useAppStore.getState().config));
+}
+
+async function bootstrap(target: CanvasTarget): Promise<SeedPlayback | null> {
+  await initStore();
 
   const state = useAppStore.getState();
   // 迁移自检用 fresh=1 跳过已有映射，每次都从空画布验证一遍迁移。
   const forceFresh = params.get('qa') === '1' && params.get('fresh') === '1';
-  const mapped = forceFresh ? null : window.localStorage.getItem(mappingKey);
+  const key = canvasMappingKey({
+    projectId: target.projectId,
+    episodeId: target.episodeId || null,
+    setId: target.setId || null,
+  });
+  const mapped = forceFresh ? null : window.localStorage.getItem(key);
   if (mapped && state.projects.some((project) => project.id === mapped)) {
     if (state.currentProjectId !== mapped) await state.switchProject(mapped);
     if (useAppStore.getState().currentProjectId !== mapped) throw new Error('画布项目切换失败');
     // 重复点「送入画布」：只补新段与新资产，已有节点不动
-    return seedFromShots();
+    return seedFromShots(target);
   }
 
-  const canvasName = starmixCanvasName || (starmixEpisodeId ? '本集分镜' : `Starmix · ${starmixProjectName}`);
+  const canvasName = target.name || (target.episodeId ? '本集分镜' : `Starmix · ${starmixProjectName}`);
   const canvasId = await state.createProject(canvasName);
   if (!canvasId) {
     const current = useAppStore.getState();
@@ -93,15 +127,15 @@ async function bootstrap(): Promise<SeedPlayback | null> {
       ? `无法创建画布项目（creating=${current.isCreatingProject} returning=${current.isReturningToStartPage} load=${current.projectLoadStatus} projects=${current.projects.length}）`
       : '无法创建画布项目');
   }
-  window.localStorage.setItem(mappingKey, canvasId);
+  window.localStorage.setItem(key, canvasId);
 
   // 旧画布是项目级文档，集画布从空开始，不吃这份迁移
-  if (!starmixEpisodeId) {
+  if (!target.episodeId) {
     const host = (window as unknown as {
       starmixCanvas?: { getLegacyCanvas?: (projectId: string) => Promise<LegacyCanvasDocument | null> };
     }).starmixCanvas;
     if (host?.getLegacyCanvas && useAppStore.getState().nodes.length === 0) {
-      const legacy = await host.getLegacyCanvas(starmixProjectId).catch(() => null);
+      const legacy = await host.getLegacyCanvas(target.projectId).catch(() => null);
       if (legacy?.nodes?.length) {
         const count = seedLegacyCanvas(legacy);
         console.log('[starmix] 已迁移旧画布节点', count);
@@ -109,12 +143,60 @@ async function bootstrap(): Promise<SeedPlayback | null> {
     }
   }
 
-  return seedFromShots();
+  return seedFromShots(target);
+}
+
+/**
+ * 等画布挂载、节点被测量完，再适配视图，直到节点进入视野。
+ *
+ * 适配依赖两件事：画布组件已挂载（否则没人收事件），节点的测量尺寸已就位
+ * （fitView 只认已测量的节点）。两者都满足时适配才有效，否则视口停在默认位置，
+ * 节点落在画面外。React Flow 登记节点与 DOM 渲染不是同一拍，所以要多试几轮。
+ */
+async function fitWhenCanvasReady(timeoutMs = 12_000): Promise<void> {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    const ready = await new Promise<boolean>((resolve) => {
+      requestAnimationFrame(() => {
+        const canvas = document.querySelector('.react-flow');
+        if (!canvas) {
+          resolve(false);
+          return;
+        }
+        const nodes = [...document.querySelectorAll('.react-flow__node')];
+        // 没有节点时不算就绪：空数组的 every 会返回 true，会把适配提前放出去。
+        resolve(nodes.length > 0 && nodes.every((node) => node.getBoundingClientRect().width > 0));
+      });
+    });
+    if (ready) {
+      window.dispatchEvent(new CustomEvent('canvas-fit-view', { detail: { source: 'user' } }));
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      // 节点进了视野就算适配成功；还在外面说明 React Flow 还没登记节点，再来一轮。
+      if (nodesInView()) return;
+      continue;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+}
+
+/** 画布上的节点是否落在窗口中央区域（贴边不算，要看得清） */
+function nodesInView(): boolean {
+  const nodes = [...document.querySelectorAll('.react-flow__node')];
+  if (!nodes.length) return true;
+  const centerX = window.innerWidth / 2;
+  const centerY = window.innerHeight / 2;
+  return nodes.every((node) => {
+    const box = node.getBoundingClientRect();
+    const middleX = box.left + box.width / 2;
+    const middleY = box.top + box.height / 2;
+    return Math.abs(middleX - centerX) < window.innerWidth / 3
+      && Math.abs(middleY - centerY) < window.innerHeight / 3;
+  });
 }
 
 function Host() {
   useAutoSave();
-  const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [phase, setPhase] = useState<'loading' | 'home' | 'ready' | 'error'>('loading');
   const [message, setMessage] = useState('');
 
   // 宿主不挂上游 Header，Ctrl+S 由这里接管：手动保存成功才能解除自动保存暂停。
@@ -152,38 +234,86 @@ function Host() {
   };
 
   useEffect(() => {
+    // 首页模式不进任何画布，由首页自己挑。
+    if (starmixHome) return;
     start(false);
   }, []);
+
+  // 首页模式：只初始化存储，不进任何画布，等用户挑一份。
+  useEffect(() => {
+    if (!starmixHome) return;
+    void initStore().then(
+      () => setPhase('home'),
+      (error: unknown) => {
+        setMessage(error instanceof Error ? error.message : String(error));
+        setPhase('error');
+      },
+    );
+  }, []);
+
+  // 首页点卡片：按落点打开对应画布。没建过的落点会在这里新建。
+  const openFromHome = (entry: StarmixCanvasEntry) => {
+    const { target } = entry;
+    const next: CanvasTarget = {
+      projectId: target.projectId,
+      episodeId: target.episodeId ?? '',
+      setId: target.setId ?? '',
+      durationTarget: target.durationTarget ?? 30,
+      name: target.kind === 'episode'
+        ? `第 ${target.episodeSeq ?? ''} 集 · ${target.durationTarget ?? ''} 秒版 · ${target.setLabel ?? '分镜'}`
+        : `Starmix · ${target.projectName}`,
+      seed: target.kind === 'episode',
+    };
+    bootPromise = bootstrap(next);
+    setPhase('loading');
+    setMessage('');
+    bootPromise.then(
+      (playback) => {
+        setSeedPlayback(playback ?? null);
+        setPhase('ready');
+      },
+      (error: unknown) => {
+        bootPromise = null;
+        setMessage(error instanceof Error ? error.message : String(error));
+        setPhase('error');
+      },
+    );
+  };
 
   // 窗口已经开着同一份画布时，主进程只会发一条刷新消息，不重载窗口。
   useEffect(() => {
     const host = (window as unknown as { starmixCanvas?: SeedHostApi }).starmixCanvas;
     if (!host?.onCanvasSeedRefresh) return;
     return host.onCanvasSeedRefresh(() => {
-      void seedFromShots().then((playback) => {
+      void seedFromShots(urlTarget).then((playback) => {
         if (playback) setSeedPlayback(playback);
       });
     });
   }, []);
 
-  // 清单落地时 Canvas 还没挂载，补节点后的适配与提示只能等就绪再做。
+  // 当前项目变化后适配一次视图：从首页进来时节点可能铺在视口外，不适配就看不见。
+  // 用轮询而不是 effect 里的定时器：画布挂载会引发重渲染并清理 effect，定时器随之被取消。
+  const currentProjectId = useAppStore((state) => state.currentProjectId);
   useEffect(() => {
-    if (phase !== 'ready' || !seedPlayback) return;
+    if (phase !== 'ready' || !currentProjectId) return;
+    void fitWhenCanvasReady();
+  }, [phase, currentProjectId]);
+
+  // 画布就绪后提示铺入结果。
+  useEffect(() => {
+    if (phase !== 'ready') return;
     const store = useAppStore.getState();
-    store.showToast(`已铺 ${seedPlayback.addedSegments} 段 · ${seedPlayback.addedAssets} 张资产`, 'success');
-    if (seedPlayback.missing > 0) {
-      store.showToast(`${seedPlayback.missing} 个资产还没出图，没有导入`, 'info');
+    if (seedPlayback) {
+      store.showToast(`已铺 ${seedPlayback.addedSegments} 段 · ${seedPlayback.addedAssets} 张资产`, 'success');
+      if (seedPlayback.missing > 0) {
+        store.showToast(`${seedPlayback.missing} 个资产还没出图，没有导入`, 'info');
+      }
     }
-    const fit = (): void => {
-      window.dispatchEvent(new CustomEvent('canvas-fit-view', { detail: { source: 'user' } }));
-    };
-    const first = setTimeout(fit, 600);
-    const second = setTimeout(fit, 1800);
-    return () => {
-      clearTimeout(first);
-      clearTimeout(second);
-    };
   }, [phase, seedPlayback]);
+
+  if (phase === 'home') {
+    return <CanvasHome onOpen={openFromHome} />;
+  }
 
   if (phase === 'ready') {
     return (
@@ -207,14 +337,24 @@ function Host() {
         <div className="max-w-md rounded-xl border border-canvas-border bg-canvas-surface p-5 text-center">
           <p className="text-sm">画布启动失败：{message}</p>
           <div className="mt-4 flex justify-center gap-2">
-            <button type="button" className="ui-btn ui-btn--secondary" onClick={() => start(false)}>
-              重试
-            </button>
-            <button type="button" className="ui-btn ui-btn--primary" onClick={() => start(true)}>
-              新建空白画布
-            </button>
+            {starmixHome ? (
+              <button type="button" className="ui-btn ui-btn--secondary" onClick={() => setPhase('home')}>
+                返回画布首页
+              </button>
+            ) : (
+              <>
+                <button type="button" className="ui-btn ui-btn--secondary" onClick={() => start(false)}>
+                  重试
+                </button>
+                <button type="button" className="ui-btn ui-btn--primary" onClick={() => start(true)}>
+                  新建空白画布
+                </button>
+              </>
+            )}
           </div>
-          <p className="mt-3 text-xs text-canvas-text-muted">新建空白画布不会删除已生成的项目，只会重新建立这份画布文档。</p>
+          {!starmixHome && (
+            <p className="mt-3 text-xs text-canvas-text-muted">新建空白画布不会删除已生成的项目，只会重新建立这份画布文档。</p>
+          )}
         </div>
       </div>
     );

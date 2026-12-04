@@ -132,6 +132,7 @@ import {
   listAiCanvasMediaPresets,
   getCreationCanvas,
   listCreationCanvasAssets,
+  listCreationCanvasTargets,
   openCreationCanvasWindow,
   saveAiCanvasImageToAssetVersion,
   saveAiCanvasInlineMedia,
@@ -744,6 +745,7 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC.creationCanvasGet, (_event, projectId: unknown) => getCreationCanvas(asString(projectId, 'projectId')));
   ipcMain.handle(IPC.creationCanvasAssets, (_event, projectId: unknown) => listCreationCanvasAssets(asString(projectId, 'projectId')));
+  ipcMain.handle(IPC.creationCanvasTargets, () => listCreationCanvasTargets());
   ipcMain.handle(IPC.creationCanvasWindowOpen, (_event, projectId: unknown, options: unknown) => {
     const payload = (options ?? {}) as Record<string, unknown>;
     const episodeId = typeof payload['episodeId'] === 'string' && payload['episodeId'] ? payload['episodeId'] : null;
@@ -753,6 +755,7 @@ export function registerIpcHandlers(): void {
       setId: typeof payload['setId'] === 'string' && payload['setId'] ? payload['setId'] : null,
       durationTarget: Number.isFinite(durationTarget) && durationTarget > 0 ? Math.round(durationTarget) : null,
       name: typeof payload['name'] === 'string' && payload['name'] ? payload['name'] : null,
+      home: payload['home'] === true,
     });
   });
 

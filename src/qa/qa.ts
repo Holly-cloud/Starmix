@@ -3662,6 +3662,8 @@ export async function runAiCanvasQa(): Promise<void> {
   const migrateMode = process.env['STARMIX_AI_CANVAS_MIGRATE'] === '1';
   const dialogMode = process.env['STARMIX_AI_CANVAS_DIALOG'] === '1';
   const inlineMode = process.env['STARMIX_AI_CANVAS_INLINE'] === '1';
+  const homeMode = process.env['STARMIX_AI_CANVAS_HOME'] === '1';
+  const homeEpisodeMode = process.env['STARMIX_AI_CANVAS_HOME_EPISODE'] === '1';
   // 资产面板要读真实资产：优先找一个已有资产的项目，只读不改。
   const assetProject = assetsMode
     ? (getDatabase()
@@ -3686,7 +3688,7 @@ export async function runAiCanvasQa(): Promise<void> {
             : inlineMode
               ? listProjects()[0]?.id ?? 'prj_qa_ai_canvas_inline'
               : 'prj_qa_ai_canvas';
-  openCreationCanvasWindow(projectId);
+  openCreationCanvasWindow(projectId, { home: homeMode || homeEpisodeMode });
   const target = await waitForCanvasWindow('创作画布 · 织星 Starmix');
   if (!target) {
     console.log('[qa] AI 画布窗口未打开');
@@ -3696,6 +3698,17 @@ export async function runAiCanvasQa(): Promise<void> {
     const details = args[1] as { level?: string; message?: string } | undefined;
     if (details?.message) console.log('[canvas]', details.level ?? '', details.message);
   });
+
+  if (homeEpisodeMode) {
+    await runAiCanvasHomeEpisodeQa(target);
+    return;
+  }
+
+  if (homeMode) {
+    await runAiCanvasHomeQa(target);
+    return;
+  }
+
   const ready = await waitFor(target, `Boolean(document.querySelector('.react-flow'))`, 20_000);  const bridgeReady = await target.webContents.executeJavaScript(`Boolean(window.starmixCanvas)`);
   console.log('[qa] AI 画布挂载 =', ready, '· 生成桥 =', bridgeReady);
   if (!ready) {
@@ -4189,6 +4202,111 @@ async function runAiCanvasVideoQa(target: BrowserWindow): Promise<void> {
   const shot = path.join(qaArtifactDir(), 'qa-ai-canvas-video.png');
   await writeFile(shot, (await target.webContents.capturePage()).toPNG());
   console.log('[qa] AI 画布视频模式截图 →', shot);
+}
+
+/** 画布首页自检：首页渲染、两组分类、点卡片进画布。 */
+async function runAiCanvasHomeQa(target: BrowserWindow): Promise<void> {
+  const rendered = await waitFor(target, `Boolean(document.querySelector('[data-starmix-canvas-entry]'))`, 15_000);
+  if (!rendered) {
+    const text = (await target.webContents.executeJavaScript(
+      `document.body.innerText.replace(/\\s+/g, ' ').slice(0, 300)`,
+    )) as string;
+    console.log('[qa] 画布首页未渲染，页面文本 =', JSON.stringify(text));
+    return;
+  }
+
+  const summary = (await target.webContents.executeJavaScript(`(() => ({
+    global: document.querySelectorAll('[data-canvas-entry-kind="project"]').length,
+    episodes: document.querySelectorAll('[data-canvas-entry-kind="episode"]').length,
+    titles: [...document.querySelectorAll('[data-starmix-canvas-entry]')].map((item) => item.innerText.replace(/\\s+/g, ' ').slice(0, 40)),
+    columns: (() => {
+      const grid = document.querySelector('[data-canvas-entry-kind="project"]')?.parentElement;
+      return grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').length : 0;
+    })(),
+    width: window.innerWidth,
+  }))()`)) as { global: number; episodes: number; titles: string[]; columns: number; width: number };
+  console.log('[qa] 画布首页 =', JSON.stringify(summary));
+
+  await writeFile(path.join(qaArtifactDir(), 'qa-ai-canvas-home.png'), (await target.webContents.capturePage()).toPNG());
+
+  // 点卡片应进入对应画布：映射到同一份文档，画布挂载起来。
+  await target.webContents.executeJavaScript(`document.querySelector('[data-starmix-canvas-entry]')?.click()`);
+  const entered = await waitFor(target, `Boolean(document.querySelector('.react-flow'))`, 20_000);
+  console.log('[qa] 首页进画布 =', entered);
+  if (entered) {
+    await writeFile(path.join(qaArtifactDir(), 'qa-ai-canvas-home-entered.png'), (await target.webContents.capturePage()).toPNG());
+  }
+}
+
+/**
+ * 首页点「集绑定画布」卡片：应进入该集的画布，并按分镜清单铺出节点。
+ * 走的是与分镜页「送入画布」同一条路径，只是入口不同。
+ */
+async function runAiCanvasHomeEpisodeQa(target: BrowserWindow): Promise<void> {
+  const rendered = await waitFor(target, `Boolean(document.querySelector('[data-canvas-entry-kind="episode"]'))`, 15_000);
+  if (!rendered) {
+    console.log('[qa] 画布首页没有集绑定画布条目');
+    return;
+  }
+
+  await target.webContents.executeJavaScript(`document.querySelector('[data-canvas-entry-kind="episode"]')?.click()`);
+  const entered = await waitFor(target, `Boolean(document.querySelector('.react-flow'))`, 20_000);
+  console.log('[qa] 首页进集绑定画布 =', entered);
+  if (!entered) return;
+
+  // 铺入分镜：等节点落地，核对视频节点数与映射键已记下。
+  await waitFor(target, `window.__starmixCanvasQa?.nodeIds().length > 0`, 20_000);
+  const nodes = (await target.webContents.executeJavaScript(
+    `window.__starmixCanvasQa.nodeIds()`,
+  )) as string[];
+  const mapped = (await target.webContents.executeJavaScript(
+    `Object.keys(localStorage).filter((key) => key.startsWith('starmix.canvasEpisode.'))`,
+  )) as string[];
+  // 节点应在视野内：适配后视口中心要落在节点包围盒附近。
+  const view = (await target.webContents.executeJavaScript(`(() => {
+    const pane = document.querySelector('.react-flow__viewport');
+    const node = document.querySelector('.react-flow__node');
+    const box = node ? node.getBoundingClientRect() : null;
+    return {
+      viewport: pane ? pane.style.transform : '',
+      node: box ? { x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.width), h: Math.round(box.height) } : null,
+      inner: { w: window.innerWidth, h: window.innerHeight },
+    };
+  })()`)) as { viewport: string; node: { x: number; y: number; w: number; h: number } | null; inner: { w: number; h: number } };
+  console.log('[qa] 集绑定画布节点 =', nodes.length, '· 映射键 =', JSON.stringify(mapped), '· 视图 =', JSON.stringify(view));
+
+  // 节点是否已被测量：宽度为 0 说明 React Flow 还没量出尺寸，此时适配无效。
+  const measured = (await target.webContents.executeJavaScript(`(() => {
+    const nodes = [...document.querySelectorAll('.react-flow__node')];
+    return { count: nodes.length, widths: nodes.map((n) => Math.round(n.getBoundingClientRect().width)) };
+  })()`)) as { count: number; widths: number[] };
+  console.log('[qa] 节点测量宽度 =', JSON.stringify(measured));
+
+  // 再手动适配一次，验证是适配时机问题还是适配本身失效。
+  // 适配探测：自动适配有没有派发过、节点有没有进视野。
+  const fitProbe = (await target.webContents.executeJavaScript(`(() => {
+    const node = document.querySelector('.react-flow__node');
+    const box = node ? node.getBoundingClientRect() : null;
+    const state = window.__starmixCanvasQa.state();
+    return {
+      node: box ? { x: Math.round(box.x), y: Math.round(box.y) } : null,
+      currentProjectId: state.currentProjectId,
+      loadStatus: state.projectLoadStatus,
+      nodeCount: state.nodes.length,
+      inner: { w: window.innerWidth, h: window.innerHeight },
+    };
+  })()`)) as { node: { x: number; y: number } | null; currentProjectId: string | null; loadStatus: string; nodeCount: number; inner: { w: number; h: number } };
+  console.log('[qa] 适配探测 =', JSON.stringify(fitProbe));
+
+  // 节点要落在画面中央：贴边看不见等于没适配。
+  const centerX = fitProbe.inner.w / 2;
+  const centerY = fitProbe.inner.h / 2;
+  if (fitProbe.node) {
+    const inView = Math.abs(fitProbe.node.x + 160 - centerX) < centerX / 2
+      && Math.abs(fitProbe.node.y + 90 - centerY) < centerY / 2;
+    console.log('[qa] 节点已适配到视野中央 =', inView);
+  }
+  await writeFile(path.join(qaArtifactDir(), 'qa-ai-canvas-home-episode.png'), (await target.webContents.capturePage()).toPNG());
 }
 
 async function runAiCanvasAssetsQa(target: BrowserWindow): Promise<void> {
