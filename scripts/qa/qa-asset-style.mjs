@@ -15,22 +15,23 @@ import React from 'react';import{createRoot}from'react-dom/client';
 import{AssetWorkspace}from${JSON.stringify(src('src/features/asset/renderer/AssetWorkspace.tsx'))};
 import{normalizeAssetStyle,composeAssetStyle,isAssetStyleConfigured,assetPromptContent}from${JSON.stringify(src('src/features/asset/generate/main/style-core.mjs'))};
 import{buildAssetImagePrompt}from${JSON.stringify(src('src/features/asset/generate/main/image-prompt.mjs'))};
+import${JSON.stringify(src('src/renderer/src/theme.css'))};
 import${JSON.stringify(src('src/renderer/src/styles.css'))};
 let profile=normalizeAssetStyle(),hash='';
 const style=()=>({profile,hash,configured:isAssetStyleConfigured(profile),prompt:composeAssetStyle(profile)});
 const img='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270"><rect width="480" height="270" fill="#e2e5e4"/><circle cx="240" cy="78" r="30" fill="#697d7c"/><path d="M190 118 Q240 100 290 118 L310 250 L170 250 Z" fill="#697d7c"/><text x="20" y="30" fill="#334">模拟参考图</text></svg>');
-const asset={id:'hero',type:'character',name:'陆景行',aliases:[],coverUrl:img,description:'黑发，青灰色长衫，朴素布带。',versionCount:1,imageCount:1,isLocked:false,stale:false,originEpisodeId:'ep8'};
-const version={id:'v1',label:'书院常服',seq:1,description:asset.description,genPrompt:'black hair, blue gray robe, cinematic portrait',contentHash:'original',isLocked:false,promptVersion:null,imageCount:1,staleImages:0};
-const image={id:'legacy',versionId:'v1',versionLabel:'书院常服',brief:'',role:'sheet',url:img,filePath:'fixture.svg',isPrimary:true,createdAt:Date.now(),stale:false,styleStatus:'unconfigured'};
-const detail=()=>({...asset,settingNote:'',sourceQuote:'陆景行身着青灰长衫，走进书院。',promptVersion:null,activeVersionId:'v1',updatedAt:Date.now(),versions:[version],images:[image]});
-window.__generated=0;window.__previews=0;window.__confirmed=0;window.__expire=false;
+const asset={id:'hero',type:'character',name:'陆景行',aliases:[],coverUrl:img,description:'黑发，青灰色长衫，朴素布带。',versionCount:1,imageCount:7,isLocked:false,stale:false,originEpisodeId:'ep8'};
+const version={id:'v1',label:'书院常服',seq:1,description:asset.description,genPrompt:'black hair, blue gray robe, cinematic portrait',contentHash:'original',isLocked:false,promptVersion:null,imageCount:7,staleImages:0};
+const images=Array.from({length:7},(_,i)=>({id:'legacy_'+i,versionId:'v1',versionLabel:'书院常服',brief:'',role:'sheet',url:img+'#'+i,filePath:'fixture.svg',isPrimary:i===0,createdAt:Date.now(),stale:false,styleStatus:'unconfigured'}));
+const image=images[0];
+const detail=()=>({...asset,settingNote:'',sourceQuote:'陆景行身着青灰长衫，走进书院。',promptVersion:null,activeVersionId:'v1',updatedAt:Date.now(),versions:[version],images});
+window.__generated=0;window.__previews=0;window.__expire=false;
 window.starmix={
- listAssets:async()=>[asset],listMissingAssets:async()=>[],getAssetDetail:async()=>detail(),getProjectAssetStyle:async()=>style(),getScreenplay:async()=>({episodeId:'ep8',text:'第一集原文。',hash:'qa',promptVersion:null,updatedAt:null,outdated:false,stats:{scenes:0,dialogueLines:0,dialogueChars:0,actionChars:0,dialogueRatio:0,avgLineChars:0,longestLineChars:0}}),
- updateProjectAssetStyle:async(id,p,expected)=>{if(expected!==hash)throw Error('项目风格已被修改，请重新载入后核对');profile=p;hash='style_'+Date.now();image.styleStatus='unverified';image.stale=true;version.staleImages=1;return style()},
+ listAssets:async()=>[asset],listMissingAssets:async()=>[],getAssetDetail:async()=>detail(),getProjectAssetStyle:async()=>style(),getAssetSourceState:async()=>({sourceKind:'screenplay',ready:true,reason:null,label:'原文'}),getScreenplay:async()=>({episodeId:'ep8',text:'第一集原文。',hash:'qa',promptVersion:null,updatedAt:null,outdated:false,stats:{scenes:0,dialogueLines:0,dialogueChars:0,actionChars:0,dialogueRatio:0,avgLineChars:0,longestLineChars:0}}),
+ updateProjectAssetStyle:async(id,p,expected)=>{if(expected!==hash)throw Error('项目风格已被修改，请重新载入后核对');profile=p;hash='style_'+Date.now();image.styleStatus='unverified';image.stale=true;version.staleImages=images.length;return style()},
  updateAssetVersion:async(id,v)=>{if(v.promptSourceFingerprint&&window.__staleDraft)throw Error('资产、原文、同类资产或全局风格已变化，请重新展开提示词后再保存');window.__savedPromptFingerprint=v.promptSourceFingerprint;Object.assign(version,v,{contentHash:'edited'});},
  previewAssetImage:async(id,mode)=>{window.__previews++;return{filteredStyleHints:assetPromptContent(version.genPrompt).removed,versionId:id,mode,prompt:buildAssetImagePrompt('character',asset.name,version.description,version.genPrompt,mode,profile),aspectRatio:mode==='portrait'?'3:4':'16:9',imageRole:mode==='portrait'?'front':'sheet',style:style(),fingerprint:hash+'_'+mode+'_'+version.contentHash}},
  generateAssetImage:async(id,mode,fp)=>{if(window.__expire)throw Error('资产或全局风格已变化，请重新预览后生成');if(fp!==hash+'_'+mode+'_'+version.contentHash)throw Error('预览无效');window.__generated++;window.__submission={id,mode,fp};return detail()},
- confirmAssetImageStyle:async()=>{window.__confirmed++;image.styleStatus='current';image.stale=false;version.staleImages=0},
  prepareAssetPromptDraft:async(id,allow)=>{window.__allowDesign=allow;const draft={versionId:id,assetName:asset.name,assetType:'character',sourceFingerprint:'source_fingerprint',promptVersion:'asset-prompt@test',episodeTitle:'第8集 · 书院',
  evidence:[{id:'description',kind:'description',label:'当前描述',text:version.description},{id:'source_1',kind:'excerpt',label:'原文片段',text:'陆景行身着青灰长衫，走进书院。'}],
  peers:[{id:'peer_1',name:'张铁柱',label:'书院常服',description:'肩背宽厚，脸部轮廓短而宽，头发束得紧实。',genPrompt:null}],
@@ -50,6 +51,7 @@ async function runQa(options) {
   app.setPath('userData', options.profile);
   await app.whenReady();
   const win = new BrowserWindow({ width: 1440, height: 1100, show: false, webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false } });
+  win.showInactive();
   const js = async code => { try { return await win.webContents.executeJavaScript(code, true); } catch (error) { throw Error(code + ': ' + error.message); } };
   win.webContents.on('console-message', event => { if (event.level === 'error') console.error(event.message); });
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -59,19 +61,37 @@ async function runQa(options) {
   try {
     await win.loadFile(options.html);
     await until('Boolean(document.querySelector(".thumb--gen"))');
+    await delay(200);
+    fs.writeFileSync(options.collapsedShot, (await win.webContents.capturePage()).toPNG());
+    // 右栏默认收成图标列，先展开「造型与文字」再做后续编辑断言
+    await js('document.querySelector(".detailrail__btn").click()');
+    await delay(200);
+
+    const openField = async (field) => {
+      await js(`document.querySelector('.stylepill[data-field="${field}"]').click()`);
+      await delay(60);
+    };
+
     assert.equal(await js('document.querySelector(".thumb--gen").disabled'), true);
     assert.equal(await js('window.__generated'), 0);
+    await openField('medium');
     await js('(()=>{const e=document.querySelector("select[aria-label=统一画风]");e.value="anime";e.dispatchEvent(new Event("change",{bubbles:true}))})()');
+    await openField('world');
     await edit('剧情时代与世界观', '架空古代书院，木构院落');
-    await edit('统一美术细节', '二维赛璐璐，青灰与赭石，统一线条与柔和阴影');
-    await edit('禁用元素', '霓虹灯、现代玻璃幕墙、塑料质感');
-    await until('document.body.innerText.includes("有未保存修改")');
+    await openField('avoid');
+    await edit('我不希望', '霓虹灯、现代玻璃幕墙、塑料质感');
+    await openField('visual');
+    await edit('我希望', '二维赛璐璐，青灰与赭石，统一线条与柔和阴影');
+    await until('document.body.innerText.includes("未保存 · 关闭即保存")');
     assert.equal(await js('document.querySelector(".thumb--gen").disabled'), true);
-    await click('保存全局风格');
-    await until('document.body.innerText.includes("风格待核对")');
+
+    // 关闭胶囊即保存，保存完成后面板才收拢
+    await js('document.querySelector(".stylepill[aria-expanded=\\"true\\"]").click()');
+    await until('!document.querySelector(".stylepop")');
+    await until('document.body.innerText.includes("已保存项目全局风格")');
+    await delay(250);
     fs.writeFileSync(options.styleShot, (await win.webContents.capturePage()).toPNG());
-    console.log('  ok   未确定风格时禁止出图；全局方向可编辑保存，旧图提示核对');
-    await js('document.querySelector(".assetstyle__toggle").click()');
+    console.log('  ok   未确定风格时禁止出图；四胶囊关闭时保存');
     await click('✦ 预览设定板');
     await until('Boolean(document.querySelector(".dialog--asset-preview"))');
     assert.equal(await js('window.__generated'), 0);
@@ -101,10 +121,7 @@ async function runQa(options) {
     await until('document.body.innerText.includes("请重新预览后生成")');
     assert.equal(await js('window.__generated'), 1);
     assert.equal(await js('Boolean(document.querySelector(".dialog--asset-preview"))'), false);
-    await click('确认风格');
-    await until('window.__confirmed===1');
-    assert.equal(await js('Boolean(document.querySelector(".thumb__style"))'), false);
-    console.log('  ok   模式切换更新预览；过期请求报错；人工风格核对可记录');
+    console.log('  ok   模式切换更新预览；过期请求报错');
     const previousPrompt = await js('document.querySelector("[aria-label=生图提示词]").value');
     await js('document.querySelector("[aria-label=允许提出美术补全建议]").click()');
     await click('✦ 展开视觉细节');
@@ -166,6 +183,22 @@ async function runQa(options) {
     await until('!document.querySelector(".dialog--extraction")');
     assert.deepEqual(await js('window.__cover.keep'), []);
     console.log('  ok   不勾选任何资产时以空保留名单提交覆盖');
+
+    // 七张图时第五格为「更多」，浮窗点图只换主图，不收起浮窗
+    assert.equal(await js('document.querySelectorAll(".assetrail__strip .assetrail__thumb").length'), 4);
+    assert.equal(await js('Boolean(document.querySelector(".assetmore__thumb"))'), true);
+    await js('document.querySelector(".assetmore__thumb").click()');
+    await until('Boolean(document.querySelector(".assetmorepop"))');
+    assert.equal(await js('document.querySelectorAll(".assetmorepop__item").length'), 3);
+    await delay(250);
+    fs.writeFileSync(options.moreShot, (await win.webContents.capturePage()).toPNG());
+    const pickedSrc = await js('(() => { const item = document.querySelector(".assetmorepop__item"); const src = item.querySelector("img").getAttribute("src"); item.click(); return src; })()');
+    await delay(150);
+    assert.equal(await js('document.querySelector(".assetstage__img")?.getAttribute("src")'), pickedSrc);
+    assert.equal(await js('Boolean(document.querySelector(".assetmorepop"))'), true);
+    await js('document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))');
+    await until('!document.querySelector(".assetmorepop")');
+    console.log('  ok   五张以上折叠为更多，浮窗点图预览且保持展开');
     win.destroy(); app.exit(0);
   } catch (error) { console.error(error); win.destroy(); app.exit(1); }
 }
@@ -173,7 +206,7 @@ try {
   const out = file('ui');
   await build({ configFile: false, define: { 'process.env.NODE_ENV': '"production"' }, plugins: [react()], logLevel: 'warn', build: { outDir: out, emptyOutDir: false, lib: { entry: file('entry.tsx'), name: 'AssetStyleQa', formats: ['iife'], fileName: () => 'qa.js', cssFileName: 'qa' } } });
   writeFileSync(path.join(out, 'index.html'), `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self';script-src 'self';style-src 'self' 'unsafe-inline';img-src 'self' data:;connect-src 'none'"><link rel="stylesheet" href="qa.css"><div id="root"></div><script src="qa.js"></script>`);
-  writeFileSync(file('main.cjs'), '(' + runQa.toString() + ')(' + JSON.stringify({ profile: file('profile'), html: path.join(out, 'index.html'), styleShot: path.join(tmpRoot, 'qa-asset-global-style.png'), previewShot: path.join(tmpRoot, 'qa-asset-style-preview.png'), richShot: path.join(tmpRoot, 'qa-asset-rich-prompt.png') }) + ');');
+  writeFileSync(file('main.cjs'), '(' + runQa.toString() + ')(' + JSON.stringify({ profile: file('profile'), html: path.join(out, 'index.html'), collapsedShot: path.join(tmpRoot, 'qa-asset-style-collapsed.png'), styleShot: path.join(tmpRoot, 'qa-asset-global-style.png'), previewShot: path.join(tmpRoot, 'qa-asset-style-preview.png'), richShot: path.join(tmpRoot, 'qa-asset-rich-prompt.png'), moreShot: path.join(tmpRoot, 'qa-asset-more.png') }) + ');');
   const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
   const child = spawn(electron, [file('main.cjs')], { env, stdio: 'inherit', windowsHide: true });
   const timer = setTimeout(() => child.kill(), 45000);

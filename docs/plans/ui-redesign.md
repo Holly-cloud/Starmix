@@ -187,7 +187,7 @@
 
 - 顶部统计 `.assetstats`；错误与提示条。
 - `.assetbars`：全局风格折叠块 `.assetstyle`、分镜缺失资产 `.assetmissing`（可多选、定向提取）。
-- 主体三联：左 `.assetlist`（按类型分组、缩略卡、群像角标、剧本已变圆点）→ 中 `.assetdetail`（`assethead` 名称/类型/群像/锁定/剧本已变/删除；`.versionbar` 造型胶囊 + 新增；`.assetstage` 主图台 + 缺失态 + 徽标 + 工具；`.assetrail` 造型条 + 「✦ 预览 / 生成」`.thumb--gen` + 上传；`.assetimage__mode` 生图模式切换）→ 右 `.detail__side`（造型与文字、描述、提示词、版本等折叠面板）。
+- 主体三栏：左 `.assetlist`（`assetlist__scroll` 内按类型分组、缩略卡、群像角标、剧本已变圆点；底部固定 `.assetrail--inlist` 当前造型参考图网格 + 「✦ 预览 / 生成」`.thumb--gen` + 上传 + 删除）→ 中 `.assetdetail`（`assethead` 名称/类型/群像/锁定/剧本已变/删除；`.versionbar` 造型胶囊 + 新增；`.assetstagewrap` 内 `.assetstage` 主图台 + 缺失态 + 徽标 + 工具；`.assetrailbar` 张数 + `.assetimage__mode` 生图模式切换）→ 右 `.detail__side`（收起态 `.detailrail` 五图标入口，点开后在原位展开 `.assetpanel` 折叠面板）。
 - 对话框：提取确认（覆盖/保留勾选）、视觉细节（证据、同类、建议）、提示词预览。
 - 灯箱：大图/对比。
 - 原生 `window.confirm` 三处：删造型、删资产、删参考图（**现状破坏深色一致性，必须替换**）。

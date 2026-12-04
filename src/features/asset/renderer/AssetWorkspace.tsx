@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
+import { History, PanelRightClose, PenLine, ScanFace, Tags, Trash2, Type } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import type {
   AssetDetail,
   AssetExtractionApplyResult,
@@ -16,7 +18,8 @@ import { normalizeAssetStyle, ASSET_STYLE_PRESETS } from '../generate/main/style
 import type { CharacterImageMode } from '../contract';
 import { AssetExtractionDialog } from '../extract/renderer/AssetExtractionDialog';
 import { AssetPromptDraftDialog } from '../generate/renderer/AssetPromptDraftDialog';
-import { AssetStyleEditor } from '../generate/renderer/AssetStyleEditor';
+import { AssetStylePills } from '../generate/renderer/AssetStylePills';
+import type { AssetStyleField } from '../generate/renderer/AssetStylePills';
 import { Lightbox } from './Lightbox';
 import { ConfirmDialog } from '../../../renderer/src/components/ConfirmDialog';
 import { messageOf } from '../../../renderer/src/lib/errors';
@@ -31,6 +34,14 @@ const ROLE_LABEL: Record<string, string> = {
   scene: '场景',
 };
 type DetailPanel = 'text' | 'note' | 'alias' | 'brief' | 'source';
+
+const DETAIL_PANELS: { id: DetailPanel; label: string; icon: LucideIcon }[] = [
+  { id: 'text', label: '造型与文字', icon: Type },
+  { id: 'note', label: '用户补充设定', icon: PenLine },
+  { id: 'alias', label: '别名', icon: Tags },
+  { id: 'brief', label: '参考图形象描述', icon: ScanFace },
+  { id: 'source', label: '来源与状态', icon: History },
+];
 
 function formatTime(ms: number): string {
   const date = new Date(ms);
@@ -58,6 +69,8 @@ export function AssetWorkspace({
   const [missingSelected, setMissingSelected] = useState<string[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [detail, setDetail] = useState<AssetDetail | null>(null);
+  /** 右侧详情默认收起，点资产后推出；保留已加载的详情，收起时不再闪回占位 */
+  const [detailOpen, setDetailOpen] = useState(false);
   const [versionId, setVersionId] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<null | 'extract' | 'extract-missing' | 'save' | 'image' | 'gen' | 'prompt' | 'style' | 'preview' | 'brief'>(null);
@@ -92,7 +105,8 @@ export function AssetWorkspace({
   const [lightbox, setLightbox] = useState<number | null>(null);
   const [styleState, setStyleState] = useState<ProjectAssetStyle | null>(null);
   const [styleDraft, setStyleDraft] = useState(() => normalizeAssetStyle());
-  const [styleOpen, setStyleOpen] = useState(false);
+  const [styleField, setStyleField] = useState<AssetStyleField | null>(null);
+  const [styleError, setStyleError] = useState<string | null>(null);
   const [imagePreview, setImagePreview] = useState<AssetImagePreview | null>(null);
   const [promptPreparation, setPromptPreparation] = useState<AssetPromptDraft | null>(null);
   const [allowDesignDetails, setAllowDesignDetails] = useState(false);
@@ -100,11 +114,19 @@ export function AssetWorkspace({
   const [showAllCandidates, setShowAllCandidates] = useState(true);
   /** 中间大图当前展示的候选图 */
   const [stageImageId, setStageImageId] = useState('');
+  /** 缩略图超过四张时，第五格改为「更多」 */
+  const [moreOpen, setMoreOpen] = useState(false);
   /** 右侧折叠面板：同时只展开一个，避免详情页出现上下滚动 */
   const [openPanel, setOpenPanel] = useState<DetailPanel | null>(null);
   const [missingOpen, setMissingOpen] = useState(false);
+  const [activeType, setActiveType] = useState<AssetType>('character');
+  const listScrollRef = useRef<HTMLDivElement>(null);
+  const groupEls = useRef(new Map<AssetType, HTMLElement>());
+  const jumpLock = useRef<{ type: AssetType; until: number } | null>(null);
   const editorState = useRef({ projectId, versionId, labelDraft, descDraft, promptDraft });
   editorState.current = { projectId, versionId, labelDraft, descDraft, promptDraft };
+  const moreBtnRef = useRef<HTMLButtonElement>(null);
+  const morePopRef = useRef<HTMLDivElement>(null);
   const styleDirty = Boolean(styleState) && JSON.stringify(styleDraft) !== JSON.stringify(styleState?.profile);
 
 
@@ -131,10 +153,13 @@ export function AssetWorkspace({
       const [list] = await Promise.all([window.starmix.listAssets(projectId), loadMissing()]);
       setAssets(list);
       const target = preferId ?? selectedId;
-      const nextId = list.some((item) => item.id === target) ? target : (list[0]?.id ?? '');
+      const nextId = list.some((item) => item.id === target) ? target : '';
       setSelectedId(nextId);
       if (nextId) await loadDetail(nextId);
-      else setDetail(null);
+      else {
+        setDetail(null);
+        setDetailOpen(false);
+      }
     },
     [loadDetail, loadMissing, projectId, selectedId],
   );
@@ -156,11 +181,12 @@ export function AssetWorkspace({
         setMissingSelected([]);
         setStyleState(style);
         setStyleDraft(style.profile);
-        setStyleOpen(!style.configured);
+        setStyleField(null);
+        setStyleError(null);
         setImagePreview(null);
-        const first = list[0]?.id ?? '';
-        setSelectedId(first);
-        if (first) await loadDetail(first);
+        setSelectedId('');
+        setDetail(null);
+        setDetailOpen(false);
       } catch (cause) {
         if (!cancelled) fail(cause);
       } finally {
@@ -206,6 +232,32 @@ export function AssetWorkspace({
     setBriefTarget(primary?.id ?? null);
   }, [detail?.id]);
 
+  useEffect(() => {
+    setMoreOpen(false);
+  }, [detail?.id, showAllCandidates]);
+
+  useEffect(() => {
+    if (!moreOpen) return undefined;
+
+    const onPointer = (event: PointerEvent): void => {
+      const target = event.target as Node;
+      if (morePopRef.current?.contains(target) || moreBtnRef.current?.contains(target)) return;
+      setMoreOpen(false);
+    };
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      setMoreOpen(false);
+      moreBtnRef.current?.focus();
+    };
+
+    window.addEventListener('pointerdown', onPointer);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', onPointer);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [moreOpen]);
+
   const briefImage = useMemo(
     () => (detail?.images ?? []).find((image) => image.id === briefTarget) ?? null,
     [detail, briefTarget],
@@ -226,23 +278,80 @@ export function AssetWorkspace({
     [detail, versionId],
   );
   const images = showAllCandidates ? (detail?.images ?? []) : versionImages;
+  const hiddenImages = images.length >= 5 ? images.slice(4) : [];
+  const stripImages = hiddenImages.length > 0 ? images.slice(0, 4) : images;
   // 主图优先：当前选中的候选图 → 主图 → 第一张
   const stageImage = useMemo(
     () => images.find((image) => image.id === stageImageId) ?? images.find((image) => image.isPrimary) ?? images[0] ?? null,
     [images, stageImageId],
   );
   const pendingImageCount = useMemo(() => assets.filter((item) => item.imageCount === 0).length, [assets]);
+  const groupTypes = useMemo(
+    () => TYPE_ORDER.filter((type) => assets.some((item) => item.type === type)),
+    [assets],
+  );
+
+  // 竖栏高亮跟随列表滚动；点击后的平滑滚动期间先锁住目标分类，避免中途闪到别的分组
+  useEffect(() => {
+    const container = listScrollRef.current;
+    if (!container || groupTypes.length < 2) return undefined;
+    const sync = (): void => {
+      const lock = jumpLock.current;
+      if (lock) {
+        if (Date.now() < lock.until) return;
+        jumpLock.current = null;
+      }
+      const containerTop = container.getBoundingClientRect().top;
+      let current = groupTypes[0];
+      for (const type of groupTypes) {
+        const el = groupEls.current.get(type);
+        if (el && el.getBoundingClientRect().top - containerTop <= 8) current = type;
+      }
+      // 滚到底时最后一组到不了顶部，直接算作当前分组
+      if (container.scrollTop + container.clientHeight >= container.scrollHeight - 2) {
+        current = groupTypes[groupTypes.length - 1];
+      }
+      setActiveType(current);
+    };
+    sync();
+    container.addEventListener('scroll', sync, { passive: true });
+    // 开关详情会改变列表宽度与分组位置，重排后重新判断当前分组
+    const observer = new ResizeObserver(sync);
+    observer.observe(container);
+    return () => {
+      container.removeEventListener('scroll', sync);
+      observer.disconnect();
+    };
+  }, [groupTypes]);
 
   const select = async (assetId: string): Promise<void> => {
     setSelectedId(assetId);
     setCreating(false);
     setOpenPanel(null);
+    setDetailOpen(true);
     try {
       await loadDetail(assetId);
       setError(null);
     } catch (cause) {
       fail(cause);
     }
+  };
+
+  const closeDetail = (): void => {
+    setDetailOpen(false);
+    setCreating(false);
+    setOpenPanel(null);
+  };
+
+  const jumpToGroup = (type: AssetType): void => {
+    const container = listScrollRef.current;
+    const target = groupEls.current.get(type);
+    if (!container || !target) return;
+    const offset = target.getBoundingClientRect().top - container.getBoundingClientRect().top - 4;
+    jumpLock.current = { type, until: Date.now() + 600 };
+    setActiveType(type);
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    container.scrollTo({ top: Math.max(0, container.scrollTop + offset), behavior: reduced ? 'auto' : 'smooth' });
   };
 
   const summarizeExtraction = (result: AssetExtractionApplyResult): string => {
@@ -495,18 +604,43 @@ export function AssetWorkspace({
     }
   };
 
-  const saveStyle = async (): Promise<void> => {
+  const saveStyleDraft = async (): Promise<void> => {
     if (!styleState || busy !== null) return;
     setBusy('style');
-    setError(null);
+    setStyleError(null);
     try {
       const next = await window.starmix.updateProjectAssetStyle(projectId, styleDraft, styleState.hash);
       setStyleState(next);
       setStyleDraft(next.profile);
+      setStyleField(null);
       setImagePreview(null);
       await refresh(detail?.id);
       setToast('已保存项目全局风格，现有图片的风格状态已更新');
-    } catch (cause) { fail(cause); } finally { setBusy(null); }
+    } catch (cause) {
+      setStyleError(messageOf(cause));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** 关闭胶囊 = 提交；保存失败时面板留在原地显示错误 */
+  const closeStyleField = (): void => {
+    setStyleError(null);
+    if (!styleState || !styleDirty) {
+      setStyleField(null);
+      return;
+    }
+    void saveStyleDraft();
+  };
+
+  const reloadStyle = (): void => {
+    void window.starmix.getProjectAssetStyle(projectId).then(async (next) => {
+      setStyleState(next);
+      setStyleDraft(next.profile);
+      setStyleError(null);
+      setImagePreview(null);
+      await refresh(detail?.id);
+    }).catch((cause) => setStyleError(messageOf(cause)));
   };
 
   const previewImage = async (): Promise<void> => {
@@ -535,17 +669,6 @@ export function AssetWorkspace({
     } finally { setBusy(null); }
   };
 
-  const confirmImageStyle = async (imageId: string): Promise<void> => {
-    if (!styleState || busy !== null || styleDirty) return;
-    setBusy('image');
-    setError(null);
-    try {
-      await window.starmix.confirmAssetImageStyle(imageId, styleState.hash);
-      await refresh(detail?.id);
-      setToast('已记录人工风格核对');
-    } catch (cause) { fail(cause); } finally { setBusy(null); }
-  };
-
   const removeImage = async (imageId: string): Promise<void> => {
     if (!detail) return;
     if (!(await askConfirm({
@@ -555,16 +678,6 @@ export function AssetWorkspace({
     }))) return;
     try {
       await window.starmix.removeAssetImage(imageId);
-      await refresh(detail.id);
-    } catch (cause) {
-      fail(cause);
-    }
-  };
-
-  const makePrimary = async (imageId: string): Promise<void> => {
-    if (!detail) return;
-    try {
-      await window.starmix.setPrimaryAssetImage(imageId);
       await refresh(detail.id);
     } catch (cause) {
       fail(cause);
@@ -586,19 +699,14 @@ export function AssetWorkspace({
       setNewName('');
       setNewDesc('');
       setNewIsGroup(false);
+      setDetailOpen(true);
       await refresh(id);
-      setSelectedId(id);
       setError(null);
     } catch (cause) {
       fail(cause);
     } finally {
       setBusy(null);
     }
-  };
-
-  const openBrief = (imageId: string): void => {
-    setBriefTarget(imageId);
-    setOpenPanel('brief');
   };
 
   const togglePanel = (panel: DetailPanel): void => {
@@ -623,7 +731,10 @@ export function AssetWorkspace({
           <button type="button" className="btn btn--ghost" onClick={onOpenSettings}>
             配置中心
           </button>
-          <button type="button" className="btn" onClick={() => setCreating(true)}>
+          <button type="button" className="btn" onClick={() => {
+            setCreating(true);
+            setDetailOpen(true);
+          }}>
             新增资产
           </button>
           <button
@@ -664,25 +775,19 @@ export function AssetWorkspace({
       )}
 
       <div className="assetbars">
-        <div className="assetstyle">
-          <button type="button" className="assetstyle__toggle" aria-expanded={styleOpen} onClick={() => setStyleOpen(value => !value)}>
-            <strong>项目全局风格</strong>
-            <span>{styleState ? ASSET_STYLE_PRESETS.find(item => item.id === styleState.profile.medium)?.label : '读取中…'} · 角色 / 道具 / 场景共用{styleDirty ? ' · 有未保存修改' : ''}</span>
-            <span>{styleOpen ? '收起' : '编辑'}</span>
-          </button>
-          {styleOpen && styleState && <div className="assetstyle__body">
-            <p className="muted">依据剧情设定统一画风。资产文字中明确的身份、服装、材质和空间事实优先；风格改动后，已有参考图需重新核对。</p>
-            <AssetStyleEditor value={styleDraft} onChange={setStyleDraft} disabled={busy !== null} />
-            <div className="assetstyle__actions">
-              <button type="button" className="btn" disabled={busy !== null} onClick={() => { setStyleDraft(styleState.profile); setError(null); }}>撤销未保存修改</button>
-              <button type="button" className="btn" disabled={busy !== null} onClick={() => {
-                void window.starmix.getProjectAssetStyle(projectId).then(async next => { setStyleState(next); setStyleDraft(next.profile); setImagePreview(null); await refresh(detail?.id); }).catch(fail);
-              }}>重新载入风格</button>
-              <button type="button" className="btn btn--primary" disabled={!styleDirty || busy !== null} onClick={() => void saveStyle()}>{busy === 'style' ? '保存中…' : '保存全局风格'}</button>
-            </div>
-          </div>}
-          {!styleState?.configured && <p className="warnline assetstyle__notice">请先确定项目画风，再生成参考图。</p>}
-        </div>
+        <AssetStylePills
+          draft={styleDraft}
+          active={styleField}
+          dirty={styleDirty}
+          saving={busy === 'style'}
+          error={styleError}
+          onChange={setStyleDraft}
+          onOpen={(field) => {
+            setStyleField(field);
+          }}
+          onClose={closeStyleField}
+          onReload={reloadStyle}
+        />
 
         {missingAssets.length > 0 && (
           <section className="assetmissing" aria-label="分镜缺失资产">
@@ -740,8 +845,24 @@ export function AssetWorkspace({
         )}
       </div>
 
-      <div className="assets">
+      <div className={`assets${detailOpen ? ' assets--detail' : ''}`}>
         <aside className="assetlist" aria-label="资产分类">
+          {groupTypes.length > 1 && (
+            <nav className="assetjump" aria-label="资产分类快速跳转">
+              {groupTypes.map((type) => (
+                <button
+                  key={type}
+                  type="button"
+                  className={`assetjump__btn${activeType === type ? ' assetjump__btn--active' : ''}`}
+                  aria-current={activeType === type ? 'true' : undefined}
+                  onClick={() => jumpToGroup(type)}
+                >
+                  {TYPE_LABEL[type]}
+                </button>
+              ))}
+            </nav>
+          )}
+          <div className="assetlist__scroll" ref={listScrollRef}>
           {loading ? (
             <div className="placeholder">读取中…</div>
           ) : assets.length === 0 ? (
@@ -755,7 +876,14 @@ export function AssetWorkspace({
               const group = assets.filter((item) => item.type === type);
               if (group.length === 0) return null;
               return (
-                <section className="assetgroup" key={type}>
+                <section
+                  className="assetgroup"
+                  key={type}
+                  ref={(el) => {
+                    if (el) groupEls.current.set(type, el);
+                    else groupEls.current.delete(type);
+                  }}
+                >
                   <div className="assetgroup__label">
                     <span>{TYPE_LABEL[type]}</span>
                     <span>{group.length}</span>
@@ -793,9 +921,114 @@ export function AssetWorkspace({
               );
             })
           )}
+          </div>
+          {detail && detailOpen && (
+            <div className="assetrail assetrail--inlist">
+              <div className="assetrail__title">{showAllCandidates ? '全部造型参考图' : '当前造型参考图'}</div>
+              <div className="images assetrail__strip">
+                {stripImages.map((image) => (
+                  <button
+                    key={image.id}
+                    type="button"
+                    title={`${image.versionLabel} · ${ROLE_LABEL[image.role] ?? '参考图'}`}
+                    className={`thumb assetrail__thumb${image.id === stageImage?.id ? ' assetrail__thumb--active' : ''}${image.stale ? ' thumb--stale' : ''}${image.isPrimary ? ' thumb--primary' : ''}`}
+                    onClick={() => setStageImageId(image.id)}
+                  >
+                    {broken.includes(image.id) ? (
+                      <span className="thumb__missing">
+                        <span>缺失</span>
+                      </span>
+                    ) : (
+                      <img
+                        src={image.url}
+                        alt={detail.name}
+                        className="thumb__img"
+                        onError={() => setBroken((prev) => (prev.includes(image.id) ? prev : [...prev, image.id]))}
+                      />
+                    )}
+                    {image.isPrimary && <span className="assetrail__primary">主</span>}
+                  </button>
+                ))}
+                {hiddenImages.length > 0 && (
+                  <button
+                    ref={moreBtnRef}
+                    type="button"
+                    className="thumb thumb--add assetmore__thumb"
+                    aria-haspopup="dialog"
+                    aria-expanded={moreOpen}
+                    aria-label={`查看其余 ${hiddenImages.length} 张参考图`}
+                    title={`其余 ${hiddenImages.length} 张参考图`}
+                    onClick={() => setMoreOpen((value) => !value)}
+                  >
+                    <span className="assetmore__face">
+                      <span>更多</span>
+                      <small>+{hiddenImages.length}</small>
+                    </span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="thumb thumb--add thumb--gen"
+                  disabled={busy !== null || dirty || styleDirty || !styleState?.configured}
+                  title={dirty || styleDirty ? '请先保存修改' : '查看实际提交提示词后确认生成'}
+                  onClick={() => void previewImage()}
+                >
+                  <span>{busy === 'gen' ? '生成中…' : busy === 'preview' ? '准备预览…' : detail.type === 'character' ? `✦ ${characterImageMode === 'sheet' ? '预览设定板' : characterImageMode === 'portrait' ? '预览单人像' : '预览群像'}` : '✦ 预览生成'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="thumb thumb--add"
+                  disabled={busy !== null}
+                  onClick={() => void addImage()}
+                >
+                  <span>+ 上传</span>
+                </button>
+                {stageImage && (
+                  <button
+                    type="button"
+                    className="thumb assetrail__delete"
+                    disabled={busy !== null}
+                    title="删除当前参考图"
+                    aria-label="删除当前参考图"
+                    onClick={() => void removeImage(stageImage.id)}
+                  >
+                    <Trash2 aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+
+              {moreOpen && hiddenImages.length > 0 && (
+                <div className="assetmorepop" ref={morePopRef} role="dialog" aria-label={`其余 ${hiddenImages.length} 张参考图`}>
+                  {hiddenImages.map((image) => (
+                    <button
+                      key={image.id}
+                      type="button"
+                      title={`${image.versionLabel} · ${ROLE_LABEL[image.role] ?? '参考图'}`}
+                      className={`thumb assetmorepop__item${image.id === stageImage?.id ? ' assetmorepop__item--active' : ''}`}
+                      onClick={() => setStageImageId(image.id)}
+                    >
+                      {broken.includes(image.id) ? (
+                        <span className="thumb__missing">
+                          <span>缺失</span>
+                        </span>
+                      ) : (
+                        <img
+                          src={image.url}
+                          alt={detail.name}
+                          className="thumb__img"
+                          onError={() => setBroken((prev) => (prev.includes(image.id) ? prev : [...prev, image.id]))}
+                        />
+                      )}
+                      {image.isPrimary && <span className="assetrail__primary">主</span>}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </aside>
 
-        <section className="assetdetail">
+        <section className={`assetdetail${detailOpen ? '' : ' assetdetail--closed'}`} aria-hidden={!detailOpen}>
           {creating ? (
             <div className="createform">
               <h3 className="createform__title">新增资产</h3>
@@ -831,7 +1064,10 @@ export function AssetWorkspace({
                 />
               </label>
               <div className="createform__foot">
-                <button type="button" className="btn" onClick={() => setCreating(false)}>
+                <button type="button" className="btn" onClick={() => {
+                  setCreating(false);
+                  if (!detail) setDetailOpen(false);
+                }}>
                   取消
                 </button>
                 <button
@@ -863,6 +1099,15 @@ export function AssetWorkspace({
                 <button type="button" className="btn btn--ghost assethead__del" onClick={() => void removeAsset()}>
                   删除资产
                 </button>
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--small assethead__collapse"
+                  title="收起详情，让资产铺满"
+                  onClick={closeDetail}
+                >
+                  <PanelRightClose aria-hidden="true" />
+                  收起详情
+                </button>
               </div>
 
               <div className="detail__body">
@@ -884,58 +1129,30 @@ export function AssetWorkspace({
                     </button>
                   </div>
 
+                  <div className="assetstagewrap">
                   <div className="assetstage glow">
                     <div className="glow__halo" aria-hidden="true" />
                     <div className="glow__bloom" aria-hidden="true"><span className="glow__spin" /></div>
                     <div className="glow__ring" aria-hidden="true"><span className="glow__spin" /></div>
                     <div className="assetstage__surface">
                     {stageImage ? (
-                      <>
-                        {broken.includes(stageImage.id) ? (
-                          <div className="assetstage__missing">
-                            <span>文件缺失</span>
-                            <small>{stageImage.filePath}</small>
-                          </div>
-                        ) : (
-                          <img
-                            className="assetstage__img thumb__img"
-                            src={stageImage.url}
-                            alt={detail.name}
-                            onClick={() => {
-                              const index = images.findIndex((item) => item.id === stageImage.id);
-                              if (index >= 0) setLightbox(index);
-                            }}
-                            onError={() => setBroken((prev) => (prev.includes(stageImage.id) ? prev : [...prev, stageImage.id]))}
-                          />
-                        )}
-                        <div className="assetstage__badges">
-                          <span className="assetstage__tag">{ROLE_LABEL[stageImage.role] ?? '参考图'}</span>
-                          {showAllCandidates && <span className="assetstage__tag assetstage__tag--muted">{stageImage.versionLabel}</span>}
-                          {(stageImage.styleStatus === 'unverified' || stageImage.styleStatus === 'changed') && (
-                            <span className="thumb__style">{stageImage.styleStatus === 'unverified' ? '风格待核对' : '全局风格已变'}</span>
-                          )}
-                          {stageImage.brief && <span className="assetstage__tag assetstage__tag--on">已写形象描述</span>}
-                          {stageImage.stale && <span className="assetstage__tag assetstage__tag--warn">文字已变</span>}
+                      broken.includes(stageImage.id) ? (
+                        <div className="assetstage__missing">
+                          <span>文件缺失</span>
+                          <small>{stageImage.filePath}</small>
                         </div>
-                        <div className="assetstage__tools">
-                          {(stageImage.styleStatus === 'unverified' || stageImage.styleStatus === 'changed') && (
-                            <button type="button" disabled={busy !== null || styleDirty} onClick={() => void confirmImageStyle(stageImage.id)} title="查看大图核对后，确认符合当前全局风格">
-                              确认风格
-                            </button>
-                          )}
-                          <button type="button" className={stageImage.brief ? 'is-on' : ''} onClick={() => openBrief(stageImage.id)}>
-                            形象描述
-                          </button>
-                          {!stageImage.isPrimary && (
-                            <button type="button" onClick={() => void makePrimary(stageImage.id)}>
-                              设为主图
-                            </button>
-                          )}
-                          <button type="button" onClick={() => void removeImage(stageImage.id)}>
-                            删除
-                          </button>
-                        </div>
-                      </>
+                      ) : (
+                        <img
+                          className="assetstage__img thumb__img"
+                          src={stageImage.url}
+                          alt={detail.name}
+                          onClick={() => {
+                            const index = images.findIndex((item) => item.id === stageImage.id);
+                            if (index >= 0) setLightbox(index);
+                          }}
+                          onError={() => setBroken((prev) => (prev.includes(stageImage.id) ? prev : [...prev, stageImage.id]))}
+                        />
+                      )
                     ) : (
                       <div className="assetstage__empty">
                         <strong>{showAllCandidates ? '还没有参考图' : '当前造型还没有参考图'}</strong>
@@ -952,69 +1169,45 @@ export function AssetWorkspace({
                     )}
                     </div>
                   </div>
+                  </div>
 
-                  <div className="assetrail">
-                    <div className="images assetrail__strip">
-                      {images.map((image) => (
-                        <button
-                          key={image.id}
-                          type="button"
-                          title={`${image.versionLabel} · ${ROLE_LABEL[image.role] ?? '参考图'}`}
-                          className={`thumb assetrail__thumb${image.id === stageImage?.id ? ' assetrail__thumb--active' : ''}${image.stale ? ' thumb--stale' : ''}${image.isPrimary ? ' thumb--primary' : ''}`}
-                          onClick={() => setStageImageId(image.id)}
-                        >
-                          {broken.includes(image.id) ? (
-                            <span className="thumb__missing">
-                              <span>缺失</span>
-                            </span>
-                          ) : (
-                            <img
-                              src={image.url}
-                              alt={detail.name}
-                              className="thumb__img"
-                              onError={() => setBroken((prev) => (prev.includes(image.id) ? prev : [...prev, image.id]))}
-                            />
-                          )}
-                          {image.isPrimary && <span className="assetrail__primary">主</span>}
-                        </button>
-                      ))}
-                      <button
-                        type="button"
-                        className="thumb thumb--add thumb--gen"
-                        disabled={busy !== null || dirty || styleDirty || !styleState?.configured}
-                        title={dirty || styleDirty ? '请先保存修改' : '查看实际提交提示词后确认生成'}
-                        onClick={() => void previewImage()}
-                      >
-                        <span>{busy === 'gen' ? '生成中…' : busy === 'preview' ? '准备预览…' : detail.type === 'character' ? `✦ ${characterImageMode === 'sheet' ? '预览设定板' : characterImageMode === 'portrait' ? '预览单人像' : '预览群像'}` : '✦ 预览生成'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="thumb thumb--add"
-                        disabled={busy !== null}
-                        onClick={() => void addImage()}
-                      >
-                        <span>+ 上传</span>
-                      </button>
-                    </div>
-                    <div className="assetrailbar">
-                      <span className="muted">
-                        {images.length} 张 · {showAllCandidates ? '全部造型' : `当前造型 ${version?.label ?? ''}`}
-                      </span>
-                      <button type="button" className="btn btn--ghost btn--small" onClick={() => setShowAllCandidates((value) => !value)}>
-                        {showAllCandidates ? '只看当前造型' : '查看全部候选图'}
-                      </button>
-                      {detail.type === 'character' && (
-                        <div className="assetimage__mode" role="group" aria-label="角色生图模式">
-                          <button type="button" className={characterImageMode === 'sheet' ? 'assetimage__mode-active' : ''} aria-pressed={characterImageMode === 'sheet'} onClick={() => setCharacterImageMode('sheet')}>设定板 16:9</button>
-                          <button type="button" className={characterImageMode === 'portrait' ? 'assetimage__mode-active' : ''} aria-pressed={characterImageMode === 'portrait'} onClick={() => setCharacterImageMode('portrait')}>单人像 3:4</button>
-                          <button type="button" className={characterImageMode === 'group' ? 'assetimage__mode-active' : ''} aria-pressed={characterImageMode === 'group'} onClick={() => setCharacterImageMode('group')}>群像 16:9</button>
-                        </div>
-                      )}
-                    </div>
+                  <div className="assetrailbar">
+                    <span className="muted">
+                      {images.length} 张 · {showAllCandidates ? '全部造型' : `当前造型 ${version?.label ?? ''}`}
+                    </span>
+                    <button type="button" className="btn btn--ghost btn--small" onClick={() => setShowAllCandidates((value) => !value)}>
+                      {showAllCandidates ? '只看当前造型' : '查看全部候选图'}
+                    </button>
+                    {detail.type === 'character' && (
+                      <div className="assetimage__mode" role="group" aria-label="角色生图模式">
+                        <button type="button" className={characterImageMode === 'sheet' ? 'assetimage__mode-active' : ''} aria-pressed={characterImageMode === 'sheet'} onClick={() => setCharacterImageMode('sheet')}>设定板 16:9</button>
+                        <button type="button" className={characterImageMode === 'portrait' ? 'assetimage__mode-active' : ''} aria-pressed={characterImageMode === 'portrait'} onClick={() => setCharacterImageMode('portrait')}>单人像 3:4</button>
+                        <button type="button" className={characterImageMode === 'group' ? 'assetimage__mode-active' : ''} aria-pressed={characterImageMode === 'group'} onClick={() => setCharacterImageMode('group')}>群像 16:9</button>
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                <aside className="detail__side">
+                <aside className={`detail__side${openPanel ? '' : ' detail__side--rail'}`}>
+                  {openPanel === null ? (
+                    <nav className="detailrail" aria-label="资产详情">
+                      {DETAIL_PANELS.map(({ id, label, icon: Icon }) => (
+                        <button
+                          key={id}
+                          type="button"
+                          className="detailrail__btn"
+                          aria-label={label}
+                          title={label}
+                          aria-expanded={false}
+                          onClick={() => setOpenPanel(id)}
+                        >
+                          <Icon aria-hidden="true" />
+                          {id === 'text' && dirty && <span className="detailrail__dot" />}
+                        </button>
+                      ))}
+                    </nav>
+                  ) : (
+                    <>
                   <section className={`assetpanel${openPanel === 'text' ? ' assetpanel--open' : ''}`}>
                     <button type="button" className="assetpanel__head" aria-expanded={openPanel === 'text'} onClick={() => togglePanel('text')}>
                       <span className="assetpanel__title">造型与文字</span>
@@ -1234,6 +1427,8 @@ export function AssetWorkspace({
                       <p className="assetpanel__hint">点大图可查看原图；全局风格在页面顶部统一维护。</p>
                     </div>
                   </section>
+                    </>
+                  )}
                 </aside>
               </div>
             </>
