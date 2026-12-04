@@ -2996,3 +2996,16 @@ SQL 里的列名 tsc 看不见。这次把 `ai.visual_brief` 写成 `i.visual_br
 - `ShotView` 新增 `provenance`，界面每镜底部折叠展示场景/人物/事件/原文与编号；手工新增镜头显示无来源记录。
 - `buildShotsMarkdown` 增加段级原文依据、场景、人物、音景、画外配乐、武戏设定，镜头表增加「依据」列与依据编号行。
 - 验证：`npm run typecheck`、`npm test`（含 `test:split`、`test:structure`、`db:verify`）。
+
+## 场景四视图（2026-12-04）
+
+采纳可可写作「平视四视角」：平视全景 / 俯视 / 反向平视 / 反向俯视，2×2 一张图，切四张参考图。
+方案与探测记录见 `docs/plans/scene-four-view.md`。
+
+- 探测：Grsai `gpt-image-2.6` 接受 `imageSize: "2K"`，1672×941、66 秒、白线正好居中且等分；1K 单格 512×288 偏糊，故四视图固定 2K，单图仍 1K。
+- 新用途 `scene-four-view` 只做文本展开；结果缓存在 `asset_versions.four_view_prompt`，描述或 `gen_prompt` 改动即清空，不进内容指纹。
+- `asset_images` 新增 `view_label`（front / top / back / back-top / board / grid）；切出的四张一次事务写入，第一张为主图，2×2 整图另存一份（`board`，不做主图）供人核对空间。
+- 参考图选择排除 `board`：拼图不能当参考图喂给视频模型。
+- 版式失败先补一句重试一次，仍失败保留整图、不抢主图，并回 warning；不丢已付费结果。
+- 迁移 `0033_scene_four_view.sql`；界面在场景生成区加「单图 / 四视图」分段。
+- 边界：不改 ComfyUI/H3 只用第一张首帧的现状；不做九宫格、场景族组与状态继承。
