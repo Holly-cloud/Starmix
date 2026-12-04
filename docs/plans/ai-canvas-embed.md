@@ -365,6 +365,7 @@ Tauri 兼容面统计（前端文件）：
   - 宿主壳搬入 `src/features/creation-canvas/renderer/`：`entry.tsx` 入口、`host/` 桥、`canvas/` 铺节点与迁移、`ui/` 首页与面板。`vendor/ai-canvas/starmix/` 只保留 `entry.ts`（转接到新入口）与 `vite.config.ts`。
   - 契约收敛到 `src/features/creation-canvas/contract.ts`，`src/platform/contract.ts` 只转发；preload 按 `StarmixCanvasApi` 绑定 `window.starmixCanvas`。画布侧统一经 `host/access.ts` 取宿主能力。
   - 构建别名：`@canvas/*` → 上游 `src/*`，`@starmix-host/*` → `src/features/creation-canvas/renderer/*`；React / React DOM / `@xyflow/react` 固定到 vendor 依赖并 dedupe。
+  - 视口适配不再反复复位：适配循环改为「有任一节点进入视野即停」，用户 `pointerdown` / `wheel` 后放弃自动适配，项目切换时取消上一轮。此前要求所有节点都落在窗口中央三分之一，节点多或铺得比窗口宽时永远不满足，循环约每 0.95 秒重新 fit 一次，进入画布前几秒内拖动会被拉回。
 - 边界：不迁画布 IndexedDB 到 SQLite、不重写渲染层、保持独立最大化窗口；根 `typecheck` 排除画布 renderer，由 `canvas:build` 的 `tsc -b` 负责。
 - 验证：`npm run typecheck`、`npm run canvas:build`、`npm test`；自检 `STARMIX_QA=ai-canvas` 的 `HOME_EPISODE` / `INLINE` / `HOME` 三条。
 

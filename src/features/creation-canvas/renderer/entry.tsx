@@ -141,50 +141,68 @@ async function bootstrap(target: CanvasTarget): Promise<SeedPlayback | null> {
 }
 
 /**
- * 等画布挂载、节点被测量完，再适配视图，直到节点进入视野。
+ * 等画布挂载、节点被测量完，再适配一次视图。
  *
- * 适配依赖两件事：画布组件已挂载（否则没人收事件），节点的测量尺寸已就位
- * （fitView 只认已测量的节点）。两者都满足时适配才有效，否则视口停在默认位置，
- * 节点落在画面外。React Flow 登记节点与 DOM 渲染不是同一拍，所以要多试几轮。
+ * 适配依赖画布组件已挂载（否则没人收事件）与节点测量尺寸已就位（fitView 只认已测量的节点），
+ * React Flow 登记节点与 DOM 渲染不是同一拍，所以可能要试几轮。
+ *
+ * 停止条件按「有没有节点能被看到」判断，而不是要求所有节点都居中：节点铺得比窗口宽时，
+ * 全居中永远做不到，会变成每隔一轮把用户刚拖动的视图拉回去。用户自己动了视图后，
+ * 只要节点可见就不再自动适配。
  */
-async function fitWhenCanvasReady(timeoutMs = 12_000): Promise<void> {
+async function fitWhenCanvasReady(isCancelled: () => boolean, timeoutMs = 12_000): Promise<void> {
   const started = Date.now();
-  while (Date.now() - started < timeoutMs) {
-    const ready = await new Promise<boolean>((resolve) => {
-      requestAnimationFrame(() => {
-        const canvas = document.querySelector('.react-flow');
-        if (!canvas) {
-          resolve(false);
-          return;
-        }
-        const nodes = [...document.querySelectorAll('.react-flow__node')];
-        // 没有节点时不算就绪：空数组的 every 会返回 true，会把适配提前放出去。
-        resolve(nodes.length > 0 && nodes.every((node) => node.getBoundingClientRect().width > 0));
+  let userMoved = false;
+  const watched: HTMLElement[] = [];
+  const markUserMove = () => {
+    userMoved = true;
+  };
+  const watchUserMove = () => {
+    const canvas = document.querySelector<HTMLElement>('.react-flow');
+    if (!canvas || watched.includes(canvas)) return;
+    canvas.addEventListener('pointerdown', markUserMove, true);
+    canvas.addEventListener('wheel', markUserMove, { capture: true, passive: true });
+    watched.push(canvas);
+  };
+  try {
+    while (Date.now() - started < timeoutMs && !isCancelled()) {
+      watchUserMove();
+      const ready = await new Promise<boolean>((resolve) => {
+        requestAnimationFrame(() => {
+          const nodes = [...document.querySelectorAll('.react-flow__node')];
+          // 没有节点时不算就绪：空数组的 every 会返回 true，会把适配提前放出去。
+          resolve(nodes.length > 0 && nodes.every((node) => node.getBoundingClientRect().width > 0));
+        });
       });
-    });
-    if (ready) {
+      if (!ready) {
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        continue;
+      }
+      if (isCancelled()) return;
+      // 用户已经能看见节点还自己动了视图，就以用户为准，不再拉回。
+      if (userMoved && nodesVisible()) return;
       window.dispatchEvent(new CustomEvent('canvas-fit-view', { detail: { source: 'user' } }));
       await new Promise((resolve) => setTimeout(resolve, 800));
-      // 节点进了视野就算适配成功；还在外面说明 React Flow 还没登记节点，再来一轮。
-      if (nodesInView()) return;
-      continue;
+      // 有节点进了视野就算适配成功；还在外面说明 React Flow 还没登记节点，再来一轮。
+      if (isCancelled() || nodesVisible()) return;
     }
-    await new Promise((resolve) => setTimeout(resolve, 150));
+  } finally {
+    for (const canvas of watched) {
+      canvas.removeEventListener('pointerdown', markUserMove, true);
+      canvas.removeEventListener('wheel', markUserMove, true);
+    }
   }
 }
 
-/** 画布上的节点是否落在窗口中央区域（贴边不算，要看得清） */
-function nodesInView(): boolean {
+/** 至少有一个节点的中心落在窗口里，用户就算看得见；空画布算完成 */
+function nodesVisible(): boolean {
   const nodes = [...document.querySelectorAll('.react-flow__node')];
   if (!nodes.length) return true;
-  const centerX = window.innerWidth / 2;
-  const centerY = window.innerHeight / 2;
-  return nodes.every((node) => {
+  return nodes.some((node) => {
     const box = node.getBoundingClientRect();
     const middleX = box.left + box.width / 2;
     const middleY = box.top + box.height / 2;
-    return Math.abs(middleX - centerX) < window.innerWidth / 3
-      && Math.abs(middleY - centerY) < window.innerHeight / 3;
+    return middleX > 0 && middleX < window.innerWidth && middleY > 0 && middleY < window.innerHeight;
   });
 }
 
@@ -287,10 +305,15 @@ function Host() {
 
   // 当前项目变化后适配一次视图：从首页进来时节点可能铺在视口外，不适配就看不见。
   // 用轮询而不是 effect 里的定时器：画布挂载会引发重渲染并清理 effect，定时器随之被取消。
+  // 切换项目时要把上一轮的适配停掉，否则旧轮次会继续往新画布上派 fit。
   const currentProjectId = useAppStore((state) => state.currentProjectId);
   useEffect(() => {
     if (phase !== 'ready' || !currentProjectId) return;
-    void fitWhenCanvasReady();
+    let cancelled = false;
+    void fitWhenCanvasReady(() => cancelled);
+    return () => {
+      cancelled = true;
+    };
   }, [phase, currentProjectId]);
 
   // 画布就绪后提示铺入结果。
