@@ -664,6 +664,29 @@ export function AssetWorkspace({
     }
   };
 
+  /** 右键候选图 = 设为主图：列表封面、主图台与图片顺序都跟着换 */
+  const promoteImage = async (imageId: string): Promise<void> => {
+    if (!detail || busy !== null) return;
+    const image = detail.images.find((item) => item.id === imageId);
+    if (!image || image.isPrimary) return;
+    setBusy('image');
+    setError(null);
+    try {
+      await window.starmix.setPrimaryAssetImage(imageId);
+      // 封面取的是「当前造型」的主图：主图在别的造型里时，造型也要跟过去
+      if (detail.activeVersionId !== image.versionId) {
+        await window.starmix.setActiveAssetVersion(detail.id, image.versionId);
+      }
+      setStageImageId(imageId);
+      await refresh(detail.id);
+      setToast('已设为主图');
+    } catch (cause) {
+      fail(cause);
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const removeImage = async (imageId: string): Promise<void> => {
     if (!detail) return;
     if (!(await askConfirm({
@@ -936,9 +959,13 @@ export function AssetWorkspace({
                   <button
                     key={image.id}
                     type="button"
-                    title={`${image.versionLabel} · ${ROLE_LABEL[image.role] ?? '参考图'}`}
+                    title={`${image.versionLabel} · ${ROLE_LABEL[image.role] ?? '参考图'}${image.isPrimary ? '' : ' · 右键设为主图'}`}
                     className={`thumb assetrail__thumb${image.id === stageImage?.id ? ' assetrail__thumb--active' : ''}${image.stale ? ' thumb--stale' : ''}${image.isPrimary ? ' thumb--primary' : ''}`}
                     onClick={() => setStageImageId(image.id)}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      void promoteImage(image.id);
+                    }}
                   >
                     {broken.includes(image.id) ? (
                       <span className="thumb__missing">
@@ -1021,9 +1048,13 @@ export function AssetWorkspace({
                     <button
                       key={image.id}
                       type="button"
-                      title={`${image.versionLabel} · ${ROLE_LABEL[image.role] ?? '参考图'}`}
+                      title={`${image.versionLabel} · ${ROLE_LABEL[image.role] ?? '参考图'}${image.isPrimary ? '' : ' · 右键设为主图'}`}
                       className={`thumb assetmorepop__item${image.id === stageImage?.id ? ' assetmorepop__item--active' : ''}`}
                       onClick={() => setStageImageId(image.id)}
+                      onContextMenu={(event) => {
+                        event.preventDefault();
+                        void promoteImage(image.id);
+                      }}
                     >
                       {broken.includes(image.id) ? (
                         <span className="thumb__missing">
@@ -1164,6 +1195,10 @@ export function AssetWorkspace({
                           className="assetstage__img thumb__img"
                           src={stageImage.url}
                           alt={detail.name}
+                          onContextMenu={(event) => {
+                            event.preventDefault();
+                            void promoteImage(stageImage.id);
+                          }}
                           onClick={() => {
                             const index = images.findIndex((item) => item.id === stageImage.id);
                             if (index >= 0) setLightbox(index);

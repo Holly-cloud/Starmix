@@ -147,6 +147,7 @@ export function getAssetDetail(assetId: string, projectStyleHash = ''): AssetDet
     stale_images: number;
   }>;
 
+  // 主图永远排第一（右键设主图靠这条生效）；并列时当前造型优先，再按生成时间
   const images = db
     .prepare(
       `SELECT i.id, i.asset_version_id, v.label AS version_label, i.role, i.file_path, i.is_primary, i.created_at, i.visual_brief,
@@ -155,9 +156,9 @@ export function getAssetDetail(assetId: string, projectStyleHash = ''): AssetDet
        FROM asset_images i
        JOIN asset_versions v ON v.id = i.asset_version_id
        WHERE v.asset_id = ?
-       ORDER BY i.is_primary DESC, i.created_at`,
+       ORDER BY i.is_primary DESC, (i.asset_version_id = ?) DESC, i.created_at`,
     )
-    .all(assetId) as Array<{
+    .all(assetId, row.active_version_id) as Array<{
     id: string;
     asset_version_id: string;
     version_label: string;

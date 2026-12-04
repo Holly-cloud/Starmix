@@ -191,6 +191,16 @@ try {
     assert.equal(api.getAssetDetail('ast_lin_shen').images.find(i => i.id === legacyImage.id).stale, true);
     api.updateAssetVersion(versionId, { description });
   });
+  const promoteTarget = generated.images.find(i => !i.isPrimary);
+  api.setPrimaryAssetImage(promoteTarget.id);
+  api.setActiveAssetVersion('ast_lin_shen', promoteTarget.versionId);
+  check('右键设主图：这张图排到第一，列表封面跟着换', () => {
+    const promoted = api.getAssetDetail('ast_lin_shen');
+    assert.equal(promoted.images[0].id, promoteTarget.id);
+    assert.equal(promoted.images[0].isPrimary, true);
+    assert.equal(promoted.images.filter(i => i.versionId === promoteTarget.versionId && i.isPrimary).length, 1, '同一造型只留一张主图');
+    assert.equal(api.listAssets(projectId).find(a => a.name === '林深').coverUrl, 'starmix-media://local/' + promoteTarget.filePath);
+  });
   const p3 = api.previewAssetImage(versionId, 'portrait');
   onSubmit = () => { state = api.updateProjectAssetStyle(projectId, styleA, state.hash); };
   const inflight = await api.generateAssetImage(versionId, 'portrait', p3.fingerprint);

@@ -24,7 +24,7 @@ const asset={id:'hero',type:'character',name:'陆景行',aliases:[],coverUrl:img
 const version={id:'v1',label:'书院常服',seq:1,description:asset.description,genPrompt:'black hair, blue gray robe, cinematic portrait',contentHash:'original',isLocked:false,promptVersion:null,imageCount:7,staleImages:0};
 const images=Array.from({length:7},(_,i)=>({id:'legacy_'+i,versionId:'v1',versionLabel:'书院常服',brief:'',role:'sheet',url:img+'#'+i,filePath:'fixture.svg',isPrimary:i===0,createdAt:Date.now(),stale:false,styleStatus:'unconfigured'}));
 const image=images[0];
-const detail=()=>({...asset,settingNote:'',sourceQuote:'陆景行身着青灰长衫，走进书院。',promptVersion:null,activeVersionId:'v1',updatedAt:Date.now(),versions:[version],images});
+const detail=()=>({...asset,settingNote:'',sourceQuote:'陆景行身着青灰长衫，走进书院。',promptVersion:null,activeVersionId:'v1',updatedAt:Date.now(),versions:[version],images:[...images].sort((a,b)=>Number(b.isPrimary)-Number(a.isPrimary))});
 window.__generated=0;window.__previews=0;window.__expire=false;
 window.starmix={
  listAssets:async()=>[asset],listMissingAssets:async()=>[],getAssetDetail:async()=>detail(),getProjectAssetStyle:async()=>style(),getAssetSourceState:async()=>({sourceKind:'screenplay',ready:true,reason:null,label:'原文'}),getScreenplay:async()=>({episodeId:'ep8',text:'第一集原文。',hash:'qa',promptVersion:null,updatedAt:null,outdated:false,stats:{scenes:0,dialogueLines:0,dialogueChars:0,actionChars:0,dialogueRatio:0,avgLineChars:0,longestLineChars:0}}),
@@ -38,7 +38,7 @@ window.starmix={
  details:[{id:'detail_1',dimension:'identity',label:'身份与整体轮廓',description:'保留青灰长衫和朴素布带形成的整体轮廓，衣袖的已有磨损仅表现于资料明确的位置。',evidenceIds:['description']},{id:'detail_2',dimension:'hair',label:'发型与外被',description:'黑发的前侧轮廓与背面发量保持一致，不移用同类角色的发式。',evidenceIds:['description']}],
  designs:allow?[{id:'design_1',dimension:'head',label:'面部与识别结构',description:'较长的脸部轮廓，平缓的眉峰与收窄的下颌形成克制的识别组合。',reason:'原文未锁定面部形态，可与张铁柱较短较宽的轮廓区别；不改变身份或服装。'},{id:'design_2',dimension:'material',label:'材质与配色',description:'现有青灰衣料使用低光泽、细密织纹，配色保持不变。',reason:'只细化已有衣料表面，不增添挂饰和纹章。'}]:[],
  unresolved:['年龄与具体面部结构缺少明确原文依据，不能冒充剧情事实。'],warnings:[],prompt:'基于资料展开的视觉细节'};
- if(window.__deferPrompt)return await new Promise(resolve=>{window.__finishPrompt=()=>resolve(draft)});return draft;},renameAsset:async()=>{},extractAssets:async()=>({created:0,skipped:[],promptVersion:'asset-extract@test',unmatched:[]}),
+ if(window.__deferPrompt)return await new Promise(resolve=>{window.__finishPrompt=()=>resolve(draft)});return draft;},renameAsset:async()=>{},setPrimaryAssetImage:async(id)=>{window.__primary=id;images.forEach(i=>{i.isPrimary=i.id===id})},setActiveAssetVersion:async(assetId,versionId)=>{window.__activeVersion=versionId},extractAssets:async()=>({created:0,skipped:[],promptVersion:'asset-extract@test',unmatched:[]}),
  previewAssetExtraction:async()=>({token:'cover_1',promptVersion:'asset-extract@test',candidates:[{name:'陆景行',type:'character',isGroup:false,description:'当前造型的重新提取描述，保留黑发与青灰长衫。',genPrompt:null,sourceQuote:null},{name:'新角色',type:'character',isGroup:true,description:'群像角色的新描述，统一青灰制服。',genPrompt:null,sourceQuote:null}],existing:[{assetId:'hero',name:'陆景行',type:'character',isGroup:false,versionCount:1,imageCount:1,originEpisodeId:'ep8',referenced:true,sameName:true}],skipped:[]}),
  applyAssetExtraction:async(token,keep)=>{window.__cover={token,keep};return{created:1,removed:0,kept:keep.length,skipped:[]}},
 };
@@ -57,6 +57,11 @@ async function runQa(options) {
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   const until = async expression => { for (let i = 0; i < 100; i++) { if (await js(expression)) return; await delay(35); } throw Error('等待界面超时：' + expression); };
   const click = async label => { await js(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)});if(!b||b.disabled)throw Error('按钮不可用:'+${JSON.stringify(label)});b.click()})()`); await delay(60); };
+  const shot = async (file) => {
+    // 锁屏或桌面不可合成时拿不到画面：截图只是留档，不该把断言拖下水
+    try { fs.writeFileSync(file, (await win.webContents.capturePage()).toPNG()); }
+    catch (error) { console.warn('截图失败（不影响断言）：' + error.message); }
+  };
   const edit = (label, value) => js(`(()=>{const e=document.querySelector('[aria-label="${label}"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
   try {
     await win.loadFile(options.html);
@@ -65,7 +70,7 @@ async function runQa(options) {
     await js('document.querySelector(".assetitem").click()');
     await until('Boolean(document.querySelector(".thumb--gen"))');
     await delay(200);
-    fs.writeFileSync(options.collapsedShot, (await win.webContents.capturePage()).toPNG());
+    await shot(options.collapsedShot);
     // 右栏默认收成图标列，先展开「造型与文字」再做后续编辑断言
     await js('document.querySelector(".detailrail__btn").click()');
     await delay(200);
@@ -93,7 +98,7 @@ async function runQa(options) {
     await until('!document.querySelector(".stylepop")');
     await until('document.body.innerText.includes("已保存项目全局风格")');
     await delay(250);
-    fs.writeFileSync(options.styleShot, (await win.webContents.capturePage()).toPNG());
+    await shot(options.styleShot);
     console.log('  ok   未确定风格时禁止出图；四胶囊关闭时保存');
     // 点生成就出图：没有预览抽屉，卡片与主图台先转圈，完成才算提交
     await js('window.__deferGenerate=true');
@@ -103,7 +108,7 @@ async function runQa(options) {
     assert.equal(await js('document.querySelector(".assetitem--active .assetitem__meta").textContent.includes("生成中")'), true);
     assert.equal(await js('document.querySelector(".thumb--gen").textContent.includes("生成中")'), true);
     await delay(150);
-    fs.writeFileSync(options.busyShot, (await win.webContents.capturePage()).toPNG());
+    await shot(options.busyShot);
     await js('window.__releaseGenerate()');
     await js('window.__deferGenerate=false');
     await until('!document.querySelector(".assetbusy__ring")');
@@ -148,7 +153,7 @@ async function runQa(options) {
     await js('document.querySelector(".assetprompt__sources").open=true');
     await js('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
     await delay(150);
-    fs.writeFileSync(options.richShot, (await win.webContents.capturePage()).toPNG());
+    await shot(options.richShot);
     await click('应用到编辑框');
     assert.equal(await js('document.querySelector(".thumb--gen").disabled'), true);
     assert.equal(await js('window.__generated'), 3);
@@ -202,7 +207,7 @@ async function runQa(options) {
     await until('Boolean(document.querySelector(".assetmorepop"))');
     assert.equal(await js('document.querySelectorAll(".assetmorepop__item").length'), 3);
     await delay(250);
-    fs.writeFileSync(options.moreShot, (await win.webContents.capturePage()).toPNG());
+    await shot(options.moreShot);
     const pickedSrc = await js('(() => { const item = document.querySelector(".assetmorepop__item"); const src = item.querySelector("img").getAttribute("src"); item.click(); return src; })()');
     await delay(150);
     assert.equal(await js('document.querySelector(".assetstage__img")?.getAttribute("src")'), pickedSrc);
@@ -210,6 +215,15 @@ async function runQa(options) {
     await js('document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))');
     await until('!document.querySelector(".assetmorepop")');
     console.log('  ok   五张以上折叠为更多，浮窗点图预览且保持展开');
+
+    // 右键非主图 = 设为主图：这张图排到第一，封面跟着换
+    const secondSrc = await js('(() => { const el = document.querySelectorAll(".assetrail__strip .assetrail__thumb")[1]; return el ? el.querySelector("img").getAttribute("src") : ""; })()');
+    await js('(() => { const el = document.querySelectorAll(".assetrail__strip .assetrail__thumb")[1]; el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); })()');
+    await until('window.__primary === "legacy_1"');
+    await until('document.querySelector(".assetrail__strip .assetrail__thumb img").getAttribute("src") === ' + JSON.stringify(secondSrc));
+    assert.equal(await js('Boolean(document.querySelector(".assetrail__strip .assetrail__thumb .assetrail__primary"))'), true);
+    assert.equal(await js('document.body.innerText.includes("已设为主图")'), true);
+    console.log('  ok   右键非主图图片：排到第一并成为主图');
     win.destroy(); app.exit(0);
   } catch (error) { console.error(error); win.destroy(); app.exit(1); }
 }
