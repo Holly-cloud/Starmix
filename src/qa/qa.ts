@@ -2472,10 +2472,10 @@ export async function runImageGenQa(window: BrowserWindow): Promise<void> {
   }
   if (removed > 0) console.log('[qa] 清掉失效参考图', removed, '条');
 
-  // 首页不再自动挑项目：直接从首页进第一个项目（重载会丢掉选中的项目）
-  if (!(await enterFirstProject(window))) throw new Error('首页没有可进入的项目');
+  // 首页不再自动挑项目：直接从首页进第一个项目，再切到资产页；详情默认收起，先选一个资产
+  if (!(await openModulePage(window, 'assets'))) throw new Error('进不了资产页');
   await waitFor(window, `Boolean(document.querySelector('.assetitem'))`, 8000);
-  await window.webContents.executeJavaScript(`document.querySelector('.navitem[data-page="assets"]')?.click()`);
+  await window.webContents.executeJavaScript(`document.querySelector('.assetitem').click()`);
 
   const ready = await waitFor(window, `Boolean(document.querySelector('.thumb--gen'))`, 8000);
   const before = (await window.webContents.executeJavaScript(
@@ -2494,15 +2494,16 @@ export async function runImageGenQa(window: BrowserWindow): Promise<void> {
     return Boolean(el);
   })()`);
 
-  const previewReady = await waitFor(window, `Boolean(document.querySelector('.dialog--asset-preview'))`);
-  if (!previewReady) throw new Error('生成前没有打开预览');
+  // 点生成就该开始出图：不再有预览抽屉，卡片与主图台要能看出在等图
+  const stillPreview = await waitFor(window, `Boolean(document.querySelector('.dialog--asset-preview'))`, 1200);
+  if (stillPreview) throw new Error('点生成仍在弹预览');
+  const busyShown = await waitFor(window, `Boolean(document.querySelector('.assetbusy__ring'))`, 4000);
+  if (!busyShown) throw new Error('生成中没有转圈');
   await delay(300);
-  await writeFile(path.join(artifactDir, 'qa-asset-preview-drawer.png'), (await window.webContents.capturePage()).toPNG());
-  const previewText = await window.webContents.executeJavaScript(`document.querySelector('.dialog--asset-preview textarea').value`) as string;
-  if (!previewText.includes('宣纸肌理') || !previewText.includes('塑料质感')) throw new Error('预览没有项目全局风格');
-  const jobsAfterPreview = (db.prepare("SELECT COUNT(*) n FROM jobs WHERE kind='image_gen'").get() as { n: number }).n;
-  if (jobsAfterPreview !== jobsBefore) throw new Error('仅打开预览就创建了生图任务');
-  await window.webContents.executeJavaScript(`document.querySelector('.dialog--asset-preview .btn--primary').click()`);
+  await writeFile(path.join(artifactDir, 'qa-asset-generating.png'), (await window.webContents.capturePage()).toPNG());
+  console.log('[qa] 点生成直接开始，卡片转圈 =', busyShown);
+  const jobsAfterClick = (db.prepare("SELECT COUNT(*) n FROM jobs WHERE kind='image_gen'").get() as { n: number }).n;
+  if (jobsAfterClick !== jobsBefore + 1) throw new Error('点生成没有创建生图任务');
 
   const running = await waitFor(
     window,
@@ -2524,8 +2525,23 @@ export async function runImageGenQa(window: BrowserWindow): Promise<void> {
   const job = db.prepare("SELECT id, input_json FROM jobs WHERE kind='image_gen' ORDER BY created_at DESC LIMIT 1").get() as { id: string; input_json: string };
   const input = JSON.parse(job.input_json) as { prompt: string; styleHash: string; style: { medium: string } };
   const generated = db.prepare('SELECT asset_style_hash FROM asset_images WHERE job_id = ?').get(job.id) as { asset_style_hash: string };
-  if (input.prompt !== previewText || input.style.medium !== 'ink' || generated.asset_style_hash !== input.styleHash) throw new Error('实际请求与预览或图片风格快照不符');
-  console.log('[qa] 真实IPC风格保存、预览零请求、确认后按预览生成、图片风格快照均通过');
+  if (!input.prompt.includes('宣纸肌理') || !input.prompt.includes('塑料质感')) throw new Error('提交的提示词没有项目全局风格');
+  if (input.style.medium !== 'ink' || generated.asset_style_hash !== input.styleHash) throw new Error('实际请求与图片风格快照不符');
+
+  // 新图即主图：列表封面必须换到这张新图，卡片不再显示占位字
+  const cover = (await window.webContents.executeJavaScript(`(() => {
+    const card = document.querySelector('.assetitem--active');
+    const img = card && card.querySelector('.assetitem__cover img');
+    return {
+      src: img ? img.src : '',
+      meta: card ? (card.querySelector('.assetitem__meta').textContent || '') : '',
+      placeholder: Boolean(card && card.querySelector('.assetitem__ph')),
+    };
+  })()`)) as { src: string; meta: string; placeholder: boolean };
+  const newImageFile = (db.prepare('SELECT file_path FROM asset_images WHERE job_id = ?').get(job.id) as { file_path: string }).file_path;
+  if (!cover.src.endsWith(newImageFile)) throw new Error('生成完成后资产封面没有换到新图');
+  if (cover.meta.includes('待生图') || cover.placeholder) throw new Error('生成完成后卡片仍显示未生图');
+  console.log('[qa] 点生成直接出图、生成中卡片转圈、完成后封面换新图均通过');
   // 等提示条自己消失再截图，别糊在缩略图上
   await delay(4300);
 
@@ -2673,6 +2689,8 @@ export async function runPromptRegenQa(window: BrowserWindow): Promise<void> {
     return true;
   })()`)) as boolean;
   console.log('[qa] 在列表里选中资产 =', picked);
+  // 详情面板默认收成图标列：先展开「造型与文字」，编辑框才在
+  await window.webContents.executeJavaScript(`document.querySelector('.detailrail__btn')?.click()`);
   await waitFor(window, `Boolean(document.querySelector('.assetedit textarea'))`, 8000);
 
   const before = (await window.webContents.executeJavaScript(

@@ -30,8 +30,8 @@ window.starmix={
  listAssets:async()=>[asset],listMissingAssets:async()=>[],getAssetDetail:async()=>detail(),getProjectAssetStyle:async()=>style(),getAssetSourceState:async()=>({sourceKind:'screenplay',ready:true,reason:null,label:'原文'}),getScreenplay:async()=>({episodeId:'ep8',text:'第一集原文。',hash:'qa',promptVersion:null,updatedAt:null,outdated:false,stats:{scenes:0,dialogueLines:0,dialogueChars:0,actionChars:0,dialogueRatio:0,avgLineChars:0,longestLineChars:0}}),
  updateProjectAssetStyle:async(id,p,expected)=>{if(expected!==hash)throw Error('项目风格已被修改，请重新载入后核对');profile=p;hash='style_'+Date.now();image.styleStatus='unverified';image.stale=true;version.staleImages=images.length;return style()},
  updateAssetVersion:async(id,v)=>{if(v.promptSourceFingerprint&&window.__staleDraft)throw Error('资产、原文、同类资产或全局风格已变化，请重新展开提示词后再保存');window.__savedPromptFingerprint=v.promptSourceFingerprint;Object.assign(version,v,{contentHash:'edited'});},
- previewAssetImage:async(id,mode)=>{window.__previews++;return{filteredStyleHints:assetPromptContent(version.genPrompt).removed,versionId:id,mode,prompt:buildAssetImagePrompt('character',asset.name,version.description,version.genPrompt,mode,profile),aspectRatio:mode==='portrait'?'3:4':'16:9',imageRole:mode==='portrait'?'front':'sheet',style:style(),fingerprint:hash+'_'+mode+'_'+version.contentHash}},
- generateAssetImage:async(id,mode,fp)=>{if(window.__expire)throw Error('资产或全局风格已变化，请重新预览后生成');if(fp!==hash+'_'+mode+'_'+version.contentHash)throw Error('预览无效');window.__generated++;window.__submission={id,mode,fp};return detail()},
+ previewAssetImage:async(id,mode)=>{window.__previews++;const prompt=buildAssetImagePrompt('character',asset.name,version.description,version.genPrompt,mode,profile);window.__previewPrompt=prompt;return{filteredStyleHints:assetPromptContent(version.genPrompt).removed,versionId:id,mode,prompt,aspectRatio:mode==='portrait'?'3:4':'16:9',imageRole:mode==='portrait'?'front':'sheet',style:style(),fingerprint:hash+'_'+mode+'_'+version.contentHash}},
+ generateAssetImage:async(id,mode,fp)=>{if(window.__expire)throw Error('资产或全局风格已变化，请重新预览后生成');if(fp!==hash+'_'+mode+'_'+version.contentHash)throw Error('预览无效');if(window.__deferGenerate)return await new Promise(resolve=>{window.__releaseGenerate=()=>{window.__generated++;window.__submission={id,mode,fp};resolve(detail())}});window.__generated++;window.__submission={id,mode,fp};return detail()},
  prepareAssetPromptDraft:async(id,allow)=>{window.__allowDesign=allow;const draft={versionId:id,assetName:asset.name,assetType:'character',sourceFingerprint:'source_fingerprint',promptVersion:'asset-prompt@test',episodeTitle:'第8集 · 书院',
  evidence:[{id:'description',kind:'description',label:'当前描述',text:version.description},{id:'source_1',kind:'excerpt',label:'原文片段',text:'陆景行身着青灰长衫，走进书院。'}],
  peers:[{id:'peer_1',name:'张铁柱',label:'书院常服',description:'肩背宽厚，脸部轮廓短而宽，头发束得紧实。',genPrompt:null}],
@@ -60,6 +60,9 @@ async function runQa(options) {
   const edit = (label, value) => js(`(()=>{const e=document.querySelector('[aria-label="${label}"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
   try {
     await win.loadFile(options.html);
+    // 详情默认收起：先选一个资产，主图台与生成入口才出现
+    await until('Boolean(document.querySelector(".assetitem"))');
+    await js('document.querySelector(".assetitem").click()');
     await until('Boolean(document.querySelector(".thumb--gen"))');
     await delay(200);
     fs.writeFileSync(options.collapsedShot, (await win.webContents.capturePage()).toPNG());
@@ -92,36 +95,44 @@ async function runQa(options) {
     await delay(250);
     fs.writeFileSync(options.styleShot, (await win.webContents.capturePage()).toPNG());
     console.log('  ok   未确定风格时禁止出图；四胶囊关闭时保存');
-    await click('✦ 预览设定板');
-    await until('Boolean(document.querySelector(".dialog--asset-preview"))');
-    assert.equal(await js('window.__generated'), 0);
-    assert.equal(await js('document.querySelector(".dialog--asset-preview textarea").value.includes("cinematic portrait")'), false);
-    assert.equal(await js('document.querySelector(".dialog--asset-preview").innerText.includes("已忽略旧提示词")'), true);
+    // 点生成就出图：没有预览抽屉，卡片与主图台先转圈，完成才算提交
+    await js('window.__deferGenerate=true');
+    await click('✦ 生成设定板');
+    await until('Boolean(document.querySelector(".assetbusy__ring"))');
+    assert.equal(await js('Boolean(document.querySelector(".dialog--asset-preview"))'), false);
+    assert.equal(await js('document.querySelector(".assetitem--active .assetitem__meta").textContent.includes("生成中")'), true);
+    assert.equal(await js('document.querySelector(".thumb--gen").textContent.includes("生成中")'), true);
+    await delay(150);
+    fs.writeFileSync(options.busyShot, (await win.webContents.capturePage()).toPNG());
+    await js('window.__releaseGenerate()');
+    await js('window.__deferGenerate=false');
+    await until('!document.querySelector(".assetbusy__ring")');
+    assert.equal(await js('window.__generated'), 1);
+    assert.equal(await js('window.__submission.mode'), 'sheet');
+    assert.equal(await js('window.__previewPrompt.includes("cinematic portrait")'), false);
     for (const phrase of ['架空古代书院', '青灰与赭石', '霓虹灯', '青灰色长衫', '同一套服装']) {
-      assert.equal(await js(`document.querySelector('[aria-label="实际提交提示词"]').value.includes(${JSON.stringify(phrase)})`), true);
+      assert.equal(await js(`window.__previewPrompt.includes(${JSON.stringify(phrase)})`), true);
     }
-    fs.writeFileSync(options.previewShot, (await win.webContents.capturePage()).toPNG());
-    await click('返回编辑');
+    console.log('  ok   点生成直接出图、生成中显示加载圈、提交内容带项目全局风格');
     await edit('资产描述', '黑发，青灰色长衫，朴素布带，衣袖有磨损。');
     await until('document.body.innerText.includes("有未保存的改动")');
     assert.equal(await js('document.querySelector(".thumb--gen").disabled'), true);
     await click('保存');
     await until('!document.querySelector(".thumb--gen").disabled');
-    await click('✦ 预览设定板');
-    assert.equal(await js('document.querySelector(".dialog--asset-preview textarea").value.includes("衣袖有磨损")'), true);
-    await click('确认生成');
-    await until('window.__generated===1 && !document.querySelector(".dialog--asset-preview")');
-    assert.equal(await js('window.__submission.mode'), 'sheet');
-    console.log('  ok   查看实际提示后仍可返回编辑，保存后重新预览，确认才提交');
+    await click('✦ 生成设定板');
+    await until('window.__generated===2 && !document.querySelector(".assetbusy__ring")');
+    assert.equal(await js('window.__previewPrompt.includes("衣袖有磨损")'), true);
+    console.log('  ok   保存后的文字直接进入下一次生成');
     await js('[...document.querySelectorAll(".assetimage__mode button")][1].click()');
-    await click('✦ 预览单人像');
-    assert.equal(await js('document.querySelector(".dialog__note").textContent.includes("3:4")'), true);
+    await click('✦ 生成单人像');
+    await until('window.__generated===3 && !document.querySelector(".assetbusy__ring")');
+    assert.equal(await js('window.__submission.mode'), 'portrait');
     await js('window.__expire=true');
-    await click('确认生成');
+    await click('✦ 生成单人像');
     await until('document.body.innerText.includes("请重新预览后生成")');
-    assert.equal(await js('window.__generated'), 1);
-    assert.equal(await js('Boolean(document.querySelector(".dialog--asset-preview"))'), false);
-    console.log('  ok   模式切换更新预览；过期请求报错');
+    assert.equal(await js('window.__generated'), 3);
+    assert.equal(await js('Boolean(document.querySelector(".assetbusy__ring"))'), false);
+    console.log('  ok   模式切换进入提交参数；过期请求报错并收起加载圈');
     const previousPrompt = await js('document.querySelector("[aria-label=生图提示词]").value');
     await js('document.querySelector("[aria-label=允许提出美术补全建议]").click()');
     await click('✦ 展开视觉细节');
@@ -140,7 +151,7 @@ async function runQa(options) {
     fs.writeFileSync(options.richShot, (await win.webContents.capturePage()).toPNG());
     await click('应用到编辑框');
     assert.equal(await js('document.querySelector(".thumb--gen").disabled'), true);
-    assert.equal(await js('window.__generated'), 1);
+    assert.equal(await js('window.__generated'), 3);
     await click('保存');
     await until('!document.querySelector(".thumb--gen").disabled');
     assert.equal(await js('window.__savedPromptFingerprint'), 'source_fingerprint');
@@ -206,7 +217,7 @@ try {
   const out = file('ui');
   await build({ configFile: false, define: { 'process.env.NODE_ENV': '"production"' }, plugins: [react()], logLevel: 'warn', build: { outDir: out, emptyOutDir: false, lib: { entry: file('entry.tsx'), name: 'AssetStyleQa', formats: ['iife'], fileName: () => 'qa.js', cssFileName: 'qa' } } });
   writeFileSync(path.join(out, 'index.html'), `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self';script-src 'self';style-src 'self' 'unsafe-inline';img-src 'self' data:;connect-src 'none'"><link rel="stylesheet" href="qa.css"><div id="root"></div><script src="qa.js"></script>`);
-  writeFileSync(file('main.cjs'), '(' + runQa.toString() + ')(' + JSON.stringify({ profile: file('profile'), html: path.join(out, 'index.html'), collapsedShot: path.join(tmpRoot, 'qa-asset-style-collapsed.png'), styleShot: path.join(tmpRoot, 'qa-asset-global-style.png'), previewShot: path.join(tmpRoot, 'qa-asset-style-preview.png'), richShot: path.join(tmpRoot, 'qa-asset-rich-prompt.png'), moreShot: path.join(tmpRoot, 'qa-asset-more.png') }) + ');');
+  writeFileSync(file('main.cjs'), '(' + runQa.toString() + ')(' + JSON.stringify({ profile: file('profile'), html: path.join(out, 'index.html'), collapsedShot: path.join(tmpRoot, 'qa-asset-style-collapsed.png'), styleShot: path.join(tmpRoot, 'qa-asset-global-style.png'), busyShot: path.join(tmpRoot, 'qa-asset-generating.png'), richShot: path.join(tmpRoot, 'qa-asset-rich-prompt.png'), moreShot: path.join(tmpRoot, 'qa-asset-more.png') }) + ');');
   const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
   const child = spawn(electron, [file('main.cjs')], { env, stdio: 'inherit', windowsHide: true });
   const timer = setTimeout(() => child.kill(), 45000);

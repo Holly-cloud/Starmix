@@ -2084,6 +2084,48 @@ button {
   box-shadow: 0 0 0 2px var(--line-strong);
 }
 
+/* 出图要跑几分钟：封面压一层暗底 + 转圈，卡片与主图台共用同一套圈 */
+.assetbusy {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--bg-elevated) 72%, transparent);
+}
+
+.assetbusy--stage {
+  pointer-events: none;
+}
+
+.assetbusy__ring {
+  width: 22px;
+  height: 22px;
+  border: 2px solid color-mix(in srgb, var(--accent) 26%, transparent);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: assetbusy-spin 0.9s linear infinite;
+}
+
+.assetbusy--stage .assetbusy__ring {
+  width: 34px;
+  height: 34px;
+  border-width: 3px;
+}
+
+@keyframes assetbusy-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .assetbusy__ring {
+    animation-duration: 2.4s;
+  }
+}
+
 /* 右侧详情：从右缘推出，收起时让资产列表铺满 */
 .assetdetail {
   display: flex;
@@ -6528,9 +6570,6 @@ button {
 .extractdlg__empty { padding: 18px; border: 1px dashed var(--line); border-radius: 10px; color: var(--ink-3); font-size: 12px; text-align: center; }
 .extractdlg__candidates { font-size: 12px; color: var(--ink-2); }
 .extractdlg__candidates summary { color: var(--ink); cursor: pointer; }
-.dialog--asset-preview { width: min(880px, 94vw); max-height: 92vh; }
-.dialog--asset-preview .dialog__body { overflow-y: auto; }
-.dialog--asset-preview textarea { line-height: 1.7; resize: vertical; }
 .thumb--stale { border-color: var(--warn); }
 
 .dialog--asset-prompt { width: min(1000px, 95vw); max-height: 92vh; }
