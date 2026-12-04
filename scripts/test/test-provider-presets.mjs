@@ -54,7 +54,10 @@ check('视频预设指向已登记的模型，且不覆盖能力档位', () => {
     const registered = videoModelOf(preset.model);
     assert(registered, `「${preset.model}」没有在能力表登记`);
     eq(registered.id, preset.model, `能力表命中的应是 ${preset.model}`);
-    eq(preset.params.videoBackend, 'api', '线上模型的生成方式应是 api');
+    assert(
+      preset.params.videoBackend !== null && registered.backends.includes(preset.params.videoBackend),
+      `「${preset.model}」的生成方式应与能力表的后端归属一致`,
+    );
     eq(preset.params.videoMaxSeconds, null, '秒数应交给能力表，不写进预设');
     eq(preset.params.comfySshHost, null, '线上模型不应带 ComfyUI 地址');
   }
@@ -78,6 +81,17 @@ check('grsai 预设用文档里的全球节点', () => {
   eq(preset.baseUrl, 'https://grsaiapi.com', '接口地址');
   eq(preset.model, 'minimax-h3', '模型名称');
   eq(preset.kind, 'video', '服务类型');
+});
+
+check('shenmeai 预设：域名、满血型号与 New API 后端', () => {
+  const preset = presetById('shenmeai-sd25-720p');
+  assert(preset, '缺少 shenmeai-sd25-720p');
+  eq(preset.kind, 'video', '服务类型');
+  // 文档的 API BASE 是 /v1，预设只存域名，由后端拼 /v1/videos
+  eq(preset.baseUrl, 'https://shenmeai.vip', '接口地址只存域名');
+  eq(preset.model, '【满血】SD-2.5-720p', '模型名称必须与接口里的一字不差');
+  eq(preset.params.videoBackend, 'newapi', '生成方式是 New API 视频任务');
+  eq(preset.params.videoMaxSeconds, null, '秒数交给能力表');
 });
 
 check('DeepSeek 预设用官方地址，参数留给任务默认', () => {

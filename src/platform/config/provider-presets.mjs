@@ -74,6 +74,26 @@ export const PROVIDER_PRESETS = [
       comfySshHost: null,
     },
   },
+  {
+    id: 'shenmeai-sd25-720p',
+    label: 'shenmeai · Seedance 2.5 720p',
+    kind: 'video',
+    summary: '第三方网关 · 720p · 4–30 秒 · 30 图 10 音',
+    name: 'Seedance 2.5 720p',
+    // 文档的 API BASE 是 https://shenmeai.vip/v1，这里只存域名：
+    // 后端自己拼 /v1/videos，换网关时不用改预设结构
+    baseUrl: 'https://shenmeai.vip',
+    model: '【满血】SD-2.5-720p',
+    params: {
+      temperature: null,
+      maxTokens: null,
+      timeoutMs: null,
+      // 秒数交给能力表（4–30 秒）
+      videoMaxSeconds: null,
+      videoBackend: 'newapi',
+      comfySshHost: null,
+    },
+  },
 ];
 
 /**

@@ -1,4 +1,4 @@
-// 线上视频模型的能力表：同一个接口（Grsai）下，不同模型能收的参数不一样。
+// 线上视频模型的能力表：不同模型能收的参数不一样，与具体走哪套接口无关。
 //
 // 只登记「已经对过官方文档」的模型。没登记的模型一律按旧规则走，
 // 不猜——猜错的代价是提交后才报错，用户已经等了十几分钟。
@@ -13,10 +13,13 @@
  *   ratios: string[];
  *   resolutions: string[];
  *   defaultResolution: string;
+ *   minSeconds: number;
  *   maxSeconds: number;
  *   resolutionMaxSeconds: Record<string, number>;
  *   inputs: { images: number; audios: number; firstLastFrame: boolean };
  *   promptSkill: boolean;
+ *   ratioMode: 'word' | 'ratio';
+ *   backends: ('api' | 'newapi')[];
  * }} VideoModel
  */
 
@@ -31,12 +34,35 @@ export const VIDEO_MODELS = [
     ratios: ['16:9', '9:16'],
     resolutions: ['480p', '768p', '1080p'],
     defaultResolution: '768p',
+    minSeconds: 1,
     maxSeconds: 15,
     // 官方：1~15 秒，1080p 最多 10 秒
     resolutionMaxSeconds: { '1080p': 10 },
     // images ≤ 9、audios ≤ 3、首尾帧与图/音互斥；没有视频入参
     inputs: { images: 9, audios: 3, firstLastFrame: true },
     promptSkill: false,
+    ratioMode: 'word',
+    // Grsai 协议下的模型；New API 网关没有这条渠道
+    backends: ['api'],
+  },
+  {
+    // shenmeai 网关上的 Seedance 2.5 720p。官方只出 720p，4~30 秒整数，
+    // 参考图最多 30 张、参考音频最多 10 段；参考音频必须与参考图搭配。
+    // id 必须与接口里的 model 字段一字不差——画布选模型后直接把这个值发出去。
+    id: '【满血】SD-2.5-720p',
+    label: 'Seedance 2.5 · 720p',
+    match: /sd[-_. ]?2\.5[-_. ]?720p/i,
+    ratios: ['16:9', '9:16', '1:1'],
+    resolutions: ['720p'],
+    defaultResolution: '720p',
+    minSeconds: 4,
+    maxSeconds: 30,
+    resolutionMaxSeconds: {},
+    inputs: { images: 30, audios: 10, firstLastFrame: false },
+    promptSkill: false,
+    ratioMode: 'ratio',
+    // 只在 New API 视频网关上提供；Grsai 没有这个模型
+    backends: ['newapi'],
   },
 ];
 
@@ -50,9 +76,31 @@ export function videoModelOf(name) {
     ?? null;
 }
 
-/** 界面上可选的模型：只列已核实的 */
-export function knownVideoModels() {
-  return VIDEO_MODELS.map((model) => ({ id: model.id, label: model.label }));
+/**
+ * 界面上可选的模型：只列已核实的。
+ *
+ * 传后端时只列该后端能用的模型，避免在 Grsai 服务下误选 New API 的模型。
+ * 不传则列全部（给需要总表的调用方）。
+ *
+ * @param {string} [backend]
+ */
+export function knownVideoModels(backend) {
+  const wanted = String(backend ?? '').trim();
+  return VIDEO_MODELS
+    .filter((model) => !wanted || model.backends.includes(/** @type {'api' | 'newapi'} */ (wanted)))
+    .map((model) => ({ id: model.id, label: model.label }));
+}
+
+/**
+ * 已登记模型只在自己的后端可用；未登记的模型不拦，旧服务照常跑。
+ *
+ * @param {string | null | undefined} name
+ * @param {string} backend
+ */
+export function modelSupportsBackend(name, backend) {
+  const model = videoModelOf(name);
+  if (!model) return true;
+  return model.backends.includes(/** @type {'api' | 'newapi'} */ (backend));
 }
 
 /** 画布词表的画幅 → 接口要的写法 */
@@ -97,8 +145,11 @@ export function normalizeVideoSettings(model, values) {
   }
 
   const cap = model.resolutionMaxSeconds[resolution] ?? model.maxSeconds;
-  if (!Number.isFinite(duration) || duration < 1) {
-    problems.push('视频时长需在 1 秒以上');
+  const floor = model.minSeconds ?? 1;
+  if (!Number.isFinite(duration) || duration < floor) {
+    problems.push(
+      floor > 1 ? `「${model.label}」最短 ${floor} 秒，当前 ${duration} 秒` : '视频时长需在 1 秒以上',
+    );
   } else if (duration > cap) {
     problems.push(
       cap < model.maxSeconds

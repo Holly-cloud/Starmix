@@ -2,7 +2,8 @@
 // 用法：node scripts/test-video.mjs
 
 import { capsOf, comfyCapsOf, ratioOf } from '../../src/platform/video/caps.mjs';
-import { knownVideoModels, normalizeVideoSettings, videoInputProblems, videoModelOf } from '../../src/platform/video/models.mjs';
+import { knownVideoModels, modelSupportsBackend, normalizeVideoSettings, videoInputProblems, videoModelOf } from '../../src/platform/video/models.mjs';
+import { buildNewApiVideoBody, newApiPollState, newApiTaskId } from '../../src/platform/video/newapi-request.mjs';
 import { buildMinimaxH3Body, isMinimaxH3 } from '../../src/platform/video/h3-request.mjs';
 import {
   cleanH3Prompt,
@@ -568,6 +569,72 @@ check('只有 h3 族需要转化', () => {
   eq(isH3PromptModel('minimax-h3'), true, 'h3');
   eq(isH3PromptModel('minimax-hailuo'), false, '别家 minimax 不算');
   eq(isH3PromptModel(''), false, '空名');
+});
+
+console.log('\n[12] Seedance 2.5 720p（shenmeai）');
+check('能力表按 shenmeai 文档登记：720p、4–30 秒、30 图 10 音', () => {
+  const model = videoModelOf('【满血】SD-2.5-720p');
+  assert(model, '应能找到【满血】SD-2.5-720p');
+  eq(model.id, '【满血】SD-2.5-720p', 'id 必须与接口的 model 一字不差');
+  eq(model.ratios.join(','), '16:9,9:16,1:1', '三种画幅');
+  eq(model.resolutions.join(','), '720p', '只出 720p');
+  eq(model.minSeconds, 4, '最短 4 秒');
+  eq(model.maxSeconds, 30, '最长 30 秒');
+  eq(model.inputs.images, 30, '参考图上限');
+  eq(model.inputs.audios, 10, '参考音频上限');
+  eq(model.inputs.firstLastFrame, false, '不支持首尾帧');
+  eq(model.ratioMode, 'ratio', '比例串');
+});
+check('模型只在 New API 后端可选，清单按后端过滤', () => {
+  eq(modelSupportsBackend('【满血】SD-2.5-720p', 'newapi'), true, 'New API 可用');
+  eq(modelSupportsBackend('【满血】SD-2.5-720p', 'api'), false, 'Grsai 不可用');
+  eq(modelSupportsBackend('minimax-h3', 'newapi'), false, 'h3 不在 New API');
+  eq(modelSupportsBackend('wan-3.0', 'api'), true, '未登记模型不拦');
+  eq(knownVideoModels('api').map((item) => item.id).join(','), 'minimax-h3', 'Grsai 只列 h3');
+  eq(knownVideoModels('newapi').map((item) => item.id).join(','), '【满血】SD-2.5-720p', 'New API 只列 sd2.5');
+  eq(knownVideoModels().length, 2, '不传后端时列全部');
+});
+check('时长按 4–30 秒收敛', () => {
+  const model = videoModelOf('【满血】SD-2.5-720p');
+  const tooShort = normalizeVideoSettings(model, { durationSeconds: 3, resolution: '720p', aspectRatio: '16:9' });
+  assert(tooShort.problems[0].includes('最短 4 秒'), '少于 4 秒要拦住');
+  const tooLong = normalizeVideoSettings(model, { durationSeconds: 31, resolution: '720p', aspectRatio: '16:9' });
+  assert(tooLong.problems[0].includes('30 秒'), '超过 30 秒要拦住');
+  eq(normalizeVideoSettings(model, { durationSeconds: 4, resolution: '720p', aspectRatio: '1:1' }).problems.length, 0, '4 秒合法');
+  eq(normalizeVideoSettings(model, { durationSeconds: 30, resolution: '', aspectRatio: '9:16' }).problems.length, 0, '30 秒合法');
+});
+check('请求体用 seconds / resolution / ratio，素材按数组带', () => {
+  const body = buildNewApiVideoBody({
+    model: '【满血】SD-2.5-720p',
+    prompt: '雨夜巷口',
+    aspectRatio: '9:16',
+    resolution: '720p',
+    durationSeconds: 5.4,
+  });
+  eq(body.model, '【满血】SD-2.5-720p', '模型');
+  eq(body.seconds, 5, '时长取整');
+  eq(body.resolution, '720p', '分辨率');
+  eq(body.ratio, '9:16', '画幅');
+  assert(!('images' in body) && !('audios' in body), '没有素材就不出现字段');
+  const withAssets = buildNewApiVideoBody({
+    model: 'm',
+    prompt: 'p',
+    aspectRatio: '16:9',
+    resolution: '720p',
+    durationSeconds: 8,
+    images: ['data:image/jpeg;base64,AA'],
+    audios: ['data:audio/mpeg;base64,BB'],
+  });
+  eq(withAssets.images.length, 1, '带一张参考图');
+  eq(withAssets.audios.length, 1, '带一段参考音频');
+});
+check('任务号与轮询状态兼容 data 包装', () => {
+  eq(newApiTaskId({ id: 'task-1' }), 'task-1', '顶层 id');
+  eq(newApiTaskId({ data: { task_id: 'task-2' } }), 'task-2', 'data 里的 task_id');
+  eq(newApiTaskId({}), null, '没有任务号');
+  eq(newApiPollState({ status: 'in_progress', progress: 0.5 }).progress, 50, '0–1 进度换算成百分数');
+  eq(newApiPollState({ data: { status: 'completed' } }).status, 'completed', 'data 包装的状态');
+  eq(newApiPollState({ status: 'failed', error: { message: 'bad' } }).message, 'bad', '错误信息');
 });
 
 console.log(`\n${pass} 项通过，${failures.length} 项失败`);

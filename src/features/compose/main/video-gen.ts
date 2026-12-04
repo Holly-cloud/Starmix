@@ -69,8 +69,8 @@ function resolveVideoTarget(aspectRatio: string, providerId: string | null = nul
 
   const backendId = provider.params.videoBackend ?? 'api';
   const apiKey = loadSecrets()[provider.id] ?? '';
-  // ComfyUI 走 SSH，不需要 API Key；线上 API 必须有
-  if (backendId === 'api' && !apiKey) {
+  // ComfyUI 走 SSH，不需要 API Key；线上 API / New API 必须有
+  if (backendId !== 'comfy' && !apiKey) {
     throw new Error(`「${provider.name}」还没有填 API Key，去「设置 → 模型服务」补上`);
   }
 
@@ -839,8 +839,8 @@ export async function generateSegmentVideo(
   const blocked = blockedReason(segment, effectiveService, null);
   if (blocked) throw new Error(blocked);
   if (hooks.resume && hooks.resume.input.sourceHash !== segment.content_hash) throw new Error('远端任务对应的分镜已经改变，不能把旧结果写到新分镜上');
-  const backendId = (hooks.resume?.input.backend ?? resolved.context.params.videoBackend ?? 'api') as 'api' | 'comfy';
-  if (hooks.resume && backendId !== 'api') throw new Error('这个本地视频任务不能通过远端任务号找回');
+  const backendId = (hooks.resume?.input.backend ?? resolved.context.params.videoBackend ?? 'api') as 'api' | 'comfy' | 'newapi';
+  if (hooks.resume && backendId === 'comfy') throw new Error('这个本地视频任务不能通过远端任务号找回');
 
   // 生成请求带入的选择就是用户这次确认的结果，先保存再读取文件。
   if (!hooks.resume && hooks.selectedImageIds !== undefined) saveSegmentReferenceSelection(segmentId, hooks.selectedImageIds);
@@ -923,6 +923,8 @@ export async function generateSegmentVideo(
       durationSeconds: segment.duration_target,
       aspectRatio: resolved.ratio,
       resolution: resolved.service.resolution,
+      // 带上服务模型，check 才能按能力表拦住超长或超量素材
+      model: resolved.context.model,
       referenceImages: referenceFiles,
     };
 
@@ -1088,7 +1090,9 @@ export async function recoverVideoJob(jobId: string): Promise<CanvasBoard> {
   const output = objectOf(row.output_json);
   const taskId = typeof output.providerTaskId === 'string' ? output.providerTaskId.trim() : '';
   const backend = typeof input.backend === 'string' ? input.backend : typeof output.backend === 'string' ? output.backend : '';
-  if (!taskId || backend !== 'api') throw new Error('这个任务没有可找回的远端任务号');
+  if (!taskId || (backend && backend !== 'api' && backend !== 'newapi')) {
+    throw new Error('这个任务没有可找回的远端任务号');
+  }
   const stored: StoredVideoJobInput = {
     providerId: typeof input.providerId === 'string' ? input.providerId : '',
     provider: typeof input.provider === 'string' ? input.provider : '',

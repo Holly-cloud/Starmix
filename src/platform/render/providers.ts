@@ -71,19 +71,24 @@ export async function testProvider(providerId: string): Promise<ProviderTestResu
   const provider = config.providers.find((item) => item.id === providerId);
   if (!provider) throw new Error('这个服务不存在');
 
-  // ComfyUI 走 SSH，不需要 API Key，测试方式也完全不同
-  if (provider.kind === 'video' && (provider.params.videoBackend ?? 'api') === 'comfy') {
-    const backend = videoBackendOf('comfy');
-    const result = await backend.test({
+  // 视频后端各不相同：ComfyUI 走 SSH 不需要 Key，线上 API / New API 都要 Key
+  if (provider.kind === 'video') {
+    const backendId = provider.params.videoBackend ?? 'api';
+    const needsKey = backendId !== 'comfy';
+    const apiKey = needsKey ? loadSecrets()[provider.id] ?? '' : '';
+    if (needsKey && !apiKey) {
+      return { ok: false, latencyMs: null, message: '还没有填 API Key', detail: null };
+    }
+    const result = await videoBackendOf(backendId).test({
       providerId: provider.id,
       providerName: provider.name,
       baseUrl: provider.baseUrl,
-      apiKey: '',
+      apiKey,
       model: provider.model,
       params: provider.params,
       signal: new AbortController().signal,
     });
-    return { ok: result.ok, latencyMs: null, message: result.message, detail: result.detail };
+    return { ok: result.ok, latencyMs: result.latencyMs, message: result.message, detail: result.detail };
   }
 
   const apiKey = loadSecrets()[provider.id] ?? '';
@@ -92,7 +97,6 @@ export async function testProvider(providerId: string): Promise<ProviderTestResu
   }
 
   if (provider.kind === 'image') return testMediaProvider(provider, apiKey, '未实际出图');
-  if (provider.kind === 'video') return testMediaProvider(provider, apiKey, '未实际出片');
 
   const endpoint = `${provider.baseUrl.replace(/\/+$/, '')}/chat/completions`;
   const started = Date.now();

@@ -193,7 +193,7 @@ export function listTasks(limit = 60): TaskBoard {
       applied: row.kind === 'shot_split' && output.applied === true,
       canRecover: row.status === 'failed' && row.kind === 'video_gen'
         && row.segment_seq !== null && typeof output.providerTaskId === 'string'
-        && input.backend === 'api',
+        && (input.backend ?? 'api') !== 'comfy',
     };
   });
 

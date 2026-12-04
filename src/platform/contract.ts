@@ -1158,13 +1158,14 @@ export type ProviderKind = 'llm' | 'image' | 'video';
 /**
  * 视频服务的后端类型：同样是「生成视频」，走的协议完全不同。
  *
- * - `api`   线上视频模型 API（默认）。提交任务 → 轮询 → 下载文件。
- * - `comfy` 本地 ComfyUI。提交工作流 → WebSocket 监听 → 取产物。
+ * - `api`    线上视频模型 API（默认）。Grsai 的提交任务 → 轮询 → 下载。
+ * - `comfy`  本地 ComfyUI。提交工作流 → WebSocket 监听 → 取产物。
+ * - `newapi` New API 网管的视频任务接口（/v1/videos）。
  *
  * 加新的线上厂商不用改这里——那是 `api` 的一种参数差异；
  * 只有协议本身换了（比如要跑本地工作流）才新增一个值。
  */
-export type VideoBackend = 'api' | 'comfy';
+export type VideoBackend = 'api' | 'comfy' | 'newapi';
 
 /** 会用到大模型的三个用途。任务名是稳定标识，不进界面。 */
 export type LlmTask = 'asset-extract' | 'shot-split' | 'script-check' | 'script-adapt' | 'chapter-detect' | 'asset-prompt' | 'asset-brief' | 'h3-prompt';
