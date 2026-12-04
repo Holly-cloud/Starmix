@@ -43,6 +43,19 @@ globalThis.fetch = async (url, opts) => {
     if (llmResponseOverride) return json(llmResponseOverride);
     const extract = body.messages[0].content.includes('genPrompt 仅写资产专属');
     if (extract) return json({ choices: [{ message: { content: '{"assets":[]}' } }] });
+    if (body.messages[1].content.includes('场景四视图展开')) {
+      return json({ choices: [{ message: { content: JSON.stringify({
+        structure: '木构客栈大堂，进深约十二米，主入口在南侧，柜台与楼梯分列东西。',
+        materials: '青砖地面、木柱与木柜台，灰墙和纸窗。',
+        light: '傍晚西侧窗光斜入，主光来自西面，东侧偏暗。',
+        views: {
+          front: '从南侧大门向内平视，左侧是长柜台，右侧是木楼梯，正对尽头后门，方桌沿两侧排开。',
+          top: '从上方斜俯，柜台呈 L 形围住西南角，方桌四组居中，东侧楼梯靠墙，南北两门相对。',
+          back: '从后门方向回望南侧大门，左侧变为楼梯，右侧为柜台背面，天光从门洞透入。',
+          'back-top': '从后门上方反向斜俯，可同时看到南北两门、四组方桌与两侧通道的完整边界。',
+        },
+      }) } }] });
+    }
     const context = JSON.parse(body.messages[1].content.split('【本次资产上下文 JSON】\n')[1]);
     const keys = Object.keys(context.dimensions);
     const value = promptPayloadOverride ?? { details: [
@@ -71,7 +84,7 @@ try {
     plugins: [{ name: 'isolated-runtime',
       resolveId(id) { if (id === 'electron') return '\0electron-stub'; if (id === '\0asset-style-test') return id; },
       load(id) {
-        if (id === '\0electron-stub') return `export const app={isPackaged:false,getAppPath:()=>${JSON.stringify(root)},getPath:()=>${JSON.stringify(scratch)}}; export const dialog={}; export const shell={}; export const nativeTheme={themeSource:'system',shouldUseDarkColors:false}; export const nativeImage={createFromBuffer:()=>({getSize:()=>({width:0,height:0})})}; export class BrowserWindow {}`;
+        if (id === '\0electron-stub') return `export const app={isPackaged:false,getAppPath:()=>${JSON.stringify(root)},getPath:()=>${JSON.stringify(scratch)}}; export const dialog={}; export const shell={}; export const nativeTheme={themeSource:'system',shouldUseDarkColors:false}; export const nativeImage={createFromBuffer:()=>({getSize:()=>({width:0,height:0})}),createFromDataURL:()=>{const mode=globalThis.__fakeSceneImageMode||'grid';if(mode==='small')return {isEmpty:()=>false,getSize:()=>({width:1,height:1})};const w=400,h=225,b=new Uint8Array(w*h*4);for(let i=0;i<w*h;i++){b[i*4]=90;b[i*4+1]=90;b[i*4+2]=90;b[i*4+3]=255;}for(let y=0;y<h;y++)for(let x=198;x<=201;x++){const o=(y*w+x)*4;b[o]=255;b[o+1]=255;b[o+2]=255;}for(let x=0;x<w;x++)for(let y=110;y<=113;y++){const o=(y*w+x)*4;b[o]=255;b[o+1]=255;b[o+2]=255;}return {isEmpty:()=>false,getSize:()=>({width:w,height:h}),toBitmap:()=>b,crop:(rect)=>({isEmpty:()=>false,getSize:()=>({width:rect.width,height:rect.height}),toDataURL:()=>'data:image/png;base64,'+Buffer.from('crop-'+rect.key).toString('base64')})};}}; export class BrowserWindow {}`;
         if (id === '\0asset-style-test') return ['core/db', 'config/config', 'asset', 'split/shot-assets', 'split/read', 'project/projects', 'render/video-gen'].map(name => 'export * from ' + JSON.stringify(modPath(name)) + ';').join('\n');
       },
     }], logLevel: 'silent',
@@ -101,11 +114,13 @@ try {
   const styleA = { medium: 'anime', world: '架空古代书院', visual: '青灰与赭石，柔和赛璐璐光影', avoid: '现代建筑，霓虹灯，塑料质感' };
   const styleB = { ...styleA, medium: 'ink', visual: '宣纸肌理，淡墨层次' };
   let state = api.getProjectAssetStyle(projectId);
+  let unconfiguredPreviewError = null;
+  await api.previewAssetImage(versionId).catch((error) => { unconfiguredPreviewError = error; });
   check('新增迁移保留旧数据且不会指定默认画风', () => {
     assert.ok(migrated.some(name => name.startsWith('0014')));
     assert.equal(state.configured, false); assert.equal(state.hash, '');
     assert.equal(api.getAssetDetail('ast_lin_shen').images[0].styleStatus, 'unconfigured');
-    assert.throws(() => api.previewAssetImage(versionId), /确定画风/);
+    assert.match(String(unconfiguredPreviewError), /确定画风/);
     assert.equal(calls.length, 0);
   });
   // 演示夹具仍使用早期的提示词字段名；本工作流采用实际主进程的内容指纹。
@@ -124,15 +139,19 @@ try {
     assert.throws(() => api.updateProjectAssetStyle(projectId, styleB, ''), /已被修改/);
   });
   const originalPrompt = db.prepare('SELECT gen_prompt FROM asset_versions WHERE id=?').get(versionId).gen_prompt;
-  const preview = api.previewAssetImage(versionId, 'sheet');
+  const preview = await api.previewAssetImage(versionId, 'sheet');
+  const allAssetPreviews = [];
+  for (const asset of api.listAssets(projectId)) {
+    const detail = api.getAssetDetail(asset.id);
+    allAssetPreviews.push({ detail, preview: await api.previewAssetImage(detail.versions[0].id, 'sheet') });
+  }
+  const portraitPreview = await api.previewAssetImage(versionId, 'portrait');
   check('三类资产共享方向，预览不出图也不创建任务', () => {
-    for (const asset of api.listAssets(projectId)) {
-      const detail = api.getAssetDetail(asset.id);
-      const p = api.previewAssetImage(detail.versions[0].id, 'sheet');
+    for (const { detail, preview: p } of allAssetPreviews) {
       assert.ok(p.prompt.includes(styleA.world) && p.prompt.includes(styleA.visual) && p.prompt.includes(styleA.avoid));
       assert.ok(p.prompt.includes(detail.versions[0].description));
     }
-    assert.equal(api.previewAssetImage(versionId, 'portrait').aspectRatio, '3:4');
+    assert.equal(portraitPreview.aspectRatio, '3:4');
     assert.equal(calls.length, 0);
     assert.equal(db.prepare("SELECT COUNT(*) n FROM jobs WHERE kind='image_gen'").get().n, 0);
     assert.equal(db.prepare('SELECT gen_prompt FROM asset_versions WHERE id=?').get(versionId).gen_prompt, originalPrompt);
@@ -148,7 +167,7 @@ try {
   api.saveProvider({ name: '模拟图像服务', kind: 'image', baseUrl: 'http://127.0.0.1:19998', model: 'test-image', apiKey: 'not-a-real-key' });
   const config = api.saveProvider({ name: '模拟文字服务', kind: 'llm', baseUrl: 'http://127.0.0.1:19998/v1', model: 'test-text', apiKey: 'not-a-real-key' });
   const llmId = config.providers.find(p => p.kind === 'llm').id;
-  for (const task of ['asset-extract', 'asset-prompt']) api.setBinding({ task, providerId: llmId, model: 'test-text', temperature: 0.2 });
+  for (const task of ['asset-extract', 'asset-prompt', 'scene-four-view']) api.setBinding({ task, providerId: llmId, model: 'test-text', temperature: 0.2 });
   // 模拟已存在的用户技能覆盖：不要求旧模板加入新变量。
   for (const skill of ['asset-prompt', 'asset-extract']) {
     const dir = path.join(scratch, 'config', 'skills', skill); mkdirSync(dir, { recursive: true });
@@ -165,7 +184,7 @@ try {
     }
     assert.equal(db.prepare('SELECT gen_prompt FROM asset_versions WHERE id=?').get(versionId).gen_prompt, originalPrompt);
   });
-  const p2 = api.previewAssetImage(versionId, 'sheet');
+  const p2 = await api.previewAssetImage(versionId, 'sheet');
   const generated = await api.generateAssetImage(versionId, 'sheet', p2.fingerprint);
   const newest = generated.images.toSorted((a, b) => b.createdAt - a.createdAt)[0];
   const job = db.prepare("SELECT * FROM jobs WHERE kind='image_gen' ORDER BY created_at DESC LIMIT 1").get();
@@ -201,7 +220,7 @@ try {
     assert.equal(promoted.images.filter(i => i.versionId === promoteTarget.versionId && i.isPrimary).length, 1, '同一造型只留一张主图');
     assert.equal(api.listAssets(projectId).find(a => a.name === '林深').coverUrl, 'starmix-media://local/' + promoteTarget.filePath);
   });
-  const p3 = api.previewAssetImage(versionId, 'portrait');
+  const p3 = await api.previewAssetImage(versionId, 'portrait');
   onSubmit = () => { state = api.updateProjectAssetStyle(projectId, styleA, state.hash); };
   const inflight = await api.generateAssetImage(versionId, 'portrait', p3.fingerprint);
   const inflightImage = inflight.images.find(i => !generated.images.some(old => old.id === i.id));
@@ -218,7 +237,7 @@ try {
     assert.equal(refs.groups.flatMap(group => group.images).find(image => image.id === newest.id).staleReason, 'style_changed');
   });
   failSubmit = true;
-  const p4 = api.previewAssetImage(versionId, 'sheet');
+  const p4 = await api.previewAssetImage(versionId, 'sheet');
   await assert.rejects(api.generateAssetImage(versionId, 'sheet', p4.fingerprint), /模拟服务/);
   check('服务失败保留失败任务，既有图片不受影响', () => {
     assert.equal(db.prepare("SELECT COUNT(*) n FROM jobs WHERE kind='image_gen' AND status='failed'").get().n, 1);
@@ -323,8 +342,9 @@ try {
     assert.deepEqual(targeted.unmatched, ['不存在的道具']);
     assert.ok(targeted.skipped.some(item => item.name === '雨夜小巷' && item.reason.includes('定向')));
   });
+  const groupPreview = await api.previewAssetImage(versionId, 'group');
   check('群像模式使用独立画幅、图片角色与提示词', () => {
-    const group = api.previewAssetImage(versionId, 'group');
+    const group = groupPreview;
     assert.equal(group.aspectRatio, '16:9');
     assert.equal(group.imageRole, 'group');
     assert.match(group.prompt, /角色群像图/);
@@ -396,6 +416,53 @@ try {
     const novelHash = db.prepare("SELECT script_hash FROM episodes WHERE id='ep_demo_01'").get().script_hash;
     assert.equal(novelRow.source_kind, 'novel');
     assert.equal(novelRow.source_script_hash, novelHash);
+  });
+  const sceneAssetId = api.createAsset({
+    projectId,
+    episodeId: 'ep_demo_01',
+    type: 'scene',
+    name: '测试客栈',
+    description: '木构客栈大堂，主入口在南侧，柜台与楼梯分列东西，方桌沿两侧排开。',
+  });
+  const sceneVersionId = api.getAssetDetail(sceneAssetId).versions[0].id;
+  const fourViewPreview = await api.previewAssetImage(sceneVersionId, 'four-view');
+  check('四视图预览：先展开四段机位，再拼版式、纯净底图与负面段', () => {
+    assert.equal(fourViewPreview.mode, 'four-view');
+    assert.equal(fourViewPreview.aspectRatio, '16:9');
+    assert.equal(fourViewPreview.imageRole, 'scene');
+    for (const phrase of ['左上角｜平视全景', '右上角｜俯视视角', '左下角｜反向平视', '右下角｜反向俯视', '2 条白色分隔线', '单张单幅', '纯净底图']) {
+      assert.ok(fourViewPreview.prompt.includes(phrase), `四视图提示词缺少 ${phrase}`);
+    }
+    assert.ok(db.prepare('SELECT four_view_prompt FROM asset_versions WHERE id=?').get(sceneVersionId).four_view_prompt.includes('【空间结构】'));
+  });
+  failSubmit = false;
+  const fourViewGenerated = await api.generateAssetImage(sceneVersionId, 'four-view', fourViewPreview.fingerprint);
+  check('四视图切出四张并保留 2×2 整图，只有平视全景是主图', () => {
+    const sent = calls.filter(c => c.kind === 'image').at(-1).body;
+    assert.equal(sent.imageSize, '2K');
+    assert.equal(sent.aspectRatio, '16:9');
+    assert.equal(fourViewGenerated.warning, undefined);
+    const labels = fourViewGenerated.images.filter(image => image.versionId === sceneVersionId).map(image => image.viewLabel).sort();
+    assert.deepEqual(labels, ['back', 'back-top', 'board', 'front', 'top']);
+    const front = fourViewGenerated.images.find(image => image.viewLabel === 'front');
+    assert.equal(front.isPrimary, true);
+    assert.equal(fourViewGenerated.images.filter(image => image.versionId === sceneVersionId && image.isPrimary).length, 1);
+    assert.equal(db.prepare("SELECT status FROM jobs WHERE kind='image_gen' ORDER BY created_at DESC LIMIT 1").get().status, 'succeeded');
+  });
+  globalThis.__fakeSceneImageMode = 'small';
+  const fourViewPreview2 = await api.previewAssetImage(sceneVersionId, 'four-view');
+  const fourViewFallback = await api.generateAssetImage(sceneVersionId, 'four-view', fourViewPreview2.fingerprint);
+  check('版式没切出来时保留整图、不抢主图，任务仍记成功', () => {
+    assert.match(fourViewFallback.warning, /没有切分/);
+    const grid = fourViewFallback.images.find(image => image.viewLabel === 'grid');
+    assert.ok(grid && !grid.isPrimary);
+    const front = fourViewFallback.images.find(image => image.viewLabel === 'front');
+    assert.equal(front.isPrimary, true);
+  });
+  globalThis.__fakeSceneImageMode = 'grid';
+  check('描述一改，四视图缓存清空，下次重新展开', () => {
+    api.updateAssetVersion(sceneVersionId, { description: '木构客栈大堂，主入口在南侧。' });
+    assert.equal(db.prepare('SELECT four_view_prompt FROM asset_versions WHERE id=?').get(sceneVersionId).four_view_prompt, null);
   });
   console.log(`asset style and detailed prompt workflow: ${checks} checks passed`);
 } finally {

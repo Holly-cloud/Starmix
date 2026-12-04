@@ -128,6 +128,7 @@ export const TASK_META: TaskMeta[] = [
   { task: 'script-check', label: '切集校验', implemented: false },
   { task: 'chapter-detect', label: '章节识别', implemented: true },
   { task: 'asset-prompt', label: '生图提示词', implemented: true },
+  { task: 'scene-four-view', label: '场景四视图展开', implemented: true },
   { task: 'asset-brief', label: '参考图形象描述', implemented: true },
   { task: 'h3-prompt', label: 'H3 提示词转化', implemented: true },
 ];
@@ -163,6 +164,7 @@ function emptyConfig(): AppConfig {
       'script-check': emptyBinding(),
       'chapter-detect': emptyBinding(),
       'asset-prompt': emptyBinding(),
+      'scene-four-view': emptyBinding(),
       'asset-brief': emptyBinding(),
       'h3-prompt': emptyBinding(),
     },

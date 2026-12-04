@@ -11,7 +11,7 @@ import type {
   AssetStyleProfile,
   AssetType,
   AssetVersionOption,
-  CharacterImageMode,
+  AssetImageMode,
   ExtractionResult,
   ProjectAssetStyle,
 } from '../features/asset/contract';
@@ -23,7 +23,7 @@ export type {
   AssetType,
   AssetStyleMedium,
   AssetStyleProfile,
-  CharacterImageMode,
+  AssetImageMode,
   ProjectAssetStyle,
   AssetImagePreview,
   AssetListItem,
@@ -1164,7 +1164,7 @@ export type ProviderKind = 'llm' | 'image' | 'video';
 export type VideoBackend = 'api' | 'comfy' | 'newapi';
 
 /** 会用到大模型的三个用途。任务名是稳定标识，不进界面。 */
-export type LlmTask = 'asset-extract' | 'shot-split' | 'script-check' | 'script-adapt' | 'chapter-detect' | 'asset-prompt' | 'asset-brief' | 'h3-prompt';
+export type LlmTask = 'asset-extract' | 'shot-split' | 'script-check' | 'script-adapt' | 'chapter-detect' | 'asset-prompt' | 'scene-four-view' | 'asset-brief' | 'h3-prompt';
 
 export type LlmStreamStatus = 'running' | 'succeeded' | 'failed' | 'cancelled';
 
@@ -1810,7 +1810,7 @@ export interface StarmixApi {
   getProjectAssetStyle(projectId: string): Promise<ProjectAssetStyle>;
   updateProjectAssetStyle(projectId: string, profile: AssetStyleProfile, expectedHash: string): Promise<ProjectAssetStyle>;
   confirmAssetImageStyle(imageId: string, expectedHash: string): Promise<void>;
-  previewAssetImage(versionId: string, mode: CharacterImageMode): Promise<AssetImagePreview>;
+  previewAssetImage(versionId: string, mode: AssetImageMode): Promise<AssetImagePreview>;
   listAssets(projectId: string): Promise<AssetListItem[]>;
   getAssetDetail(assetId: string): Promise<AssetDetail | null>;
   createAsset(input: {
@@ -1836,7 +1836,7 @@ export interface StarmixApi {
   setActiveAssetVersion(assetId: string, versionId: string): Promise<void>;
   addAssetImage(versionId: string): Promise<number>;
   /** 用图像服务给这个造型生成一张定妆图，完成后返回最新资产详情 */
-  generateAssetImage(versionId: string, mode: CharacterImageMode, previewFingerprint: string): Promise<AssetDetail>;
+  generateAssetImage(versionId: string, mode: AssetImageMode, previewFingerprint: string): Promise<AssetDetail>;
   /**
    * 让模型按这个造型的描述重写一版生图提示词。
    * 只返回文本，不落库、不出图——填进输入框由人过目，改完再保存。

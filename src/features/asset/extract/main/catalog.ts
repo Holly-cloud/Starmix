@@ -150,7 +150,7 @@ export function getAssetDetail(assetId: string, projectStyleHash = ''): AssetDet
   // 主图永远排第一（右键设主图靠这条生效）；并列时当前造型优先，再按生成时间
   const images = db
     .prepare(
-      `SELECT i.id, i.asset_version_id, v.label AS version_label, i.role, i.file_path, i.is_primary, i.created_at, i.visual_brief,
+      `SELECT i.id, i.asset_version_id, v.label AS version_label, i.role, i.view_label, i.file_path, i.is_primary, i.created_at, i.visual_brief,
               i.asset_style_hash,
               EXISTS(SELECT 1 FROM v_stale_images s WHERE s.image_id = i.id) AS stale
        FROM asset_images i
@@ -165,6 +165,7 @@ export function getAssetDetail(assetId: string, projectStyleHash = ''): AssetDet
     asset_style_hash: string | null;
     stale: number;
     role: string;
+    view_label: string;
     file_path: string;
     is_primary: number;
     created_at: number;
@@ -204,6 +205,7 @@ export function getAssetDetail(assetId: string, projectStyleHash = ''): AssetDet
       versionId: image.asset_version_id,
       versionLabel: image.version_label,
       role: image.role,
+      viewLabel: image.view_label ?? '',
       url: toMediaUrl(image.file_path),
       filePath: image.file_path,
       isPrimary: image.is_primary === 1,
@@ -563,13 +565,14 @@ export function updateAssetVersionFacts(
 ): void {
   const db = getDatabase();
   const row = db
-    .prepare('SELECT asset_id, label, description, gen_prompt, is_locked, locked_at FROM asset_versions WHERE id = ?')
+    .prepare('SELECT asset_id, label, description, gen_prompt, four_view_prompt, is_locked, locked_at FROM asset_versions WHERE id = ?')
     .get(versionId) as
     | {
         asset_id: string;
         label: string;
         description: string;
         gen_prompt: string | null;
+        four_view_prompt: string | null;
         is_locked: number;
         locked_at: number | null;
       }
@@ -585,12 +588,13 @@ export function updateAssetVersionFacts(
 
   db.prepare(
     `UPDATE asset_versions
-        SET label = ?, description = ?, content_hash = ?, is_locked = ?, locked_at = ?, updated_at = ?
+        SET label = ?, description = ?, content_hash = ?, four_view_prompt = ?, is_locked = ?, locked_at = ?, updated_at = ?
       WHERE id = ?`,
   ).run(
     label,
     description,
     assetVersionHash({ description, gen_prompt: row.gen_prompt }),
+    description === row.description ? row.four_view_prompt : null,
     isLocked ? 1 : 0,
     isLocked ? (row.locked_at ?? now) : null,
     now,
@@ -611,9 +615,25 @@ export function saveVersionVisualPrompt(versionId: string, text: string | null):
   const genPrompt = text?.trim() ? text.trim() : null;
   const now = Date.now();
   db.prepare(
-    `UPDATE asset_versions SET gen_prompt = ?, content_hash = ?, updated_at = ? WHERE id = ?`,
+    `UPDATE asset_versions SET gen_prompt = ?, four_view_prompt = NULL, content_hash = ?, updated_at = ? WHERE id = ?`,
   ).run(genPrompt, assetVersionHash({ description: row.description, gen_prompt: genPrompt }), now, versionId);
   db.prepare('UPDATE assets SET updated_at = ? WHERE id = ?').run(now, row.asset_id);
+}
+
+/** 四视图文本是派生缓存：只由生成域读写，设定一改由上面两处清空。 */
+export function getFourViewPrompt(versionId: string): string | null {
+  const row = getDatabase()
+    .prepare('SELECT four_view_prompt FROM asset_versions WHERE id = ?')
+    .get(versionId) as { four_view_prompt: string | null } | undefined;
+  return row?.four_view_prompt?.trim() ? row.four_view_prompt.trim() : null;
+}
+
+export function saveFourViewPrompt(versionId: string, text: string | null): void {
+  const value = text?.trim() ? text.trim() : null;
+  const result = getDatabase()
+    .prepare('UPDATE asset_versions SET four_view_prompt = ?, updated_at = ? WHERE id = ?')
+    .run(value, Date.now(), versionId);
+  if (!result.changes) throw new Error('这个造型不存在');
 }
 
 export function deleteAssetVersion(versionId: string): void {
@@ -723,6 +743,43 @@ export function addGeneratedAssetImage(input: {
       input.jobId,
       Date.now(),
     );
+  })();
+}
+
+/** 四视图切图一次登记四张：只有第一张（平视全景）成为主图，其余留作同版本候选。 */
+export function addGeneratedSceneViews(input: {
+  versionId: string;
+  contentHash: string;
+  styleHash: string;
+  jobId: string;
+  views: Array<{ viewLabel: string; role: string; filePath: string }>;
+  makePrimary?: boolean;
+}): void {
+  if (!input.views.length) throw new Error('没有可登记的视图');
+  const db = getDatabase();
+  const now = Date.now();
+  const makePrimary = input.makePrimary !== false;
+  db.transaction(() => {
+    if (makePrimary) db.prepare('UPDATE asset_images SET is_primary = 0 WHERE asset_version_id = ?').run(input.versionId);
+    const insert = db.prepare(
+      `INSERT INTO asset_images (id, asset_version_id, role, view_label, file_path, source, is_primary,
+                                 version_content_hash, asset_style_hash, job_id, created_at)
+       VALUES (?, ?, ?, ?, ?, 'generated', ?, ?, ?, ?, ?)`,
+    );
+    for (const [index, view] of input.views.entries()) {
+      insert.run(
+        `img_${randomUUID()}`,
+        input.versionId,
+        view.role,
+        view.viewLabel,
+        view.filePath,
+        makePrimary && index === 0 ? 1 : 0,
+        input.contentHash,
+        input.styleHash,
+        input.jobId,
+        now + index,
+      );
+    }
   })();
 }
 

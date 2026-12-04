@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { assetImageAspectRatio, assetImageRole, buildAssetImagePrompt } from '../main/image-prompt.mjs';
+import { assetImageAspectRatio, assetImageRole, buildAssetImagePrompt, buildSceneFourViewPrompt } from '../main/image-prompt.mjs';
 
 assert.equal(assetImageAspectRatio('character'), '16:9');
 assert.equal(assetImageAspectRatio('character', 'portrait'), '3:4');
@@ -11,6 +11,8 @@ assert.equal(assetImageRole('character', 'portrait'), 'front');
 assert.equal(assetImageRole('character', 'group'), 'group');
 assert.equal(assetImageRole('prop'), 'prop');
 assert.equal(assetImageRole('scene'), 'scene');
+assert.equal(assetImageAspectRatio('scene', 'four-view'), '16:9');
+assert.equal(assetImageRole('scene', 'four-view'), 'scene');
 
 const sheet = buildAssetImagePrompt('character', '林深', '青年，黑发，青灰长衫', null);
 assert.match(sheet, /左侧为无头全身微侧正面视图/);
@@ -34,6 +36,17 @@ for (const phrase of ['无人物、无动物', '入口与出口', '主要表演�
   assert.ok(scene.includes(phrase), `场景提示词缺少 ${phrase}`);
 }
 assert.match(buildAssetImagePrompt('scene', '旧戏院', '空间描述', 'old theater'), /old theater/);
+
+const fourView = buildSceneFourViewPrompt({
+  name: '旧戏院',
+  description: '入口在南侧，舞台位于北侧。',
+  fourViewText: '【空间结构】砖木戏院。\n【左上角｜平视全景】从入口向内平视，左侧是池座，右侧是廊柱。',
+  style: { medium: 'anime', world: '民国', visual: '青灰与赭石', avoid: '霓虹灯' },
+});
+for (const phrase of ['场景四视图设定板', '2 行 × 2 列四宫格', '2 条白色分隔线', '单张单幅', '纯净底图', '民国', '青灰与赭石']) {
+  assert.ok(fourView.includes(phrase), `四视图提示词缺少 ${phrase}`);
+}
+assert.ok(!fourView.includes('1K') && !fourView.includes('画幅：'));
 
 console.log('asset image prompt, ratio, and role tests passed');
 

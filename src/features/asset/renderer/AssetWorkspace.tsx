@@ -14,7 +14,7 @@ import type {
   SplitEngineId,
 } from '../../../platform/contract';
 import { normalizeAssetStyle } from '../generate/main/style-core.mjs';
-import type { CharacterImageMode } from '../contract';
+import type { AssetImageMode } from '../contract';
 import { AssetExtractionDialog } from '../extract/renderer/AssetExtractionDialog';
 import { AssetPromptDraftDialog } from '../generate/renderer/AssetPromptDraftDialog';
 import { AssetStylePills } from '../generate/renderer/AssetStylePills';
@@ -33,6 +33,21 @@ const ROLE_LABEL: Record<string, string> = {
   prop: '道具',
   scene: '场景',
 };
+
+const VIEW_LABEL: Record<string, string> = {
+  front: '平视全景',
+  top: '俯视',
+  back: '反向平视',
+  'back-top': '反向俯视',
+  board: '四视图整图',
+  grid: '整图未切分',
+};
+
+function imageLabel(image: { role: string; viewLabel?: string }): string {
+  const role = ROLE_LABEL[image.role] ?? '参考图';
+  const view = image.viewLabel ? VIEW_LABEL[image.viewLabel] ?? image.viewLabel : '';
+  return view ? `${role} · ${view}` : role;
+}
 type DetailPanel = 'text' | 'note' | 'alias' | 'brief' | 'source';
 
 const DETAIL_PANELS: { id: DetailPanel; label: string; icon: LucideIcon }[] = [
@@ -99,7 +114,8 @@ export function AssetWorkspace({
   const [briefTarget, setBriefTarget] = useState<string | null>(null);
   const [briefDraft, setBriefDraft] = useState('');
   const [promptDraft, setPromptDraft] = useState('');
-  const [characterImageMode, setCharacterImageMode] = useState<CharacterImageMode>('sheet');
+  const [characterImageMode, setCharacterImageMode] = useState<AssetImageMode>('sheet');
+  const [sceneImageMode, setSceneImageMode] = useState<'sheet' | 'four-view'>('four-view');
   const [newType, setNewType] = useState<AssetType>('character');
   const [newName, setNewName] = useState('');
   const [newDesc, setNewDesc] = useState('');
@@ -232,7 +248,11 @@ export function AssetWorkspace({
   // 群像角色默认看群像图；普通角色仍从设定板开始。
   useEffect(() => {
     setCharacterImageMode(detail?.type === 'character' && detail.isGroup ? 'group' : 'sheet');
+    setSceneImageMode('four-view');
   }, [detail?.id, detail?.type, detail?.isGroup]);
+
+  const imageMode: AssetImageMode =
+    detail?.type === 'character' ? characterImageMode : detail?.type === 'scene' ? sceneImageMode : 'sheet';
 
   useEffect(() => {
     setLabelDraft(version?.label ?? '');
@@ -301,9 +321,19 @@ export function AssetWorkspace({
   const hiddenImages = images.length >= 5 ? images.slice(4) : [];
   const stripImages = hiddenImages.length > 0 ? images.slice(0, 4) : images;
   // 主图优先：当前选中的候选图 → 主图 → 第一张
+  // 四视图模式默认看 2×2 整图；点候选图仍能切到单个机位。
+  const boardImage = useMemo(
+    () => images.find((image) => image.viewLabel === 'board' && image.versionId === version?.id) ?? null,
+    [images, version?.id],
+  );
   const stageImage = useMemo(
-    () => images.find((image) => image.id === stageImageId) ?? images.find((image) => image.isPrimary) ?? images[0] ?? null,
-    [images, stageImageId],
+    () =>
+      images.find((image) => image.id === stageImageId) ??
+      (sceneImageMode === 'four-view' ? boardImage : null) ??
+      images.find((image) => image.isPrimary) ??
+      images[0] ??
+      null,
+    [images, stageImageId, sceneImageMode, boardImage],
   );
   const pendingImageCount = useMemo(() => assets.filter((item) => item.imageCount === 0).length, [assets]);
   const groupTypes = useMemo(
@@ -666,7 +696,7 @@ export function AssetWorkspace({
     if (!version || !detail || busyNow) return;
     if (dirty || styleDirty) { setError('请先保存造型文字与全局风格，再生成'); return; }
     setError(null);
-    await startGeneration({ projectId, assetId: detail.id, versionId: version.id, mode: characterImageMode });
+    await startGeneration({ projectId, assetId: detail.id, versionId: version.id, mode: imageMode });
   };
 
   /** 右键候选图 = 设为主图：列表封面、主图台与图片顺序都跟着换 */
@@ -964,7 +994,7 @@ export function AssetWorkspace({
                   <button
                     key={image.id}
                     type="button"
-                    title={`${image.versionLabel} · ${ROLE_LABEL[image.role] ?? '参考图'}${image.isPrimary ? '' : ' · 右键设为主图'}`}
+                    title={`${image.versionLabel} · ${imageLabel(image)}${image.isPrimary ? '' : ' · 右键设为主图'}`}
                     className={`thumb assetrail__thumb${image.id === stageImage?.id ? ' assetrail__thumb--active' : ''}${image.stale ? ' thumb--stale' : ''}${image.isPrimary ? ' thumb--primary' : ''}`}
                     onClick={() => setStageImageId(image.id)}
                     onContextMenu={(event) => {
@@ -1012,7 +1042,7 @@ export function AssetWorkspace({
                     dirty || styleDirty
                       ? '请先保存修改'
                       : styleState?.configured
-                        ? '按当前造型文字与全局风格生成一张参考图'
+                        ? '按当前造型文字与全局风格生成参考图'
                         : '请先在页面顶部确定项目全局风格'
                   }
                   onClick={() => void generateImage()}
@@ -1020,9 +1050,15 @@ export function AssetWorkspace({
                   <span>
                     {generatingId === detail.id
                       ? '生成中…'
-                      : detail.type === 'character'
-                        ? `✦ 生成${characterImageMode === 'sheet' ? '设定板' : characterImageMode === 'portrait' ? '单人像' : '群像'}`
-                        : '✦ 生成'}
+                      : `✦ 生成${
+                          imageMode === 'four-view'
+                            ? '四视图'
+                            : imageMode === 'sheet'
+                              ? detail.type === 'scene' ? '场景图' : detail.type === 'prop' ? '道具图' : '设定板'
+                              : imageMode === 'portrait'
+                                ? '单人像'
+                                : '群像'
+                        }`}
                   </span>
                 </button>
                 <button
@@ -1053,7 +1089,7 @@ export function AssetWorkspace({
                     <button
                       key={image.id}
                       type="button"
-                      title={`${image.versionLabel} · ${ROLE_LABEL[image.role] ?? '参考图'}${image.isPrimary ? '' : ' · 右键设为主图'}`}
+                      title={`${image.versionLabel} · ${imageLabel(image)}${image.isPrimary ? '' : ' · 右键设为主图'}`}
                       className={`thumb assetmorepop__item${image.id === stageImage?.id ? ' assetmorepop__item--active' : ''}`}
                       onClick={() => setStageImageId(image.id)}
                       onContextMenu={(event) => {
@@ -1241,6 +1277,12 @@ export function AssetWorkspace({
                     <button type="button" className="btn btn--ghost btn--small" onClick={() => setShowAllCandidates((value) => !value)}>
                       {showAllCandidates ? '只看当前造型' : '查看全部候选图'}
                     </button>
+                    {detail.type === 'scene' && (
+                      <div className="assetimage__mode" role="group" aria-label="场景生图模式">
+                        <button type="button" className={sceneImageMode === 'sheet' ? 'assetimage__mode-active' : ''} aria-pressed={sceneImageMode === 'sheet'} onClick={() => setSceneImageMode('sheet')}>单图 16:9</button>
+                        <button type="button" className={sceneImageMode === 'four-view' ? 'assetimage__mode-active' : ''} aria-pressed={sceneImageMode === 'four-view'} onClick={() => setSceneImageMode('four-view')}>四视图 16:9</button>
+                      </div>
+                    )}
                     {detail.type === 'character' && (
                       <div className="assetimage__mode" role="group" aria-label="角色生图模式">
                         <button type="button" className={characterImageMode === 'sheet' ? 'assetimage__mode-active' : ''} aria-pressed={characterImageMode === 'sheet'} onClick={() => setCharacterImageMode('sheet')}>设定板 16:9</button>

@@ -1,9 +1,31 @@
 import { composeAssetStyle, assetPromptContent } from './style-core.mjs';
 
+export const SCENE_CLEAN_PLATE_RULE =
+  '【纯净底图】保留建筑、家具、固定装饰、正常摆放的日常用品、时间光线与稳定空间关系，不清空成空房；排除随人物带入或为当次事件临时摆放的剧情道具，以及摔碎、泼洒、打斗、搜查、用餐留下的碎片、液体、污迹、散落物和翻倒家具。纯净不等于翻新：有依据的老旧、材质与建筑结构损毁照原样保留，不补画、不修复。';
+
+const SCENE_FOUR_VIEW_NEGATIVE =
+  '【负面】单张单幅、四张互不相关的场景、建筑布局变化、门窗位置漂移、人物、人群、肢体、肖像、剪影、临时剧情道具与动作残留、文字、字幕、水印、logo、拼贴外框与黑边、过曝欠曝、材质漂移。';
+
+
 export function assetImageAspectRatio(type, mode = 'sheet') {
   if (type === 'character') return mode === 'portrait' ? '3:4' : '16:9';
   return type === 'prop' || type === 'scene' ? '16:9' : '1:1';
 }
+
+/** 场景四视图：2×2 等大、白线居中贯穿；四段机位文本由 scene-four-view 技能展开。 */
+export function buildSceneFourViewPrompt({ name, description, fourViewText, style = {} }) {
+  return [
+    `场景四视图设定板：${name}。`,
+    `【资产事实】${description.trim()}`,
+    fourViewText.trim(),
+    '【统一规则】四格是同一空间、同一空间中心点、同一时间天气、同一光照方向、同一材质体系；只改变机位、景别与可见关系，不增删建筑结构、门窗、出口、主陈设、光源。',
+    '【版式】16:9 横版，2 行 × 2 列四宫格，四格等大，2 条白色分隔线分别位于画面正中的竖线与横线位置并贯穿整个画面；不要外框、黑边、标题栏或额外留边。',
+    SCENE_CLEAN_PLATE_RULE,
+    SCENE_FOUR_VIEW_NEGATIVE,
+    `【项目全局风格（统一执行）】\n${composeAssetStyle(style)}`,
+  ].join('\n');
+}
+
 
 export function assetImageRole(type, mode = 'sheet') {
   if (type === 'character') {

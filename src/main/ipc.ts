@@ -178,8 +178,8 @@ const asAssetType = (value: unknown): AssetType => {
   throw new Error('资产类型不合法');
 };
 
-const asCharacterImageMode = (value: unknown): 'sheet' | 'portrait' | 'group' =>
-  value === 'portrait' || value === 'group' ? value : 'sheet';
+const asAssetImageMode = (value: unknown): 'sheet' | 'portrait' | 'group' | 'four-view' =>
+  value === 'portrait' || value === 'group' || value === 'four-view' ? value : 'sheet';
 
 // 模式是可选参数：没传按默认值，传了但不认识就报错，不静默改成默认
 const asPerformanceMode = (value: unknown): PerformanceMode => {
@@ -383,11 +383,11 @@ export function registerIpcHandlers(): void {
   });
 
   ipcMain.handle(IPC.assetImageGenerate, (_event, versionId: unknown, mode: unknown, fingerprint: unknown) => {
-    return generateAssetImage(asString(versionId, 'versionId'), asCharacterImageMode(mode), asString(fingerprint, 'fingerprint'));
+    return generateAssetImage(asString(versionId, 'versionId'), asAssetImageMode(mode), asString(fingerprint, 'fingerprint'));
   });
 
   ipcMain.handle(IPC.assetImagePreview, (_event, versionId: unknown, mode: unknown) =>
-    previewAssetImage(asString(versionId, 'versionId'), asCharacterImageMode(mode)));
+    previewAssetImage(asString(versionId, 'versionId'), asAssetImageMode(mode)));
 
   ipcMain.handle(IPC.assetImageAdd, (_event, versionId: unknown): Promise<number> => {
     return addAssetImages(asString(versionId, 'versionId'));

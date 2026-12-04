@@ -1,14 +1,22 @@
-import type { AssetStyleProfile, CharacterImageMode } from '../../contract';
+import type { AssetImageMode, AssetStyleProfile } from '../../contract';
 
-export type { CharacterImageMode } from '../../contract';
+export type { AssetImageMode } from '../../contract';
 
-export function assetImageAspectRatio(type: string, mode?: CharacterImageMode): string;
-export function assetImageRole(type: string, mode?: CharacterImageMode): string;
+export const SCENE_CLEAN_PLATE_RULE: string;
+
+export function assetImageAspectRatio(type: string, mode?: AssetImageMode): string;
+export function assetImageRole(type: string, mode?: AssetImageMode): string;
 export function buildAssetImagePrompt(
   type: string,
   name: string,
   description: string,
   genPrompt: string | null,
-  mode?: CharacterImageMode,
+  mode?: AssetImageMode,
   projectStyle?: AssetStyleProfile,
 ): string;
+export function buildSceneFourViewPrompt(input: {
+  name: string;
+  description: string;
+  fourViewText: string;
+  style?: AssetStyleProfile;
+}): string;

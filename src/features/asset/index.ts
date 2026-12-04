@@ -1,7 +1,7 @@
 // 资产域组合根：构造提取域的资产仓库，注入生成域；域外只 import 这里。
 // 两个子域互不 import，跨域只经 contract.ts 的类型与 AssetCatalogPort。
 
-import type { AssetUsagePort, CharacterImageMode } from './contract';
+import type { AssetUsagePort, AssetImageMode } from './contract';
 import type { SplitEngineId } from '../../platform/contract';
 import { assetCatalogPort } from './extract';
 import * as extract from './extract';
@@ -123,13 +123,13 @@ export function updateAssetVersion(
   }
 }
 
-export function previewAssetImage(versionId: string, mode: CharacterImageMode = 'sheet') {
+export function previewAssetImage(versionId: string, mode: AssetImageMode = 'sheet') {
   return generate.previewAssetImage(assetCatalogPort, versionId, mode);
 }
 
 export function generateAssetImage(
   versionId: string,
-  mode: CharacterImageMode,
+  mode: AssetImageMode,
   previewFingerprint: string,
 ) {
   return generate.generateAssetImage(assetCatalogPort, versionId, mode, previewFingerprint);

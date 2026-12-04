@@ -1,0 +1,25 @@
+{
+  "id": "scene-four-view",
+  "label": "场景四视图展开",
+  "task": "scene-four-view",
+  "version": "1.0.0",
+  "kind": "json",
+  "system": "system.md",
+  "prompt": "prompt.md",
+  "contract": "contract.json",
+  "files": [
+    "system.md",
+    "prompt.md",
+    "contract.json"
+  ],
+  "vars": [
+    "name",
+    "description",
+    "prompt",
+    "style"
+  ],
+  "requires": [],
+  "provides": [
+    "scene-four-view"
+  ]
+}

@@ -30,7 +30,7 @@
     "test:backup": "node scripts/test/test-backup.mjs",
     "test:comfy": "node scripts/test/test-comfy.mjs",
     "test:comfy-electron": "node scripts/qa/qa-comfy-electron.mjs",
-    "test:asset-image": "node src/features/asset/generate/test/test-asset-image.mjs && node src/features/asset/generate/test/test-asset-prompt.mjs && node src/features/asset/test/test-asset-workflow.mjs",
+    "test:asset-image": "node src/features/asset/generate/test/test-asset-image.mjs && node src/features/asset/generate/test/test-four-view-core.mjs && node src/features/asset/generate/test/test-asset-prompt.mjs && node src/features/asset/test/test-asset-workflow.mjs",
     "test:asset-boundaries": "node scripts/test/test-asset-boundaries.mjs",
     "test:modes": "node scripts/test/test-modes.mjs",
     "canvas:install": "npm --prefix vendor/ai-canvas ci --ignore-scripts --no-audit --no-fund",

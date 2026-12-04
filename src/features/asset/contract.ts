@@ -12,7 +12,10 @@ export interface AssetStyleProfile {
   avoid: string;
 }
 
-export type CharacterImageMode = 'sheet' | 'portrait' | 'group';
+export type AssetImageMode = 'sheet' | 'portrait' | 'group' | 'four-view';
+
+/** 四视图切图的视角键；顺序即提示词里的左上、右上、左下、右下。 */
+export type SceneViewLabel = 'front' | 'top' | 'back' | 'back-top';
 
 export interface ProjectAssetStyle {
   profile: AssetStyleProfile;
@@ -24,7 +27,7 @@ export interface ProjectAssetStyle {
 export interface AssetImagePreview {
   filteredStyleHints: string[];
   versionId: string;
-  mode: CharacterImageMode;
+  mode: AssetImageMode;
   prompt: string;
   aspectRatio: string;
   imageRole: string;
@@ -73,6 +76,8 @@ export interface AssetImageView {
   versionId: string;
   versionLabel: string;
   role: string;
+  /** 四视图切图的视角键；普通图为空 */
+  viewLabel: string;
   url: string;
   filePath: string;
   isPrimary: boolean;
@@ -88,6 +93,8 @@ export interface AssetDetail extends AssetListItem {
   updatedAt: number;
   versions: AssetVersionView[];
   images: AssetImageView[];
+  /** 生成已完成但有需要人知道的情况（如四视图未切分，整图已保留） */
+  warning?: string;
 }
 
 export interface AssetPromptEvidence {
@@ -232,6 +239,9 @@ export interface AssetCatalogPort {
   getVersionFacts(versionId: string): AssetVersionFacts | null;
   getAssetDetail(assetId: string, projectStyleHash: string): AssetDetail | null;
   saveVersionVisualPrompt(versionId: string, text: string | null): void;
+  /** 四视图文本是派生缓存：没有就展开，设定一改由提取域清空。 */
+  getFourViewPrompt(versionId: string): string | null;
+  saveFourViewPrompt(versionId: string, text: string | null): void;
   addGeneratedAssetImage(input: {
     versionId: string;
     role: string;
@@ -239,6 +249,16 @@ export interface AssetCatalogPort {
     contentHash: string;
     styleHash: string;
     jobId: string;
+  }): void;
+  /** 四视图一次写四张：只把第一张设为主图，其余作为同版本候选。 */
+  addGeneratedSceneViews(input: {
+    versionId: string;
+    contentHash: string;
+    styleHash: string;
+    jobId: string;
+    views: Array<{ viewLabel: string; role: string; filePath: string }>;
+    /** 默认 true：第一张成为主图。整图回退时传 false，不抢已有主图。 */
+    makePrimary?: boolean;
   }): void;
   /** 把创作画布的选定结果复制进资产媒体目录，避免后续删除画布丢图。 */
   addCanvasImageToVersion(input: {

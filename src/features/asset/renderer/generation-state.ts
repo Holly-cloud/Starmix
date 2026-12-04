@@ -2,7 +2,7 @@
 // 这份状态住在渲染进程模块里，跟组件挂载无关：谁挂载谁订阅，结果回来后再刷新。
 
 import { messageOf } from '../../../renderer/src/lib/errors';
-import type { CharacterImageMode } from '../contract';
+import type { AssetImageMode } from '../contract';
 
 export interface GenerationPhase {
   projectId: string;
@@ -36,7 +36,7 @@ export async function startGeneration(input: {
   projectId: string;
   assetId: string;
   versionId: string;
-  mode: CharacterImageMode;
+  mode: AssetImageMode;
 }): Promise<void> {
   if (phase?.running) return;
   const started: GenerationPhase = {
@@ -50,8 +50,9 @@ export async function startGeneration(input: {
   emit();
   try {
     const preview = await window.starmix.previewAssetImage(input.versionId, input.mode);
-    await window.starmix.generateAssetImage(preview.versionId, preview.mode, preview.fingerprint);
-    const notice = '参考图已按项目全局风格生成';
+    const result = await window.starmix.generateAssetImage(preview.versionId, preview.mode, preview.fingerprint);
+    const notice =
+      result.warning ?? (preview.mode === 'four-view' ? '四视图已生成并切分为四张参考图' : '参考图已按项目全局风格生成');
     phase = { ...started, running: false, outcome: { ok: true, message: notice } };
   } catch (cause) {
     phase = { ...started, running: false, outcome: { ok: false, message: messageOf(cause) } };

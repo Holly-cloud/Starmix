@@ -1,0 +1,19 @@
+{
+  "type": "object",
+  "required": ["structure", "materials", "light", "views"],
+  "properties": {
+    "structure": { "type": "string", "minLength": 20 },
+    "materials": { "type": "string", "minLength": 10 },
+    "light": { "type": "string", "minLength": 10 },
+    "views": {
+      "type": "object",
+      "required": ["front", "top", "back", "back-top"],
+      "properties": {
+        "front": { "type": "string", "minLength": 30 },
+        "top": { "type": "string", "minLength": 30 },
+        "back": { "type": "string", "minLength": 30 },
+        "back-top": { "type": "string", "minLength": 30 }
+      }
+    }
+  }
+}
