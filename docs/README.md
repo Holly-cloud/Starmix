@@ -20,6 +20,7 @@
 | [plans/borrowed-ideas.md](plans/borrowed-ideas.md) | 借鉴可可写作的审批台账，逐条批准才落地 | 生效中 |
 | [plans/canvas-selection.md](plans/canvas-selection.md) | 画布选型：React Flow + 自建注入层 | 已决策，整窗嵌入方案批准后由下条取代 |
 | [plans/ai-canvas-embed.md](plans/ai-canvas-embed.md) | AI Canvas 整窗嵌入：四类节点、Starmix 预设生成桥、保留能力与阶段计划 | 执行中，Phase 0 已通过 |
+| [plans/ai-canvas-inline-media-autosave.md](plans/ai-canvas-inline-media-autosave.md) | 画布内联媒体导致自动保存失败：链路、边界、修复方案与验收 | 待修，未改代码 |
 | [plans/config-center.md](plans/config-center.md) | 配置中心 v1（服务、模型、密钥） | 已实现 |
 | [plans/comfyui-integration.md](plans/comfyui-integration.md) | ComfyUI 接入规格与实测报告 | 通道已打通 |
 | [plans/shot-splitting-mechanism.md](plans/shot-splitting-mechanism.md) | 拆镜机制改造计划：来源快照、事实规划、分组建段（语义审阅已于 2026-11-10 移除） | 执行中 |

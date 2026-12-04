@@ -342,6 +342,7 @@ Tauri 兼容面统计（前端文件）：
 | 产物体积与启动速度 | 裁节点、懒加载重资源；构建后记录产物体积 |
 | 上游更新分叉 | 固定提交；同步步骤写进 PINNED.md，不自动跟随 |
 | 旧画布回退 | 迁移完成且验收通过后一次删除，不用长期开关保留两套 |
+| 内联媒体落盘 | 浏览器降级模式下 `data:` / `blob:` 图片会让自动保存失败；链路与待批方案见 [ai-canvas-inline-media-autosave.md](ai-canvas-inline-media-autosave.md) |
 
 ---
 
