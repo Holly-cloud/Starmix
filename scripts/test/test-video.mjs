@@ -17,6 +17,7 @@ import {
 import { buildSegmentPrompt, buildH3Prompt, trimPrompt, PROMPT_LIMIT } from '../../src/features/compose/main/video.mjs';
 import { chooseReferenceImages } from '../../src/features/compose/main/video-references.mjs';
 import { imageDataUrl, imageMimeType } from '../../src/platform/core/data-url.mjs';
+import { describeFetchFailure } from '../../src/platform/core/fetch-error.mjs';
 
 let pass = 0;
 const failures = [];
@@ -757,6 +758,29 @@ check('未登记模型按兜底给，不猜首尾帧', () => {
   const unknown = canvasVideoCapability({ model: '某家新模型', params: {} });
   eq(unknown.maxSeconds, 10, '未知模型按 10 秒');
   eq(unknown.ratios.join(','), '16:9,9:16,1:1', '未知模型画幅');
+});
+
+console.log('\n[14] 网络错误翻译');
+check('fetch failed 取 cause 里的真实原因', () => {
+  const error = new TypeError('fetch failed');
+  error.cause = Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' });
+  const text = describeFetchFailure(error) ?? '';
+  assert(text.includes('连接被中断'), `应译成连接被中断，实际 ${text}`);
+});
+check('域名解析失败提示检查网络或代理', () => {
+  const error = new TypeError('fetch failed');
+  error.cause = Object.assign(new Error('getaddrinfo ENOTFOUND buliangrenai.com'), { code: 'ENOTFOUND' });
+  const text = describeFetchFailure(error) ?? '';
+  assert(text.includes('域名解析失败'), `应提示域名解析失败，实际 ${text}`);
+});
+check('超时也翻成中文', () => {
+  const error = new Error('The operation was aborted due to timeout');
+  error.name = 'TimeoutError';
+  const text = describeFetchFailure(error) ?? '';
+  assert(text.includes('超时'), `应提示超时，实际 ${text}`);
+});
+check('非网络错误不接管', () => {
+  eq(describeFetchFailure(new Error('视频下载失败（HTTP 500）')), null, '普通错误返回 null');
 });
 
 console.log(`\n${pass} 项通过，${failures.length} 项失败`);

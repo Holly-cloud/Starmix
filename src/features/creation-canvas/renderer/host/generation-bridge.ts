@@ -48,6 +48,15 @@ export function hasStarmixCanvasBridge(): boolean {
   return Boolean(host());
 }
 
+/** 主进程的错误经 IPC 会被包一层 "Error invoking remote method '…': Error: …"，界面上只留真正那句话。 */
+function readableError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error);
+  return raw
+    .replace(/^Error invoking remote method '[^']*':\s*/, '')
+    .replace(/^Error:\s*/, '')
+    .trim();
+}
+
 export async function executeStarmixGeneration(input: {
   nodeId: string;
   data: BaseNodeData;
@@ -192,7 +201,7 @@ export async function executeStarmixGeneration(input: {
       input.update(input.nodeId, { status: 'idle', error: undefined });
       return { success: false, message: '任务已取消' };
     }
-    const message = error instanceof Error ? error.message : String(error);
+    const message = readableError(error);
     input.update(input.nodeId, { status: 'error', error: message });
     input.notify(message, 'error');
     return { success: false, message };

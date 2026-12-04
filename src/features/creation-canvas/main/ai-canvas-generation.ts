@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { loadConfig } from '../../../platform/config/config';
+import { describeFetchFailure } from '../../../platform/core/fetch-error.mjs';
 import { fileFromMediaUrl, mediaRoot, toMediaUrl } from '../../../platform/core/media-paths';
 import { extOf, submitTask, waitForTask } from '../../../platform/render/grsai';
 import { capsOf, comfyCapsOf, ratioOf } from '../../../platform/video/caps.mjs';
@@ -106,6 +107,10 @@ export async function generateAiCanvasImage(input: AiCanvasImageInput): Promise<
       width: size.width || undefined,
       height: size.height || undefined,
     };
+  } catch (error) {
+    const described = describeFetchFailure(error);
+    if (described) throw new Error(`「${provider.name}」${described}`);
+    throw error;
   } finally {
     controllers.delete(input.requestId);
   }
@@ -193,6 +198,10 @@ export async function generateAiCanvasVideo(input: AiCanvasVideoInput): Promise<
       height: result.height ?? undefined,
       durationMs: result.durationMs ?? undefined,
     };
+  } catch (error) {
+    const described = describeFetchFailure(error);
+    if (described) throw new Error(`「${provider.name}」${described}`);
+    throw error;
   } finally {
     controllers.delete(input.requestId);
   }
