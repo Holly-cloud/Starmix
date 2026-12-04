@@ -7,7 +7,7 @@
 // 规则：已应用的迁移文件不可再改（checksum 校验会拦住），要改就新增 0002_xxx.sql。
 
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync, readdirSync, mkdirSync } from 'node:fs';
+import { readFileSync, readdirSync, mkdirSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -127,6 +127,17 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const dbPath = args.find((a) => !a.startsWith('--')) ?? DEFAULT_DB;
   const db = openDatabase(dbPath);
   const ran = applyMigrations(db);
+  // 0032 是破坏性清空：库记录已删，磁盘视频也一起清掉；被占用时留到下次
+  if (ran.includes('0032_storyboard_format_v2.sql') && dbPath !== ':memory:') {
+    const media = process.env.STARMIX_MEDIA_DIR
+      ? path.resolve(process.env.STARMIX_MEDIA_DIR.trim())
+      : path.join(path.dirname(dbPath), 'media');
+    try {
+      rmSync(path.join(media, 'outputs'), { recursive: true, force: true });
+    } catch {
+      /* 文件被占用：库已经清空，残留文件下次再处理 */
+    }
+  }
   if (statusOnly) {
     for (const row of migrationStatus(db)) {
       console.log(`${row.version}  ${row.name}  ${new Date(Number(row.applied_at)).toISOString()}`);

@@ -189,7 +189,7 @@ export function splitSnapshotView(snapshot: SplitRunSnapshot): SplitSnapshotView
 export function segmentReviewHash(segmentId: string): string {
   const db = getDatabase();
   const row = db.prepare('SELECT content_hash, carry_in, carry_out, soundscape, music, combat_bible FROM segments WHERE id = ?').get(segmentId) as Record<string, unknown>;
-  const sources = db.prepare('SELECT source_json FROM shots WHERE segment_id = ? ORDER BY seq').all(segmentId);
+  const sources = db.prepare('SELECT scene_id, entity_ids_json, source_span_ids_json, beat_ids_json FROM shots WHERE segment_id = ? ORDER BY seq').all(segmentId);
   return hashFields({ ...row, sources });
 }
 

@@ -4,9 +4,10 @@
 import Database from 'better-sqlite3';
 import { app } from 'electron';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { isPackagedRuntime, resourceRoots } from './app-paths';
+import { mediaRoot } from './media-paths';
 
 let connection: Database.Database | null = null;
 let openedPath = '';
@@ -118,6 +119,14 @@ export function openDatabase(): DatabaseHandle {
   conn.pragma('foreign_keys = ON');
 
   const migrated = runMigrations(conn);
+  // 0032 是破坏性清空：库记录已删，磁盘视频也一起清掉；被占用时留到下次
+  if (migrated.includes('0032_storyboard_format_v2.sql')) {
+    try {
+      rmSync(path.join(mediaRoot(), 'outputs'), { recursive: true, force: true });
+    } catch {
+      /* 文件被占用：库已经清空，残留文件下次再处理 */
+    }
+  }
 
   // 上次是异常退出的：排队/运行中的任务已经没人管了，标成失败，
   // 免得界面上永远停着一条「生成中」。

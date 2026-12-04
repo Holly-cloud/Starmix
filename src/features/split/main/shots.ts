@@ -21,6 +21,7 @@ import type {
   ShotAssetRole,
   ShotAssetView,
   ShotInput,
+  ShotProvenanceView,
   ShotsBoard,
   ShotView,
 } from '../../../platform/contract';
@@ -445,6 +446,50 @@ export function recomputeSegmentHash(db: ReturnType<typeof getDatabase>, segment
   );
 }
 
+function parseIdList(value: unknown): string[] {
+  if (typeof value !== 'string' || !value) return [];
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** 把库里存的 ID 解析成界面与导出能直接读的地点、实体名、事件和原文 */
+function resolveShotProvenance(
+  shot: Record<string, unknown>,
+  snapshot: ReturnType<typeof loadSplitSnapshot> | null,
+): ShotProvenanceView | null {
+  const sceneId = typeof shot['scene_id'] === 'string' && shot['scene_id'] ? shot['scene_id'] : null;
+  const entityIds = parseIdList(shot['entity_ids_json']);
+  const sourceSpanIds = parseIdList(shot['source_span_ids_json']);
+  const beatIds = parseIdList(shot['beat_ids_json']);
+  if (!sceneId && entityIds.length === 0 && sourceSpanIds.length === 0 && beatIds.length === 0) return null;
+
+  const scene = snapshot?.facts.scenes.find((item) => item.id === sceneId) ?? null;
+  const entities = entityIds.map((id) => snapshot?.facts.entities.find((item) => item.id === id)?.name ?? id);
+  const beats = beatIds.map((id) => ({
+    id,
+    event: snapshot?.facts.beats?.find((item) => item.id === id)?.event ?? '',
+  }));
+  const sourceText = sourceSpanIds
+    .map((id) => snapshot?.spans.find((item) => item.id === id)?.text.trim() ?? '')
+    .filter(Boolean)
+    .join('\n');
+
+  return {
+    sceneId,
+    scene: scene?.location ?? null,
+    entityIds,
+    entities,
+    sourceSpanIds,
+    sourceText: sourceText || null,
+    beatIds,
+    beats,
+  };
+}
+
 export function getSegmentDetail(segmentId: string): SegmentDetail | null {
   const db = getDatabase();
   const row = db
@@ -461,6 +506,16 @@ export function getSegmentDetail(segmentId: string): SegmentDetail | null {
     )
     .get(segmentId) as Record<string, unknown> | undefined;
   if (!row) return null;
+
+  let snapshot: ReturnType<typeof loadSplitSnapshot> | null = null;
+  if (row['split_snapshot_id']) {
+    try {
+      snapshot = loadSplitSnapshot(String(row['split_snapshot_id']), true);
+    } catch {
+      // 快照损坏或已缺：分镜照常打开，只是没有可解析的来源
+      snapshot = null;
+    }
+  }
 
   const shotRows = db
     .prepare(
@@ -515,15 +570,14 @@ export function getSegmentDetail(segmentId: string): SegmentDetail | null {
     action: String(shot['action']),
     dialogue: (shot['dialogue'] as string | null) ?? null,
     sfx: (shot['sfx'] as string | null) ?? null,
-    prompt: (shot['prompt'] as string | null) ?? null,
+    provenance: resolveShotProvenance(shot, snapshot),
     updatedAt: Number(shot['updated_at']),
     assets: byShot.get(String(shot['id'])) ?? [],
     stale: Number(shot['stale']) === 1,
   }));
 
   let provenance: SegmentDetail['provenance'] = null;
-  if (row['split_snapshot_id']) {
-    const snapshot = loadSplitSnapshot(String(row['split_snapshot_id']), true);
+  if (snapshot) {
     const index = Number(row['source_index']);
     const block = snapshot.blocks.find((item) => item.index === index);
     const facts = snapshot.facts.blocks.find((item) => item.index === index);
@@ -602,11 +656,18 @@ interface NormalizedShot {
   action: string;
   dialogue: string | null;
   sfx: string | null;
-  prompt: string | null;
   /** 这一镜画面里的资产名；写库时按名字绑到 shot_assets */
   cast: string[];
   /** 模型点名但当时资产库没有的名字；检查层命中别名后按它精确补绑定 */
   wanted: string[];
+}
+
+/** 自动拆分落库时带上的每镜来源；人工保存不传，已有镜头保持原值 */
+interface ShotProvenanceInput {
+  sceneId?: string | null;
+  entityIds?: string[];
+  sourceSpanIds?: string[];
+  beatIds?: string[];
 }
 
 /** 手动保存与自动写入共用一套镜头校验：两处各写一份迟早会走偏 */
@@ -632,7 +693,6 @@ export function normalizeShots(list: unknown): NormalizedShot[] {
       action: String(shot.action ?? '').trim(),
       dialogue: textOrNull(shot.dialogue, 500, '对白'),
       sfx: textOrNull(shot.sfx, 300, '音效'),
-      prompt: textOrNull(shot.prompt, 3000, '提示词'),
       cast: asNameList(shot.cast, MAX_CAST_PER_SHOT),
       wanted: asNameList(shot.wanted, MAX_MISSING_PER_SEGMENT),
     };
@@ -644,6 +704,7 @@ export function insertShot(
   segmentId: string,
   shot: NormalizedShot,
   now: number,
+  provenance?: ShotProvenanceInput | null,
 ): string {
   const contentHash = hashFields({
     duration_ms: shot.durationMs,
@@ -654,14 +715,14 @@ export function insertShot(
     action: shot.action,
     dialogue: shot.dialogue,
     sfx: shot.sfx,
-    prompt: shot.prompt,
   });
 
   const shotId = `sht_${randomUUID()}`;
   db.prepare(
     `INSERT INTO shots (id, segment_id, seq, duration_ms, shot_size, camera, lighting, mood, action,
-                        dialogue, sfx, prompt, content_hash, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                        dialogue, sfx, scene_id, entity_ids_json, source_span_ids_json, beat_ids_json,
+                        content_hash, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     shotId,
     segmentId,
@@ -674,7 +735,10 @@ export function insertShot(
     shot.action,
     shot.dialogue,
     shot.sfx,
-    shot.prompt,
+    provenance?.sceneId ?? null,
+    JSON.stringify(provenance?.entityIds ?? []),
+    JSON.stringify(provenance?.sourceSpanIds ?? []),
+    JSON.stringify(provenance?.beatIds ?? []),
     contentHash,
     now,
     now,
@@ -732,14 +796,13 @@ export function saveSegment(segmentId: string, input: SegmentSaveInput): Segment
         action: shot.action,
         dialogue: shot.dialogue,
         sfx: shot.sfx,
-        prompt: shot.prompt,
       });
 
       if (shot.id) {
         db.prepare(
           `UPDATE shots
               SET seq = ?, duration_ms = ?, shot_size = ?, camera = ?, lighting = ?, mood = ?, action = ?,
-                  dialogue = ?, sfx = ?, prompt = ?, content_hash = ?, updated_at = ?
+                  dialogue = ?, sfx = ?, content_hash = ?, updated_at = ?
             WHERE id = ?`,
         ).run(
           shot.seq,
@@ -751,7 +814,6 @@ export function saveSegment(segmentId: string, input: SegmentSaveInput): Segment
           shot.action,
           shot.dialogue,
           shot.sfx,
-          shot.prompt,
           contentHash,
           now,
           shot.id,
@@ -916,6 +978,20 @@ export function buildShotsMarkdown(
       >)
     : [];
 
+  // 同一档的多段通常共用一个快照：按 snapshotId 缓存，避免每段重复解析
+  const snapshotCache = new Map<string, ReturnType<typeof loadSplitSnapshot> | null>();
+  const snapshotOf = (id: string): ReturnType<typeof loadSplitSnapshot> | null => {
+    if (snapshotCache.has(id)) return snapshotCache.get(id) ?? null;
+    try {
+      const snapshot = loadSplitSnapshot(id, true);
+      snapshotCache.set(id, snapshot);
+      return snapshot;
+    } catch {
+      snapshotCache.set(id, null);
+      return null;
+    }
+  };
+
   const lines: string[] = [
     `# 第 ${episode.seq} 集 · ${episode.title} · ${durationTarget} 秒版${set ? ` · ${set.label}` : ''}`,
     '',
@@ -965,8 +1041,42 @@ export function buildShotsMarkdown(
     const missing = parseMissing(segment['missing_assets']);
     if (missing.length) lines.push(`缺资产：${missing.join('、')}`);
 
-    lines.push('| 镜号 | 时长 | 景别 / 机位 / 运动 | 光线 / 情绪 | 画面与动作 | 资产 | 对白 / 音效 |');
-    lines.push('| --- | --- | --- | --- | --- | --- | --- |');
+    const snapshot = segment['split_snapshot_id'] ? snapshotOf(String(segment['split_snapshot_id'])) : null;
+    if (snapshot) {
+      const index = Number(segment['source_index']);
+      const block = snapshot.blocks.find((item) => item.index === index);
+      const facts = snapshot.facts.blocks.find((item) => item.index === index);
+      const sourceText = snapshot.spans
+        .filter((span) => block?.sourceSpanIds?.includes(span.id))
+        .map((span) => span.text.trim())
+        .join('\n');
+      if (sourceText) {
+        lines.push('原文依据：');
+        for (const line of sourceText.split('\n')) lines.push(`> ${line}`);
+      }
+      const locations = snapshot.facts.scenes
+        .filter((scene) => facts?.sceneIds.includes(scene.id))
+        .map((scene) => scene.location ?? '地点待确定');
+      if (locations.length) lines.push(`场景：${locations.join('、')}`);
+      const entities = snapshot.facts.entities
+        .filter((entity) => facts?.entityIds.includes(entity.id))
+        .map((entity) => entity.name);
+      if (entities.length) lines.push(`人物：${entities.join('、')}`);
+    }
+    const soundscape = String(segment['soundscape'] ?? '').trim();
+    if (soundscape) lines.push(`音景：${soundscape}`);
+    const music = String(segment['music'] ?? '').trim();
+    if (music) lines.push(`画外配乐：${music}`);
+    const combatBible = String(segment['combat_bible'] ?? '').trim();
+    if (combatBible) {
+      lines.push('武戏设定：');
+      for (const line of combatBible.split('\n')) {
+        if (line.trim()) lines.push(`> ${line.trim()}`);
+      }
+    }
+
+    lines.push('| 镜号 | 时长 | 景别 / 机位 / 运动 | 光线 / 情绪 | 画面与动作 | 资产 | 对白 / 音效 | 依据 |');
+    lines.push('| --- | --- | --- | --- | --- | --- | --- | --- |');
 
     const shots = db
       .prepare('SELECT * FROM shots WHERE segment_id = ? ORDER BY seq')
@@ -990,6 +1100,7 @@ export function buildShotsMarkdown(
       castByShot.set(row.shot_id, list);
     }
 
+    const sourceIds: string[] = [];
     for (const shot of shots) {
       const sound = [
         shot['dialogue'] ? `对白：${trimTail(String(shot['dialogue']))}` : '',
@@ -1004,11 +1115,33 @@ export function buildShotsMarkdown(
       ].filter(Boolean).join('；');
       // 资产列写成 @名字：和可可的分镜稿同一个记法，也方便把某一行单独粘给别的工具
       const cast = (castByShot.get(String(shot['id'])) ?? []).map((name) => `@${name}`);
+      const source = resolveShotProvenance(shot, snapshot);
+      const sourceBrief = source
+        ? [source.scene ?? '地点待确定', source.entities.join('、'), source.beats.find((beat) => beat.event)?.event]
+            .filter(Boolean)
+            .join(' · ')
+        : '';
+      const seqLabel = String(Number(shot['seq'])).padStart(2, '0');
+      if (source) {
+        sourceIds.push(
+          `${seqLabel} → scene:${source.sceneId ?? '—'}｜entity:${source.entityIds.join(',') || '—'}｜beat:${
+            source.beatIds.join(',') || '—'
+          }｜span:${source.sourceSpanIds.join(',') || '—'}`,
+        );
+      }
       lines.push(
-        `| ${String(Number(shot['seq'])).padStart(2, '0')} | ${seconds(Number(shot['duration_ms']))} | ${cell(
+        `| ${seqLabel} | ${seconds(Number(shot['duration_ms']))} | ${cell(
           camera,
-        )} | ${cell(atmosphere)} | ${cell(String(shot['action']))} | ${cell(cast.join(' '))} | ${cell(sound)} |`,
+        )} | ${cell(atmosphere)} | ${cell(String(shot['action']))} | ${cell(cast.join(' '))} | ${cell(sound)} | ${cell(
+          trimTail(sourceBrief) || '—',
+        )} |`,
       );
+    }
+
+    if (sourceIds.length) {
+      lines.push('');
+      lines.push('依据编号：');
+      for (const line of sourceIds) lines.push(line);
     }
 
     const carryOut = String(segment['carry_out'] ?? '')

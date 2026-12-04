@@ -315,7 +315,10 @@ try {
     const detail = api.getSegmentDetail(rows[0].id); assert.ok(detail.provenance.sourceText.includes('陆景行'));
     const bindings = db.prepare('SELECT DISTINCT av.asset_id FROM shot_assets sa JOIN asset_versions av ON av.id=sa.asset_version_id JOIN shots sh ON sh.id=sa.shot_id WHERE sh.segment_id = ?').all(rows[0].id);
     assert.deepEqual(bindings.map(b => b.asset_id), ['ast_lin_shen']);
-    assert.ok(db.prepare('SELECT source_json FROM shots WHERE segment_id=?').all(rows[0].id).every(r => JSON.parse(r.source_json).sourceSpanIds.length && JSON.parse(r.source_json).beatIds.length));
+    const sourceRows = db.prepare('SELECT scene_id, entity_ids_json, source_span_ids_json, beat_ids_json FROM shots WHERE segment_id=?').all(rows[0].id);
+    assert.ok(sourceRows.every(r => r.scene_id && JSON.parse(r.entity_ids_json).length && JSON.parse(r.source_span_ids_json).length && JSON.parse(r.beat_ids_json).length));
+    const markdown = api.buildShotsMarkdown(epId, 15);
+    assert.ok(markdown.text.includes('| 依据 |') && markdown.text.includes('依据编号：'), '导出应带每镜依据');
   });
   const current = api.getSegmentDetail(rows[0].id);
   api.saveSegment(current.id, { ...current, carryOut: '陆景行在教室座位翻书。' });

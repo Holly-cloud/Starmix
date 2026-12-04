@@ -235,6 +235,16 @@ check('镜头光线与情绪有独立列，修改后会换掉段落指纹', () =
   assert(before !== segmentHash(segment, changed, []), '修改光线或情绪后指纹应变化');
 });
 
+check('镜头来源拆列：四列存在，旧 prompt / source_json 已移除', () => {
+  const columns = all('PRAGMA table_info(shots)').map((item) => item.name);
+  for (const name of ['scene_id', 'entity_ids_json', 'source_span_ids_json', 'beat_ids_json']) {
+    assert(columns.includes(name), `shots 应有 ${name} 列`);
+  }
+  assert(!columns.includes('prompt') && !columns.includes('source_json'), 'shots 不应再有 prompt / source_json');
+  eq(one('SELECT entity_ids_json FROM shots LIMIT 1').entity_ids_json, '[]', '演示镜头默认空数组');
+  throws(() => run("UPDATE shots SET entity_ids_json = 'bad' WHERE id = 'sht_demo_01_01'"), 'CHECK', '非法 JSON 被拒绝');
+});
+
 check('缺资产清单：默认空数组，读得出、写得出', () => {
   const column = all("PRAGMA table_info(segments)").find((item) => item.name === 'missing_assets');
   assert(column, 'segments 应有 missing_assets 列');

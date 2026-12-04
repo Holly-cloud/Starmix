@@ -1,11 +1,13 @@
 import { SplitPriorContextView } from './SplitPriorContext';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
+import { createPortal } from 'react-dom';
 import type {
   PendingSegmentView,
   SegmentDetail,
   SegmentSummary,
   ShotAssetView,
+  ShotProvenanceView,
   ShotsBoard,
   ShotView,
   SplitEngineId,
@@ -29,6 +31,7 @@ interface ShotDraft {
   dialogue: string;
   sfx: string;
   assets: ShotAssetView[];
+  provenance: ShotProvenanceView | null;
 }
 
 interface SegmentDraft {
@@ -75,6 +78,7 @@ function toDraft(detail: SegmentDetail): SegmentDraft {
       dialogue: shot.dialogue ?? '',
       sfx: shot.sfx ?? '',
       assets: shot.assets,
+      provenance: shot.provenance,
     })),
   };
 }
@@ -91,7 +95,18 @@ function emptyShot(): ShotDraft {
     dialogue: '',
     sfx: '',
     assets: [],
+    provenance: null,
   };
+}
+
+function shotSourceBrief(source: ShotProvenanceView): string {
+  return [
+    source.scene ?? '地点待确定',
+    source.entities.join('、'),
+    source.beats.find((beat) => beat.event)?.event,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 export function ShotsView({
@@ -276,7 +291,6 @@ export function ShotsView({
           action: shot.action,
           dialogue: shot.dialogue || null,
           sfx: shot.sfx || null,
-          prompt: null,
         })),
       });
       applyDetail(next);
@@ -591,11 +605,7 @@ export function ShotsView({
                 </span>
                 <span className="segitem__meta">
                   <span className="segitem__bad">待生成</span>
-                  {item.reason && (
-                    <span className="segitem__reason" title={item.reason}>
-                      {item.reason}
-                    </span>
-                  )}
+                  {item.reason && <ReasonTip text={item.reason} />}
                   <button
                     type="button"
                     className="btn btn--small"
@@ -790,9 +800,22 @@ export function ShotsView({
                 <div className="shotlist">
                   {draft.shots.map((shot, index) => (
                     <article className="shotcard" key={shot.key} data-shot={shot.key}>
-                      <div className="shotcard__top">
+                      <header className="shotcard__head">
                         <span className="shotcard__seq">{String(index + 1).padStart(2, '0')}</span>
+                        <button
+                          type="button"
+                          className="btn btn--small btn--ghost shotcard__del"
+                          aria-label={`删除第 ${index + 1} 镜`}
+                          onClick={() => {
+                            setDraft({ ...draft, shots: draft.shots.filter((item) => item.key !== shot.key) });
+                            setDirty(true);
+                          }}
+                        >
+                          删除
+                        </button>
+                      </header>
 
+                      <div className="shotcard__line shotcard__line--primary">
                         <label className="shotfield shotfield--dur">
                           <span>时长</span>
                           <select
@@ -827,17 +850,6 @@ export function ShotsView({
                             onChange={(event) => patchShot(shot.key, { camera: event.target.value })}
                           />
                         </label>
-
-                        <button
-                          type="button"
-                          className="btn btn--small btn--ghost shotcard__del"
-                          onClick={() => {
-                            setDraft({ ...draft, shots: draft.shots.filter((item) => item.key !== shot.key) });
-                            setDirty(true);
-                          }}
-                        >
-                          删除
-                        </button>
                       </div>
 
                       <div className="shotcard__line">
@@ -919,6 +931,41 @@ export function ShotsView({
                           绑定资产
                         </button>
                       </div>
+
+                      {shot.provenance ? (
+                        <details className="shotcard__source">
+                          <summary>
+                            <span className="shotcard__sourcelabel">依据</span>
+                            <span className="shotcard__sourcebrief">{shotSourceBrief(shot.provenance)}</span>
+                          </summary>
+                          <div className="shotcard__sourcebody">
+                            <p>
+                              <span>场景</span>
+                              {shot.provenance.scene ?? '地点待确定'}
+                              {shot.provenance.sceneId && <code>{shot.provenance.sceneId}</code>}
+                            </p>
+                            <p>
+                              <span>人物</span>
+                              {shot.provenance.entities.join('、') || '—'}
+                              {shot.provenance.entityIds.length > 0 && <code>{shot.provenance.entityIds.join(', ')}</code>}
+                            </p>
+                            <p>
+                              <span>事件</span>
+                              {shot.provenance.beats.map((beat) => beat.event).filter(Boolean).join('；') || '—'}
+                              {shot.provenance.beatIds.length > 0 && <code>{shot.provenance.beatIds.join(', ')}</code>}
+                            </p>
+                            {shot.provenance.sourceText && <blockquote>{shot.provenance.sourceText}</blockquote>}
+                            {shot.provenance.sourceSpanIds.length > 0 && (
+                              <p>
+                                <span>原文编号</span>
+                                <code>{shot.provenance.sourceSpanIds.join(', ')}</code>
+                              </p>
+                            )}
+                          </div>
+                        </details>
+                      ) : (
+                        <p className="shotcard__sourceempty">无来源记录（手工新增镜头）</p>
+                      )}
                     </article>
                   ))}
                 </div>
@@ -1021,5 +1068,39 @@ function SegmentItem({
         )}
       </span>
     </button>
+  );
+}
+
+/** 待生成项的失败原因：列表里单行省略，悬停或键盘聚焦时在右侧给全文 */
+function ReasonTip({ text }: { text: string }): JSX.Element {
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const show = (anchor: HTMLElement): void => {
+    const rect = anchor.getBoundingClientRect();
+    const width = Math.min(360, window.innerWidth - 32);
+    setPos({
+      left: Math.max(8, Math.min(rect.right + 8, window.innerWidth - width - 8)),
+      top: Math.max(8, Math.min(rect.top, window.innerHeight - 260)),
+    });
+  };
+  return (
+    <>
+      <span
+        className="segitem__reason"
+        tabIndex={0}
+        onMouseEnter={(event) => show(event.currentTarget)}
+        onFocus={(event) => show(event.currentTarget)}
+        onMouseLeave={() => setPos(null)}
+        onBlur={() => setPos(null)}
+      >
+        {text}
+      </span>
+      {pos &&
+        createPortal(
+          <div className="reasoncard" role="tooltip" style={{ left: pos.left, top: pos.top }}>
+            {text}
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }

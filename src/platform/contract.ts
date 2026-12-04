@@ -436,6 +436,20 @@ export interface ShotAssetView {
   stale: boolean;
 }
 
+/** 每镜的来源依据：ID 给追溯，名字/地点/事件给界面与导出直接读 */
+export interface ShotProvenanceView {
+  sceneId: string | null;
+  /** 场景地点；原文没确定地点时为 null */
+  scene: string | null;
+  entityIds: string[];
+  entities: string[];
+  sourceSpanIds: string[];
+  /** 来源片段拼回的原文；快照缺失时为 null */
+  sourceText: string | null;
+  beatIds: string[];
+  beats: Array<{ id: string; event: string }>;
+}
+
 export interface ShotView {
   id: string;
   seq: number;
@@ -449,7 +463,8 @@ export interface ShotView {
   action: string;
   dialogue: string | null;
   sfx: string | null;
-  prompt: string | null;
+  /** 手工新增的镜头没有来源记录 */
+  provenance: ShotProvenanceView | null;
   updatedAt: number;
   assets: ShotAssetView[];
   stale: boolean;
@@ -557,7 +572,6 @@ export interface ShotInput {
   action: string;
   dialogue: string | null;
   sfx: string | null;
-  prompt: string | null;
   /** 这一镜画面里的资产名（自动拆分时由模型给出，手动保存时原样带回） */
   cast?: string[];
   /** 模型点名但资产库当时没有的名字；检查层命中别名后补绑定 */

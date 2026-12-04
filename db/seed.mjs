@@ -207,12 +207,12 @@ export function seedDemo(db) {
     for (const shot of SHOTS) {
       db.prepare(
         `INSERT INTO shots (id, segment_id, seq, duration_ms, shot_size, camera, action, dialogue, sfx,
-                            prompt, content_hash, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                            content_hash, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         `sht_demo_01_${String(shot.seq).padStart(2, '0')}`, 'seg_demo_01_01', shot.seq, 3000,
         shot.size, shot.camera, shot.action, shot.dialogue, shot.sfx,
-        `${shot.size}，${shot.camera}：${shot.action}`, '', NOW, NOW,
+        '', NOW, NOW,
       );
     }
 

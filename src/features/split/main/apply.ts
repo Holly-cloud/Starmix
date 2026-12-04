@@ -121,8 +121,8 @@ function insertPreparedSplitItem(params: {
   );
 
   for (const [shotIndex, shot] of item.shots.entries()) {
-    const shotId = insertShot(db, segmentId, shot, now);
     const provenance = item.provenance[shotIndex];
+    const shotId = insertShot(db, segmentId, shot, now, provenance);
     const entityIds = new Set(provenance.entityIds ?? []);
     const assetIds = new Set<string>();
     for (const entityId of entityIds) {
@@ -138,7 +138,6 @@ function insertPreparedSplitItem(params: {
     for (const asset of snapshot.assets.filter((entry) => assetIds.has(entry.id) && entry.versionId && entry.versionHash)) {
       db.prepare('INSERT OR IGNORE INTO shot_assets (shot_id, asset_version_id, role, asset_version_hash, created_at) VALUES (?, ?, ?, ?, ?)').run(shotId, asset.versionId, asset.type === 'character' ? 'subject' : asset.type === 'scene' ? 'scene' : 'prop', asset.versionHash, now);
     }
-    db.prepare('UPDATE shots SET source_json = ? WHERE id = ?').run(JSON.stringify(provenance), shotId);
   }
   db.prepare('UPDATE segments SET split_snapshot_id = ?, source_index = ? WHERE id = ?').run(snapshot.id, item.sourceIndex, segmentId);
   // 必须在绑定之后再算指纹：绑定关系进 segments.content_hash，换过造型的旧视频才标黄

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import type { CanvasBoard, CanvasOutputView, CanvasProgress, CanvasReferencePreview, CanvasSegmentView, CanvasWorkflowSnapshot } from '../../../platform/contract';
 import { PERFORMANCE_LABEL } from '../../split/contract';
-import { TARGETS } from '../../split/contract';
 import { messageOf } from '../../../renderer/src/lib/errors';
 import { useCapsuleMorph } from '../../../renderer/src/components/useCapsuleMorph';
 
@@ -270,6 +269,12 @@ export function CanvasView({
   const active = useMemo(
     () => board?.segments.find((item) => item.id === activeId) ?? null,
     [board, activeId],
+  );
+
+  /** 顶部只列真的存过分镜的档位，空档不占位置 */
+  const visibleDurations = useMemo(
+    () => (board?.durationSets ?? []).filter((item) => item.segmentCount > 0),
+    [board],
   );
 
   const runningId = progress?.segmentId ?? board?.runningSegmentId ?? null;
@@ -553,26 +558,27 @@ export function CanvasView({
         </div>
       </header>
 
-      {board && (
+      {board && (visibleDurations.length > 0 || board.segmentSets.length > 1) && (
         <div className="view__tabs">
-          <div className="segdur">
-            {TARGETS.map((value) => {
-              const set = board.durationSets.find((item) => item.durationTarget === value);
-              const active = board.durationTarget === value;
-              return (
-                <button
-                  key={value}
-                  type="button"
-                  className={`segdur__item${active ? ' segdur__item--active' : ''}`}
-                  disabled={running}
-                  title={`${value} 秒版：${set?.segmentCount ?? 0} 段 · ${set?.videoCount ?? 0} 条视频`}
-                  onClick={() => switchDuration(value)}
-                >
-                  {value} 秒 · {set?.segmentCount ?? 0} 段
-                </button>
-              );
-            })}
-          </div>
+          {visibleDurations.length > 0 && (
+            <div className="segdur">
+              {visibleDurations.map((set) => {
+                const active = board.durationTarget === set.durationTarget;
+                return (
+                  <button
+                    key={set.durationTarget}
+                    type="button"
+                    className={`segdur__item${active ? ' segdur__item--active' : ''}`}
+                    disabled={running}
+                    title={`${set.durationTarget} 秒版：${set.segmentCount} 段 · ${set.videoCount} 条视频`}
+                    onClick={() => switchDuration(set.durationTarget)}
+                  >
+                    {set.durationTarget} 秒 · {set.segmentCount} 段
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {board.segmentSets.length > 1 && (
             <div className="setbar" role="tablist" aria-label="分镜套">
               {board.segmentSets.map((item) => (
@@ -611,7 +617,9 @@ export function CanvasView({
         <div className="placeholder">读取成片…</div>
       ) : board.segments.length === 0 ? (
         <div className="empty">
-          <div className="empty__title">{board.durationTarget} 秒这一档还没有分镜</div>
+          <div className="empty__title">
+            {visibleDurations.length > 0 ? `${board.durationTarget} 秒这一档还没有分镜` : '这一集还没有分镜'}
+          </div>
           <p className="empty__text">先把剧本拆成分镜，才能按段生成视频。</p>
           <button type="button" className="btn btn--primary" onClick={onBack}>
             去分镜页
