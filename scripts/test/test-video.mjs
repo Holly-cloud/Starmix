@@ -5,6 +5,7 @@ import { capsOf, comfyCapsOf, ratioOf } from '../../src/platform/video/caps.mjs'
 import { canvasVideoCapability } from '../../src/platform/video/canvas-capability.mjs';
 import { knownVideoModels, modelSupportsBackend, normalizeVideoSettings, videoInputProblems, videoModelOf } from '../../src/platform/video/models.mjs';
 import { buildNewApiVideoBody, newApiPollState, newApiTaskId } from '../../src/platform/video/newapi-request.mjs';
+import { buildBuliangVideoBody, buliangTaskId } from '../../src/platform/video/buliang-request.mjs';
 import { buildMinimaxH3Body, isMinimaxH3 } from '../../src/platform/video/h3-request.mjs';
 import {
   cleanH3Prompt,
@@ -603,7 +604,8 @@ check('模型只在 New API 后端可选，清单按后端过滤', () => {
   eq(modelSupportsBackend('wan-3.0', 'api'), true, '未登记模型不拦');
   eq(knownVideoModels('api').map((item) => item.id).join(','), 'minimax-h3', 'Grsai 只列 h3');
   eq(knownVideoModels('newapi').map((item) => item.id).join(','), '【满血】SD-2.5-720p', 'New API 只列 sd2.5');
-  eq(knownVideoModels().length, 2, '不传后端时列全部');
+  eq(knownVideoModels('buliang').map((item) => item.id).join(','), 'seedance-2.5-line-1', '不良人只列 line-1');
+  eq(knownVideoModels().length, 3, '不传后端时列全部');
 });
 check('时长按 4–30 秒收敛', () => {
   const model = videoModelOf('【满血】SD-2.5-720p');
@@ -648,6 +650,66 @@ check('任务号与轮询状态兼容 data 包装', () => {
   eq(newApiPollState({ status: 'failed', error: { message: 'bad' } }).message, 'bad', '错误信息');
 });
 
+console.log('\n[12b] Seedance 2.5 line-1（buliangrenai 网关）');
+check('能力表按网关登记：480p/720p、4–30 秒、30 图 10 音', () => {
+  const model = videoModelOf('seedance-2.5-line-1');
+  assert(model, '应能找到 seedance-2.5-line-1');
+  eq(model.id, 'seedance-2.5-line-1', 'id 必须与接口的 model 一字不差');
+  eq(model.resolutions.join(','), '480p,720p', '两档分辨率');
+  eq(model.defaultResolution, '720p', '默认 720p');
+  eq(model.minSeconds, 4, '最短 4 秒');
+  eq(model.maxSeconds, 30, '最长 30 秒');
+  eq(model.inputs.images, 30, '参考图上限');
+  eq(model.inputs.audios, 10, '参考音频上限');
+  eq(model.inputs.firstLastFrame, false, '不支持首尾帧');
+  eq(model.ratioMode, 'ratio', '比例串');
+});
+check('只挂在不良人后端，与另两家的同名模型互不串用', () => {
+  eq(modelSupportsBackend('seedance-2.5-line-1', 'buliang'), true, '不良人可用');
+  eq(modelSupportsBackend('seedance-2.5-line-1', 'newapi'), false, '不在 New API');
+  eq(modelSupportsBackend('seedance-2.5-line-1', 'api'), false, '不在 Grsai');
+});
+check('请求体用 duration / resolution / ratio，参考素材是对象数组', () => {
+  const body = buildBuliangVideoBody({
+    model: 'seedance-2.5-line-1',
+    prompt: '雨夜巷口',
+    aspectRatio: '9:16',
+    resolution: '720p',
+    durationSeconds: 5.4,
+  });
+  eq(body.model, 'seedance-2.5-line-1', '模型');
+  eq(body.duration, 5, '时长取整');
+  eq(body.resolution, '720p', '分辨率');
+  eq(body.ratio, '9:16', '画幅');
+  assert(!('seconds' in body), '网关不认 seconds');
+  assert(!('images' in body) && !('audios' in body), '没有素材就不出现字段');
+  const withAssets = buildBuliangVideoBody({
+    model: 'm',
+    prompt: 'p',
+    aspectRatio: '16:9',
+    resolution: '720p',
+    durationSeconds: 8,
+    images: ['https://cdn.example.com/a.png'],
+    audios: ['https://cdn.example.com/a.mp3'],
+  });
+  eq(withAssets.images.length, 1, '带一张参考图');
+  eq(withAssets.images[0].url, 'https://cdn.example.com/a.png', '参考图给的是上传换来的地址');
+  eq(withAssets.audios.length, 1, '带一段参考音频');
+});
+check('模型名或时长不对时直接报错，不发空请求', () => {
+  let noModel = false;
+  try { buildBuliangVideoBody({ model: '', prompt: 'p', aspectRatio: '16:9', resolution: '720p', durationSeconds: 5 }); } catch { noModel = true; }
+  assert(noModel, '缺模型应抛错');
+  let noDuration = false;
+  try { buildBuliangVideoBody({ model: 'm', prompt: 'p', aspectRatio: '16:9', resolution: '720p', durationSeconds: 0 }); } catch { noDuration = true; }
+  assert(noDuration, '时长为 0 应抛错');
+});
+check('任务号兼容顶层 id 与 data 包装', () => {
+  eq(buliangTaskId({ id: 'vg_0123456789abcdef0123456789abcdef' }), 'vg_0123456789abcdef0123456789abcdef', '顶层 id');
+  eq(buliangTaskId({ data: { id: 'vg_x' } }), 'vg_x', 'data 里的 id');
+  eq(buliangTaskId({}), null, '没有任务号');
+});
+
 console.log('\n[13] 画布服务能力');
 check('Seedance 2.5：4–30 秒、只有 720p、不接首尾帧、没有 H3', () => {
   const capability = canvasVideoCapability({ model: '【满血】SD-2.5-720p', params: { videoBackend: 'newapi' } });
@@ -669,6 +731,15 @@ check('MiniMax H3：1080p 单独限 10 秒，首尾帧成对，能用 H3', () =>
 });
 check('H3 走非 api 后端时不给转化入口', () => {
   eq(canvasVideoCapability({ model: 'minimax-h3', params: { videoBackend: 'newapi' } }).promptSkill, false, 'newapi 不给');
+});
+check('不良人网关：两档分辨率、4–30 秒、不接首尾帧', () => {
+  const capability = canvasVideoCapability({ model: 'seedance-2.5-line-1', params: { videoBackend: 'buliang' } });
+  eq(capability.minSeconds, 4, '最短 4 秒');
+  eq(capability.maxSeconds, 30, '最长 30 秒');
+  eq(capability.resolutions.join(','), '480p,720p', '两档分辨率');
+  eq(capability.frameRoles.length, 0, '不给首尾帧槽位');
+  eq(capability.maxImageReferences, 30, '参考图上限');
+  eq(capability.promptSkill, false, '不支持 H3 转化');
 });
 check('本地 ComfyUI：只吃一张图当首帧，时长认服务设置', () => {
   const capability = canvasVideoCapability({ model: '', params: { videoBackend: 'comfy', videoMaxSeconds: 12 } });

@@ -924,7 +924,7 @@ export async function generateSegmentVideo(
   const blocked = blockedReason(segment, effectiveService, null);
   if (blocked) throw new Error(blocked);
   if (hooks.resume && hooks.resume.input.sourceHash !== segment.content_hash) throw new Error('远端任务对应的分镜已经改变，不能把旧结果写到新分镜上');
-  const backendId = (hooks.resume?.input.backend ?? resolved.context.params.videoBackend ?? 'api') as 'api' | 'comfy' | 'newapi';
+  const backendId = (hooks.resume?.input.backend ?? resolved.context.params.videoBackend ?? 'api') as 'api' | 'comfy' | 'newapi' | 'buliang';
   if (hooks.resume && backendId === 'comfy') throw new Error('这个本地视频任务不能通过远端任务号找回');
 
   // 生成请求带入的选择就是用户这次确认的结果，先保存再读取文件。
@@ -1175,7 +1175,7 @@ export async function recoverVideoJob(jobId: string): Promise<CanvasBoard> {
   const output = objectOf(row.output_json);
   const taskId = typeof output.providerTaskId === 'string' ? output.providerTaskId.trim() : '';
   const backend = typeof input.backend === 'string' ? input.backend : typeof output.backend === 'string' ? output.backend : '';
-  if (!taskId || (backend && backend !== 'api' && backend !== 'newapi')) {
+  if (!taskId || (backend && backend !== 'api' && backend !== 'newapi' && backend !== 'buliang')) {
     throw new Error('这个任务没有可找回的远端任务号');
   }
   const stored: StoredVideoJobInput = {

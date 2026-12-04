@@ -19,7 +19,7 @@
  *   inputs: { images: number; audios: number; firstLastFrame: boolean };
  *   promptSkill: boolean;
  *   ratioMode: 'word' | 'ratio';
- *   backends: ('api' | 'newapi')[];
+ *   backends: ('api' | 'newapi' | 'buliang')[];
  * }} VideoModel
  */
 
@@ -64,6 +64,25 @@ export const VIDEO_MODELS = [
     // 只在 New API 视频网关上提供；Grsai 没有这个模型
     backends: ['newapi'],
   },
+  {
+    // buliangrenai 网关上的 Seedance 2.5 首条线路。模型名带 -line-N 后缀，
+    // 是网关自己的渠道编号，原样发出去不能改。
+    // 分辨率按网关模型广场的计价档：这条线路只标了 480p 与 720p 两档。
+    id: 'seedance-2.5-line-1',
+    label: 'Seedance 2.5 · 不良人 line-1',
+    match: /seedance[-_. ]?2\.5[-_. ]?line[-_. ]?1/i,
+    ratios: ['16:9', '9:16', '1:1'],
+    resolutions: ['480p', '720p'],
+    defaultResolution: '720p',
+    minSeconds: 4,
+    maxSeconds: 30,
+    resolutionMaxSeconds: {},
+    inputs: { images: 30, audios: 10, firstLastFrame: false },
+    promptSkill: false,
+    ratioMode: 'ratio',
+    // 只在不良人网关上提供
+    backends: ['buliang'],
+  },
 ];
 
 /** 按模型名找能力表；找不到返回 null，由调用方回落到旧规则 */
@@ -87,7 +106,7 @@ export function videoModelOf(name) {
 export function knownVideoModels(backend) {
   const wanted = String(backend ?? '').trim();
   return VIDEO_MODELS
-    .filter((model) => !wanted || model.backends.includes(/** @type {'api' | 'newapi'} */ (wanted)))
+    .filter((model) => !wanted || model.backends.includes(/** @type {'api' | 'newapi' | 'buliang'} */ (wanted)))
     .map((model) => ({ id: model.id, label: model.label }));
 }
 
@@ -100,7 +119,7 @@ export function knownVideoModels(backend) {
 export function modelSupportsBackend(name, backend) {
   const model = videoModelOf(name);
   if (!model) return true;
-  return model.backends.includes(/** @type {'api' | 'newapi'} */ (backend));
+  return model.backends.includes(/** @type {'api' | 'newapi' | 'buliang'} */ (backend));
 }
 
 /** 画布词表的画幅 → 接口要的写法 */

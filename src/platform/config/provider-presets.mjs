@@ -94,6 +94,26 @@ export const PROVIDER_PRESETS = [
       comfySshHost: null,
     },
   },
+  {
+    id: 'buliang-seedance-2-5-line-1',
+    label: '不良人 · Seedance 2.5 line-1',
+    kind: 'video',
+    summary: '第三方网关 · 480p / 720p · 4–30 秒 · 30 图 10 音',
+    name: 'Seedance 2.5 line-1',
+    // 网关地址只到域名：后端自己拼 /v1/videos
+    baseUrl: 'https://buliangrenai.com',
+    model: 'seedance-2.5-line-1',
+    params: {
+      temperature: null,
+      maxTokens: null,
+      timeoutMs: null,
+      // 秒数交给能力表（4–30 秒）
+      videoMaxSeconds: null,
+      // 这家网关的时长字段叫 duration，参考素材要先上传换地址，与 New API 不同
+      videoBackend: 'buliang',
+      comfySshHost: null,
+    },
+  },
 ];
 
 /**
