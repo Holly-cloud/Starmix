@@ -39,7 +39,7 @@ import { openCreationCanvasWindow } from '../features/creation-canvas';
 import { startFakeComfy } from '../platform/comfy/fake-comfy';
 import { comfyVideoBackend } from '../platform/comfy/videobackends-comfy';
 import { applyH3Values, loadH3Workflow, resolveH3Targets } from '../platform/comfy/h3-i2v';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { createServer as createNetServer } from 'node:net';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -3661,6 +3661,7 @@ export async function runAiCanvasQa(): Promise<void> {
   const assetsMode = process.env['STARMIX_AI_CANVAS_ASSETS'] === '1';
   const migrateMode = process.env['STARMIX_AI_CANVAS_MIGRATE'] === '1';
   const dialogMode = process.env['STARMIX_AI_CANVAS_DIALOG'] === '1';
+  const inlineMode = process.env['STARMIX_AI_CANVAS_INLINE'] === '1';
   // 资产面板要读真实资产：优先找一个已有资产的项目，只读不改。
   const assetProject = assetsMode
     ? (getDatabase()
@@ -3682,7 +3683,9 @@ export async function runAiCanvasQa(): Promise<void> {
           ? legacyProject?.id ?? 'prj_qa_ai_canvas_migrate'
           : dialogMode
             ? 'prj_qa_ai_canvas_dialog'
-            : 'prj_qa_ai_canvas';
+            : inlineMode
+              ? listProjects()[0]?.id ?? 'prj_qa_ai_canvas_inline'
+              : 'prj_qa_ai_canvas';
   openCreationCanvasWindow(projectId);
   const target = await waitForCanvasWindow('创作画布 · 织星 Starmix');
   if (!target) {
@@ -3725,6 +3728,11 @@ export async function runAiCanvasQa(): Promise<void> {
 
   if (dialogMode) {
     await runAiCanvasDialogQa(target);
+    return;
+  }
+
+  if (inlineMode) {
+    await runAiCanvasInlineQa(target, projectId);
     return;
   }
 
@@ -4405,6 +4413,74 @@ async function runAiCanvasDialogQa(target: BrowserWindow): Promise<void> {
 
   await delay(800);
   await writeFile(path.join(qaArtifactDir(), 'qa-ai-canvas-dialog-generate.png'), (await target.webContents.capturePage()).toPNG());
+}
+
+/** 内联媒体自检：塞一张 data: 图片 → 保存应把它写进媒体目录，重开后地址应已换成 starmix-media://。 */
+async function runAiCanvasInlineQa(target: BrowserWindow, projectId: string): Promise<void> {
+  const injected = (await target.webContents.executeJavaScript(`(() => {
+    const state = window.__starmixCanvasQa.state();
+    const id = 'qa-inline-node';
+    state.addNode({
+      id,
+      type: 'source-image',
+      position: { x: 60, y: 60 },
+      data: {
+        type: 'source-image',
+        role: 'source',
+        status: 'success',
+        label: '内联媒体自检',
+        imageUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      },
+    });
+    return { id, projectId: state.currentProjectId, before: state.nodes.length };
+  })()`)) as { id: string; projectId: string; before: number };
+  console.log('[qa] 内联媒体注入 =', JSON.stringify(injected));
+
+  const outcome = (await target.webContents.executeJavaScript(`(async () => {
+    const state = window.__starmixCanvasQa.state();
+    const result = await state.saveCurrentProject();
+    return {
+      result: result ?? null,
+      failure: state.autoSaveFailure ?? null,
+      loadStatus: state.projectLoadStatus,
+      nodeCount: state.nodes.length,
+      toast: Array.from(document.querySelectorAll('.toast, [class*="toast"]')).map((el) => el.textContent || '').join(' | '),
+    };
+  })()`)) as { result: string | null; failure: unknown; loadStatus: string; nodeCount: number; toast: string };
+  console.log('[qa] 手动保存结果 =', JSON.stringify(outcome));
+
+  const assetDir = path.join(mediaRoot(), 'ai-canvas', injected.projectId, 'assets');
+  const files = existsSync(assetDir) ? readdirSync(assetDir) : [];
+  console.log('[qa] 内联媒体：媒体文件 =', files.join(','));
+
+  assert.equal(outcome.failure, null, '内联媒体不该让保存失败');
+  assert.equal(outcome.result, injected.projectId, '保存应返回当前画布 id');
+  assert.ok(files.length > 0, '内联媒体应写进媒体目录');
+
+  // 关窗重开：记录应还在，节点地址应已换成 starmix-media://
+  target.close();
+  await delay(1000);
+  openCreationCanvasWindow(projectId);
+  const reopened = await waitForCanvasWindow('创作画布 · 织星 Starmix');
+  if (!reopened) {
+    console.log('[qa] 内联媒体：画布重开失败');
+    return;
+  }
+  const restored = (await waitFor(reopened, `(() => {
+    const node = window.__starmixCanvasQa.state().nodes.find((item) => item.id === ${JSON.stringify(injected.id)});
+    return Boolean(node);
+  })()`, 15_000));
+  const after = (await reopened.webContents.executeJavaScript(`(() => {
+    const state = window.__starmixCanvasQa.state();
+    const node = state.nodes.find((item) => item.id === ${JSON.stringify(injected.id)});
+    const inline = state.nodes.filter((item) => typeof item.data.imageUrl === 'string' && item.data.imageUrl.startsWith('data:')).length;
+    return { nodeCount: state.nodes.length, imageUrl: node?.data?.imageUrl ?? '', inline };
+  })()`)) as { nodeCount: number; imageUrl: string; inline: number };
+  console.log('[qa] 内联媒体：重开后 =', restored, JSON.stringify(after));
+  assert.ok(restored, '重开后内联媒体节点应还在');
+  assert.ok(after.imageUrl.startsWith('starmix-media://'), '重开后节点地址应已换成 starmix-media');
+  assert.equal(after.inline, 0, '重开后不该再有 data: 地址');
+  await writeFile(path.join(qaArtifactDir(), 'qa-ai-canvas-inline.png'), (await reopened.capturePage()).toPNG());
 }
 
 export async function runCanvasQa(window: BrowserWindow, mode: 'generate' | 'cancel' = 'generate'): Promise<void> {
