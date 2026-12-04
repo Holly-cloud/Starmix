@@ -553,6 +553,16 @@ check('输出清洗：去围栏、认结构、拒空', () => {
   const ref = 'subject_definitions: ...\ndetailed_description: ...';
   eq(cleanH3Prompt(ref), ref, '全参考六段也接受');
 });
+check('模型漏写首个字段名时，把标签补回去', () => {
+  const body = '[Shot 1] A girl in the rain.\n\noverall_soundscape: rain\n\nnon_diegetic_music: N/A';
+  const fixed = cleanH3Prompt(body);
+  assert(fixed !== null, '补标签后应通过校验');
+  assert(fixed.startsWith('integrated_multimodal_description: '), '补上首个字段名');
+  assert(fixed.includes('overall_soundscape: rain'), '原来的字段原样保留');
+  assert(fixed.includes('[Shot 1] A girl in the rain.'), '正文没有被改写');
+  eq(cleanH3Prompt('overall_soundscape: rain\n\nnon_diegetic_music: N/A'), null, '没有镜头正文就不硬补');
+  eq(cleanH3Prompt('just a plain sentence'), null, '不像提示词仍然拒绝');
+});
 check('转化输出按 JSON 契约解析，坏 JSON 退回纯文本', () => {
   const body = 'integrated_multimodal_description: [Shot 1] ...\n\noverall_soundscape: rain\n\nnon_diegetic_music: N/A';
   const wrapped = '```json\n' + JSON.stringify({ prompt: body, references: [{ label: '<Picture 1>', description: 'a woman in a blue cardigan' }] }) + '\n```';
