@@ -134,6 +134,7 @@ import {
   listCreationCanvasAssets,
   openCreationCanvasWindow,
   saveAiCanvasImageToAssetVersion,
+  saveAiCanvasInlineMedia,
   saveAiCanvasOutput,
   transformAiCanvasPrompt,
 } from '../features/creation-canvas';
@@ -785,6 +786,8 @@ export function registerIpcHandlers(): void {
     ));
   ipcMain.handle(IPC.aiCanvasSaveAsset, (_event, input: unknown) =>
     saveAiCanvasImageToAssetVersion(input as Parameters<typeof saveAiCanvasImageToAssetVersion>[0]));
+  ipcMain.handle(IPC.aiCanvasSaveInlineMedia, (_event, input: unknown) =>
+    saveAiCanvasInlineMedia(input as Parameters<typeof saveAiCanvasInlineMedia>[0]));
   ipcMain.handle(IPC.aiCanvasTransformPrompt, (_event, input: unknown) =>
     transformAiCanvasPrompt(input as Parameters<typeof transformAiCanvasPrompt>[0]));
 

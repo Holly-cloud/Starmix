@@ -62,6 +62,7 @@ import {
   MEDIA_DATA_URL_BYTE_LIMITS,
   sha256BytesHex,
 } from './mediaDataUrl';
+import { hostInlineMediaWriter } from '../../starmix/media-bridge';
 
 export { ConfigCleanupError, loadConfig, loadConfigWithoutSecrets, loadConfigWithSecrets, saveConfig } from './storage/configStorage';
 export type { ConfigSaveOptions, LoadedConfig } from './storage/configStorage';
@@ -130,6 +131,8 @@ interface MediaSerializationContext extends ProjectFileLookup {
   projectDir: string;
   cache: Map<string, Promise<MaterializedInlineMedia>>;
   directoryReady?: Promise<void>;
+  /** 没有项目目录时，把内联媒体交给宿主写进媒体目录。 */
+  writeMedia?: (request: { bytes: Uint8Array; digest: string; mimeType: string }) => Promise<MaterializedInlineMedia>;
 }
 
 /** 只在当前项目的一次保存/加载内复用；不缓存授权，也不跨操作保留文件状态。 */
@@ -218,6 +221,14 @@ function inlineMediaPrefix(kind: InlineMediaKind): string {
   return 'embedded-image';
 }
 
+function inlineMediaMimeType(source: string, kind: InlineMediaKind): string {
+  const mime = /^data:([^;,]+)/i.exec(source)?.[1]?.toLowerCase();
+  if (mime) return mime;
+  if (kind === 'video') return 'video/mp4';
+  if (kind === 'audio') return 'audio/mpeg';
+  return 'image/png';
+}
+
 async function persistTransientMedia(
   source: string,
   context: MediaSerializationContext,
@@ -228,6 +239,13 @@ async function persistTransientMedia(
   const pending = (async () => {
     const bytes = await inlineMediaBytes(source, kind);
     const digest = await sha256BytesHex(bytes);
+    if (context.writeMedia) {
+      const persisted = await context.writeMedia({
+        bytes, digest, mimeType: inlineMediaMimeType(source, kind),
+      });
+      notifyProjectDiskChanged({ source: 'save-materialization', projectId: context.projectId });
+      return persisted;
+    }
     const owner = getNativeProjectOwner(context.projectId);
     if (owner) {
       const mimeType = getMimeType(inlineMediaExtension(source, kind).slice(1));
@@ -1065,6 +1083,27 @@ export async function serializeProjectRecord(
     data = { ...data, episodeAssetRoster: data.parentId ? normalizeEpisodeAssetRoster(data.episodeAssetRoster) : undefined };
   }
   const projectDir = await getProjectDataDir(data.id);
+  const writeMedia = hostInlineMediaWriter(data.id);
+  // 宿主不是 Tauri：项目目录不可用，内联媒体交给宿主写进媒体目录。
+  if (writeMedia && (!projectDir || !isTauriEnv())) {
+    // 没有项目目录可比对，媒体身份由宿主写入器给出；这里的哨兵目录只用于让路径比较全部落空。
+    const context: MediaSerializationContext = {
+      projectId: data.id,
+      projectDir: 'host-inline-media',
+      cache: new Map(),
+      existsByPath: new Map(),
+      writeMedia: async (request) => {
+        const persisted = await writeMedia(request);
+        // 宿主没有作品根，节点只保留 starmix-media 地址；上游的路径归属判定属于 Tauri 作品模型。
+        return { filePath: '', assetUrl: persisted.fileUrl };
+      },
+    };
+    const referencedNodes = await recoverVideoReferenceIdentities(data.nodes, data.dramaAssets, data.parentId);
+    const nodes = await serializeProjectNodes(referencedNodes, context);
+    const settings = await serializeProjectSettings(data.settings, context);
+    const dramaAssets = includeDramaAssets ? await serializeProjectDramaAssets(data.dramaAssets, context) : undefined;
+    return { ...data, nodes, settings, dramaAssets };
+  }
   if (!projectDir) {
     if (projectRecordContainsInlineMedia(data)) {
       throw new Error('当前环境没有项目目录，无法将内嵌媒体写入 IndexedDB');

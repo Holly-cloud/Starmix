@@ -2,7 +2,7 @@
 
 ## 状态
 
-待修。本文只记录现场、链路与待批方案，**没有改代码**。界面文案或入口若调整，先按 `AGENTS.md` 准则 2 报方案。
+已修（2026-12-04）。落点见下方「已实施」；本文保留现场与链路，方便回看为什么这么改。
 
 ## 现场
 
@@ -61,28 +61,49 @@
 
 库名与 store 名来自 `../../vendor/ai-canvas/src/services/indexedDb/schema.ts:8`、`:11`。
 
-## 修复方案（待批，未实施）
+## 已实施（2026-12-04）
 
-### 方案 A · 宿主落盘内联媒体（推荐）
+宿主把内联媒体接过来落盘，保存前把地址换成 `starmix-media://`；同时补上 Ctrl+S 与真实文案。
 
-1. 给 `window.starmixCanvas` 增加 `saveInlineMedia({ projectId, dataUrl, fileName })`：preload 暴露 IPC（`../../src/preload/index.ts:192-206`），主进程把 base64 写入 `mediaRoot()/ai-canvas/<projectId>/assets/`，返回 `{ filePath, fileUrl }`，`fileUrl` 用 `toMediaUrl()` 生成。
-2. 在保存序列化前把内联媒体换成 `starmix-media://`。优先改上游 `serializeProjectRecord()` 的无目录分支（`../../vendor/ai-canvas/src/services/storageService.ts:1067-1072`），让它在抛错前通过宿主 API 收敛媒体；不要在组合根里猜节点结构。具体接线点由实现者确认后写进本文。
-3. 收敛成功后让本次保存继续走原流程；失败仍保留现有「阻止覆盖保存」语义，不能静默写死数据。
+### 主进程侧
 
-### 方案 B · 只修提示与快捷键（不替代 A）
+| 位置 | 做什么 |
+|---|---|
+| `src/features/creation-canvas/main/ai-canvas-media.ts` | 新增写入器：校验画布 id、按 sha256 命名写入 `mediaRoot()/ai-canvas/<id>/assets/<digest>.<ext>`，返回相对路径与 `starmix-media://` 地址 |
+| `src/platform/contract.ts` | 新增 `IPC.aiCanvasSaveInlineMedia` 与 `AiCanvasInlineMediaInput/Result` |
+| `src/main/ipc.ts`、`src/preload/index.ts` | 注册通道并暴露 `window.starmixCanvas.saveInlineMedia` |
 
-在宿主挂载 Ctrl+S，并把 toast 文案改成与当前宿主一致的说法。这只能消除误导，保存仍然失败。
+传输的是**字节**而不是 dataUrl 字符串：`blob:` 地址本进程之外取不到，只能由画布先 `fetch` 成字节再送主进程。字节上限 64 MB，主进程重算 sha256 与画布给的摘要对账。
 
-### 临时绕行
+### 画布侧
 
-把源图用「资产」面板重新添加，或重新生成，让节点地址变成 `starmix-media://`。重开画布确认不再报错。
+| 位置 | 做什么 |
+|---|---|
+| `vendor/ai-canvas/starmix/media-bridge.ts` | 新增宿主桥：按 `画布 id + 摘要` 缓存，同一份内容只写一次 |
+| `vendor/ai-canvas/src/services/storageService.ts` | `MediaSerializationContext` 增加 `writeMedia`；`persistTransientMedia()` 在拿到字节后分流给宿主；`serializeProjectRecord()` 在没有项目目录时走宿主写入器，而不是直接抛错 |
+| `vendor/ai-canvas/starmix/main.tsx` | 挂 Ctrl+S 手动保存（手动保存成功才能解除自动保存暂停） |
+| `vendor/ai-canvas/src/store/store.projects.ts` | 失败提示改成「可按 Ctrl+S 重试保存」——画布窗口没有「导出项目备份」入口 |
 
-## 验收
+三点实现取舍：
 
-- 造一个含 `data:image/png;base64,...` 的源图节点，等 2 秒：无红条。
-- 关闭重开画布：节点与图片仍在；IndexedDB 对应记录不再含 `data:` / `blob:`。
-- `npm run typecheck`、`npm run canvas:build`、`npm test`（含结构回归）通过。
-- 若要加自检，按 `src/qa/qa.ts` 的 `run<流程>Qa` 模式接入，不新建脚本目录。
+1. **接管点在 `persistTransientMedia()`，不是「传 dataUrl 的接口」。** 上游的 `inlineMediaBytes()` 已经同时处理 `data:` 与 `blob:`，并带 32/64 MB 上限；从这里分流能白拿这些约束。
+2. **宿主模式下节点不写 `filePath`。** 上游的路径归属判定属于 Tauri 作品模型，宿主只要 `starmix-media://` 地址；写了 `filePath` 反而会被判成「项目外的外部素材」而触发复制失败。
+3. **画布保存走的是上游 native 项目通道**（`saveNativeCurrentProject` → `serializeProjectRecord`），落库目标不是画布自己的 IndexedDB `projects` store。自检因此改为端到端断言：保存成功、媒体文件落盘、重开画布后节点地址已是 `starmix-media://`。
+
+### 自检
+
+`STARMIX_QA=ai-canvas` + `STARMIX_AI_CANVAS_INLINE=1`（`src/qa/qa.ts` 的 `runAiCanvasInlineQa`）：注入一张 `data:image/png` 源图 → 手动保存 → 断言无失败、媒体文件落盘 → 关窗重开 → 断言节点仍在、地址已是 `starmix-media://`、画布里没有 `data:` 残留。
+
+### 验收结果
+
+- 注入 `data:image/png` 节点后保存：不再出现红条，媒体落到 `media/ai-canvas/<画布 id>/assets/`。
+- 关窗重开：节点仍在，`imageUrl` 已是 `starmix-media://local/ai-canvas/<画布 id>/assets/<digest>.png`，画布内无 `data:` 残留。
+- `npm run typecheck`、`vendor/ai-canvas` 的 `tsc -b`、`npm run canvas:build`、`npm test`（含结构回归）全部通过。
+
+### 遗留
+
+- 画布窗口关闭重开后，`node.data.imageUrl` 在**本次会话内存**里仍是 `data:`（落库的是收敛后的地址），所以同一会话里后续每次保存都会重新走一次收敛；命中缓存后不再重复过 IPC。
+- 已经暂停自动保存的旧窗口需要重开才能恢复（暂停只能由成功的手动保存解除）。
 
 ## 相关位置
 

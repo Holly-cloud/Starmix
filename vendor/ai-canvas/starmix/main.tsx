@@ -116,6 +116,18 @@ function Host() {
   useAutoSave();
   const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
   const [message, setMessage] = useState('');
+
+  // 宿主不挂上游 Header，Ctrl+S 由这里接管：手动保存成功才能解除自动保存暂停。
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      if (event.key.toLowerCase() !== 's') return;
+      event.preventDefault();
+      void useAppStore.getState().saveCurrentProject();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
   const [seedPlayback, setSeedPlayback] = useState<SeedPlayback | null>(null);
 
   const start = (fresh: boolean) => {

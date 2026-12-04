@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { IpcRendererEvent } from 'electron';
 import type {
   AiCanvasImageInput,
+  AiCanvasInlineMediaInput,
+  AiCanvasInlineMediaResult,
   AiCanvasPromptInput,
   AiCanvasSaveAssetInput,
   AiCanvasSaveOutputInput,
@@ -212,6 +214,8 @@ contextBridge.exposeInMainWorld('starmixCanvas', {
     ipcRenderer.invoke(IPC.aiCanvasSaveOutput, input),
   saveImageToAssetVersion: (input: AiCanvasSaveAssetInput): Promise<void> =>
     ipcRenderer.invoke(IPC.aiCanvasSaveAsset, input),
+  saveInlineMedia: (input: AiCanvasInlineMediaInput): Promise<AiCanvasInlineMediaResult> =>
+    ipcRenderer.invoke(IPC.aiCanvasSaveInlineMedia, input),
   transformPrompt: (input: AiCanvasPromptInput): Promise<string> =>
     ipcRenderer.invoke(IPC.aiCanvasTransformPrompt, input),
 });

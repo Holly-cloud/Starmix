@@ -158,6 +158,7 @@ export const IPC = {
   aiCanvasMediaPresets: 'ai-canvas:media-presets',
   aiCanvasSaveOutput: 'ai-canvas:save-output',
   aiCanvasSaveAsset: 'ai-canvas:save-asset',
+  aiCanvasSaveInlineMedia: 'ai-canvas:save-inline-media',
   aiCanvasTransformPrompt: 'ai-canvas:transform-prompt',
   configGet: 'config:get',
   configAddProviderPreset: 'config:add-provider-preset',
@@ -1725,6 +1726,24 @@ export interface AiCanvasSaveAssetInput {
   versionId: string;
   filePath?: string;
   fileUrl?: string;
+}
+
+/** 画布里还没落盘的粘贴 / 拖入媒体，交给主进程写成媒体文件。 */
+export interface AiCanvasInlineMediaInput {
+  /** 画布文档 id；只作目录名，不能带路径分隔符 */
+  projectId: string;
+  /** 内容摘要（sha256 hex）；主进程会重算校验 */
+  digest: string;
+  /** 媒体类型，如 image/png */
+  mimeType: string;
+  bytes: Uint8Array;
+}
+
+export interface AiCanvasInlineMediaResult {
+  /** 媒体相对 media 根目录的路径 */
+  filePath: string;
+  /** starmix-media:// 地址 */
+  fileUrl: string;
 }
 
 export interface AiCanvasPromptReference {
