@@ -12,7 +12,7 @@ import path from 'node:path';
 import type { ProjectSummary } from '../../../platform/contract';
 import { getDatabase } from '../../../platform/core/db';
 import { mediaRoot } from '../../../platform/core/media-paths';
-import { cancelCreationCanvasRunsForProject } from '../../creation-canvas';
+
 
 const MAX_NAME = 40;
 
@@ -93,8 +93,6 @@ export async function deleteProject(id: string): Promise<ProjectDeleteResult> {
   const db = getDatabase();
   const project = db.prepare('SELECT id FROM projects WHERE id = ?').get(id);
   if (!project) throw new Error('项目不存在');
-
-  await cancelCreationCanvasRunsForProject(id);
 
   const episodeIds = (
     db.prepare('SELECT id FROM episodes WHERE project_id = ?').all(id) as Array<{ id: string }>

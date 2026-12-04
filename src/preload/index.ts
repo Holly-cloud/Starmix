@@ -1,8 +1,13 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { IpcRendererEvent } from 'electron';
 import type {
+  AiCanvasImageInput,
+  AiCanvasPromptInput,
+  AiCanvasSaveAssetInput,
+  AiCanvasSaveOutputInput,
+  AiCanvasVideoInput,
   CanvasProgress,
-  CreationCanvasProgress,
+  CreationCanvasAssetOption,
   LlmStreamEvent,
   ScreenplayProgress,
   SplitAnalysisProgress,
@@ -149,33 +154,7 @@ const api: StarmixApi = {
       ipcRenderer.removeListener(IPC.canvasProgress, listener);
     };
   },
-  getCreationCanvas: (projectId) => ipcRenderer.invoke(IPC.creationCanvasGet, projectId),
-  listCreationCanvasAssets: (projectId) => ipcRenderer.invoke(IPC.creationCanvasAssets, projectId),
-  listCreationCanvasSegments: (projectId) => ipcRenderer.invoke(IPC.creationCanvasSegments, projectId),
-  saveCreationCanvas: (document) => ipcRenderer.invoke(IPC.creationCanvasSave, document),
-  addCreationCanvasImages: (projectId, canvasId) => ipcRenderer.invoke(IPC.creationCanvasAddImages, projectId, canvasId),
-  runCreationCanvasNode: (projectId, canvasId, nodeId, acknowledge) =>
-    ipcRenderer.invoke(IPC.creationCanvasRun, projectId, canvasId, nodeId, acknowledge),
-  transformCreationCanvasPrompt: (projectId, canvasId, nodeId) =>
-    ipcRenderer.invoke(IPC.creationCanvasTransformPrompt, projectId, canvasId, nodeId),
-  cancelCreationCanvasRun: (jobId) => ipcRenderer.invoke(IPC.creationCanvasRunCancel, jobId),
-  saveCreationCanvasImage: (projectId, canvasId, nodeId, runId, versionId) =>
-    ipcRenderer.invoke(IPC.creationCanvasSaveImage, projectId, canvasId, nodeId, runId, versionId),
-  saveCreationCanvasVideo: (projectId, canvasId, nodeId, runId, segmentId) =>
-    ipcRenderer.invoke(IPC.creationCanvasSaveVideo, projectId, canvasId, nodeId, runId, segmentId),
-  downloadCreationCanvasNode: (projectId, canvasId, nodeId) =>
-    ipcRenderer.invoke(IPC.creationCanvasDownload, projectId, canvasId, nodeId),
   openCreationCanvasWindow: (projectId) => ipcRenderer.invoke(IPC.creationCanvasWindowOpen, projectId),
-  onCreationCanvasWindowProject: (handler) => {
-    const listener = (_event: IpcRendererEvent, projectId: string): void => handler(projectId);
-    ipcRenderer.on(IPC.creationCanvasWindowProject, listener);
-    return () => { ipcRenderer.removeListener(IPC.creationCanvasWindowProject, listener); };
-  },
-  onCreationCanvasProgress: (handler) => {
-    const listener = (_event: IpcRendererEvent, progress: CreationCanvasProgress): void => handler(progress);
-    ipcRenderer.on(IPC.creationCanvasRunProgress, listener);
-    return () => { ipcRenderer.removeListener(IPC.creationCanvasRunProgress, listener); };
-  },
   updateState: () => ipcRenderer.invoke(IPC.updateState),
   updateCheck: () => ipcRenderer.invoke(IPC.updateCheck),
   updateDownload: () => ipcRenderer.invoke(IPC.updateDownload),
@@ -209,3 +188,19 @@ const api: StarmixApi = {
 };
 
 contextBridge.exposeInMainWorld('starmix', api);
+
+contextBridge.exposeInMainWorld('starmixCanvas', {
+  generateImage: (input: AiCanvasImageInput) => ipcRenderer.invoke(IPC.aiCanvasGenerateImage, input),
+  generateVideo: (input: AiCanvasVideoInput) => ipcRenderer.invoke(IPC.aiCanvasGenerateVideo, input),
+  cancelGeneration: (requestId: string) => ipcRenderer.invoke(IPC.aiCanvasCancelGeneration, requestId),
+  listMediaPresets: () => ipcRenderer.invoke(IPC.aiCanvasMediaPresets),
+  listAssets: (projectId: string): Promise<CreationCanvasAssetOption[]> =>
+    ipcRenderer.invoke(IPC.creationCanvasAssets, projectId),
+  getLegacyCanvas: (projectId: string) => ipcRenderer.invoke(IPC.creationCanvasGet, projectId),
+  saveOutput: (input: AiCanvasSaveOutputInput): Promise<string | null> =>
+    ipcRenderer.invoke(IPC.aiCanvasSaveOutput, input),
+  saveImageToAssetVersion: (input: AiCanvasSaveAssetInput): Promise<void> =>
+    ipcRenderer.invoke(IPC.aiCanvasSaveAsset, input),
+  transformPrompt: (input: AiCanvasPromptInput): Promise<string> =>
+    ipcRenderer.invoke(IPC.aiCanvasTransformPrompt, input),
+});

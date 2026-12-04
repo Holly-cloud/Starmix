@@ -1,15 +1,10 @@
+export { getCreationCanvas, listCreationCanvasAssets } from './main/canvas';
 export {
-  addCreationCanvasImagesFromDialog,
-  cancelCreationCanvasRun,
-  cancelCreationCanvasRunsForProject,
-  getCreationCanvas,
-  listCreationCanvasAssets,
-  listCreationCanvasSegments,
-  runCreationCanvasNode,
-  saveCreationCanvas,
-  saveCreationCanvasImage,
-  saveCreationCanvasVideo,
-} from './main/canvas';
-export { downloadCreationCanvasNode } from './main/download';
-export { transformCreationCanvasPrompt } from './main/prompt-transform';
+  cancelAiCanvasGeneration,
+  generateAiCanvasImage,
+  generateAiCanvasVideo,
+  listAiCanvasMediaPresets,
+} from './main/ai-canvas-generation';
+export { saveAiCanvasImageToAssetVersion, saveAiCanvasOutput } from './main/ai-canvas-output';
+export { transformAiCanvasPrompt } from './main/ai-canvas-prompt';
 export { openCreationCanvasWindow } from './main/window';

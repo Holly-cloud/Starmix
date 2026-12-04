@@ -22,7 +22,6 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve('src/renderer/index.html'),
-          creation: resolve('src/renderer/creation.html'),
         },
       },
     },

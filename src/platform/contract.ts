@@ -148,18 +148,14 @@ export const IPC = {
   canvasOutputWorkflow: 'canvas:output-workflow',
   creationCanvasGet: 'creation-canvas:get',
   creationCanvasAssets: 'creation-canvas:assets',
-  creationCanvasSegments: 'creation-canvas:segments',
-  creationCanvasSave: 'creation-canvas:save',
-  creationCanvasAddImages: 'creation-canvas:add-images',
-  creationCanvasRun: 'creation-canvas:run',
-  creationCanvasTransformPrompt: 'creation-canvas:transform-prompt',
-  creationCanvasRunCancel: 'creation-canvas:run-cancel',
-  creationCanvasRunProgress: 'creation-canvas:run-progress',
-  creationCanvasSaveImage: 'creation-canvas:save-image',
-  creationCanvasSaveVideo: 'creation-canvas:save-video',
-  creationCanvasDownload: 'creation-canvas:download',
   creationCanvasWindowOpen: 'creation-canvas:window-open',
-  creationCanvasWindowProject: 'creation-canvas:window-project',
+  aiCanvasGenerateImage: 'ai-canvas:generate-image',
+  aiCanvasGenerateVideo: 'ai-canvas:generate-video',
+  aiCanvasCancelGeneration: 'ai-canvas:cancel-generation',
+  aiCanvasMediaPresets: 'ai-canvas:media-presets',
+  aiCanvasSaveOutput: 'ai-canvas:save-output',
+  aiCanvasSaveAsset: 'ai-canvas:save-asset',
+  aiCanvasTransformPrompt: 'ai-canvas:transform-prompt',
   configGet: 'config:get',
   configAddProviderPreset: 'config:add-provider-preset',
   configUpdateProvider: 'config:update-provider',
@@ -1605,15 +1601,6 @@ export interface CreationCanvasAssetOption {
   filePath: string;
 }
 
-export interface CreationCanvasSegmentOption {
-  id: string;
-  episodeId: string;
-  episodeSeq: number;
-  episodeTitle: string;
-  seq: number;
-  title: string;
-}
-
 export interface CreationCanvasEdge {
   id: string;
   source: string;
@@ -1635,13 +1622,78 @@ export interface CreationCanvasDocument {
   edges: CreationCanvasEdge[];
 }
 
-export interface CreationCanvasProgress {
-  canvasId: string;
-  nodeId: string;
-  jobId: string;
-  kind: 'image' | 'video';
-  progress: number;
-  note: string | null;
+export interface AiCanvasImageInput {
+  projectId: string;
+  requestId: string;
+  prompt: string;
+  providerId?: string | null;
+  aspectRatio?: string;
+  imageSize?: string;
+  /** 连入的图像节点地址，按连线顺序作为参考图 */
+  referenceUrls?: string[];
+}
+
+export interface AiCanvasVideoInput {
+  projectId: string;
+  requestId: string;
+  prompt: string;
+  providerId?: string | null;
+  aspectRatio?: string;
+  resolution?: string;
+  durationSeconds?: number;
+  /** 通用参考图；没有手选首尾帧时按连线顺序传 */
+  referenceUrls?: string[];
+  firstFrameUrl?: string | null;
+  lastFrameUrl?: string | null;
+}
+
+export interface AiCanvasMediaResult {
+  filePath: string;
+  fileUrl: string;
+  providerName: string;
+  width?: number;
+  height?: number;
+  durationMs?: number;
+}
+
+export interface AiCanvasSaveOutputInput {
+  suggestedName: string;
+  /** 媒体相对 media 根目录的路径，或绝对路径 */
+  filePath?: string;
+  /** starmix-media:// 或 file:// 地址；filePath 不可用时兜底 */
+  fileUrl?: string;
+  /** 文本节点的内容；没有媒体文件时写文本 */
+  textOutput?: string;
+}
+
+export interface AiCanvasSaveAssetInput {
+  projectId: string;
+  versionId: string;
+  filePath?: string;
+  fileUrl?: string;
+}
+
+export interface AiCanvasPromptReference {
+  /** starmix-media:// 或本地文件地址 */
+  url: string;
+  role: 'reference' | 'first_frame' | 'last_frame';
+  /** 资产图有值时用于查历史描述 */
+  imageId?: string;
+}
+
+export interface AiCanvasPromptInput {
+  providerId?: string | null;
+  prompt: string;
+  aspectRatio?: string;
+  resolution?: string;
+  durationSeconds?: number;
+  references?: AiCanvasPromptReference[];
+}
+
+export interface AiCanvasMediaPreset {
+  id: string;
+  name: string;
+  model: string;
 }
 
 export interface StarmixApi {
@@ -1766,24 +1818,8 @@ export interface StarmixApi {
     durationTarget: number | null,
     setId?: string | null,
   ): Promise<CanvasBoard>;
-  getCreationCanvas(projectId: string): Promise<CreationCanvasDocument>;
-  listCreationCanvasAssets(projectId: string): Promise<CreationCanvasAssetOption[]>;
-  listCreationCanvasSegments(projectId: string): Promise<CreationCanvasSegmentOption[]>;
-  saveCreationCanvas(document: CreationCanvasDocument): Promise<CreationCanvasDocument>;
-  addCreationCanvasImages(projectId: string, canvasId: string): Promise<CreationCanvasDocument>;
-  runCreationCanvasNode(projectId: string, canvasId: string, nodeId: string, acknowledgeImageReferences: boolean): Promise<CreationCanvasDocument>;
-  /** 把视频节点的提示词改写成 H3 规范结构；同一节点已有结果时会被覆盖 */
-  transformCreationCanvasPrompt(projectId: string, canvasId: string, nodeId: string): Promise<CreationCanvasDocument>;
-  cancelCreationCanvasRun(jobId: string): Promise<void>;
-  onCreationCanvasProgress(handler: (progress: CreationCanvasProgress) => void): () => void;
-  saveCreationCanvasImage(projectId: string, canvasId: string, nodeId: string, runId: string, versionId: string): Promise<void>;
-  saveCreationCanvasVideo(projectId: string, canvasId: string, nodeId: string, runId: string, segmentId: string): Promise<void>;
-  /** 把节点当前选中的文件复制到系统下载文件夹，返回实际路径 */
-  downloadCreationCanvasNode(projectId: string, canvasId: string, nodeId: string): Promise<string>;
   /** 在独立的强制最大化窗口里打开项目创作画布 */
   openCreationCanvasWindow(projectId: string): Promise<void>;
-  /** 复用画布窗口时，主进程通知切换到另一个项目 */
-  onCreationCanvasWindowProject(handler: (projectId: string) => void): () => void;
   /** 这一段会发给模型的提示词（只读，不调模型） */
   previewSegmentPrompt(segmentId: string, selectedImageIds?: string[]): Promise<string>;
   /** 预览这一段将带入的全部资产参考图，生成前可编辑选择 */

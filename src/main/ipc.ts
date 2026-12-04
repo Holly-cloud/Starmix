@@ -124,20 +124,17 @@ import {
 import { skillsOverrideDir } from '../platform/render/skills';
 import { cancelTask, listTasks } from '../platform/render/tasks';
 import {
-  addCreationCanvasImagesFromDialog,
-  cancelCreationCanvasRun,
-  downloadCreationCanvasNode,
+  cancelAiCanvasGeneration,
+  generateAiCanvasImage,
+  generateAiCanvasVideo,
+  listAiCanvasMediaPresets,
   getCreationCanvas,
   listCreationCanvasAssets,
-  listCreationCanvasSegments,
   openCreationCanvasWindow,
-  runCreationCanvasNode,
-  saveCreationCanvas,
-  saveCreationCanvasImage,
-  saveCreationCanvasVideo,
-  transformCreationCanvasPrompt,
+  saveAiCanvasImageToAssetVersion,
+  saveAiCanvasOutput,
+  transformAiCanvasPrompt,
 } from '../features/creation-canvas';
-import type { CreationCanvasDocument } from '../platform/contract';
 import { listLlmStreams, onLlmStreamEvent } from '../platform/render/llm-streams';
 import { getSplitJob, getSplitJobRun, markSplitJobApplied, regenerateSetSegment, retrySplitJob, startSplitJob } from '../features/split';
 import { cancelSplitSnapshot, prepareSplitSnapshot } from '../features/split';
@@ -733,45 +730,26 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC.creationCanvasGet, (_event, projectId: unknown) => getCreationCanvas(asString(projectId, 'projectId')));
   ipcMain.handle(IPC.creationCanvasAssets, (_event, projectId: unknown) => listCreationCanvasAssets(asString(projectId, 'projectId')));
-  ipcMain.handle(IPC.creationCanvasSegments, (_event, projectId: unknown) => listCreationCanvasSegments(asString(projectId, 'projectId')));
-  ipcMain.handle(IPC.creationCanvasSave, (_event, input: unknown) => saveCreationCanvas(input as CreationCanvasDocument));
-  ipcMain.handle(IPC.creationCanvasAddImages, async (_event, projectId: unknown, canvasId: unknown) => {
-    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
-    const picked = await dialog.showOpenDialog(parent, {
-      title: '添加图片素材',
-      filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif'] }],
-      properties: ['openFile', 'multiSelections'],
-    });
-    if (picked.canceled || !picked.filePaths.length) return getCreationCanvas(asString(projectId, 'projectId'));
-    return addCreationCanvasImagesFromDialog(asString(projectId, 'projectId'), asString(canvasId, 'canvasId'), picked.filePaths);
-  });
-  ipcMain.handle(IPC.creationCanvasRun, async (event, projectId: unknown, canvasId: unknown, nodeId: unknown, acknowledge: unknown) => {
-    if (typeof acknowledge !== 'boolean') throw new Error('参考图能力确认不合法');
-    const sender = event.sender;
-    return runCreationCanvasNode(asString(projectId, 'projectId'), asString(canvasId, 'canvasId'), asString(nodeId, 'nodeId'), acknowledge, (progress) => {
-      if (!sender.isDestroyed()) sender.send(IPC.creationCanvasRunProgress, progress);
-    });
-  });
-  ipcMain.handle(IPC.creationCanvasTransformPrompt, async (_event, projectId: unknown, canvasId: unknown, nodeId: unknown) => {
-    return transformCreationCanvasPrompt(asString(projectId, 'projectId'), asString(canvasId, 'canvasId'), asString(nodeId, 'nodeId'));
-  });
-  ipcMain.handle(IPC.creationCanvasRunCancel, (_event, jobId: unknown) => cancelCreationCanvasRun(asString(jobId, 'jobId')));
-  ipcMain.handle(IPC.creationCanvasSaveImage, async (_event, projectId: unknown, canvasId: unknown, nodeId: unknown, runId: unknown, versionId: unknown) => {
-    await saveCreationCanvasImage(asString(projectId, 'projectId'), asString(canvasId, 'canvasId'), asString(nodeId, 'nodeId'), asString(runId, 'runId'), asString(versionId, 'versionId'));
-  });
-  ipcMain.handle(IPC.creationCanvasSaveVideo, async (_event, projectId: unknown, canvasId: unknown, nodeId: unknown, runId: unknown, segmentId: unknown) => {
-    await saveCreationCanvasVideo(asString(projectId, 'projectId'), asString(canvasId, 'canvasId'), asString(nodeId, 'nodeId'), asString(runId, 'runId'), asString(segmentId, 'segmentId'));
-  });
-  ipcMain.handle(IPC.creationCanvasDownload, async (_event, projectId: unknown, canvasId: unknown, nodeId: unknown) => {
-    return downloadCreationCanvasNode(
-      asString(projectId, 'projectId'),
-      asString(canvasId, 'canvasId'),
-      asString(nodeId, 'nodeId'),
-    );
-  });
   ipcMain.handle(IPC.creationCanvasWindowOpen, (_event, projectId: unknown) => {
     openCreationCanvasWindow(asString(projectId, 'projectId'));
   });
+
+  ipcMain.handle(IPC.aiCanvasGenerateImage, (_event, input: unknown) =>
+    generateAiCanvasImage(input as Parameters<typeof generateAiCanvasImage>[0]));
+  ipcMain.handle(IPC.aiCanvasGenerateVideo, (_event, input: unknown) =>
+    generateAiCanvasVideo(input as Parameters<typeof generateAiCanvasVideo>[0]));
+  ipcMain.handle(IPC.aiCanvasCancelGeneration, (_event, requestId: unknown) =>
+    cancelAiCanvasGeneration(asString(requestId, 'requestId')));
+  ipcMain.handle(IPC.aiCanvasMediaPresets, () => listAiCanvasMediaPresets());
+  ipcMain.handle(IPC.aiCanvasSaveOutput, (event, input: unknown) =>
+    saveAiCanvasOutput(
+      input as Parameters<typeof saveAiCanvasOutput>[0],
+      BrowserWindow.fromWebContents(event.sender),
+    ));
+  ipcMain.handle(IPC.aiCanvasSaveAsset, (_event, input: unknown) =>
+    saveAiCanvasImageToAssetVersion(input as Parameters<typeof saveAiCanvasImageToAssetVersion>[0]));
+  ipcMain.handle(IPC.aiCanvasTransformPrompt, (_event, input: unknown) =>
+    transformAiCanvasPrompt(input as Parameters<typeof transformAiCanvasPrompt>[0]));
 
   // ---------------- 配置中心 ----------------
 

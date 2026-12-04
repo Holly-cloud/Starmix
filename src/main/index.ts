@@ -13,18 +13,16 @@ import { loadConfig } from '../platform/config/config';
 import { THEME_MODES } from '../platform/contract';
 import type { ThemeMode } from '../platform/contract';
 import { initUpdater, setUpdaterWindow, shutdownUpdater } from '../platform/updater/updater';
-import { runComfyQa, runComfyRealQa, runH3SkillQa, runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runWuxiQa, runProjectQa, runRailAnimQa, runLlmMonitorQa, runSettingsAddQa, runSettingsTabQa, runResetQa, runResetCheckQa, runResetLiveQa, runShotsBindQa, runShotsExportQa, runSplitSetsQa, runSplitWriteQa, runVideoPlayQa, runVideoDiagQa, runVideoFramesQa, runVideoStallQa, dropQaProviders, runCanvasEmptyQa, runCanvasBriefQa, runCanvasH3Qa, runCanvasQa, runImageGenQa, runAssetBriefQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from '../qa/qa';
+import { runComfyQa, runComfyRealQa, runH3SkillQa, runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runWuxiQa, runProjectQa, runRailAnimQa, runLlmMonitorQa, runSettingsAddQa, runSettingsTabQa, runResetQa, runResetCheckQa, runResetLiveQa, runShotsBindQa, runShotsExportQa, runSplitSetsQa, runSplitWriteQa, runVideoPlayQa, runVideoDiagQa, runVideoFramesQa, runVideoStallQa, dropQaProviders, runCanvasEmptyQa, runCanvasBriefQa, runCanvasQa, runAiCanvasQa, runImageGenQa, runAssetBriefQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from '../qa/qa';
 import { mediaRoot } from '../platform/core/media-paths';
 import { runThemeQa } from '../qa/qa';
 import { registerTaskCanceller } from '../platform/render/tasks';
 import { cancelSplitJob } from '../features/split';
 import { cancelSegmentVideo } from '../features/compose';
-import { cancelCreationCanvasRun } from '../features/creation-canvas';
 
 // 组合根：业务域把自己的取消函数注册给平台任务队列，平台层不反向 import 域。
 registerTaskCanceller('shot_split', cancelSplitJob);
 registerTaskCanceller('segment_video', cancelSegmentVideo);
-registerTaskCanceller('creation_canvas', cancelCreationCanvasRun);
 
 function createWindow(): BrowserWindow {
   const iconPath = path.join(app.getAppPath(), 'design', 'icon', 'starmix-icon-512.png');
@@ -86,10 +84,10 @@ function createWindow(): BrowserWindow {
             await runCanvasQa(window, 'cancel');
           } else if (qaFlow === 'canvas-brief') {
             await runCanvasBriefQa(window);
-          } else if (qaFlow === 'canvas-h3') {
-            await runCanvasH3Qa();
           } else if (qaFlow === 'canvas-empty') {
             await runCanvasEmptyQa(window);
+          } else if (qaFlow === 'ai-canvas') {
+            await runAiCanvasQa();
           } else if (qaFlow === 'video-play') {
             await runVideoPlayQa(window);
           } else if (qaFlow === 'video-diag') {
@@ -251,6 +249,8 @@ function mediaResponse(file: string, range: string | null): Response {
           'Content-Range': `bytes ${start}-${end}/${size}`,
           'Accept-Ranges': 'bytes',
           'Cache-Control': 'no-store',
+          // AI 画布用 file:// 页面，<video crossOrigin="anonymous"> 会按 CORS 取自定义协议；没有这个头会直接报 error 4。
+          'Access-Control-Allow-Origin': '*',
         },
       });
     }
@@ -265,13 +265,20 @@ function mediaResponse(file: string, range: string | null): Response {
       'Content-Length': String(size),
       'Accept-Ranges': 'bytes',
       'Cache-Control': 'no-store',
+      'Access-Control-Allow-Origin': '*',
     },
   });
 }
 
 // 参考图走自定义协议：既不用把二进制塞进 IPC，也不用关掉 CSP 放行 file://
+// corsEnabled 是给 AI 画布准备的：它的 <video crossOrigin="anonymous"> 按 CORS 取流，
+// 不开这个开关请求根本到不了 handler，播放器只会报 error 4。
+// supportFetchAPI 让画布能 fetch 图片做预览缩放，否则只能退回 data URL。
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'starmix-media', privileges: { standard: true, secure: true, stream: true } },
+  {
+    scheme: 'starmix-media',
+    privileges: { standard: true, secure: true, stream: true, corsEnabled: true, supportFetchAPI: true },
+  },
 ]);
 
 // 自检要能测「有声播放」：脚本里的 play() 不算用户手势，默认会被 autoplay 策略拦下。
@@ -304,7 +311,11 @@ app.whenReady().then(async () => {
     nativeTheme.on('updated', applyWindowBackgrounds);
 
     const root = path.resolve(mediaRoot());
+    const mediaLog = process.env['STARMIX_MEDIA_LOG'] === '1';
     protocol.handle('starmix-media', (request) => {
+      if (mediaLog) {
+        console.log('[media] request', request.method, request.url, 'origin=', request.headers.get('Origin'));
+      }
       const url = new URL(request.url);
       const relative = decodeURIComponent(url.pathname).replace(/^\/+/, '');
       const absolute = path.resolve(root, relative);
