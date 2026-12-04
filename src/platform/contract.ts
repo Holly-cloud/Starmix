@@ -17,6 +17,7 @@ import type {
 } from '../features/asset/contract';
 import type { DialogueMode, PerformanceMode } from '../features/split/contract';
 import type { ChapterFormat } from '../features/script/contract';
+import type { CanvasSeedOpenInput, CanvasSeedStats } from '../features/creation-canvas/contract';
 
 // 资产域的类型归 features/asset/contract；这里只做全局接口层的转发。
 export type {
@@ -45,6 +46,30 @@ export type {
 } from '../features/asset/contract';
 
 export type { ChapterFormat } from '../features/script/contract';
+
+// 画布域的类型归 features/creation-canvas/contract；这里只做全局接口层的转发。
+export type {
+  AiCanvasImageInput,
+  AiCanvasInlineMediaInput,
+  AiCanvasInlineMediaResult,
+  AiCanvasMediaPreset,
+  AiCanvasMediaPresetList,
+  AiCanvasMediaResult,
+  AiCanvasPromptInput,
+  AiCanvasPromptReference,
+  AiCanvasSaveAssetInput,
+  AiCanvasSaveOutputInput,
+  AiCanvasVideoInput,
+  CanvasSeed,
+  CanvasSeedAsset,
+  CanvasSeedOpenInput,
+  CanvasSeedSegment,
+  CanvasSeedStats,
+  CreationCanvasAssetOption,
+  CreationCanvasTarget,
+  CreationCanvasTargetList,
+  StarmixCanvasApi,
+} from '../features/creation-canvas/contract';
 
 export const IPC = {
   appInfo: 'app:info',
@@ -1589,96 +1614,6 @@ export interface CreationCanvasNode {
   }>;
 }
 
-export interface CreationCanvasAssetOption {
-  id: string;
-  assetId: string;
-  versionId: string;
-  imageId: string;
-  name: string;
-  assetType: AssetType;
-  versionLabel: string;
-  imageUrl: string;
-  filePath: string;
-}
-
-/**
- * 画布首页的「目标」：宿主侧存在的、可以被打开的画布落点。
- *
- * 全局画布按项目一个，集绑定画布按「集 + 套」一个。
- * 画布侧据此把自己的文档目录对上号：目标与画布文档的对应关系由画布侧自己记，
- * 宿主不知道画布窗口的 IndexedDB 里存了什么。
- */
-export interface CreationCanvasTarget {
-  /** 全局画布绑定项目；集绑定画布绑定集 */
-  kind: 'project' | 'episode';
-  projectId: string;
-  projectName: string;
-  episodeId: string | null;
-  episodeSeq: number | null;
-  episodeTitle: string | null;
-  /** 集绑定画布落在哪一套分镜上；全局画布为 null */
-  setId: string | null;
-  setLabel: string | null;
-  durationTarget: number | null;
-}
-
-/** 画布首页要列的全部目标 */
-export interface CreationCanvasTargetList {
-  targets: CreationCanvasTarget[];
-}
-
-/** 分镜铺入画布：一张资产图一个节点，多段共用 */
-export interface CanvasSeedAsset {
-  /** 去重键 = 图片 id，画布端据此生成稳定节点 id */
-  key: string;
-  name: string;
-  imageUrl: string;
-  filePath: string;
-  assetId: string;
-  versionId: string;
-  x: number;
-  y: number;
-}
-
-/** 分镜铺入画布：一段一个视频节点 */
-export interface CanvasSeedSegment {
-  segmentId: string;
-  seq: number;
-  title: string;
-  durationSeconds: number;
-  prompt: string;
-  /** 顺序 = 提示词里 @图片N / <Picture N> 的编号顺序，画布按这个顺序连线 */
-  assetKeys: string[];
-  x: number;
-  y: number;
-}
-
-export interface CanvasSeed {
-  episodeId: string;
-  setId: string | null;
-  /** 画布项目名，形如「第 3 集 · 30 秒版 · 分镜」 */
-  name: string;
-  aspectRatio: string;
-  segments: CanvasSeedSegment[];
-  assets: CanvasSeedAsset[];
-  /** 被分镜绑定、但一张图都没有的资产；只用于提示，不进画布 */
-  missingAssetNames: string[];
-}
-
-export interface CanvasSeedStats {
-  segments: number;
-  assets: number;
-  missing: number;
-}
-
-/** 分镜页「送入画布」的入参 */
-export interface CanvasSeedOpenInput {
-  projectId: string;
-  episodeId: string;
-  durationTarget: number;
-  setId: string | null;
-}
-
 export interface CreationCanvasOpenOptions {
   /** 有值时打开「本集画布」，否则仍是项目级画布 */
   episodeId?: string | null;
@@ -1704,94 +1639,6 @@ export type CreationCanvasEdgeSlot = 'first' | 'last' | 'image' | 'audio';
 export interface CreationCanvasDocument {
   nodes: CreationCanvasNode[];
   edges: CreationCanvasEdge[];
-}
-
-export interface AiCanvasImageInput {
-  projectId: string;
-  requestId: string;
-  prompt: string;
-  providerId?: string | null;
-  aspectRatio?: string;
-  imageSize?: string;
-  /** 连入的图像节点地址，按连线顺序作为参考图 */
-  referenceUrls?: string[];
-}
-
-export interface AiCanvasVideoInput {
-  projectId: string;
-  requestId: string;
-  prompt: string;
-  providerId?: string | null;
-  aspectRatio?: string;
-  resolution?: string;
-  durationSeconds?: number;
-  /** 通用参考图；没有手选首尾帧时按连线顺序传 */
-  referenceUrls?: string[];
-  firstFrameUrl?: string | null;
-  lastFrameUrl?: string | null;
-  /** 分镜铺进画布的段节点：提示词已含项目画风，主进程不要再叠一次 */
-  skipStyle?: boolean;
-}
-
-export interface AiCanvasMediaResult {
-  filePath: string;
-  fileUrl: string;
-  providerName: string;
-  width?: number;
-  height?: number;
-  durationMs?: number;
-}
-
-export interface AiCanvasSaveOutputInput {
-  suggestedName: string;
-  /** 媒体相对 media 根目录的路径，或绝对路径 */
-  filePath?: string;
-  /** starmix-media:// 或 file:// 地址；filePath 不可用时兜底 */
-  fileUrl?: string;
-  /** 文本节点的内容；没有媒体文件时写文本 */
-  textOutput?: string;
-}
-
-export interface AiCanvasSaveAssetInput {
-  projectId: string;
-  versionId: string;
-  filePath?: string;
-  fileUrl?: string;
-}
-
-/** 画布里还没落盘的粘贴 / 拖入媒体，交给主进程写成媒体文件。 */
-export interface AiCanvasInlineMediaInput {
-  /** 画布文档 id；只作目录名，不能带路径分隔符 */
-  projectId: string;
-  /** 内容摘要（sha256 hex）；主进程会重算校验 */
-  digest: string;
-  /** 媒体类型，如 image/png */
-  mimeType: string;
-  bytes: Uint8Array;
-}
-
-export interface AiCanvasInlineMediaResult {
-  /** 媒体相对 media 根目录的路径 */
-  filePath: string;
-  /** starmix-media:// 地址 */
-  fileUrl: string;
-}
-
-export interface AiCanvasPromptReference {
-  /** starmix-media:// 或本地文件地址 */
-  url: string;
-  role: 'reference' | 'first_frame' | 'last_frame';
-  /** 资产图有值时用于查历史描述 */
-  imageId?: string;
-}
-
-export interface AiCanvasPromptInput {
-  providerId?: string | null;
-  prompt: string;
-  aspectRatio?: string;
-  resolution?: string;
-  durationSeconds?: number;
-  references?: AiCanvasPromptReference[];
 }
 
 export interface StarmixApi {

@@ -16,6 +16,7 @@ import type {
   SplitAnalysisProgress,
   SplitEngineId,
   StarmixApi,
+  StarmixCanvasApi,
   UpdateState,
 } from '../platform/contract';
 import { IPC } from '../platform/contract';
@@ -194,7 +195,7 @@ const api: StarmixApi = {
 
 contextBridge.exposeInMainWorld('starmix', api);
 
-contextBridge.exposeInMainWorld('starmixCanvas', {
+const canvasApi: StarmixCanvasApi = {
   generateImage: (input: AiCanvasImageInput) => ipcRenderer.invoke(IPC.aiCanvasGenerateImage, input),
   generateVideo: (input: AiCanvasVideoInput) => ipcRenderer.invoke(IPC.aiCanvasGenerateVideo, input),
   cancelGeneration: (requestId: string) => ipcRenderer.invoke(IPC.aiCanvasCancelGeneration, requestId),
@@ -221,4 +222,6 @@ contextBridge.exposeInMainWorld('starmixCanvas', {
     ipcRenderer.invoke(IPC.aiCanvasSaveInlineMedia, input),
   transformPrompt: (input: AiCanvasPromptInput): Promise<string> =>
     ipcRenderer.invoke(IPC.aiCanvasTransformPrompt, input),
-});
+};
+
+contextBridge.exposeInMainWorld('starmixCanvas', canvasApi);

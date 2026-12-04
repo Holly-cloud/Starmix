@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useAppStore } from '@canvas/store/useAppStore';
 import type { BaseNodeData } from '@canvas/types';
+import { starmixCanvasApi } from '../host/access';
 
 interface HostAsset {
   id: string;
@@ -22,7 +23,7 @@ interface HostApi {
 }
 
 function host(): HostApi | undefined {
-  return (window as unknown as { starmixCanvas?: HostApi }).starmixCanvas;
+  return starmixCanvasApi();
 }
 
 /** 把当前图片节点存成项目资产版本；只列出已有资产，避免在画布里再造一套资产创建流程。 */

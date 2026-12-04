@@ -3,6 +3,7 @@ import { Panel, useReactFlow } from '@xyflow/react';
 import { computeImageNodeDimensions, generateId, useAppStore } from '@canvas/store/useAppStore';
 import type { BaseNodeData } from '@canvas/types';
 import { startStarmixAssetDrag } from '../canvas/asset-drag';
+import { starmixCanvasApi } from '../host/access';
 
 interface HostAsset {
   id: string;
@@ -21,7 +22,7 @@ interface AssetHostApi {
 }
 
 function host(): AssetHostApi | undefined {
-  return (window as unknown as { starmixCanvas?: AssetHostApi }).starmixCanvas;
+  return starmixCanvasApi();
 }
 
 function starmixProjectId(): string {

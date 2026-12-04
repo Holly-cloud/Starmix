@@ -1,3 +1,5 @@
+import { starmixCanvasApi } from './access';
+
 interface HostSaveInput {
   suggestedName: string;
   filePath?: string;
@@ -10,7 +12,7 @@ interface HostSaveApi {
 }
 
 function host(): HostSaveApi | undefined {
-  return (window as unknown as { starmixCanvas?: HostSaveApi }).starmixCanvas;
+  return starmixCanvasApi();
 }
 
 export function hasStarmixSaveBridge(): boolean {

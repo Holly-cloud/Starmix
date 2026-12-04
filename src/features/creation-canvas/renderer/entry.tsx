@@ -10,9 +10,10 @@ import { applyAppearanceTheme } from '@canvas/services/appearance/appearanceRunt
 import { getAppearanceForConfig } from '@canvas/services/appearance/appearanceMigration';
 import { installAbortSignalCompatibility } from '@canvas/utils/abortSignalCompatibility';
 import { seedLegacyCanvas, type LegacyCanvasDocument } from './canvas/legacy-migration';
-import { applyCanvasSeed, type CanvasSeed } from './canvas/seed-canvas';
+import { applyCanvasSeed } from './canvas/seed-canvas';
 import CanvasHome from './ui/canvas-home';
 import { canvasMappingKey, type StarmixCanvasEntry } from './canvas/canvas-catalog';
+import { starmixCanvasApi } from './host/access';
 
 installAbortSignalCompatibility();
 initializeIconCache();
@@ -33,11 +34,6 @@ const mappingKey = starmixEpisodeId
   : `starmix.canvasProject.${starmixProjectId}`;
 const AINodeDialog = lazy(() => import('@canvas/components/nodes/AINodeDialog'));
 const OutputHistoryPanel = lazy(() => import('@canvas/components/OutputHistoryPanel'));
-
-interface SeedHostApi {
-  getCanvasSeed?: (input: { episodeId: string; durationTarget: number; setId: string | null }) => Promise<CanvasSeed>;
-  onCanvasSeedRefresh?: (handler: () => void) => () => void;
-}
 
 let bootPromise: Promise<SeedPlayback | null> | null = null;
 
@@ -71,7 +67,7 @@ const urlTarget: CanvasTarget = {
 /** 本集分镜按清单补进画布；已经铺过的节点原样保留 */
 async function seedFromShots(target: CanvasTarget): Promise<SeedPlayback | null> {
   if (!target.seed || !target.episodeId) return null;
-  const host = (window as unknown as { starmixCanvas?: SeedHostApi }).starmixCanvas;
+  const host = starmixCanvasApi();
   if (!host?.getCanvasSeed) return null;
   const seed = await host.getCanvasSeed({
     episodeId: target.episodeId,
@@ -131,13 +127,11 @@ async function bootstrap(target: CanvasTarget): Promise<SeedPlayback | null> {
 
   // 旧画布是项目级文档，集画布从空开始，不吃这份迁移
   if (!target.episodeId) {
-    const host = (window as unknown as {
-      starmixCanvas?: { getLegacyCanvas?: (projectId: string) => Promise<LegacyCanvasDocument | null> };
-    }).starmixCanvas;
+    const host = starmixCanvasApi();
     if (host?.getLegacyCanvas && useAppStore.getState().nodes.length === 0) {
       const legacy = await host.getLegacyCanvas(target.projectId).catch(() => null);
       if (legacy?.nodes?.length) {
-        const count = seedLegacyCanvas(legacy);
+        const count = seedLegacyCanvas(legacy as LegacyCanvasDocument);
         console.log('[starmix] 已迁移旧画布节点', count);
       }
     }
@@ -282,7 +276,7 @@ function Host() {
 
   // 窗口已经开着同一份画布时，主进程只会发一条刷新消息，不重载窗口。
   useEffect(() => {
-    const host = (window as unknown as { starmixCanvas?: SeedHostApi }).starmixCanvas;
+    const host = starmixCanvasApi();
     if (!host?.onCanvasSeedRefresh) return;
     return host.onCanvasSeedRefresh(() => {
       void seedFromShots(urlTarget).then((playback) => {

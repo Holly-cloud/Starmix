@@ -2,6 +2,7 @@ import { collectConnectedReferenceMedia } from '@canvas/services/ai/connectedRef
 import { useAppStore } from '@canvas/store/useAppStore';
 import type { BaseNodeData } from '@canvas/types';
 import { resolveMentionImageReferences } from '../canvas/mention-references';
+import { starmixCanvasApi } from './access';
 
 type ReferenceRole = 'reference' | 'first_frame' | 'last_frame';
 
@@ -23,7 +24,7 @@ interface HostPromptApi {
 }
 
 function host(): HostPromptApi | undefined {
-  return (window as unknown as { starmixCanvas?: HostPromptApi }).starmixCanvas;
+  return starmixCanvasApi();
 }
 
 export function hasStarmixPromptBridge(): boolean {

@@ -7,8 +7,10 @@
  *      记着这份画布对应哪个落点，值是画布文档 id；
  *   2. 目标清单 —— 宿主列出所有落点（项目、集、套），画布侧据此判断某个落点还没建过画布。
  *
- * 这里不复用宿主的类型定义：画布是独立构建，不能 import 主仓库源码。
+ * 这里不复用宿主的运行时实现：画布是独立构建，宿主能力只经 ../host/access 取得。
  */
+
+import { starmixCanvasApi } from '../host/access';
 
 export interface StarmixCanvasTarget {
   kind: 'project' | 'episode';
@@ -36,7 +38,7 @@ export interface StarmixCanvasSummary {
 }
 
 function host(): StarmixTargetApi | undefined {
-  return (window as unknown as { starmixCanvas?: StarmixTargetApi }).starmixCanvas;
+  return starmixCanvasApi();
 }
 
 /** 映射键：全局画布按项目，集绑定画布按集 + 套。两处必须一致，否则同一份画布会被当成两份。 */

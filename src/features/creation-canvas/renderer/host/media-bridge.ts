@@ -2,6 +2,7 @@
  * 画布里的粘贴 / 拖入媒体在落盘前只存在于内存（data: 或 blob: 地址）。
  * 宿主把这些内容接过来写成媒体文件，画布保存时才能把地址换成 starmix-media://。
  */
+import { starmixCanvasApi } from './access';
 
 export interface InlineMediaWriteRequest {
   /** 画布文档 id；只作目录名 */
@@ -30,7 +31,7 @@ interface StarmixInlineMediaHost {
 }
 
 function host(): StarmixInlineMediaHost | undefined {
-  return (window as unknown as { starmixCanvas?: StarmixInlineMediaHost }).starmixCanvas;
+  return starmixCanvasApi();
 }
 
 /** 同一份内容只写一次；后续保存直接复用已写好的地址。 */

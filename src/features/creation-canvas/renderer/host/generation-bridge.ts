@@ -3,6 +3,7 @@ import { collectConnectedReferenceMedia } from '@canvas/services/ai/connectedRef
 import type { BaseNodeData, NodeType } from '@canvas/types';
 import type { GenerationResult } from '@canvas/services/generationService';
 import { resolveMentionImageReferences } from '../canvas/mention-references';
+import { starmixCanvasApi } from './access';
 
 interface HostMediaResult {
   filePath: string;
@@ -40,7 +41,7 @@ interface HostApi {
 }
 
 function host(): HostApi | undefined {
-  return (window as unknown as { starmixCanvas?: HostApi }).starmixCanvas;
+  return starmixCanvasApi();
 }
 
 export function hasStarmixCanvasBridge(): boolean {
