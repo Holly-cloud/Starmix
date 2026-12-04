@@ -133,6 +133,12 @@ interface MediaSerializationContext extends ProjectFileLookup {
   directoryReady?: Promise<void>;
   /** 没有项目目录时，把内联媒体交给宿主写进媒体目录。 */
   writeMedia?: (request: { bytes: Uint8Array; digest: string; mimeType: string }) => Promise<MaterializedInlineMedia>;
+  /** 宿主没有作品根：素材归宿主媒体目录所有，不参与上游 native 项目归属判定。 */
+  hostOwnedMedia?: boolean;
+}
+
+function usesNativeProjectMedia(projectId: string, context: MediaSerializationContext): boolean {
+  return !context.hostOwnedMedia && Boolean(getNativeProjectOwner(projectId));
 }
 
 /** 只在当前项目的一次保存/加载内复用；不缓存授权，也不跨操作保留文件状态。 */
@@ -330,11 +336,11 @@ async function serializeAssetReference<T extends AssetReferenceLike>(
   const normalizedDir = stripVerbatimPrefix(projectDir).replace(/\\/g, '/').replace(/\/+$/, '');
   let projectRelativePath = getRelativeAssetPath(normalizedPath, normalizedDir);
   // POSIX 路径保留大小写；和资产索引共用归属判断，避免把另一个目录当成本项目。
-  if (getNativeProjectOwner(projectId) && projectRelativePath && !nativePortablePath(projectRelativePath)) {
+  if (usesNativeProjectMedia(projectId, context) && projectRelativePath && !nativePortablePath(projectRelativePath)) {
     throw new Error('项目素材路径无效');
   }
   if (!projectRelativePath) {
-    if (!getNativeProjectOwner(projectId)) return data;
+    if (!usesNativeProjectMedia(projectId, context)) return data;
     // 外部选中的文件先复制入作品根，不能把原路径写进新模型或改变原资产索引。
     const copied = await (await import('./fileService')).copyFileToProjectData(filePath, projectId, { throwOnError: true, redactErrors: true });
     if (!copied) throw new Error('无法将外部素材复制到新项目');
@@ -357,7 +363,7 @@ async function serializeAssetReference<T extends AssetReferenceLike>(
   }
   if (!await projectFileExists(normalizedPath, context).catch(() => false)) return data;
   const stripNativeUrls = (value: T): T => {
-    if (!getNativeProjectOwner(projectId)) return value;
+    if (!usesNativeProjectMedia(projectId, context)) return value;
     const result = { ...value };
     for (const key of ASSET_REFERENCE_URL_KEYS) {
       const url = result[key];
@@ -437,7 +443,7 @@ async function serializeProjectNodes(
     if (!node.data) return node;
     let nodeData = node.data;
     const missingFields = nodeData.__nativeUnavailableMediaFields;
-    if (getNativeProjectOwner(context.projectId) && typeof nodeData.relativePath === 'string'
+    if (usesNativeProjectMedia(context.projectId, context) && typeof nodeData.relativePath === 'string'
       && Array.isArray(missingFields)) {
       nodeData = { ...nodeData };
       for (const key of NODE_MEDIA_URL_KEYS) {
@@ -452,7 +458,7 @@ async function serializeProjectNodes(
       NODE_PRIMARY_MEDIA_KEYS,
     );
     let nativeResultDirectory: string | undefined;
-    if (getNativeProjectOwner(context.projectId) && isNativeMediaResultArtifact(data.artifactId) && nativeMediaContentDigest(data.relativePath)) {
+    if (usesNativeProjectMedia(context.projectId, context) && isNativeMediaResultArtifact(data.artifactId) && nativeMediaContentDigest(data.relativePath)) {
       const display = await nativeMediaDisplayContext(context.projectId, context);
       if (data.storageRootRef !== undefined && typeof data.storageRootRef !== 'string') throw new Error('原媒体根身份无效');
       const directory = await display.resolve.directory(data.storageRootRef ?? display.defaultRootRef);
@@ -464,7 +470,7 @@ async function serializeProjectNodes(
       }
     }
     if (!nativeResultDirectory) data = await serializeAssetReference(data, context);
-    if (getNativeProjectOwner(context.projectId) && data.relativePath) {
+    if (usesNativeProjectMedia(context.projectId, context) && data.relativePath) {
       const expectedPath = joinPath(nativeResultDirectory ?? context.projectDir, data.relativePath);
       for (const key of NODE_MEDIA_URL_KEYS) {
         const value = data[key];
@@ -473,7 +479,7 @@ async function serializeProjectNodes(
       }
     }
     if (data.outpaintInput) {
-      const native = Boolean(getNativeProjectOwner(context.projectId));
+      const native = usesNativeProjectMedia(context.projectId, context);
       let inputContext = context;
       let storageRootRef = data.outpaintInput.storageRootRef;
       if (native) {
@@ -541,7 +547,7 @@ async function serializeProjectNodes(
         directorCaptureUrls: captures.map((capture) => capture.url),
         directorCaptureFilePaths: captures.map((capture) => capture.filePath),
       };
-      if (getNativeProjectOwner(context.projectId) && captures.some((capture) => capture.filePath)) {
+      if (usesNativeProjectMedia(context.projectId, context) && captures.some((capture) => capture.filePath)) {
         const relativePaths = await Promise.all(captures.map(async (capture) => {
           const relative = capture.filePath && getRelativeAssetPath(capture.filePath, context.projectDir);
           if (!relative || !await projectFileExists(capture.filePath!, context)) throw new Error('导演台素材不属于当前项目');
@@ -570,7 +576,7 @@ async function serializeProjectSettings(
 ): Promise<ProjectSettings | undefined> {
   const reference = settings?.visualStyle?.styleReference;
   if (!settings?.visualStyle || !reference) return settings;
-  const native = Boolean(getNativeProjectOwner(context.projectId));
+  const native = usesNativeProjectMedia(context.projectId, context);
   const missingPath = (reference as typeof reference & { __nativeMissingStylePath?: string }).__nativeMissingStylePath;
   if (native && missingPath && !reference.filePath && !reference.imageUrl) {
     if (!nativePortablePath(missingPath)) throw new Error('风格参考图路径无效');
@@ -1061,7 +1067,7 @@ async function serializeProjectDramaAssets(
   const serializeVisual = async <T extends DramaScene | DramaProp>(asset: T): Promise<T> => {
     const normalized = normalizeDramaVisualAsset(asset);
     const referenceImages = await mapWithConcurrency(normalized.referenceImages ?? [], 2,
-      (reference) => resolveVisualAssetReference(reference, context, serializeReference, Boolean(getNativeProjectOwner(context.projectId))));
+      (reference) => resolveVisualAssetReference(reference, context, serializeReference, usesNativeProjectMedia(context.projectId, context)));
     return syncDramaVisualAssetPrimary({ ...normalized, referenceImages });
   };
   const scenes = await mapWithConcurrency(library.scenes, 2, (asset) => serializeVisual(asset));
@@ -1092,6 +1098,7 @@ export async function serializeProjectRecord(
       projectDir: 'host-inline-media',
       cache: new Map(),
       existsByPath: new Map(),
+      hostOwnedMedia: true,
       writeMedia: async (request) => {
         const persisted = await writeMedia(request);
         // 宿主没有作品根，节点只保留 starmix-media 地址；上游的路径归属判定属于 Tauri 作品模型。

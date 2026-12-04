@@ -3887,6 +3887,12 @@ export async function runShotsCanvasQa(): Promise<void> {
   }));
 
   await delay(2200);
+  const saveState = (await target.webContents.executeJavaScript(`(() => {
+    const s = window.__starmixCanvasQa.state();
+    return { failure: s.autoSaveFailure ?? null, status: s.projectLoadStatus };
+  })()`)) as { failure: unknown; status: string };
+  console.log('[qa] 自动保存 =', JSON.stringify(saveState));
+  assert.equal(saveState.failure, null, '铺入带 filePath 的分镜后自动保存不应失败');
   const shot = path.join(qaArtifactDir(), 'qa-shots-canvas.png');
   await writeFile(shot, (await target.webContents.capturePage()).toPNG());
   console.log('[qa] 分镜铺入画布截图 →', shot);
@@ -3918,6 +3924,11 @@ export async function runShotsCanvasQa(): Promise<void> {
     expectedNodes,
     duplicated: (second?.nodes.length ?? 0) > expectedNodes,
   }));
+  const reopenedSave = (await reopened.webContents.executeJavaScript(`(() => {
+    const s = window.__starmixCanvasQa.state();
+    return { failure: s.autoSaveFailure ?? null };
+  })()`)) as { failure: unknown };
+  assert.equal(reopenedSave.failure, null, '重开画布后自动保存仍不应失败');
   const reopenShot = path.join(qaArtifactDir(), 'qa-shots-canvas-reopen.png');
   await writeFile(reopenShot, (await reopened.webContents.capturePage()).toPNG());
   console.log('[qa] 重开截图 →', reopenShot);
