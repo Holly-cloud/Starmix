@@ -200,7 +200,9 @@ try {
     assert.equal(inflightImage.stale, true);
     assert.equal(inflightImage.role, 'front');
     assert.throws(() => api.confirmAssetImageStyle(newest.id, p3.style.hash), /全局风格已变化/);
-    assert.equal(inflight.images.find(i => i.id === newest.id).isPrimary, true, '不自动替换人工主图');
+    assert.equal(inflight.images.find(i => i.id === inflightImage.id).isPrimary, true, '最新生成的图接替主图');
+    assert.equal(inflight.images.find(i => i.id === newest.id).isPrimary, false, '旧图让出主图');
+    assert.equal(api.listAssets(projectId).find(a => a.name === '林深').coverUrl, 'starmix-media://local/' + inflightImage.filePath, '列表封面跟着换到新图');
     const segmentId = db.prepare('SELECT id FROM segments LIMIT 1').get().id;
     const refs = api.previewSegmentReferences(segmentId);
     assert.equal(refs.groups.flatMap(group => group.images).find(image => image.id === newest.id).staleReason, 'style_changed');

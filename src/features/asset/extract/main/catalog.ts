@@ -696,7 +696,7 @@ export async function addAssetImages(versionId: string): Promise<number> {
   return added;
 }
 
-/** 生成域写图片：主图选择、失效主图清理和风格快照都在这里统一处理。 */
+/** 生成域写图片：新生成的图直接成为主图，列表封面与下游参考图都跟着换。 */
 export function addGeneratedAssetImage(input: {
   versionId: string;
   role: string;
@@ -706,30 +706,23 @@ export function addGeneratedAssetImage(input: {
   jobId: string;
 }): void {
   const db = getDatabase();
-  const primaries = db
-    .prepare('SELECT id, file_path FROM asset_images WHERE asset_version_id = ? AND is_primary = 1')
-    .all(input.versionId) as Array<{ id: string; file_path: string }>;
-  let hasPrimary = false;
-  for (const primary of primaries) {
-    if (existsSync(path.join(mediaRoot(), primary.file_path))) hasPrimary = true;
-    else db.prepare('UPDATE asset_images SET is_primary = 0 WHERE id = ?').run(primary.id);
-  }
-
-  db.prepare(
-    `INSERT INTO asset_images (id, asset_version_id, role, file_path, source, is_primary,
-                               version_content_hash, asset_style_hash, job_id, created_at)
-     VALUES (?, ?, ?, ?, 'generated', ?, ?, ?, ?, ?)`,
-  ).run(
-    `img_${randomUUID()}`,
-    input.versionId,
-    input.role,
-    input.filePath,
-    hasPrimary ? 0 : 1,
-    input.contentHash,
-    input.styleHash,
-    input.jobId,
-    Date.now(),
-  );
+  db.transaction(() => {
+    db.prepare('UPDATE asset_images SET is_primary = 0 WHERE asset_version_id = ?').run(input.versionId);
+    db.prepare(
+      `INSERT INTO asset_images (id, asset_version_id, role, file_path, source, is_primary,
+                                 version_content_hash, asset_style_hash, job_id, created_at)
+       VALUES (?, ?, ?, ?, 'generated', 1, ?, ?, ?, ?)`,
+    ).run(
+      `img_${randomUUID()}`,
+      input.versionId,
+      input.role,
+      input.filePath,
+      input.contentHash,
+      input.styleHash,
+      input.jobId,
+      Date.now(),
+    );
+  })();
 }
 
 /** 复制创作画布的用户选定结果进资产媒体目录，再走现有生成图登记规则。 */
