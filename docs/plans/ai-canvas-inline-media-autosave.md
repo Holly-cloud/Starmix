@@ -4,6 +4,11 @@
 
 已修（2026-12-04）。落点见下方「已实施」；本文保留现场与链路，方便回看为什么这么改。
 
+> 后续（2026-12-05）：那次修复给宿主模式加了 `writeMedia` 分支，宿主保存开始走完整的
+> `serializeProjectNodes`，顺带激活了上游「外部素材要复制进作品根」这条路径。宿主是 Electron
+> 不是 Tauri，复制无门，于是铺了分镜或生成过图的画布会报「无法将外部素材复制到新项目」。
+> 那是另一个问题，见 [ai-canvas-external-asset-autosave.md](ai-canvas-external-asset-autosave.md)。
+
 ## 现场
 
 用户在创作画布里看到红色提示：

@@ -20,7 +20,8 @@
 | [plans/borrowed-ideas.md](plans/borrowed-ideas.md) | 借鉴可可写作的审批台账，逐条批准才落地 | 生效中 |
 | [plans/canvas-selection.md](plans/canvas-selection.md) | 画布选型：React Flow + 自建注入层 | 已决策，整窗嵌入方案批准后由下条取代 |
 | [plans/ai-canvas-embed.md](plans/ai-canvas-embed.md) | AI Canvas 整窗嵌入：四类节点、Starmix 预设生成桥、保留能力与阶段计划 | 执行中，Phase 0 已通过 |
-| [plans/ai-canvas-inline-media-autosave.md](plans/ai-canvas-inline-media-autosave.md) | 画布内联媒体导致自动保存失败：链路、边界、修复方案与验收 | 待修，未改代码 |
+| [plans/ai-canvas-inline-media-autosave.md](plans/ai-canvas-inline-media-autosave.md) | 画布内联媒体导致自动保存失败：链路、边界、修复方案与验收 | 已修（2026-12-04），回归见下条 |
+| [plans/ai-canvas-external-asset-autosave.md](plans/ai-canvas-external-asset-autosave.md) | 画布「无法将外部素材复制到新项目」导致自动保存失败：归属判定链路、回归来源、待批方案 | 待修，未改代码 |
 | [plans/shots-to-canvas.md](plans/shots-to-canvas.md) | 分镜铺入集级画布：一段一视频节点、资产去重、预连线与幂等补齐 | 已实现，自检 `shots-canvas` |
 | [plans/config-center.md](plans/config-center.md) | 配置中心 v1（服务、模型、密钥） | 已实现 |
 | [plans/comfyui-integration.md](plans/comfyui-integration.md) | ComfyUI 接入规格与实测报告 | 通道已打通 |
