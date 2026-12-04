@@ -25,7 +25,7 @@
 | `src/features/asset/extract/` | 图 | 资产档案、别名与提取 |
 | `src/features/asset/generate/` | 图 | 项目全局风格、提示词、出图 |
 | `src/features/compose/` | 画 | 视频提示词拼装、参考图与成片界面（门面 `index.ts`；与 `creation-canvas` 独立窗口区分） |
-| `src/features/creation-canvas/` | 傍支 | 创作画布独立窗口：节点、连线、编辑浮层、本地持久化 |
+| `src/features/creation-canvas/` | 傍支 | 创作画布独立窗口：AI Canvas 宿主、生成桥、旧画布迁移 |
 | `src/features/project/` | 文 | 项目、集、导入与查询 |
 | `src/features/script/` | 文 | 小说 → 剧本稿转换与解析 |
 | `src/features/split/` | 镜 | 拆镜多引擎（剧本 / 小说）+ 段落/镜头 CRUD、分镜板、资产绑定、审阅 |
@@ -40,12 +40,13 @@
 | `src/platform/render/` | 平台 | LLM、图像/视频任务队列、技能装载 |
 | `src/platform/updater/` | 平台 | 更新检查、局域网发布、地址归一、版本号与 latest.yml |
 | `src/preload/` | 支撑 | contextBridge 暴露的 IPC 面 |
-| `src/renderer/` | 支撑 | 界面入口：index.html（主窗口）+ creation.html（创作画布独立窗口） |
+| `src/renderer/` | 支撑 | 界面入口：index.html（主窗口） |
 | `skills/` | 支撑 | 跨域全局技能（novel-to-screenplay、novel-chapter-detect）；域内技能随 features 存放 |
 | `agent-rules/` | 支撑 | 面向 agent 的规则文件，与根 `AGENTS.md` 同级；指引写在 `AGENTS.md` |
 | `db/` | 支撑 | migrations（SQL）+ lib（哈希与 queries）+ migrate / seed / verify |
 | `scripts/` | 支撑 | test（回归）/ qa（界面自检）/ tools（打包发布）/ support（诊断）/ fixtures（测试素材） |
-| `resources/` | 支撑 | ComfyUI 内置工作流（唯一一套，随包发布） |
+| `resources/` | 支撑 | ComfyUI 内置工作流；`canvas/` 是 AI Canvas 前端构建产物（随包发布） |
+| `vendor/ai-canvas/` | 支撑 | 固定提交的 AI Canvas 前端源码；只经 `scripts/tools/build-canvas.mjs` 构建，产物进 `resources/canvas/`，许可证见其 `LICENSE` |
 | `design/` | 支撑 | 设计稿与图标；wuxi-src/、comfy/ 与 novel-split-reference/ 是原始资料，应用不读 |
 | `build/` | 支撑 | 安装器脚本 installer.nsh |
 | `.githooks/` | 支撑 | pre-commit 钩子：只跑 `test:structure` 结构回归 |
@@ -54,3 +55,7 @@
 <!-- structure:end -->
 
 运行期的 `data/`（starmix.db 与 media/）与构建产物 `out/`、`release*/` 不入库，也不在上面这张表里。
+
+## 已知债务
+
+1. 旧画布渲染层、保存 / 运行 / H3 转化 / 素材下载等 IPC 与 `runCanvasH3Qa` 已删除；`creation-canvas` 主进程只保留新画布需要的只读迁移（`getCreationCanvas`）、资产列表与生成服务解析。下一步可在旧项目迁移完成后移除迁移读取。
