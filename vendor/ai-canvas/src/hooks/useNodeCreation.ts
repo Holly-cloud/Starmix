@@ -19,7 +19,7 @@ import { registerCanvasImport, registerCanvasDerivation, isCanvasDerivationFresh
 import { getPreferredNodeModel } from '../services/modelPreferenceService';
 import { createUiNodeData } from '../services/uiNodeCreationData';
 import { DRAMA_ASSET_IMAGE_DRAG_TYPE, dropDramaAssetImage } from '../services/dramaAssetImageDrag';
-import { STARMIX_ASSET_DRAG_TYPE, dropStarmixAsset } from '@starmix-host/asset-drag';
+import { STARMIX_ASSET_DRAG_TYPE, dropStarmixAsset } from '@starmix-host/canvas/asset-drag';
 
 import { classifyFile, MIME_MAP } from '../utils/sourceFileType';
 export { classifyFile, FILE_EXT_IMAGE, FILE_EXT_VIDEO, FILE_EXT_AUDIO, FILE_EXT_TEXT } from '../utils/sourceFileType';

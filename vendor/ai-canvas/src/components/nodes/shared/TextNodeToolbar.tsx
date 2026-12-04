@@ -12,7 +12,7 @@ import { copyText } from '../../../services/clipboardService';
 import { getGenerationNodeType } from '../../../utils/nodeGeneration';
 import { STORYBOARD_GRIDS } from './slashCommands';
 import StoryboardGridDialog, { type StoryboardGrid } from './StoryboardGridDialog';
-import { hasStarmixHost } from '@starmix-host/host';
+import { hasStarmixHost } from '@starmix-host/host/host';
 
 function StoryboardGridButton({ label, icon, disabled, onChoose }: {
   label: string; icon: string; disabled: boolean; onChoose: (grid: StoryboardGrid) => void;

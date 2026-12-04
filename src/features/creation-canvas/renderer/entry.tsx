@@ -9,10 +9,10 @@ import { initializeIconCache } from '@canvas/services/iconCacheService';
 import { applyAppearanceTheme } from '@canvas/services/appearance/appearanceRuntime';
 import { getAppearanceForConfig } from '@canvas/services/appearance/appearanceMigration';
 import { installAbortSignalCompatibility } from '@canvas/utils/abortSignalCompatibility';
-import { seedLegacyCanvas, type LegacyCanvasDocument } from './legacy-migration';
-import { applyCanvasSeed, type CanvasSeed } from './seed-canvas';
-import CanvasHome from './canvas-home';
-import { canvasMappingKey, type StarmixCanvasEntry } from './canvas-catalog';
+import { seedLegacyCanvas, type LegacyCanvasDocument } from './canvas/legacy-migration';
+import { applyCanvasSeed, type CanvasSeed } from './canvas/seed-canvas';
+import CanvasHome from './ui/canvas-home';
+import { canvasMappingKey, type StarmixCanvasEntry } from './canvas/canvas-catalog';
 
 installAbortSignalCompatibility();
 initializeIconCache();
@@ -373,7 +373,7 @@ if (params.get('qa') === '1') {
     nodeIds: () => useAppStore.getState().nodes.map((node) => node.id),
     setPrompt: (nodeId: string, prompt: string) => useAppStore.getState().updateNodeData(nodeId, { prompt }),
     mentionImages: async (prompt: string) => {
-      const { resolveMentionImageReferences } = await import('./mention-references');
+      const { resolveMentionImageReferences } = await import('./canvas/mention-references');
       return resolveMentionImageReferences(prompt);
     },
     generate: async (nodeId: string) => {

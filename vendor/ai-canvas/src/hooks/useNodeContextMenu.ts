@@ -18,7 +18,7 @@ import {
 import { copyImage as copyImageToClipboard, copyFile as copyFileToClipboard, copyText } from '../services/clipboardService';
 import { completeCanvasDerivation, isCanvasDerivationFresh, registerCanvasDerivation } from '../services/canvasDerivationGuard';
 import { hasVideoSource, isEditableMediaNode, openVideoEditorForNodes } from '../services/videoEditorService';
-import { hasStarmixHost } from '@starmix-host/host';
+import { hasStarmixHost } from '@starmix-host/host/host';
 import type { BaseNodeData, NodeType } from '../types';
 import type { Node as RFNode } from '@xyflow/react';
 import { isEligibleCharacterReferenceNode, isEligibleCharacterVoiceNode } from '../store/store.dramaAssets';

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { loadCanvasEntries, type StarmixCanvasEntry } from './canvas-catalog';
+import { loadCanvasEntries, type StarmixCanvasEntry } from '../canvas/canvas-catalog';
 
 /**
  * 画布首页：一眼看全所有落点。

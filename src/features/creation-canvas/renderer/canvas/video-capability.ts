@@ -5,7 +5,7 @@ import {
   starmixHost,
   type StarmixPresetList,
   type StarmixVideoCapability,
-} from './host';
+} from '../host/host';
 
 const EMPTY: StarmixPresetList = { image: [], video: [], defaultVideoId: null };
 

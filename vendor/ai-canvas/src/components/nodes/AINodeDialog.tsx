@@ -9,7 +9,7 @@ const BorderBeam = lazy(() => import('../../vendor/generation-effects/border-bea
 const PromptPolishPanel = lazy(() => import('./shared/PromptPolishPanel'));
 import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '../../store/useAppStore';
-import { hasStarmixHost } from '@starmix-host/host';import type { BaseNodeData, ImagePostProcess, ModelOption } from '../../types';
+import { hasStarmixHost } from '@starmix-host/host/host';import type { BaseNodeData, ImagePostProcess, ModelOption } from '../../types';
 import { generateShotlistRows } from '../../services/shotlistService';
 import type { TextGenerationResult } from '../../types/aiTypes';
 import { generateText, generateTextResult } from '../../services/aiService';

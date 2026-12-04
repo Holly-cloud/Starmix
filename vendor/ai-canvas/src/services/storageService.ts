@@ -62,7 +62,7 @@ import {
   MEDIA_DATA_URL_BYTE_LIMITS,
   sha256BytesHex,
 } from './mediaDataUrl';
-import { hostInlineMediaWriter } from '@starmix-host/media-bridge';
+import { hostInlineMediaWriter } from '@starmix-host/host/media-bridge';
 
 export { ConfigCleanupError, loadConfig, loadConfigWithoutSecrets, loadConfigWithSecrets, saveConfig } from './storage/configStorage';
 export type { ConfigSaveOptions, LoadedConfig } from './storage/configStorage';

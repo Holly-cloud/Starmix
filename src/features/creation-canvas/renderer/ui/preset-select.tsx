@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useAppStore } from '@canvas/store/useAppStore';
 import type { BaseNodeData } from '@canvas/types';
-import type { StarmixFrameRole, StarmixMediaPreset, StarmixVideoCapability } from './host';
-import { clampStarmixDuration, loadStarmixPresets } from './video-capability';
+import type { StarmixFrameRole, StarmixMediaPreset, StarmixVideoCapability } from '../host/host';
+import { clampStarmixDuration, loadStarmixPresets } from '../canvas/video-capability';
 
 /**
  * 节点底部的服务选择器。

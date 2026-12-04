@@ -2,7 +2,7 @@ import { useAppStore } from '@canvas/store/useAppStore';
 import { collectConnectedReferenceMedia } from '@canvas/services/ai/connectedReferenceMedia';
 import type { BaseNodeData, NodeType } from '@canvas/types';
 import type { GenerationResult } from '@canvas/services/generationService';
-import { resolveMentionImageReferences } from './mention-references';
+import { resolveMentionImageReferences } from '../canvas/mention-references';
 
 interface HostMediaResult {
   filePath: string;
