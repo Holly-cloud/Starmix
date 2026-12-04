@@ -34,6 +34,7 @@ interface HostApi {
     referenceUrls?: string[];
     firstFrameUrl?: string | null;
     lastFrameUrl?: string | null;
+    skipStyle?: boolean;
   }): Promise<HostMediaResult>;
   cancelGeneration(requestId: string): Promise<void>;
 }
@@ -131,6 +132,8 @@ export async function executeStarmixGeneration(input: {
           ])],
           firstFrameUrl: frameUrl('first_frame'),
           lastFrameUrl: frameUrl('last_frame'),
+          // 分镜铺进来的段，提示词里已经带项目画风，主进程别再叠一次
+          skipStyle: (input.data as unknown as { starmix?: { source?: string } }).starmix?.source === 'shots',
         });
 
     const mediaVersion = Date.now();

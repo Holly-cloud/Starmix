@@ -5,6 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type {
   AppInfo,
+  CanvasSeedOpenInput,
   EpisodeDetail,
   EpisodeSummary,
   ImportMode,
@@ -109,6 +110,7 @@ import { applySplitChecked } from '../features/split';
 import { getSplitEngineState, getSplitPreparation, splitSegment } from '../features/split';
 import { convertScreenplay, getScreenplay, saveScreenplay } from '../features/script';
 import {
+  buildEpisodeCanvasSeed,
   cancelSegmentVideo,
   deleteCanvasOutput,
   generateSegmentVideo,
@@ -146,6 +148,17 @@ import { isDialogueMode, isPerformanceMode } from '../features/split/contract';
 const asString = (value: unknown, field: string): string => {
   if (typeof value !== 'string') throw new Error(`${field} 必须是字符串`);
   return value;
+};
+
+const canvasSeedQueryOf = (input: unknown): { episodeId: string; durationTarget: number; setId: string | null } => {
+  const payload = (input ?? {}) as Record<string, unknown>;
+  const durationTarget = Number(payload['durationTarget']);
+  if (!Number.isFinite(durationTarget) || durationTarget <= 0) throw new Error('durationTarget 必须是正数');
+  return {
+    episodeId: asString(payload['episodeId'], 'episodeId'),
+    durationTarget: Math.round(durationTarget),
+    setId: typeof payload['setId'] === 'string' && payload['setId'] ? payload['setId'] : null,
+  };
 };
 
 const asMode = (value: unknown): ImportMode => {
@@ -730,8 +743,32 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC.creationCanvasGet, (_event, projectId: unknown) => getCreationCanvas(asString(projectId, 'projectId')));
   ipcMain.handle(IPC.creationCanvasAssets, (_event, projectId: unknown) => listCreationCanvasAssets(asString(projectId, 'projectId')));
-  ipcMain.handle(IPC.creationCanvasWindowOpen, (_event, projectId: unknown) => {
-    openCreationCanvasWindow(asString(projectId, 'projectId'));
+  ipcMain.handle(IPC.creationCanvasWindowOpen, (_event, projectId: unknown, options: unknown) => {
+    const payload = (options ?? {}) as Record<string, unknown>;
+    const episodeId = typeof payload['episodeId'] === 'string' && payload['episodeId'] ? payload['episodeId'] : null;
+    const durationTarget = Number(payload['durationTarget']);
+    openCreationCanvasWindow(asString(projectId, 'projectId'), {
+      episodeId,
+      setId: typeof payload['setId'] === 'string' && payload['setId'] ? payload['setId'] : null,
+      durationTarget: Number.isFinite(durationTarget) && durationTarget > 0 ? Math.round(durationTarget) : null,
+      name: typeof payload['name'] === 'string' && payload['name'] ? payload['name'] : null,
+    });
+  });
+
+  ipcMain.handle(IPC.creationCanvasSeed, (_event, input: unknown) => buildEpisodeCanvasSeed(canvasSeedQueryOf(input)));
+
+  ipcMain.handle(IPC.creationCanvasSeedOpen, (_event, input: unknown) => {
+    const query = canvasSeedQueryOf(input);
+    const projectId = asString((input as CanvasSeedOpenInput).projectId, 'projectId');
+    const seed = buildEpisodeCanvasSeed(query);
+    if (seed.segments.length === 0) throw new Error('这套分镜还没有段');
+    openCreationCanvasWindow(projectId, {
+      episodeId: query.episodeId,
+      setId: seed.setId,
+      durationTarget: query.durationTarget,
+      name: seed.name,
+    });
+    return { segments: seed.segments.length, assets: seed.assets.length, missing: seed.missingAssetNames.length };
   });
 
   ipcMain.handle(IPC.aiCanvasGenerateImage, (_event, input: unknown) =>

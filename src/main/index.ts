@@ -13,7 +13,7 @@ import { loadConfig } from '../platform/config/config';
 import { THEME_MODES } from '../platform/contract';
 import type { ThemeMode } from '../platform/contract';
 import { initUpdater, setUpdaterWindow, shutdownUpdater } from '../platform/updater/updater';
-import { runComfyQa, runComfyRealQa, runH3SkillQa, runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runWuxiQa, runProjectQa, runRailAnimQa, runLlmMonitorQa, runSettingsAddQa, runSettingsTabQa, runResetQa, runResetCheckQa, runResetLiveQa, runShotsBindQa, runShotsExportQa, runSplitSetsQa, runSplitWriteQa, runVideoPlayQa, runVideoDiagQa, runVideoFramesQa, runVideoStallQa, dropQaProviders, runCanvasEmptyQa, runCanvasBriefQa, runCanvasQa, runAiCanvasQa, runImageGenQa, runAssetBriefQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from '../qa/qa';
+import { runComfyQa, runComfyRealQa, runH3SkillQa, runConfigQa, runExtractQa, runUpdateQa, runImportQa, runScriptQa, runWuxiQa, runProjectQa, runRailAnimQa, runLlmMonitorQa, runSettingsAddQa, runSettingsTabQa, runResetQa, runResetCheckQa, runResetLiveQa, runShotsBindQa, runShotsExportQa, runSplitSetsQa, runSplitWriteQa, runVideoPlayQa, runVideoDiagQa, runVideoFramesQa, runVideoStallQa, dropQaProviders, runCanvasEmptyQa, runCanvasBriefQa, runCanvasQa, runAiCanvasQa, runShotsCanvasQa, runImageGenQa, runAssetBriefQa, runPromptRegenQa, runScreenplayQa, runShotsQa, runSplitEmptyQa, runSplitModesQa, runSplitQa, runTasksQa } from '../qa/qa';
 import { mediaRoot } from '../platform/core/media-paths';
 import { runThemeQa } from '../qa/qa';
 import { registerTaskCanceller } from '../platform/render/tasks';
@@ -88,6 +88,8 @@ function createWindow(): BrowserWindow {
             await runCanvasEmptyQa(window);
           } else if (qaFlow === 'ai-canvas') {
             await runAiCanvasQa();
+          } else if (qaFlow === 'shots-canvas') {
+            await runShotsCanvasQa();
           } else if (qaFlow === 'video-play') {
             await runVideoPlayQa(window);
           } else if (qaFlow === 'video-diag') {

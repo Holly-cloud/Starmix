@@ -154,7 +154,9 @@ const api: StarmixApi = {
       ipcRenderer.removeListener(IPC.canvasProgress, listener);
     };
   },
-  openCreationCanvasWindow: (projectId) => ipcRenderer.invoke(IPC.creationCanvasWindowOpen, projectId),
+  openCreationCanvasWindow: (projectId, options) =>
+    ipcRenderer.invoke(IPC.creationCanvasWindowOpen, projectId, options ?? null),
+  seedEpisodeCanvas: (input) => ipcRenderer.invoke(IPC.creationCanvasSeedOpen, input),
   updateState: () => ipcRenderer.invoke(IPC.updateState),
   updateCheck: () => ipcRenderer.invoke(IPC.updateCheck),
   updateDownload: () => ipcRenderer.invoke(IPC.updateDownload),
@@ -197,6 +199,15 @@ contextBridge.exposeInMainWorld('starmixCanvas', {
   listAssets: (projectId: string): Promise<CreationCanvasAssetOption[]> =>
     ipcRenderer.invoke(IPC.creationCanvasAssets, projectId),
   getLegacyCanvas: (projectId: string) => ipcRenderer.invoke(IPC.creationCanvasGet, projectId),
+  getCanvasSeed: (input: { episodeId: string; durationTarget: number; setId: string | null }) =>
+    ipcRenderer.invoke(IPC.creationCanvasSeed, input),
+  onCanvasSeedRefresh: (handler: () => void): (() => void) => {
+    const listener = (): void => handler();
+    ipcRenderer.on(IPC.creationCanvasSeedRefresh, listener);
+    return () => {
+      ipcRenderer.removeListener(IPC.creationCanvasSeedRefresh, listener);
+    };
+  },
   saveOutput: (input: AiCanvasSaveOutputInput): Promise<string | null> =>
     ipcRenderer.invoke(IPC.aiCanvasSaveOutput, input),
   saveImageToAssetVersion: (input: AiCanvasSaveAssetInput): Promise<void> =>

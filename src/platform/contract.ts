@@ -149,6 +149,9 @@ export const IPC = {
   creationCanvasGet: 'creation-canvas:get',
   creationCanvasAssets: 'creation-canvas:assets',
   creationCanvasWindowOpen: 'creation-canvas:window-open',
+  creationCanvasSeed: 'creation-canvas:seed',
+  creationCanvasSeedOpen: 'creation-canvas:seed-open',
+  creationCanvasSeedRefresh: 'creation-canvas:seed-refresh',
   aiCanvasGenerateImage: 'ai-canvas:generate-image',
   aiCanvasGenerateVideo: 'ai-canvas:generate-video',
   aiCanvasCancelGeneration: 'ai-canvas:cancel-generation',
@@ -1594,6 +1597,67 @@ export interface CreationCanvasAssetOption {
   filePath: string;
 }
 
+/** 分镜铺入画布：一张资产图一个节点，多段共用 */
+export interface CanvasSeedAsset {
+  /** 去重键 = 图片 id，画布端据此生成稳定节点 id */
+  key: string;
+  name: string;
+  imageUrl: string;
+  filePath: string;
+  assetId: string;
+  versionId: string;
+  x: number;
+  y: number;
+}
+
+/** 分镜铺入画布：一段一个视频节点 */
+export interface CanvasSeedSegment {
+  segmentId: string;
+  seq: number;
+  title: string;
+  durationSeconds: number;
+  prompt: string;
+  /** 顺序 = 提示词里 @图片N / <Picture N> 的编号顺序，画布按这个顺序连线 */
+  assetKeys: string[];
+  x: number;
+  y: number;
+}
+
+export interface CanvasSeed {
+  episodeId: string;
+  setId: string | null;
+  /** 画布项目名，形如「第 3 集 · 30 秒版 · 分镜」 */
+  name: string;
+  aspectRatio: string;
+  segments: CanvasSeedSegment[];
+  assets: CanvasSeedAsset[];
+  /** 被分镜绑定、但一张图都没有的资产；只用于提示，不进画布 */
+  missingAssetNames: string[];
+}
+
+export interface CanvasSeedStats {
+  segments: number;
+  assets: number;
+  missing: number;
+}
+
+/** 分镜页「送入画布」的入参 */
+export interface CanvasSeedOpenInput {
+  projectId: string;
+  episodeId: string;
+  durationTarget: number;
+  setId: string | null;
+}
+
+export interface CreationCanvasOpenOptions {
+  /** 有值时打开「本集画布」，否则仍是项目级画布 */
+  episodeId?: string | null;
+  setId?: string | null;
+  durationTarget?: number | null;
+  /** 画布项目名；只在新画布首次创建时用 */
+  name?: string | null;
+}
+
 export interface CreationCanvasEdge {
   id: string;
   source: string;
@@ -1633,6 +1697,8 @@ export interface AiCanvasVideoInput {
   referenceUrls?: string[];
   firstFrameUrl?: string | null;
   lastFrameUrl?: string | null;
+  /** 分镜铺进画布的段节点：提示词已含项目画风，主进程不要再叠一次 */
+  skipStyle?: boolean;
 }
 
 export interface AiCanvasMediaResult {
@@ -1800,8 +1866,10 @@ export interface StarmixApi {
     durationTarget: number | null,
     setId?: string | null,
   ): Promise<CanvasBoard>;
-  /** 在独立的强制最大化窗口里打开项目创作画布 */
-  openCreationCanvasWindow(projectId: string): Promise<void>;
+  /** 在独立的强制最大化窗口里打开项目创作画布；带 episodeId 时打开本集画布 */
+  openCreationCanvasWindow(projectId: string, options?: CreationCanvasOpenOptions): Promise<void>;
+  /** 把当前这一集、这一档、这一套分镜铺进本集画布；返回将要落地的规模 */
+  seedEpisodeCanvas(input: CanvasSeedOpenInput): Promise<CanvasSeedStats>;
   /** 这一段会发给模型的提示词（只读，不调模型） */
   previewSegmentPrompt(segmentId: string, selectedImageIds?: string[]): Promise<string>;
   /** 预览这一段将带入的全部资产参考图，生成前可编辑选择 */

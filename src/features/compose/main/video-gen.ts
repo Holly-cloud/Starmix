@@ -21,6 +21,9 @@ import type {
   CanvasMissingAssetVersionView,
   CanvasReferenceImageView,
   CanvasReferencePreview,
+  CanvasSeed,
+  CanvasSeedAsset,
+  CanvasSeedSegment,
   CanvasSegmentView,
   CanvasVideoService,
   CanvasWorkflowSnapshot,
@@ -40,6 +43,7 @@ import { durationSetsOf, pickDuration, pickSet, segmentSetsOf } from '../../spli
 import { videoBackendOf } from '../../../platform/video/videobackend-registry';
 import type { VideoBackendContext, VideoRequest } from '../../../platform/video/videobackends';
 import { chooseReferenceRows } from './video-references.mjs';
+import { assetGridPosition, segmentPosition } from '../../../platform/canvas/seed-layout.mjs';
 import { BOUND_ASSET_VERSIONS_SQL, REFERENCE_ROWS_SQL } from '../../../../db/lib/queries/shots.mjs';
 
 const CANCEL_MESSAGE = '已取消生成，没有写入任何文件';
@@ -381,6 +385,7 @@ function usesH3Skill(segment: SegmentRow): boolean {
 interface ReferenceRow {
   staleReason: string | null;
   id: string;
+  assetId: string;
   assetVersionId: string;
   assetName: string;
   versionLabel: string;
@@ -400,6 +405,7 @@ interface ReferenceRow {
 interface ReferenceDbRow {
   stale_reason: string | null;
   id: string;
+  asset_id: string;
   asset_version_id: string;
   asset_name: string;
   version_label: string;
@@ -483,6 +489,7 @@ function referenceRowsOf(segmentId: string): ReferenceRow[] {
     const roleRank = Math.max(0, Math.min(2, Number(row.role_rank)));
     return {
       id: row.id,
+      assetId: row.asset_id,
       assetVersionId: row.asset_version_id,
       staleReason: row.stale_reason,
       assetName: row.asset_name,
@@ -791,6 +798,84 @@ export function previewSegmentPrompt(segmentId: string, selectedImageIds?: strin
   const segment = loadSegment(segmentId);
   if (!segment) throw new Error('这个段落不存在');
   return segmentPromptOf(segment, selectedReferenceRowsOf(segmentId, selectedImageIds)).prompt;
+}
+
+/** 确认过的候选图文件丢了：退回主图优先的默认选择，不让整份清单失败 */
+function seedReferenceRows(segmentId: string): ReferenceRow[] {
+  try {
+    return selectedReferenceRowsOf(segmentId).filter((row) => row.available);
+  } catch {
+    return chooseReferenceRows(referenceRowsOf(segmentId).filter((row) => row.available)) as unknown as ReferenceRow[];
+  }
+}
+
+/**
+ * 分镜铺入画布的清单：一段一个视频节点，资产按图去重后全片共用。
+ * 提示词与「画」页生成同一份拼装，资产顺序就是提示词里图号的顺序。
+ * 不校验拆镜快照：分镜过时只是提示词取材旧，不该拦住铺画布。
+ */
+export function buildEpisodeCanvasSeed(input: {
+  episodeId: string;
+  durationTarget: number;
+  setId: string | null;
+}): CanvasSeed {
+  const board = getCanvasBoard(input.episodeId, input.durationTarget, input.setId);
+  const episode = getDatabase()
+    .prepare('SELECT seq, title FROM episodes WHERE id = ?')
+    .get(input.episodeId) as { seq: number; title: string } | undefined;
+  if (!episode) throw new Error('这一集不存在');
+
+  const assets = new Map<string, CanvasSeedAsset>();
+  const missing = new Set<string>();
+  const segments: CanvasSeedSegment[] = [];
+
+  for (const view of board.segments) {
+    const segment = loadSegment(view.id);
+    if (!segment) continue;
+    for (const item of referencePreviewOf(view.id).missingVersions) {
+      missing.add(item.versionLabel ? `${item.assetName} · ${item.versionLabel}` : item.assetName);
+    }
+
+    const rows = seedReferenceRows(view.id);
+    const assetKeys: string[] = [];
+    for (const row of rows) {
+      if (!assetKeys.includes(row.id)) assetKeys.push(row.id);
+      if (assets.has(row.id)) continue;
+      const position = assetGridPosition(assets.size);
+      assets.set(row.id, {
+        key: row.id,
+        name: row.versionLabel ? `${row.assetName} · ${row.versionLabel}` : row.assetName,
+        imageUrl: toMediaUrl(row.filePath),
+        filePath: row.filePath,
+        assetId: row.assetId,
+        versionId: row.assetVersionId,
+        x: position.x,
+        y: position.y,
+      });
+    }
+
+    const position = segmentPosition(view.seq);
+    segments.push({
+      segmentId: view.id,
+      seq: view.seq,
+      title: view.title,
+      durationSeconds: view.durationTarget,
+      prompt: segmentPromptOf(segment, rows).prompt,
+      assetKeys,
+      x: position.x,
+      y: position.y,
+    });
+  }
+
+  return {
+    episodeId: input.episodeId,
+    setId: board.activeSetId,
+    name: `第 ${episode.seq} 集 · ${board.durationTarget} 秒版 · 分镜`,
+    aspectRatio: board.aspectRatio,
+    segments,
+    assets: [...assets.values()],
+    missingAssetNames: [...missing],
+  };
 }
 
 interface StoredVideoJobInput {

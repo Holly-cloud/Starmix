@@ -19,7 +19,7 @@ export const BOUND_ASSET_VERSIONS_SQL = `SELECT av.id AS asset_version_id, a.nam
         ORDER BY role_rank, first_shot, asset_name`;
 
 /** 一段需要的参考图：按图去重，带出这张图的形象描述与标黄原因 */
-export const REFERENCE_ROWS_SQL = `SELECT ai.id, ai.asset_version_id, a.name AS asset_name, av.label AS version_label,
+export const REFERENCE_ROWS_SQL = `SELECT ai.id, ai.asset_version_id, a.id AS asset_id, a.name AS asset_name, av.label AS version_label,
               av.description AS version_description, ai.visual_brief,
               ai.file_path, ai.is_primary, ai.created_at,
               (SELECT reason FROM v_stale_images x WHERE x.image_id = ai.id) AS stale_reason,
@@ -31,5 +31,5 @@ export const REFERENCE_ROWS_SQL = `SELECT ai.id, ai.asset_version_id, a.name AS 
          JOIN asset_versions av ON av.id = ai.asset_version_id
          JOIN assets a ON a.id = av.asset_id
         WHERE s.segment_id = ?
-        GROUP BY ai.id, ai.asset_version_id, a.name, av.label, av.description, ai.visual_brief,
+        GROUP BY ai.id, ai.asset_version_id, a.id, a.name, av.label, av.description, ai.visual_brief,
                  ai.file_path, ai.is_primary, ai.created_at`;

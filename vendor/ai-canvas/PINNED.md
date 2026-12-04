@@ -45,6 +45,8 @@
 22. 删除 `public/fonts/Xiaolai-Regular.woff2` 与 `public/licenses/Xiaolai-OFL.txt`，移除 `canvas-drawing.css` 的 `@font-face`；手写笔记回落系统字体。
 23. 删除 `public/screenshot.png`、`public/ai-app-bootstrap.js`、`public/ai-app-host.html`；`vite.config.ts` 移除 `plugin-ui-host.html` 第二入口。
 24. `Canvas.tsx` 不再挂载 `EpisodeWorkbench`；`ImageNode.tsx` 移除相机棚面板与相关入口（宿主原本就隐藏该按钮）。
+25. 新增 `starmix/seed-canvas.ts`：把主进程给的分镜清单铺成资产节点 + 视频节点 + 预连线。节点 id 按段 / 图片固定，重复打开只补新段；连线后覆盖一次提示词，清掉 `appendConnectionMentions` 追加的 `@{id:label}`。
+26. `starmix/main.tsx` 支持 `episodeId` / `setId` / `durationTarget` / `seed` / `name` 查询参数：按「集 + 套」建立独立画布项目映射（`starmix.canvasEpisode.*`），并在进入画布后调用 `applyCanvasSeed`；集画布不执行旧画布迁移。
 
 ## 同步步骤
 

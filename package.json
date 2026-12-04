@@ -24,7 +24,7 @@
     "test:split-electron": "node scripts/qa/qa-split-electron.mjs",
     "test:video": "node scripts/test/test-video.mjs",
     "test:presets": "node scripts/test/test-provider-presets.mjs",
-    "test:canvas": "node scripts/test/test-canvas-edges.mjs",
+    "test:canvas": "node scripts/test/test-canvas-edges.mjs && node scripts/test/test-seed-layout.mjs",
     "test:brief": "node src/features/asset/generate/test/test-asset-brief.mjs",
     "test:reset": "node scripts/test/test-reset.mjs",
     "test:backup": "node scripts/test/test-backup.mjs",

@@ -136,7 +136,7 @@ export async function generateAiCanvasVideo(input: AiCanvasVideoInput): Promise<
     }
   }
 
-  const style = getProjectAssetStyle(input.projectId);
+  const style = input.skipStyle ? { prompt: '' } : getProjectAssetStyle(input.projectId);
   const fullPrompt = [prompt, style.prompt].filter(Boolean).join('\n\n');
   const referenceFiles = resolveReferenceFiles(input.referenceUrls);
   const firstFrame = input.firstFrameUrl ? fileFromMediaUrl(input.firstFrameUrl) : null;

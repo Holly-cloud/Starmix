@@ -422,6 +422,29 @@ export function ShotsView({
     }
   };
 
+  const seedCanvas = async (): Promise<void> => {
+    if (!board) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const stats = await window.starmix.seedEpisodeCanvas({
+        projectId,
+        episodeId,
+        durationTarget: board.durationTarget,
+        setId: board.activeSetId ?? null,
+      });
+      setToast(
+        `已送入画布：${stats.segments} 段 · ${stats.assets} 张资产${
+          stats.missing ? ` · ${stats.missing} 个资产缺图` : ''
+        }`,
+      );
+    } catch (cause) {
+      fail(cause);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const selectSegment = (id: string): void => {
     if (id === activeId) return;
     if (dirty && pendingSeg !== id) {
@@ -484,6 +507,15 @@ export function ShotsView({
           </button>
           <button type="button" className="btn" disabled={busy || dirty} onClick={() => void addSegment()}>
             新增段落
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={busy || dirty || !board || board.segments.length === 0}
+            title={dirty ? '先保存本段' : '按一段一个视频节点铺进本集画布'}
+            onClick={() => void seedCanvas()}
+          >
+            送入画布
           </button>
           <button type="button" className="btn btn--ghost" onClick={handleBack}>
             {backConfirm && dirty ? '放弃并返回' : '← 返回'}

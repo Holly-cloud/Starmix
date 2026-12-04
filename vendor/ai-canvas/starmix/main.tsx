@@ -10,6 +10,7 @@ import { applyAppearanceTheme } from '../src/services/appearance/appearanceRunti
 import { getAppearanceForConfig } from '../src/services/appearance/appearanceMigration';
 import { installAbortSignalCompatibility } from '../src/utils/abortSignalCompatibility';
 import { seedLegacyCanvas, type LegacyCanvasDocument } from './legacy-migration';
+import { applyCanvasSeed, type CanvasSeed } from './seed-canvas';
 
 installAbortSignalCompatibility();
 initializeIconCache();
@@ -17,18 +18,57 @@ initializeIconCache();
 const params = new URLSearchParams(window.location.search);
 const starmixProjectId = params.get('projectId') || 'default';
 const starmixProjectName = params.get('projectName') || '未命名项目';
-const mappingKey = `starmix.canvasProject.${starmixProjectId}`;
+/** 有值 = 这份画布属于某一集的某一套分镜，不按项目复用 */
+const starmixEpisodeId = params.get('episodeId') || '';
+const starmixSetId = params.get('setId') || '';
+const starmixDurationTarget = Number(params.get('durationTarget')) || 30;
+const starmixCanvasName = params.get('name') || '';
+const starmixWantsSeed = params.get('seed') === '1' && Boolean(starmixEpisodeId);
+const mappingKey = starmixEpisodeId
+  ? `starmix.canvasEpisode.${starmixEpisodeId}.${starmixSetId || 'default'}`
+  : `starmix.canvasProject.${starmixProjectId}`;
 const AINodeDialog = lazy(() => import('../src/components/nodes/AINodeDialog'));
 const OutputHistoryPanel = lazy(() => import('../src/components/OutputHistoryPanel'));
 
-let bootPromise: Promise<void> | null = null;
+interface SeedHostApi {
+  getCanvasSeed?: (input: { episodeId: string; durationTarget: number; setId: string | null }) => Promise<CanvasSeed>;
+  onCanvasSeedRefresh?: (handler: () => void) => () => void;
+}
 
-function ensureBoot(): Promise<void> {
+let bootPromise: Promise<SeedPlayback | null> | null = null;
+
+/** 本集分镜按清单补进画布；已经铺过的节点原样保留 */
+interface SeedPlayback {
+  addedSegments: number;
+  addedAssets: number;
+  missing: number;
+}
+
+/** 本集分镜按清单补进画布；已经铺过的节点原样保留 */
+async function seedFromShots(): Promise<SeedPlayback | null> {
+  if (!starmixWantsSeed) return null;
+  const host = (window as unknown as { starmixCanvas?: SeedHostApi }).starmixCanvas;
+  if (!host?.getCanvasSeed) return null;
+  const seed = await host.getCanvasSeed({
+    episodeId: starmixEpisodeId,
+    durationTarget: starmixDurationTarget,
+    setId: starmixSetId || null,
+  });
+  const stats = applyCanvasSeed(seed);
+  if (stats.addedSegments === 0 && stats.addedAssets === 0 && stats.addedEdges === 0) return null;
+  return {
+    addedSegments: stats.addedSegments,
+    addedAssets: stats.addedAssets,
+    missing: seed.missingAssetNames.length,
+  };
+}
+
+function ensureBoot(): Promise<SeedPlayback | null> {
   bootPromise ??= bootstrap();
   return bootPromise;
 }
 
-async function bootstrap(): Promise<void> {
+async function bootstrap(): Promise<SeedPlayback | null> {
   const store = useAppStore.getState();
   await store.initFromDb();
   applyAppearanceTheme(getAppearanceForConfig(useAppStore.getState().config));
@@ -40,10 +80,12 @@ async function bootstrap(): Promise<void> {
   if (mapped && state.projects.some((project) => project.id === mapped)) {
     if (state.currentProjectId !== mapped) await state.switchProject(mapped);
     if (useAppStore.getState().currentProjectId !== mapped) throw new Error('画布项目切换失败');
-    return;
+    // 重复点「送入画布」：只补新段与新资产，已有节点不动
+    return seedFromShots();
   }
 
-  const canvasId = await state.createProject(`Starmix · ${starmixProjectName}`);
+  const canvasName = starmixCanvasName || (starmixEpisodeId ? '本集分镜' : `Starmix · ${starmixProjectName}`);
+  const canvasId = await state.createProject(canvasName);
   if (!canvasId) {
     const current = useAppStore.getState();
     // 自检把状态摊开方便定位；正式界面只说失败，不暴露内部标志。
@@ -53,22 +95,28 @@ async function bootstrap(): Promise<void> {
   }
   window.localStorage.setItem(mappingKey, canvasId);
 
-  const host = (window as unknown as {
-    starmixCanvas?: { getLegacyCanvas?: (projectId: string) => Promise<LegacyCanvasDocument | null> };
-  }).starmixCanvas;
-  if (host?.getLegacyCanvas && useAppStore.getState().nodes.length === 0) {
-    const legacy = await host.getLegacyCanvas(starmixProjectId).catch(() => null);
-    if (legacy?.nodes?.length) {
-      const count = seedLegacyCanvas(legacy);
-      console.log('[starmix] 已迁移旧画布节点', count);
+  // 旧画布是项目级文档，集画布从空开始，不吃这份迁移
+  if (!starmixEpisodeId) {
+    const host = (window as unknown as {
+      starmixCanvas?: { getLegacyCanvas?: (projectId: string) => Promise<LegacyCanvasDocument | null> };
+    }).starmixCanvas;
+    if (host?.getLegacyCanvas && useAppStore.getState().nodes.length === 0) {
+      const legacy = await host.getLegacyCanvas(starmixProjectId).catch(() => null);
+      if (legacy?.nodes?.length) {
+        const count = seedLegacyCanvas(legacy);
+        console.log('[starmix] 已迁移旧画布节点', count);
+      }
     }
   }
+
+  return seedFromShots();
 }
 
 function Host() {
   useAutoSave();
   const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
   const [message, setMessage] = useState('');
+  const [seedPlayback, setSeedPlayback] = useState<SeedPlayback | null>(null);
 
   const start = (fresh: boolean) => {
     if (fresh) {
@@ -78,7 +126,10 @@ function Host() {
     setPhase('loading');
     setMessage('');
     ensureBoot().then(
-      () => setPhase('ready'),
+      (playback) => {
+        setSeedPlayback(playback ?? null);
+        setPhase('ready');
+      },
       (error: unknown) => {
         // 失败后清掉缓存，重试时重新走一次创建/切换流程。
         bootPromise = null;
@@ -91,6 +142,36 @@ function Host() {
   useEffect(() => {
     start(false);
   }, []);
+
+  // 窗口已经开着同一份画布时，主进程只会发一条刷新消息，不重载窗口。
+  useEffect(() => {
+    const host = (window as unknown as { starmixCanvas?: SeedHostApi }).starmixCanvas;
+    if (!host?.onCanvasSeedRefresh) return;
+    return host.onCanvasSeedRefresh(() => {
+      void seedFromShots().then((playback) => {
+        if (playback) setSeedPlayback(playback);
+      });
+    });
+  }, []);
+
+  // 清单落地时 Canvas 还没挂载，补节点后的适配与提示只能等就绪再做。
+  useEffect(() => {
+    if (phase !== 'ready' || !seedPlayback) return;
+    const store = useAppStore.getState();
+    store.showToast(`已铺 ${seedPlayback.addedSegments} 段 · ${seedPlayback.addedAssets} 张资产`, 'success');
+    if (seedPlayback.missing > 0) {
+      store.showToast(`${seedPlayback.missing} 个资产还没出图，没有导入`, 'info');
+    }
+    const fit = (): void => {
+      window.dispatchEvent(new CustomEvent('canvas-fit-view', { detail: { source: 'user' } }));
+    };
+    const first = setTimeout(fit, 600);
+    const second = setTimeout(fit, 1800);
+    return () => {
+      clearTimeout(first);
+      clearTimeout(second);
+    };
+  }, [phase, seedPlayback]);
 
   if (phase === 'ready') {
     return (
