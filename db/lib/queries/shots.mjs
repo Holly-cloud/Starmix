@@ -4,6 +4,8 @@
 // SQL 里的列名 tsc 看不见，写错（比如把 ai.visual_brief 写成 i.visual_brief）
 // 只会在界面上炸成 SqliteError，测试全绿也拦不住。
 
+// 旧版四视图切出的单机位（front/top/back/back-top）不再作为参考图；整图 board 仍可用。
+
 /** 一段绑定的全部资产版本（含零图版本），用来提示「已绑定但还没生成图」 */
 export const BOUND_ASSET_VERSIONS_SQL = `SELECT av.id AS asset_version_id, a.name AS asset_name, av.label AS version_label,
               MIN(CASE sa.role WHEN 'subject' THEN 0 WHEN 'scene' THEN 1 ELSE 2 END) AS role_rank,
@@ -14,7 +16,7 @@ export const BOUND_ASSET_VERSIONS_SQL = `SELECT av.id AS asset_version_id, a.nam
          JOIN asset_versions av ON av.id = sa.asset_version_id
          JOIN assets a ON a.id = av.asset_id
     LEFT JOIN asset_images ai ON ai.asset_version_id = sa.asset_version_id
-       AND ai.view_label <> 'board'
+       AND ai.view_label NOT IN ('front', 'top', 'back', 'back-top')
         WHERE s.segment_id = ?
         GROUP BY av.id, a.name, av.label
         ORDER BY role_rank, first_shot, asset_name`;
@@ -32,6 +34,6 @@ export const REFERENCE_ROWS_SQL = `SELECT ai.id, ai.asset_version_id, a.id AS as
          JOIN asset_versions av ON av.id = ai.asset_version_id
          JOIN assets a ON a.id = av.asset_id
         WHERE s.segment_id = ?
-          AND ai.view_label <> 'board'
+          AND ai.view_label NOT IN ('front', 'top', 'back', 'back-top')
         GROUP BY ai.id, ai.asset_version_id, a.id, a.name, av.label, av.description, ai.visual_brief,
                  ai.file_path, ai.is_primary, ai.created_at`;

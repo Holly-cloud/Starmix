@@ -746,40 +746,35 @@ export function addGeneratedAssetImage(input: {
   })();
 }
 
-/** 四视图切图一次登记四张：只有第一张（平视全景）成为主图，其余留作同版本候选。 */
-export function addGeneratedSceneViews(input: {
+/** 四视图整图登记：2×2 板直接作为场景候选与主图。 */
+export function addGeneratedSceneView(input: {
   versionId: string;
   contentHash: string;
   styleHash: string;
   jobId: string;
-  views: Array<{ viewLabel: string; role: string; filePath: string }>;
-  makePrimary?: boolean;
+  viewLabel: string;
+  role: string;
+  filePath: string;
 }): void {
-  if (!input.views.length) throw new Error('没有可登记的视图');
   const db = getDatabase();
   const now = Date.now();
-  const makePrimary = input.makePrimary !== false;
   db.transaction(() => {
-    if (makePrimary) db.prepare('UPDATE asset_images SET is_primary = 0 WHERE asset_version_id = ?').run(input.versionId);
-    const insert = db.prepare(
+    db.prepare('UPDATE asset_images SET is_primary = 0 WHERE asset_version_id = ?').run(input.versionId);
+    db.prepare(
       `INSERT INTO asset_images (id, asset_version_id, role, view_label, file_path, source, is_primary,
                                  version_content_hash, asset_style_hash, job_id, created_at)
-       VALUES (?, ?, ?, ?, ?, 'generated', ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, 'generated', 1, ?, ?, ?, ?)`,
+    ).run(
+      `img_${randomUUID()}`,
+      input.versionId,
+      input.role,
+      input.viewLabel,
+      input.filePath,
+      input.contentHash,
+      input.styleHash,
+      input.jobId,
+      now,
     );
-    for (const [index, view] of input.views.entries()) {
-      insert.run(
-        `img_${randomUUID()}`,
-        input.versionId,
-        view.role,
-        view.viewLabel,
-        view.filePath,
-        makePrimary && index === 0 ? 1 : 0,
-        input.contentHash,
-        input.styleHash,
-        input.jobId,
-        now + index,
-      );
-    }
   })();
 }
 

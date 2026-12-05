@@ -250,15 +250,15 @@ export interface AssetCatalogPort {
     styleHash: string;
     jobId: string;
   }): void;
-  /** 四视图一次写四张：只把第一张设为主图，其余作为同版本候选。 */
-  addGeneratedSceneViews(input: {
+  /** 四视图只登记 2×2 整图，并直接设为主图。 */
+  addGeneratedSceneView(input: {
     versionId: string;
     contentHash: string;
     styleHash: string;
     jobId: string;
-    views: Array<{ viewLabel: string; role: string; filePath: string }>;
-    /** 默认 true：第一张成为主图。整图回退时传 false，不抢已有主图。 */
-    makePrimary?: boolean;
+    viewLabel: string;
+    role: string;
+    filePath: string;
   }): void;
   /** 把创作画布的选定结果复制进资产媒体目录，避免后续删除画布丢图。 */
   addCanvasImageToVersion(input: {

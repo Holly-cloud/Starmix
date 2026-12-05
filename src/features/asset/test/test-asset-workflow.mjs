@@ -84,7 +84,7 @@ try {
     plugins: [{ name: 'isolated-runtime',
       resolveId(id) { if (id === 'electron') return '\0electron-stub'; if (id === '\0asset-style-test') return id; },
       load(id) {
-        if (id === '\0electron-stub') return `export const app={isPackaged:false,getAppPath:()=>${JSON.stringify(root)},getPath:()=>${JSON.stringify(scratch)}}; export const dialog={}; export const shell={}; export const nativeTheme={themeSource:'system',shouldUseDarkColors:false}; export const nativeImage={createFromBuffer:()=>({getSize:()=>({width:0,height:0})}),createFromDataURL:()=>{const mode=globalThis.__fakeSceneImageMode||'grid';if(mode==='small')return {isEmpty:()=>false,getSize:()=>({width:1,height:1})};const w=400,h=225,b=new Uint8Array(w*h*4);for(let i=0;i<w*h;i++){b[i*4]=90;b[i*4+1]=90;b[i*4+2]=90;b[i*4+3]=255;}for(let y=0;y<h;y++)for(let x=198;x<=201;x++){const o=(y*w+x)*4;b[o]=255;b[o+1]=255;b[o+2]=255;}for(let x=0;x<w;x++)for(let y=110;y<=113;y++){const o=(y*w+x)*4;b[o]=255;b[o+1]=255;b[o+2]=255;}return {isEmpty:()=>false,getSize:()=>({width:w,height:h}),toBitmap:()=>b,crop:(rect)=>({isEmpty:()=>false,getSize:()=>({width:rect.width,height:rect.height}),toDataURL:()=>'data:image/png;base64,'+Buffer.from('crop-'+rect.key).toString('base64')})};}}; export class BrowserWindow {}`;
+        if (id === '\0electron-stub') return `export const app={isPackaged:false,getAppPath:()=>${JSON.stringify(root)},getPath:()=>${JSON.stringify(scratch)}}; export const dialog={}; export const shell={}; export const nativeTheme={themeSource:'system',shouldUseDarkColors:false}; export const nativeImage={createFromBuffer:()=>({getSize:()=>({width:0,height:0})})}; export class BrowserWindow {}`;
         if (id === '\0asset-style-test') return ['core/db', 'config/config', 'asset', 'split/shot-assets', 'split/read', 'project/projects', 'render/video-gen'].map(name => 'export * from ' + JSON.stringify(modPath(name)) + ';').join('\n');
       },
     }], logLevel: 'silent',
@@ -437,29 +437,16 @@ try {
   });
   failSubmit = false;
   const fourViewGenerated = await api.generateAssetImage(sceneVersionId, 'four-view', fourViewPreview.fingerprint);
-  check('四视图切出四张并保留 2×2 整图，只有平视全景是主图', () => {
+  check('四视图只保存 2×2 整图，不做本地切分', () => {
     const sent = calls.filter(c => c.kind === 'image').at(-1).body;
     assert.equal(sent.imageSize, '2K');
     assert.equal(sent.aspectRatio, '16:9');
-    assert.equal(fourViewGenerated.warning, undefined);
-    const labels = fourViewGenerated.images.filter(image => image.versionId === sceneVersionId).map(image => image.viewLabel).sort();
-    assert.deepEqual(labels, ['back', 'back-top', 'board', 'front', 'top']);
-    const front = fourViewGenerated.images.find(image => image.viewLabel === 'front');
-    assert.equal(front.isPrimary, true);
+    const images = fourViewGenerated.images.filter(image => image.versionId === sceneVersionId);
+    assert.deepEqual(images.map(image => image.viewLabel), ['board']);
+    assert.equal(images[0].isPrimary, true);
     assert.equal(fourViewGenerated.images.filter(image => image.versionId === sceneVersionId && image.isPrimary).length, 1);
     assert.equal(db.prepare("SELECT status FROM jobs WHERE kind='image_gen' ORDER BY created_at DESC LIMIT 1").get().status, 'succeeded');
   });
-  globalThis.__fakeSceneImageMode = 'small';
-  const fourViewPreview2 = await api.previewAssetImage(sceneVersionId, 'four-view');
-  const fourViewFallback = await api.generateAssetImage(sceneVersionId, 'four-view', fourViewPreview2.fingerprint);
-  check('版式没切出来时保留整图、不抢主图，任务仍记成功', () => {
-    assert.match(fourViewFallback.warning, /没有切分/);
-    const grid = fourViewFallback.images.find(image => image.viewLabel === 'grid');
-    assert.ok(grid && !grid.isPrimary);
-    const front = fourViewFallback.images.find(image => image.viewLabel === 'front');
-    assert.equal(front.isPrimary, true);
-  });
-  globalThis.__fakeSceneImageMode = 'grid';
   check('描述一改，四视图缓存清空，下次重新展开', () => {
     api.updateAssetVersion(sceneVersionId, { description: '木构客栈大堂，主入口在南侧。' });
     assert.equal(db.prepare('SELECT four_view_prompt FROM asset_versions WHERE id=?').get(sceneVersionId).four_view_prompt, null);

@@ -19,7 +19,6 @@ import { assetImageAspectRatio, assetImageRole, buildAssetImagePrompt, buildScen
 import { getProjectAssetStyle } from './style';
 import { assetPromptContent } from './style-core.mjs';
 import { ensureSceneFourView } from './scene-four-view';
-import { splitFourView } from './four-view';
 
 const POLL_INTERVAL = 2000;
 const MAX_WAIT_MS = 5 * 60_000;
@@ -128,11 +127,6 @@ async function writeImageFile(projectAssetId: string, dataUrl: string, name: str
   return path.join('assets', projectAssetId, fileName).split(path.sep).join('/');
 }
 
-/** 版式没画对时只补一句重试；尺寸或画幅无效说明模型没按参数出图，重试也白花钱。 */
-function shouldRetryFourView(reason: string): boolean {
-  return /分隔线|不均等/.test(reason);
-}
-
 /** 提交必须对应用户刚核对过的内容；请求开始后始终保存这份快照。 */
 export async function generateAssetImage(
   catalog: AssetCatalogPort,
@@ -178,45 +172,20 @@ export async function generateAssetImage(
   );
 
   try {
-    let dataUrl = await requestImage(target, prompt, aspectRatio, imageSize);
-    let warning: string | undefined;
+    const dataUrl = await requestImage(target, prompt, aspectRatio, imageSize);
 
     if (preview.mode === 'four-view') {
-      let split = splitFourView(dataUrl);
-      if (!split.ok && shouldRetryFourView(split.reason)) {
-        const retryPrompt = `${prompt}\n【版式重试】上一次没有画出标准 2×2：本次必须让 2 条白色分隔线分别位于画面正中的竖线与横线位置，贯穿整个画面，四格等大，不要外框或黑边。`;
-        dataUrl = await requestImage(target, retryPrompt, aspectRatio, imageSize);
-        split = splitFourView(dataUrl);
-      }
-
-      if (split.ok) {
-        const views: Array<{ viewLabel: string; role: string; filePath: string }> = [];
-        for (const part of split.parts) {
-          const filePath = await writeImageFile(facts.assetId, part.dataUrl, `${randomUUID()}-${part.key}`);
-          views.push({ viewLabel: part.key, role: imageRole, filePath });
-        }
-        // 整图也留着：切出来的四张是参考图，这张 2×2 是给人核对空间用的。
-        const boardPath = await writeImageFile(facts.assetId, dataUrl, `${randomUUID()}-board`);
-        views.push({ viewLabel: 'board', role: imageRole, filePath: boardPath });
-        catalog.addGeneratedSceneViews({
-          versionId,
-          contentHash: facts.contentHash,
-          styleHash: style.hash,
-          jobId,
-          views,
-        });
-      } else {
-        const filePath = await writeImageFile(facts.assetId, dataUrl, `${randomUUID()}-grid`);
-        catalog.addGeneratedSceneViews({
-          versionId,
-          contentHash: facts.contentHash,
-          styleHash: style.hash,
-          jobId,
-          views: [{ viewLabel: 'grid', role: imageRole, filePath }],
-          makePrimary: false,
-        });
-        warning = `四视图没有切分（${split.reason}），整张图已保留，可重新生成`;
-      }
+      // 四视图只留 2×2 整图，不做本地切分；它就是场景唯一候选图，直接当主图。
+      const filePath = await writeImageFile(facts.assetId, dataUrl, `${randomUUID()}-board`);
+      catalog.addGeneratedSceneView({
+        versionId,
+        contentHash: facts.contentHash,
+        styleHash: style.hash,
+        jobId,
+        viewLabel: 'board',
+        role: imageRole,
+        filePath,
+      });
     } else {
       const filePath = await writeImageFile(facts.assetId, dataUrl, randomUUID());
       catalog.addGeneratedAssetImage({
@@ -235,7 +204,6 @@ export async function generateAssetImage(
 
     const detail = catalog.getAssetDetail(facts.assetId, getProjectAssetStyle(facts.projectId).hash);
     if (!detail) throw new Error('资产已不存在');
-    if (warning) detail.warning = warning;
     return detail;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

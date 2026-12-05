@@ -3010,6 +3010,15 @@ SQL 里的列名 tsc 看不见。这次把 `ai.visual_brief` 写成 `i.visual_br
 - 迁移 `0033_scene_four_view.sql`；界面在场景生成区加「单图 / 四视图」分段。
 - 边界：不改 ComfyUI/H3 只用第一张首帧的现状；不做九宫格、场景族组与状态继承。
 
+## 场景四视图只保留整图（2026-12-05）
+
+用户不需要切图：生成四视图后只保存 2×2 整图（`view_label = board`），直接作为场景主图与参考图。
+
+- 删除 `four-view.ts` 与 `four-view-core` 的白线检测/裁切逻辑及对应测试，不再自动重试版式。
+- `addGeneratedSceneViews` 收敛为 `addGeneratedSceneView`：一次事务清旧主图、写整图并设为主图。
+- 参考图查询不再排除 `board`，改为排除旧版切图标签 `front / top / back / back-top`。
+- 迁移不动，既有切图记录仍留在库里，可在界面逐张删除。
+
 ## 画布成为原生模块的宿主契约（2026-12-05）
 
 画布此前是「傍支」：宿主壳住在 `vendor/ai-canvas/starmix/`，类型与 IPC 面由上游目录各自声明。用户要求把画布改造成 Starmix 的原生模块：项目模型保持衔接，同时把宿主壳、契约与类型归属收进仓库自己的结构。
