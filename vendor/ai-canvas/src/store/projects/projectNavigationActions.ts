@@ -162,8 +162,9 @@ export function createProjectNavigationActions(
         }
         return;
       }
-      if (state.projectLoadStatus !== 'ready' || state.switchingProjectName !== null
-        || state.isCreatingProject || state.isReturningToStartPage) {
+      // 首页没有打开任何画布时，上一次加载失败不应挡住删除；只有正在使用的画布才要求加载完成。
+      if ((state.currentProjectId !== null && state.projectLoadStatus !== 'ready')
+        || state.switchingProjectName !== null || state.isCreatingProject || state.isReturningToStartPage) {
         get().showToast('项目导航中，已取消删除', 'error'); return;
       }
       const native = nativeBinding(target);
@@ -178,13 +179,15 @@ export function createProjectNavigationActions(
         const latest = get();
         if (getProjectSwitchSequence() !== navigationSequence || latest.currentProjectId !== activeId
           || activeOwner && nativeRuntime.get(get) !== runtime || projectImportsApplying.has(native.projectId)
-          || latest.projectLoadStatus !== 'ready' || latest.switchingProjectName !== null
+          || (latest.currentProjectId !== null && latest.projectLoadStatus !== 'ready')
+          || latest.switchingProjectName !== null
           || latest.isCreatingProject || latest.isReturningToStartPage) return;
         const sequence = beginProjectSwitch();
         const isCurrent = () => {
           const current = get();
           return sequence === getProjectSwitchSequence() && current.currentProjectId === activeId
-            && current.projectLoadStatus === 'ready' && (!activeOwner || nativeRuntime.get(get) === runtime);
+            && (activeId === null || current.projectLoadStatus === 'ready')
+            && (!activeOwner || nativeRuntime.get(get) === runtime);
         };
         const removingCurrent = activeOwner && (!native.episodeId || native.canvasId === activeId);
         const assertCanDelete = () => {

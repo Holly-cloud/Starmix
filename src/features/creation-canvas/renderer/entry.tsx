@@ -6,32 +6,30 @@ import Toast from '@canvas/components/Toast';
 import { useAutoSave } from '@canvas/hooks/useAutoSave';
 import { useAppStore } from '@canvas/store/useAppStore';
 import { initializeIconCache } from '@canvas/services/iconCacheService';
-import { applyAppearanceTheme } from '@canvas/services/appearance/appearanceRuntime';
-import { getAppearanceForConfig } from '@canvas/services/appearance/appearanceMigration';
 import { installAbortSignalCompatibility } from '@canvas/utils/abortSignalCompatibility';
-import { seedLegacyCanvas, type LegacyCanvasDocument } from './canvas/legacy-migration';
 import { applyCanvasSeed } from './canvas/seed-canvas';
+import { findBindingByTarget, removeBinding, upsertBinding } from './canvas/canvas-bindings';
+import { canvasDocumentNameOf, canvasTitleOf, nextCanvasName, type StarmixCanvasEntry } from './canvas/canvas-catalog';
+import { prepareCanvasStorage } from './canvas/canvas-storage';
+import { GenerationRecovery } from './host/generation-recovery';
 import CanvasHome from './ui/canvas-home';
-import { canvasMappingKey, type StarmixCanvasEntry } from './canvas/canvas-catalog';
+import GenerationLog from './ui/generation-log';
 import { starmixCanvasApi } from './host/access';
 
 installAbortSignalCompatibility();
 initializeIconCache();
 
 const params = new URLSearchParams(window.location.search);
-const starmixProjectId = params.get('projectId') || 'default';
-const starmixProjectName = params.get('projectName') || '未命名项目';
-/** 有值 = 这份画布属于某一集的某一套分镜，不按项目复用 */
+/** 已有画布文档 id；首页点卡片时带上，直接切到那一份 */
+const starmixCanvasId = params.get('canvasId') || '';
+/** 有值 = 这份画布属于某一集的某一套分镜 */
 const starmixEpisodeId = params.get('episodeId') || '';
 const starmixSetId = params.get('setId') || '';
 const starmixDurationTarget = Number(params.get('durationTarget')) || 30;
 const starmixCanvasName = params.get('name') || '';
 const starmixWantsSeed = params.get('seed') === '1' && Boolean(starmixEpisodeId);
-/** 首页模式：先列全部落点，挑一份再进去 */
+/** 首页模式：先列已有画布，挑一份再进去 */
 const starmixHome = params.get('home') === '1';
-const mappingKey = starmixEpisodeId
-  ? `starmix.canvasEpisode.${starmixEpisodeId}.${starmixSetId || 'default'}`
-  : `starmix.canvasProject.${starmixProjectId}`;
 const AINodeDialog = lazy(() => import('@canvas/components/nodes/AINodeDialog'));
 const OutputHistoryPanel = lazy(() => import('@canvas/components/OutputHistoryPanel'));
 
@@ -44,9 +42,9 @@ interface SeedPlayback {
   missing: number;
 }
 
-/** 一次要打开的画布落点；首页点卡片时带全套参数，直达时只有 URL 上有的那些 */
+/** 一次要打开的画布；首页点卡片时带 canvasId 与集套，直达时只有 URL 上有的那些 */
 interface CanvasTarget {
-  projectId: string;
+  canvasId: string;
   episodeId: string;
   setId: string;
   durationTarget: number;
@@ -56,7 +54,7 @@ interface CanvasTarget {
 }
 
 const urlTarget: CanvasTarget = {
-  projectId: starmixProjectId,
+  canvasId: starmixCanvasId,
   episodeId: starmixEpisodeId,
   setId: starmixSetId,
   durationTarget: starmixDurationTarget,
@@ -88,53 +86,45 @@ function ensureBoot(): Promise<SeedPlayback | null> {
   return bootPromise;
 }
 
-/** 初始化存储与主题；首页模式只需要这一步，不进任何画布。 */
-async function initStore(): Promise<void> {
-  const store = useAppStore.getState();
-  await store.initFromDb();
-  applyAppearanceTheme(getAppearanceForConfig(useAppStore.getState().config));
-}
+async function bootstrap(target: CanvasTarget, forceNew = false): Promise<SeedPlayback | null> {
+  await prepareCanvasStorage();
+  // 自检的 fresh=1：跳过复用，每次都从空画布开始。
+  const forceFresh = forceNew || (params.get('qa') === '1' && params.get('fresh') === '1');
+  const hasDoc = (id: string): boolean => Boolean(id)
+    && useAppStore.getState().projects.some((project) => project.id === id);
 
-async function bootstrap(target: CanvasTarget): Promise<SeedPlayback | null> {
-  await initStore();
-
-  const state = useAppStore.getState();
-  // 迁移自检用 fresh=1 跳过已有映射，每次都从空画布验证一遍迁移。
-  const forceFresh = params.get('qa') === '1' && params.get('fresh') === '1';
-  const key = canvasMappingKey({
-    projectId: target.projectId,
-    episodeId: target.episodeId || null,
-    setId: target.setId || null,
-  });
-  const mapped = forceFresh ? null : window.localStorage.getItem(key);
-  if (mapped && state.projects.some((project) => project.id === mapped)) {
-    if (state.currentProjectId !== mapped) await state.switchProject(mapped);
-    if (useAppStore.getState().currentProjectId !== mapped) throw new Error('画布项目切换失败');
-    // 重复点「送入画布」：只补新段与新资产，已有节点不动
-    return seedFromShots(target);
+  let canvasId = !forceFresh && hasDoc(target.canvasId) ? target.canvasId : null;
+  if (!canvasId && !forceFresh && target.episodeId) {
+    const binding = findBindingByTarget(target.episodeId, target.setId);
+    if (binding && hasDoc(binding.canvasId)) canvasId = binding.canvasId;
   }
 
-  const canvasName = target.name || (target.episodeId ? '本集分镜' : `Starmix · ${starmixProjectName}`);
-  const canvasId = await state.createProject(canvasName);
   if (!canvasId) {
-    const current = useAppStore.getState();
-    // 自检把状态摊开方便定位；正式界面只说失败，不暴露内部标志。
-    throw new Error(params.get('qa') === '1'
-      ? `无法创建画布项目（creating=${current.isCreatingProject} returning=${current.isReturningToStartPage} load=${current.projectLoadStatus} projects=${current.projects.length}）`
-      : '无法创建画布项目');
-  }
-  window.localStorage.setItem(key, canvasId);
-
-  // 旧画布是项目级文档，集画布从空开始，不吃这份迁移
-  if (!target.episodeId) {
-    const host = starmixCanvasApi();
-    if (host?.getLegacyCanvas && useAppStore.getState().nodes.length === 0) {
-      const legacy = await host.getLegacyCanvas(target.projectId).catch(() => null);
-      if (legacy?.nodes?.length) {
-        const count = seedLegacyCanvas(legacy as LegacyCanvasDocument);
-        console.log('[starmix] 已迁移旧画布节点', count);
-      }
+    const isStoryboard = Boolean(target.episodeId);
+    const canvasName = target.name || (isStoryboard
+      ? '本集分镜'
+      : nextCanvasName(useAppStore.getState().projects.map((project) => project.name)));
+    const created = await useAppStore.getState().createProject(canvasName);
+    if (!created) {
+      const current = useAppStore.getState();
+      // 自检把状态摊开方便定位；正式界面只说失败，不暴露内部标志。
+      throw new Error(params.get('qa') === '1'
+        ? `无法创建画布（creating=${current.isCreatingProject} returning=${current.isReturningToStartPage} load=${current.projectLoadStatus} projects=${current.projects.length}）`
+        : '无法创建画布');
     }
+    canvasId = created;
+    if (isStoryboard) {
+      upsertBinding({
+        canvasId,
+        episodeId: target.episodeId,
+        setId: target.setId,
+        durationTarget: target.durationTarget,
+        name: canvasName,
+      });
+    }
+  } else if (useAppStore.getState().currentProjectId !== canvasId) {
+    await useAppStore.getState().switchProject(canvasId);
+    if (useAppStore.getState().currentProjectId !== canvasId) throw new Error('画布切换失败');
   }
 
   return seedFromShots(target);
@@ -210,6 +200,9 @@ function Host() {
   useAutoSave();
   const [phase, setPhase] = useState<'loading' | 'home' | 'ready' | 'error'>('loading');
   const [message, setMessage] = useState('');
+  const [canvasTitle, setCanvasTitle] = useState(
+    starmixCanvasName || (starmixEpisodeId ? '本集分镜' : '画布'),
+  );
 
   // 宿主不挂上游 Header，Ctrl+S 由这里接管：手动保存成功才能解除自动保存暂停。
   useEffect(() => {
@@ -225,13 +218,10 @@ function Host() {
   const [seedPlayback, setSeedPlayback] = useState<SeedPlayback | null>(null);
 
   const start = (fresh: boolean) => {
-    if (fresh) {
-      window.localStorage.removeItem(mappingKey);
-      bootPromise = null;
-    }
+    bootPromise = bootstrap(urlTarget, fresh);
     setPhase('loading');
     setMessage('');
-    ensureBoot().then(
+    bootPromise.then(
       (playback) => {
         setSeedPlayback(playback ?? null);
         setPhase('ready');
@@ -251,31 +241,85 @@ function Host() {
     start(false);
   }, []);
 
-  // 首页模式：只初始化存储，不进任何画布，等用户挑一份。
+  // 首页模式：确保存储就绪，不进任何画布，等用户挑一份。
   useEffect(() => {
     if (!starmixHome) return;
-    void initStore().then(
-      () => setPhase('home'),
-      (error: unknown) => {
-        setMessage(error instanceof Error ? error.message : String(error));
-        setPhase('error');
-      },
-    );
+    void (async () => {
+      await prepareCanvasStorage();
+      const store = useAppStore.getState();
+      // 初始化会顺带打开上次的画布；首页不是画布，先释放掉，删除画布时才有干净的落点状态。
+      if (store.currentProjectId) await store.returnToStartPage();
+      // 上一次画布加载失败不应污染首页：没有活跃画布时，状态回到可操作。
+      const current = useAppStore.getState();
+      if (!current.currentProjectId && current.projectLoadStatus === 'error') {
+        useAppStore.setState({ projectLoadStatus: 'ready' });
+      }
+      setPhase('home');
+    })().catch((error: unknown) => {
+      setMessage(error instanceof Error ? error.message : String(error));
+      setPhase('error');
+    });
   }, []);
 
-  // 首页点卡片：按落点打开对应画布。没建过的落点会在这里新建。
+  /** 返回画布首页：先保存当前画布，保存失败就留在画布。 */
+  const backToHome = async () => {
+    const released = await useAppStore.getState().returnToStartPage();
+    if (!released) return;
+    bootPromise = null;
+    setSeedPlayback(null);
+    setMessage('');
+    setPhase('home');
+  };
+
+  /** 删除画布文档：只删画布本身，不动 Starmix 的项目、集与分镜套。 */
+  const deleteFromHome = async (entry: StarmixCanvasEntry): Promise<void> => {
+    const store = useAppStore.getState();
+    if (store.currentProjectId === entry.canvasId) {
+      const released = await store.returnToStartPage();
+      if (!released) throw new Error('当前画布保存失败，暂时不能删除');
+    }
+    // 首页列表可能来自上一次启动的旧目录；先刷新，避免拿着失效的 native 绑定去删。
+    // 目录刷新失败不阻断删除，继续用现有状态尝试。
+    await useAppStore.getState().refreshProjectCatalog().catch(() => undefined);
+    const stillExists = (): boolean => useAppStore.getState().projects
+      .some((project) => project.id === entry.canvasId);
+    if (stillExists()) {
+      await store.deleteProject(entry.canvasId);
+      if (stillExists()) throw new Error('删除未完成，请稍后重试');
+    }
+    removeBinding(entry.canvasId);
+  };
+
+  /** 首页新建普通画布：画布文档不绑定任何 Starmix 项目。 */
+  const createCanvasFromHome = async (): Promise<void> => {
+    await prepareCanvasStorage();
+    const name = nextCanvasName(useAppStore.getState().projects.map((project) => project.name));
+    const canvasId = await useAppStore.getState().createProject(name);
+    if (!canvasId) throw new Error('无法新建画布');
+    bootPromise = Promise.resolve(null);
+    setSeedPlayback(null);
+    setMessage('');
+    setCanvasTitle(name);
+    setPhase('ready');
+  };
+
+  // 首页点卡片：带 canvasId 直接切到那份文档；分镜画布再按集套补一次清单。
   const openFromHome = (entry: StarmixCanvasEntry) => {
-    const { target } = entry;
+    const { binding, target } = entry;
     const next: CanvasTarget = {
-      projectId: target.projectId,
-      episodeId: target.episodeId ?? '',
-      setId: target.setId ?? '',
-      durationTarget: target.durationTarget ?? 30,
-      name: target.kind === 'episode'
-        ? `第 ${target.episodeSeq ?? ''} 集 · ${target.durationTarget ?? ''} 秒版 · ${target.setLabel ?? '分镜'}`
-        : `Starmix · ${target.projectName}`,
-      seed: target.kind === 'episode',
+      canvasId: entry.canvasId,
+      episodeId: binding?.episodeId ?? '',
+      setId: binding?.setId ?? '',
+      durationTarget: binding?.durationTarget ?? target?.durationTarget ?? 30,
+      name: entry.kind === 'storyboard'
+        ? (target ? canvasDocumentNameOf(target) : binding?.name ?? '')
+        : entry.summary.name,
+      // 原集套已经不在时只打开画布，不再补种。
+      seed: entry.kind === 'storyboard' && Boolean(target),
     };
+    setCanvasTitle(entry.kind === 'storyboard'
+      ? (target ? canvasTitleOf(target) : binding?.name ?? entry.summary.name)
+      : entry.summary.name);
     bootPromise = bootstrap(next);
     setPhase('loading');
     setMessage('');
@@ -297,6 +341,8 @@ function Host() {
     const host = starmixCanvasApi();
     if (!host?.onCanvasSeedRefresh) return;
     return host.onCanvasSeedRefresh(() => {
+      const binding = findBindingByTarget(urlTarget.episodeId, urlTarget.setId);
+      if (!binding || useAppStore.getState().currentProjectId !== binding.canvasId) return;
       void seedFromShots(urlTarget).then((playback) => {
         if (playback) setSeedPlayback(playback);
       });
@@ -329,13 +375,29 @@ function Host() {
   }, [phase, seedPlayback]);
 
   if (phase === 'home') {
-    return <CanvasHome onOpen={openFromHome} />;
+    return <CanvasHome onOpen={openFromHome} onDelete={deleteFromHome} onCreate={createCanvasFromHome} />;
   }
 
   if (phase === 'ready') {
     return (
       <>
+        <div className="pointer-events-none fixed left-1/2 top-2 z-50 -translate-x-1/2">
+          <div className="pointer-events-auto flex max-w-[520px] items-center gap-1 rounded-xl border border-canvas-border bg-canvas-surface/85 p-1 pl-1.5 shadow-lg backdrop-blur">
+            <button
+              type="button"
+              onClick={() => void backToHome()}
+              className="ui-btn ui-btn--ghost ui-btn--sm shrink-0"
+            >
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+                <path d="M15 18l-6-6 6-6" />
+              </svg>
+              返回首页
+            </button>
+            <span className="truncate pr-2 text-xs text-canvas-text-muted">{canvasTitle}</span>
+          </div>
+        </div>
         <Canvas />
+        <GenerationRecovery />
         {/* 节点生成对话框、输出历史与全局提示由 App 装配；宿主只渲染 Canvas，必须补上。 */}
         <Suspense fallback={null}>
           <AINodeDialog />
@@ -343,6 +405,7 @@ function Host() {
         <Suspense fallback={null}>
           <OutputHistoryPanel />
         </Suspense>
+        <GenerationLog />
         <Toast />
       </>
     );

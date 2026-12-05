@@ -13,11 +13,11 @@ const root = process.cwd();
 const tmpRoot = path.join(root, '.tmp');
 mkdirSync(tmpRoot, { recursive: true });
 const scratch = mkdtempSync(path.join(tmpRoot, 'canvas-home-electron-'));
-const dbPath = path.join(scratch, 'test.db');
+const dbPath = path.join(scratch, 'db', 'starmix.db');
 const db = openDatabase(dbPath);
 applyMigrations(db);
 seedDemo(db);
-// 首页要有两类落点：一集一套分镜，供「集绑定画布」这一栏有条目。
+// 分镜画布自检需要一集至少一套分镜；首页本身从空态开始，由自检新建普通画布。
 const episode = db.prepare('SELECT id FROM episodes ORDER BY seq LIMIT 1').get();
 assert.ok(episode, '演示数据里应有集');
 const now = Date.now();
@@ -39,9 +39,7 @@ writeFileSync(
 
 const env = {
   ...process.env,
-  STARMIX_DB: dbPath,
-  STARMIX_CONFIG_DIR: path.join(scratch, 'config'),
-  STARMIX_MEDIA_DIR: path.join(scratch, 'media'),
+  STARMIX_DATA_DIR: scratch,
   STARMIX_QA: 'ai-canvas',
   STARMIX_AI_CANVAS_HOME: '1',
   STARMIX_QA_ARTIFACT_DIR: path.join(scratch, 'screenshots'),

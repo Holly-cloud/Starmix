@@ -362,7 +362,7 @@ export function prepareDuplicateNodeData(
       'directorPrevisScene', 'directorResultManifest',
       'dramaAssetId', 'dramaAssetKind', 'characterLibraryLinks', 'hiddenByCharacterLibrary',
       'agentPresetRunId', 'agentPresetTaskId', 'agentPresetStepIndex', 'agentPresetTotalSteps',
-      'error', 'generationStartedAt', 'videoTaskState', 'mediaTaskState', 'mediaTaskStage', 'comfyH3MemoryApplied',
+      'error', 'generationStartedAt', 'starmixRequestId', 'videoTaskState', 'mediaTaskState', 'mediaTaskStage', 'comfyH3MemoryApplied',
     ]) delete duplicate[key];
     duplicate.status = 'idle';
   }

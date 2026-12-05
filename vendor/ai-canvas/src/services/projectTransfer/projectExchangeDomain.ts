@@ -34,7 +34,7 @@ const omitted = new Set(['filePath', 'imageFilePath', 'dataFolder', 'snapshot', 
   'selected', 'dragging', 'resizing', 'measured', 'internals', 'positionAbsolute', 'assetId', 'imageAssetId', 'assetSource',
   'taskId', 'agentTaskId', 'abortController', 'progress', 'error', 'isGenerating', 'isLoading', 'generationStatus',
   'pollTaskId', 'requestId', 'apiKey', 'apiKeyRef', 'token', 'accessToken', 'refreshToken', 'password', 'authorization',
-  'generationStartedAt', 'videoTaskState', 'mediaTaskState', 'mediaTaskStage', 'runninghubStage', 'workflowApiStage',
+  'generationStartedAt', 'starmixRequestId', 'videoTaskState', 'mediaTaskState', 'mediaTaskStage', 'runninghubStage', 'workflowApiStage',
   'comfyH3MemoryApplied', 'thumbnailUrl', 'sourceUrl', 'artifactId', 'mediaVersion', 'volcengineBinding']);
 const mediaUrls = new Set(['imageUrl', 'videoUrl', 'audioUrl', 'url']);
 const textNodeTypes = new Set(['ai-text', 'source-text', 'ai-markdown']);

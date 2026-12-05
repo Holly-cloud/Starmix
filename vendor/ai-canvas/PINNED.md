@@ -55,10 +55,15 @@
 
 - `starmix/main.tsx` → `src/features/creation-canvas/renderer/entry.tsx`
 - `starmix/{host,generation-bridge,file-bridge,media-bridge,prompt-bridge}.ts` → `renderer/host/`
-- `starmix/{seed-canvas,legacy-migration,mention-references,video-capability,asset-drag,canvas-catalog,canvas-summaries}.ts` → `renderer/canvas/`
+- `starmix/{seed-canvas,mention-references,video-capability,asset-drag,canvas-catalog,canvas-summaries}.ts` → `renderer/canvas/`
 - `starmix/{canvas-home,asset-panel,preset-select,save-asset-dialog}.tsx` → `renderer/ui/`
 
 上游 `src/` 内引用宿主实现的位置（17 处）改走 `@starmix-host/*` 别名，别名在 `starmix/vite.config.ts` 与 `tsconfig.app.json` 两处同时配置。`vendor/ai-canvas/starmix/` 只保留 `entry.ts`（转接入口）与 `vite.config.ts`（构建配置）；同步上游时不要把这层搬回去。
+
+## 两类画布存储重构（2026-12-05）
+
+- 删除 `renderer/canvas/legacy-migration.ts` 与 `getLegacyCanvas` / `creation-canvas:get` 读取链；旧画布不再迁移，升级时一次性清空。
+- 画布入口只保留「画布」与「分镜画布」；`starmix.canvasProject.*` / `starmix.canvasEpisode.*` 映射键改为 `starmix.canvasBindings.v2` 分镜绑定，普通画布直接由画布文档列表列出。
 
 ## 同步步骤
 

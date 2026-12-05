@@ -1,58 +1,37 @@
 import type { CreationCanvasTarget, CreationCanvasTargetList } from '../../../platform/contract';
 import { getDatabase } from '../../../platform/core/db';
 
-type ProjectRow = { id: string; name: string };
-type EpisodeRow = { id: string; project_id: string; seq: number; title: string };
+type EpisodeRow = { id: string; seq: number; title: string };
 type SetRow = {
   id: string;
   episode_id: string;
   label: string;
   duration_target: number;
-  segment_count: number;
 };
 
 /**
- * 画布首页要列的目标清单。
+ * 分镜画布的目标清单：只列宿主侧的集与分镜套。
  *
- * 全局画布按项目一个；集绑定画布按「集 + 套」一个——同一集的不同套分镜各有一份画布，
- * 与送入画布时用的映射键（集 id + 套 id）一致。
- *
- * 这里只列宿主侧存在的落点，不关心画布文档是否已经建过：有没有画布由画布侧自己判断。
+ * 首页不再按落点建卡片，这份清单只用来给已有画布刷新标题——
+ * 集套改名或进度变化后，首页卡片跟着变；画布文档本身由画布侧列出。
+ * 没有分镜套的集还铺不出画布，不占位置。
  */
-export function listCreationCanvasTargets(): CreationCanvasTargetList {
+export function listStoryboardCanvasTargets(): CreationCanvasTargetList {
   const db = getDatabase();
-  const projects = db.prepare('SELECT id, name FROM projects ORDER BY created_at, id').all() as ProjectRow[];
-  const episodes = db.prepare('SELECT id, project_id, seq, title FROM episodes ORDER BY project_id, seq, id').all() as EpisodeRow[];
+  const episodes = db.prepare('SELECT id, seq, title FROM episodes ORDER BY seq, id').all() as EpisodeRow[];
   const sets = db.prepare(
-    `SELECT st.id, st.episode_id, st.label, st.duration_target,
-            (SELECT COUNT(*) FROM segments s WHERE s.set_id = st.id) AS segment_count
-       FROM segment_sets st
-      ORDER BY st.episode_id, st.duration_target, st.seq, st.id`,
+    'SELECT id, episode_id, label, duration_target FROM segment_sets ORDER BY episode_id, duration_target, seq, id',
   ).all() as SetRow[];
 
-  const projectName = new Map(projects.map((row) => [row.id, row.name]));
-  const targets: CreationCanvasTarget[] = projects.map((row) => ({
-    kind: 'project',
-    projectId: row.id,
-    projectName: row.name,
-    episodeId: null,
-    episodeSeq: null,
-    episodeTitle: null,
-    setId: null,
-    setLabel: null,
-    durationTarget: null,
-  }));
+  const byEpisode = new Map<string, SetRow[]>();
+  for (const row of sets) {
+    byEpisode.set(row.episode_id, [...(byEpisode.get(row.episode_id) ?? []), row]);
+  }
 
+  const targets: CreationCanvasTarget[] = [];
   for (const episode of episodes) {
-    const name = projectName.get(episode.project_id) ?? '';
-    const episodeSets = sets.filter((row) => row.episode_id === episode.id);
-    // 没有分镜套的集还铺不出画布，不占首页位置。
-    if (!episodeSets.length) continue;
-    for (const set of episodeSets) {
+    for (const set of byEpisode.get(episode.id) ?? []) {
       targets.push({
-        kind: 'episode',
-        projectId: episode.project_id,
-        projectName: name,
         episodeId: episode.id,
         episodeSeq: episode.seq,
         episodeTitle: episode.title,

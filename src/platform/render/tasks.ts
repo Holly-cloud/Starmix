@@ -140,14 +140,12 @@ export function listTasks(limit = 60): TaskBoard {
               j.created_at, j.started_at, j.finished_at,
               e.seq AS episode_seq, e.title AS episode_title,
               s.seq AS segment_seq, s.duration_target AS segment_duration,
-              a.name AS asset_name, cc.id AS creation_canvas_id
+              a.name AS asset_name
          FROM jobs j
     LEFT JOIN episodes e ON e.id = j.episode_id
     LEFT JOIN segments s ON j.kind = 'video_gen' AND s.id = j.target_id
     LEFT JOIN asset_versions v ON j.kind = 'image_gen' AND v.id = j.target_id
     LEFT JOIN assets a ON a.id = v.asset_id
-    LEFT JOIN creation_canvas_runs cr ON cr.job_id = j.id
-    LEFT JOIN creation_canvases cc ON cc.id = cr.canvas_id
         WHERE j.kind IN ('shot_split', 'video_gen', 'image_gen')
         ORDER BY CASE WHEN j.status IN ('running', 'queued') THEN 0 ELSE 1 END,
                  j.created_at DESC
@@ -177,9 +175,6 @@ export function listTasks(limit = 60): TaskBoard {
             ? Number(input.durationTarget ?? 0) || null
             : null,
       assetVersionId: row.kind === 'image_gen' ? row.target_id : null,
-      creationProjectId: row.target_type === 'creation_canvas_node' ? row.project_id : null,
-      creationCanvasId: row.creation_canvas_id,
-      creationNodeId: row.target_type === 'creation_canvas_node' ? row.target_id : null,
       createdAt: row.created_at,
       startedAt: row.started_at,
       finishedAt: row.finished_at,
@@ -188,8 +183,7 @@ export function listTasks(limit = 60): TaskBoard {
         // 拆镜运行中也要能打开：关窗转后台后，实时过程只能从这里进
         (row.kind === 'shot_split' &&
           (row.status === 'succeeded' || row.status === 'running' || row.status === 'queued')) ||
-        (row.kind === 'video_gen' && row.status === 'succeeded' && row.segment_seq !== null) ||
-        (row.target_type === 'creation_canvas_node' && row.creation_canvas_id !== null),
+        (row.kind === 'video_gen' && row.status === 'succeeded' && row.segment_seq !== null),
       applied: row.kind === 'shot_split' && output.applied === true,
       canRecover: row.status === 'failed' && row.kind === 'video_gen'
         && row.segment_seq !== null && typeof output.providerTaskId === 'string'

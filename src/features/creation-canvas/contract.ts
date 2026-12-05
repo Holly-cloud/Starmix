@@ -41,14 +41,10 @@ export interface CreationCanvasAssetOption {
  * 宿主不知道画布窗口的 IndexedDB 里存了什么。
  */
 export interface CreationCanvasTarget {
-  /** 全局画布绑定项目；集绑定画布绑定集 */
-  kind: 'project' | 'episode';
-  projectId: string;
-  projectName: string;
-  episodeId: string | null;
+  /** 分镜画布落在哪一集哪一套上 */
+  episodeId: string;
   episodeSeq: number | null;
   episodeTitle: string | null;
-  /** 集绑定画布落在哪一套分镜上；全局画布为 null */
   setId: string | null;
   setLabel: string | null;
   durationTarget: number | null;
@@ -88,7 +84,7 @@ export interface CanvasSeedSegment {
 export interface CanvasSeed {
   episodeId: string;
   setId: string | null;
-  /** 画布项目名，形如「第 3 集 · 30 秒版 · 分镜」 */
+  /** 画布项目名，形如「第 3 集 · 30 秒 · 第 1 套」 */
   name: string;
   aspectRatio: string;
   segments: CanvasSeedSegment[];
@@ -113,6 +109,8 @@ export interface CanvasSeedOpenInput {
 
 export interface AiCanvasImageInput {
   projectId: string;
+  /** 画布节点 id；主进程按它接回中断任务并关联日志 */
+  nodeId: string;
   requestId: string;
   prompt: string;
   providerId?: string | null;
@@ -124,6 +122,8 @@ export interface AiCanvasImageInput {
 
 export interface AiCanvasVideoInput {
   projectId: string;
+  /** 画布节点 id；主进程按它接回中断任务并关联日志 */
+  nodeId: string;
   requestId: string;
   prompt: string;
   providerId?: string | null;
@@ -145,6 +145,24 @@ export interface AiCanvasMediaResult {
   width?: number;
   height?: number;
   durationMs?: number;
+}
+
+export type AiCanvasGenerationState = 'running' | 'done' | 'error' | 'cancelled' | 'unknown';
+
+/** 主进程里一次画布生成的快照；重开画布时用来接回结果或判定中断。 */
+export interface AiCanvasGenerationStatus {
+  requestId: string;
+  kind: 'image' | 'video' | null;
+  state: AiCanvasGenerationState;
+  startedAt: number | null;
+  finishedAt: number | null;
+  result?: AiCanvasMediaResult;
+  error?: string;
+}
+
+export interface AiCanvasGenerationLog {
+  text: string;
+  updatedAt: number | null;
 }
 
 export interface AiCanvasSaveOutputInput {
@@ -220,10 +238,15 @@ export interface StarmixCanvasApi {
   generateImage(input: AiCanvasImageInput): Promise<AiCanvasMediaResult>;
   generateVideo(input: AiCanvasVideoInput): Promise<AiCanvasMediaResult>;
   cancelGeneration(requestId: string): Promise<void>;
+  generationStatus(requestId: string): Promise<AiCanvasGenerationStatus>;
+  /** 等主进程里的原任务结束；已结束或不存在时立即返回快照。 */
+  awaitGeneration(requestId: string): Promise<AiCanvasGenerationStatus>;
+  readGenerationLog(requestId: string): Promise<AiCanvasGenerationLog>;
   listMediaPresets(): Promise<AiCanvasMediaPresetList>;
   listAssets(projectId: string): Promise<CreationCanvasAssetOption[]>;
   listTargets(): Promise<CreationCanvasTargetList>;
-  getLegacyCanvas(projectId: string): Promise<{ nodes: unknown[]; edges: unknown[] } | null>;
+  /** 一次性清空旧画布媒体根；只在画布存储版本升级时调用 */
+  clearCanvasMedia(): Promise<void>;
   getCanvasSeed(input: { episodeId: string; durationTarget: number; setId: string | null }): Promise<CanvasSeed>;
   onCanvasSeedRefresh(handler: () => void): () => void;
   saveOutput(input: AiCanvasSaveOutputInput): Promise<string | null>;

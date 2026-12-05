@@ -27,10 +27,12 @@ export async function listCanvasSummaries(): Promise<StarmixCanvasSummary[]> {
     }
   }
 
-  return projects.map((project) => ({
-    id: project.id,
-    name: project.name,
-    updatedAt: project.updatedAt,
-    snapshot: project.snapshot ?? snapshots.get(project.id),
-  }));
+  return projects
+    .filter((project) => project.id !== 'default')
+    .map((project) => ({
+      id: project.id,
+      name: project.name,
+      updatedAt: project.updatedAt,
+      snapshot: project.snapshot ?? snapshots.get(project.id),
+    }));
 }

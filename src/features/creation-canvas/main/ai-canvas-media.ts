@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { AiCanvasInlineMediaInput, AiCanvasInlineMediaResult } from '../../../platform/contract';
@@ -57,4 +57,9 @@ export async function saveAiCanvasInlineMedia(input: AiCanvasInlineMediaInput): 
     await writeFile(absolute, bytes);
   }
   return { filePath: relative, fileUrl: toMediaUrl(relative) };
+}
+
+/** 一次性清空旧画布时清掉画布媒体根；普通删除仍按单份画布处理。 */
+export function clearAiCanvasMedia(): void {
+  rmSync(path.join(mediaRoot(), 'ai-canvas'), { recursive: true, force: true });
 }

@@ -127,13 +127,16 @@ import {
 import { skillsOverrideDir } from '../platform/render/skills';
 import { cancelTask, listTasks } from '../platform/render/tasks';
 import {
+  awaitAiCanvasGeneration,
   cancelAiCanvasGeneration,
   generateAiCanvasImage,
   generateAiCanvasVideo,
+  getAiCanvasGenerationStatus,
   listAiCanvasMediaPresets,
-  getCreationCanvas,
+  readAiCanvasGenerationLog,
   listCreationCanvasAssets,
-  listCreationCanvasTargets,
+  listStoryboardCanvasTargets,
+  clearAiCanvasMedia,
   openCreationCanvasWindow,
   saveAiCanvasImageToAssetVersion,
   saveAiCanvasInlineMedia,
@@ -744,9 +747,9 @@ export function registerIpcHandlers(): void {
     return deleteCanvasOutput(asString(outputId, 'outputId'));
   });
 
-  ipcMain.handle(IPC.creationCanvasGet, (_event, projectId: unknown) => getCreationCanvas(asString(projectId, 'projectId')));
   ipcMain.handle(IPC.creationCanvasAssets, (_event, projectId: unknown) => listCreationCanvasAssets(asString(projectId, 'projectId')));
-  ipcMain.handle(IPC.creationCanvasTargets, () => listCreationCanvasTargets());
+  ipcMain.handle(IPC.creationCanvasTargets, () => listStoryboardCanvasTargets());
+  ipcMain.handle(IPC.creationCanvasClearMedia, () => clearAiCanvasMedia());
   ipcMain.handle(IPC.creationCanvasWindowOpen, (_event, projectId: unknown, options: unknown) => {
     const payload = (options ?? {}) as Record<string, unknown>;
     const episodeId = typeof payload['episodeId'] === 'string' && payload['episodeId'] ? payload['episodeId'] : null;
@@ -782,6 +785,12 @@ export function registerIpcHandlers(): void {
     generateAiCanvasVideo(input as Parameters<typeof generateAiCanvasVideo>[0]));
   ipcMain.handle(IPC.aiCanvasCancelGeneration, (_event, requestId: unknown) =>
     cancelAiCanvasGeneration(asString(requestId, 'requestId')));
+  ipcMain.handle(IPC.aiCanvasGenerationStatus, (_event, requestId: unknown) =>
+    getAiCanvasGenerationStatus(asString(requestId, 'requestId')));
+  ipcMain.handle(IPC.aiCanvasAwaitGeneration, (_event, requestId: unknown) =>
+    awaitAiCanvasGeneration(asString(requestId, 'requestId')));
+  ipcMain.handle(IPC.aiCanvasGenerationLog, (_event, requestId: unknown) =>
+    readAiCanvasGenerationLog(asString(requestId, 'requestId')));
   ipcMain.handle(IPC.aiCanvasMediaPresets, () => listAiCanvasMediaPresets());
   ipcMain.handle(IPC.aiCanvasSaveOutput, (event, input: unknown) =>
     saveAiCanvasOutput(

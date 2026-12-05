@@ -478,10 +478,6 @@ export default function App(): JSX.Element {
               onOpenCanvas={openCanvasAt}
               onOpenShots={openShots}
               onOpenSettings={() => setRoute('settings')}
-              onOpenCreationCanvas={(nextProjectId) => {
-                if (nextProjectId) setProjectId(nextProjectId);
-                void openCreationCanvas(nextProjectId ?? projectId);
-              }}
             />
           ) : page === 'settings' ? (
             <SettingsView onBack={goProjects} />

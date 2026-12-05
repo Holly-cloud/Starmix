@@ -17,6 +17,7 @@ interface HostMediaResult {
 interface HostApi {
   generateImage(input: {
     projectId: string;
+    nodeId: string;
     requestId: string;
     prompt: string;
     providerId?: string | null;
@@ -26,6 +27,7 @@ interface HostApi {
   }): Promise<HostMediaResult>;
   generateVideo(input: {
     projectId: string;
+    nodeId: string;
     requestId: string;
     prompt: string;
     providerId?: string | null;
@@ -49,12 +51,45 @@ export function hasStarmixCanvasBridge(): boolean {
 }
 
 /** 主进程的错误经 IPC 会被包一层 "Error invoking remote method '…': Error: …"，界面上只留真正那句话。 */
-function readableError(error: unknown): string {
+export function readableError(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error);
   return raw
     .replace(/^Error invoking remote method '[^']*':\s*/, '')
     .replace(/^Error:\s*/, '')
     .trim();
+}
+
+/** 宿主结果写回节点；正常生成与重开接回共用同一套字段。 */
+export function hostMediaResultPatch(
+  data: BaseNodeData,
+  result: HostMediaResult,
+): Partial<BaseNodeData> {
+  const mediaVersion = Date.now();
+  if (data.type === 'ai-image') {
+    return {
+      imageUrl: result.fileUrl,
+      thumbnailUrl: result.fileUrl,
+      sourceUrl: result.fileUrl,
+      filePath: result.filePath,
+      output: result.fileUrl,
+      status: 'success',
+      imageWidth: result.width,
+      imageHeight: result.height,
+      mediaVersion,
+    };
+  }
+  return {
+    videoUrl: result.fileUrl,
+    thumbnailUrl: result.fileUrl,
+    sourceUrl: result.fileUrl,
+    filePath: result.filePath,
+    output: result.fileUrl,
+    status: 'success',
+    videoWidth: result.width,
+    videoHeight: result.height,
+    videoDuration: result.durationMs ? result.durationMs / 1000 : data.seedanceDuration,
+    mediaVersion,
+  };
 }
 
 export async function executeStarmixGeneration(input: {
@@ -114,12 +149,14 @@ export async function executeStarmixGeneration(input: {
     status: 'loading',
     error: undefined,
     generationStartedAt: Date.now(),
+    starmixRequestId: requestId,
   });
 
   try {
     const result = input.data.type === 'ai-image'
       ? await api.generateImage({
           projectId,
+          nodeId: input.nodeId,
           requestId,
           prompt: generationPrompt,
           providerId,
@@ -129,6 +166,7 @@ export async function executeStarmixGeneration(input: {
         })
       : await api.generateVideo({
           projectId,
+          nodeId: input.nodeId,
           requestId,
           prompt: generationPrompt,
           providerId,
@@ -147,32 +185,7 @@ export async function executeStarmixGeneration(input: {
           skipStyle: (input.data as unknown as { starmix?: { source?: string } }).starmix?.source === 'shots',
         });
 
-    const mediaVersion = Date.now();
-    const patch: Partial<BaseNodeData> = input.data.type === 'ai-image'
-      ? {
-          imageUrl: result.fileUrl,
-          thumbnailUrl: result.fileUrl,
-          sourceUrl: result.fileUrl,
-          filePath: result.filePath,
-          output: result.fileUrl,
-          status: 'success',
-          imageWidth: result.width,
-          imageHeight: result.height,
-          mediaVersion,
-        }
-      : {
-          videoUrl: result.fileUrl,
-          thumbnailUrl: result.fileUrl,
-          sourceUrl: result.fileUrl,
-          filePath: result.filePath,
-          output: result.fileUrl,
-          status: 'success',
-          videoWidth: result.width,
-          videoHeight: result.height,
-          videoDuration: result.durationMs ? result.durationMs / 1000 : input.data.seedanceDuration,
-          mediaVersion,
-        };
-    input.update(input.nodeId, patch);
+    input.update(input.nodeId, hostMediaResultPatch(input.data, result));
     input.notify('生成完成', 'success');
     // 输出历史沿用上游记录表，画布里的「输出历史」面板才能回看这次结果。
     void state.recordOutputHistory(input.nodeId, {

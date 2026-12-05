@@ -235,6 +235,8 @@ export interface BaseNodeData {
   status?: 'idle' | 'loading' | 'success' | 'error';
   /** 本轮图片／视频生成开始时间；视频暂停和续查沿用，不逐秒写入，交付或明确结束时清理。 */
   generationStartedAt?: number;
+  /** Starmix 宿主最近一次生成请求号；用于重开画布时接回任务、查看生成日志。 */
+  starmixRequestId?: string;
   /** 已提交的视频任务暂停本地查询，仍可续查或提交新的生成。 */
   videoTaskState?: 'paused';
   /** 已提交的图片／音频／视频只续取原任务；无 ID 时不能承诺可查询。 */

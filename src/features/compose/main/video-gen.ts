@@ -867,10 +867,11 @@ export function buildEpisodeCanvasSeed(input: {
     });
   }
 
+  const setName = board.segmentSets.find((item) => item.id === board.activeSetId)?.label || '分镜';
   return {
     episodeId: input.episodeId,
     setId: board.activeSetId,
-    name: `第 ${episode.seq} 集 · ${board.durationTarget} 秒版 · 分镜`,
+    name: `第 ${episode.seq} 集 · ${board.durationTarget} 秒 · ${setName}`,
     aspectRatio: board.aspectRatio,
     segments,
     assets: [...assets.values()],

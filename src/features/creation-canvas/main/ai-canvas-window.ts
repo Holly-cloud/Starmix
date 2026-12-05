@@ -55,9 +55,8 @@ export function openAiCanvasWindow(projectId: string, options: CreationCanvasOpe
     if (options.name) query['name'] = options.name;
   }
   if (process.env['STARMIX_QA']) query['qa'] = '1';
-  // 迁移 / 弹层 / 分镜铺入的自检要每次都从空画布开始，不能复用上次建好的映射。
-  if (process.env['STARMIX_AI_CANVAS_MIGRATE'] === '1' || process.env['STARMIX_AI_CANVAS_DIALOG'] === '1'
-    || process.env['STARMIX_SHOTS_CANVAS'] === '1') {
+  // 迁移 / 弹层 / 分镜铺入的自检要每次都从空画布开始，不能复用上次建好的画布。
+  if (process.env['STARMIX_AI_CANVAS_DIALOG'] === '1' || process.env['STARMIX_SHOTS_CANVAS'] === '1') {
     query['fresh'] = '1';
   }
 

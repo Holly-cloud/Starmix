@@ -16,7 +16,7 @@
 |---|---|
 | 同集同套第二次点 | 一份画布，重复点=打开它，并把新段补齐；已存在的节点原样保留 |
 | 同一资产被多段需要 | 全片去重，一张图一个节点，多段拉线过去 |
-| 与现有「项目级画布」的关系 | 并存，各进各的：分镜页进集画布，任务页仍进项目画布 |
+| 与「画布」的关系 | 并存：分镜页进分镜画布，首页可随意新建普通画布 |
 
 ---
 
@@ -25,7 +25,7 @@
 | 事实 | 出处 | 对方案的影响 |
 |---|---|---|
 | 画布是 AI Canvas 前端，画布文档（节点/连线）在**渲染进程 IndexedDB**，主进程写不到 | `vendor/ai-canvas/starmix/main.tsx`、`src/store/*` | 主进程只能给小票，落地必须由画布窗口自己做 |
-| 已有「一次性把文档灌进画布」的先例 | `vendor/ai-canvas/starmix/legacy-migration.ts` | 落地写法照抄：`addNodesWithEdges` + `updateNodeData` |
+| 已有「一次性把分镜铺进画布」的实现 | `renderer/canvas/seed-canvas.ts` 的 `applyCanvasSeed` | 落地沿用：`addNodesWithEdges` + `updateNodeData` |
 | 资产图节点类型是 `source-image`，带 `starmix{assetId,versionId,imageId}` | `vendor/ai-canvas/starmix/asset-panel.tsx` | 资产节点直接复用这个形状 |
 | 生成时参考图来自「连线」+ 提示词 `@{id:label}` 提及 | `vendor/ai-canvas/starmix/generation-bridge.ts`、`src/services/ai/connectedReferenceMedia.ts` | **预连线即生效**，不需要另写 `videoReferences` |
 | 连线时会往 target 的 prompt 末尾追加 `@{nodeId:label}` | `src/store/store.nodes.ts` 的 `appendConnectionMentions` | 连完必须覆盖一次 prompt，否则提示词被污染 |
@@ -64,7 +64,7 @@
 
 窗口已经开着同一份画布时，主进程不再 `loadFile`，只发一条 `creation-canvas:seed-refresh`：画布端重跑一次清单，补齐新增的段，用户手动改过的节点不受影响。
 
-画布归属靠 localStorage：`starmix.canvasEpisode.<episodeId>.<setId|default>` → `canvasId`。有映射就打开那份，没有就 `createProject('第 N 集 · 30 秒版 · 分镜')` 并写映射。项目级画布的键 `starmix.canvasProject.<projectId>` 保持不动。
+画布归属靠 localStorage 的分镜绑定（`starmix.canvasBindings.v2`）：按「集 + 套」找到已有分镜画布就打开它；没有才 `createProject('第 N 集 · 30 秒 · 第 1 套')` 并登记绑定。普通画布不登记，直接由画布文档列表列在首页。
 
 ---
 

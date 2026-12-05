@@ -199,12 +199,15 @@ const canvasApi: StarmixCanvasApi = {
   generateImage: (input: AiCanvasImageInput) => ipcRenderer.invoke(IPC.aiCanvasGenerateImage, input),
   generateVideo: (input: AiCanvasVideoInput) => ipcRenderer.invoke(IPC.aiCanvasGenerateVideo, input),
   cancelGeneration: (requestId: string) => ipcRenderer.invoke(IPC.aiCanvasCancelGeneration, requestId),
+  generationStatus: (requestId: string) => ipcRenderer.invoke(IPC.aiCanvasGenerationStatus, requestId),
+  awaitGeneration: (requestId: string) => ipcRenderer.invoke(IPC.aiCanvasAwaitGeneration, requestId),
+  readGenerationLog: (requestId: string) => ipcRenderer.invoke(IPC.aiCanvasGenerationLog, requestId),
   listMediaPresets: () => ipcRenderer.invoke(IPC.aiCanvasMediaPresets),
   listAssets: (projectId: string): Promise<CreationCanvasAssetOption[]> =>
     ipcRenderer.invoke(IPC.creationCanvasAssets, projectId),
   listTargets: (): Promise<CreationCanvasTargetList> =>
     ipcRenderer.invoke(IPC.creationCanvasTargets),
-  getLegacyCanvas: (projectId: string) => ipcRenderer.invoke(IPC.creationCanvasGet, projectId),
+  clearCanvasMedia: (): Promise<void> => ipcRenderer.invoke(IPC.creationCanvasClearMedia),
   getCanvasSeed: (input: { episodeId: string; durationTarget: number; setId: string | null }) =>
     ipcRenderer.invoke(IPC.creationCanvasSeed, input),
   onCanvasSeedRefresh: (handler: () => void): (() => void) => {

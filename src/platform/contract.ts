@@ -171,9 +171,9 @@ export const IPC = {
   canvasSelectOutput: 'canvas:select-output',
   canvasDeleteOutput: 'canvas:delete-output',
   canvasOutputWorkflow: 'canvas:output-workflow',
-  creationCanvasGet: 'creation-canvas:get',
   creationCanvasAssets: 'creation-canvas:assets',
   creationCanvasTargets: 'creation-canvas:targets',
+  creationCanvasClearMedia: 'creation-canvas:clear-media',
   creationCanvasWindowOpen: 'creation-canvas:window-open',
   creationCanvasSeed: 'creation-canvas:seed',
   creationCanvasSeedOpen: 'creation-canvas:seed-open',
@@ -181,6 +181,9 @@ export const IPC = {
   aiCanvasGenerateImage: 'ai-canvas:generate-image',
   aiCanvasGenerateVideo: 'ai-canvas:generate-video',
   aiCanvasCancelGeneration: 'ai-canvas:cancel-generation',
+  aiCanvasGenerationStatus: 'ai-canvas:generation-status',
+  aiCanvasAwaitGeneration: 'ai-canvas:await-generation',
+  aiCanvasGenerationLog: 'ai-canvas:generation-log',
   aiCanvasMediaPresets: 'ai-canvas:media-presets',
   aiCanvasSaveOutput: 'ai-canvas:save-output',
   aiCanvasSaveAsset: 'ai-canvas:save-asset',
@@ -975,9 +978,6 @@ export interface TaskView {
   durationTarget: number | null;
   /** 图片任务对应的资产版本 */
   assetVersionId: string | null;
-  creationProjectId: string | null;
-  creationCanvasId: string | null;
-  creationNodeId: string | null;
   createdAt: number;
   startedAt: number | null;
   finishedAt: number | null;
@@ -1594,51 +1594,15 @@ export interface CanvasProgress {
   note: string | null;
 }
 
-export type CreationCanvasNodeKind = 'image' | 'video' | 'asset_image' | 'local_image';
-
-export interface CreationCanvasNode {
-  id: string;
-  kind: CreationCanvasNodeKind;
-  x: number;
-  y: number;
-  data: Record<string, unknown>;
-  title: string;
-  previewUrl: string | null;
-  selectedRunId: string | null;
-  runs: Array<{
-    id: string;
-    status: TaskStatus;
-    prompt: string;
-    createdAt: number;
-    fileUrl: string | null;
-  }>;
-}
-
 export interface CreationCanvasOpenOptions {
-  /** 有值时打开「本集画布」，否则仍是项目级画布 */
+  /** 有值时打开分镜画布，否则打开普通画布 */
   episodeId?: string | null;
   setId?: string | null;
   durationTarget?: number | null;
   /** 画布项目名；只在新画布首次创建时用 */
   name?: string | null;
-  /** 打开画布首页：先看所有落点，再挑一份进去 */
+  /** 打开画布首页：先看已有画布，再挑一份进去 */
   home?: boolean;
-}
-
-export interface CreationCanvasEdge {
-  id: string;
-  source: string;
-  target: string;
-  /** 素材位：首帧 / 尾帧 / 参考图 / 参考音频；老数据为 null，按来源类型兜底 */
-  slot: CreationCanvasEdgeSlot | null;
-}
-
-/** 视频节点上的素材位；模型能收多少在生成前按能力表另判 */
-export type CreationCanvasEdgeSlot = 'first' | 'last' | 'image' | 'audio';
-
-export interface CreationCanvasDocument {
-  nodes: CreationCanvasNode[];
-  edges: CreationCanvasEdge[];
 }
 
 export interface StarmixApi {

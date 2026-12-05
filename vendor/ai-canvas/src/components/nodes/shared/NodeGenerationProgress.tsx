@@ -5,6 +5,25 @@ import { useEffect, useState } from 'react';
 import { useAppStore } from '../../../store/useAppStore';
 import { getGenerationNodeType } from '../../../utils/nodeGeneration';
 import { useT } from '../../../i18n';
+import { openGenerationLog } from '@starmix-host/host/generation-log';
+
+function GenerationLogButton({ nodeId }: { nodeId: string }) {
+  const t = useT();
+  const requestId = useAppStore((state) => state.nodes.find((node) => node.id === nodeId)?.data.starmixRequestId);
+  if (!requestId) return null;
+  return (
+    <button
+      type="button"
+      className="nodrag nopan nowheel shrink-0 text-[10px] text-canvas-text-muted underline underline-offset-2 hover:text-canvas-text"
+      onClick={(event) => {
+        event.stopPropagation();
+        openGenerationLog(requestId);
+      }}
+    >
+      {t('日志')}
+    </button>
+  );
+}
 
 function formatElapsed(now: number, startedAt: number): string {
   const seconds = Math.max(0, Math.floor((now - startedAt) / 1000));
@@ -87,6 +106,7 @@ export default function NodeGenerationProgress({
           <div className="spinner large" />
           <span className="text-xs">{fallbackLabel}</span>
           <GenerationWaitTime nodeId={nodeId} />
+          <GenerationLogButton nodeId={nodeId} />
         </div>
       );
     }
@@ -95,6 +115,7 @@ export default function NodeGenerationProgress({
         <div className={compactSpinner ? 'spinner' : 'spinner large'} />
         <span>{fallbackLabel}</span>
         <GenerationWaitTime nodeId={nodeId} />
+        <GenerationLogButton nodeId={nodeId} />
       </div>
     );
   }
@@ -175,7 +196,10 @@ export default function NodeGenerationProgress({
             <div className="ui-progress__bar" style={determinate ? { width: `${progress.percent}%` } : undefined} />
           </div>
         </div>
-        <GenerationWaitTime nodeId={nodeId} nodeStartedAt={progress.stage === 'running' ? progress.nodeStartedAt : undefined} compact />
+        <div className="flex items-center justify-between gap-2">
+          <GenerationWaitTime nodeId={nodeId} nodeStartedAt={progress.stage === 'running' ? progress.nodeStartedAt : undefined} compact />
+          <GenerationLogButton nodeId={nodeId} />
+        </div>
       </div>
     </div>
   );
