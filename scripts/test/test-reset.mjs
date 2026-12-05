@@ -1,4 +1,4 @@
-// 重置清单与删除动作：只碰清单内的路径，删不掉的如实回报。
+// 重置清单与删除动作：只碰数据根内的清单，删不掉的如实回报。
 // 用法：node scripts/test/test-reset.mjs
 
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -26,27 +26,29 @@ const assert = (value, message) => {
 };
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'starmix-reset-'));
-const userData = path.join(root, 'userdata');
-const dbFile = path.join(root, 'data', 'starmix.db');
-const mediaDir = path.join(root, 'data', 'media');
+const dataRoot = path.join(root, 'data');
+const dbFile = path.join(dataRoot, 'db', 'starmix.db');
+const mediaDir = path.join(dataRoot, 'media');
 const updaterCache = path.join(root, 'updater-cache');
 
 function seed() {
   rmSync(root, { recursive: true, force: true });
-  mkdirSync(userData, { recursive: true });
+  mkdirSync(path.join(dataRoot, 'config'), { recursive: true });
   mkdirSync(path.dirname(dbFile), { recursive: true });
   mkdirSync(mediaDir, { recursive: true });
   mkdirSync(updaterCache, { recursive: true });
 
-  writeFileSync(path.join(userData, 'config.json'), '{"version":2}');
-  writeFileSync(path.join(userData, 'secrets.json'), '{"items":{}}');
-  writeFileSync(path.join(userData, 'keep-me.txt'), '清单外的东西不该被动');
-  mkdirSync(path.join(userData, 'skills'), { recursive: true });
-  writeFileSync(path.join(userData, 'skills', 'custom.json'), '{}');
-  mkdirSync(path.join(userData, 'comfy-workflows'), { recursive: true });
-  writeFileSync(path.join(userData, 'comfy-workflows', 'w.json'), '{}');
-  mkdirSync(path.join(userData, 'prompts'), { recursive: true });
-  writeFileSync(path.join(userData, 'prompts', 'p.md'), 'x');
+  writeFileSync(path.join(dataRoot, 'config', 'config.json'), '{"version":2}');
+  writeFileSync(path.join(dataRoot, 'config', 'secrets.json'), '{"items":{}}');
+  writeFileSync(path.join(root, 'keep-me.txt'), '清单外的东西不该被动');
+  mkdirSync(path.join(dataRoot, 'skills'), { recursive: true });
+  writeFileSync(path.join(dataRoot, 'skills', 'custom.json'), '{}');
+  mkdirSync(path.join(dataRoot, 'comfy-workflows'), { recursive: true });
+  writeFileSync(path.join(dataRoot, 'comfy-workflows', 'w.json'), '{}');
+  mkdirSync(path.join(dataRoot, 'prompts'), { recursive: true });
+  writeFileSync(path.join(dataRoot, 'prompts', 'p.md'), 'x');
+  mkdirSync(path.join(dataRoot, 'backups', 'pre-restore-1'), { recursive: true });
+  writeFileSync(path.join(dataRoot, 'backups', 'pre-restore-1', 'starmix.db'), 'old');
 
   writeFileSync(dbFile, 'db');
   writeFileSync(`${dbFile}-wal`, 'wal');
@@ -56,16 +58,16 @@ function seed() {
 }
 
 const options = () => ({
-  roots: [userData, path.dirname(dbFile), mediaDir, updaterCache],
+  roots: [dataRoot, updaterCache],
   recreate: [path.dirname(dbFile), mediaDir],
 });
 
 seed();
-const targets = planReset({ userData, dbFile, mediaDir, updaterCache });
+const targets = planReset({ dataRoot, dbFile, mediaDir, updaterCache });
 
-check('清单覆盖数据库、素材、配置、密钥、技能、工作流、缓存', () => {
+check('清单覆盖数据库、素材、配置、密钥、技能、工作流、提示词、恢复副本、缓存', () => {
   const labels = new Set(targets.map((item) => item.label));
-  for (const label of ['数据库', '素材与视频', '配置文件', '密钥文件', '技能覆盖', '导入的工作流', '更新缓存']) {
+  for (const label of ['数据库', '素材与视频', '配置文件', '密钥文件', '技能覆盖', '导入的工作流', '提示词目录', '恢复前副本', '更新缓存']) {
     assert(labels.has(label), `清单里缺「${label}」`);
   }
   assert(targets.some((item) => item.path.endsWith('starmix.db-wal')), '数据库日志要一起删');
@@ -81,9 +83,9 @@ check('删完清单内的东西都不在了', () => {
   }
 });
 
-check('清单外的东西原样保留', () => {
-  const keep = path.join(userData, 'keep-me.txt');
-  assert(existsSync(keep), '清单外的文件被误删了');
+check('数据根外的东西原样保留', () => {
+  const keep = path.join(root, 'keep-me.txt');
+  assert(existsSync(keep), '数据根外的文件被误删了');
   eq(readFileSync(keep, 'utf8'), '清单外的东西不该被动', '内容被改了');
 });
 
@@ -113,7 +115,7 @@ check('越界路径被拒绝，文件保持不动', () => {
 check('insideRoot：自身算在内，兄弟目录不算', () => {
   assert(insideRoot(mediaDir, mediaDir), 'root 自身应算在内');
   assert(insideRoot(path.join(mediaDir, 'a/b.png'), mediaDir), '子路径应算在内');
-  assert(!insideRoot(path.join(root, 'data2'), path.join(root, 'data')), '同前缀的兄弟目录不算');
+  assert(!insideRoot(path.join(root, 'data2'), dataRoot), '同前缀的兄弟目录不算');
 });
 
 check('确认词与界面一致', () => {

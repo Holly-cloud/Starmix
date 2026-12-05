@@ -68,7 +68,7 @@ Function un.StarmixPageCreate
     ${NSD_SetState} $starmixDataCheckbox 1
   ${EndIf}
 
-  ${NSD_CreateLabel} 8u 52u 100% 12u "数据位置：$APPDATA\starmix"
+  ${NSD_CreateLabel} 8u 52u 100% 12u "数据位置：$APPDATA\starmix\data"
   Pop $0
 
   nsDialogs::Show
@@ -91,6 +91,7 @@ FunctionEnd
     RMDir /r "$LOCALAPPDATA\starmix-updater"
 
     ${If} $starmixPurge == "1"
+      ; 个人数据在 $APPDATA\starmix\data；连同运行时缓存一起删掉
       RMDir /r "$APPDATA\starmix"
     ${EndIf}
 
@@ -159,7 +160,7 @@ Function starmixFreshPageCreate
     ${NSD_SetState} $starmixFreshCheckbox 1
   ${EndIf}
 
-  ${NSD_CreateLabel} 8u 54u 100% 12u "数据位置：$APPDATA\starmix"
+  ${NSD_CreateLabel} 8u 54u 100% 12u "数据位置：$APPDATA\starmix\data"
   Pop $0
 
   nsDialogs::Show

@@ -21,9 +21,7 @@ const modPath = (name) => {
 };
 const tmpRoot = path.join(root, '.tmp'); mkdirSync(tmpRoot, { recursive: true });
 const scratch = mkdtempSync(path.join(tmpRoot, 'split-test-'));
-process.env.STARMIX_DB = path.join(scratch, 'test.db');
-process.env.STARMIX_CONFIG_DIR = path.join(scratch, 'config');
-process.env.STARMIX_MEDIA_DIR = path.join(scratch, 'media');
+process.env.STARMIX_DATA_DIR = scratch;
 const fakeKey = 'test-key-not-a-real-secret';
 let api;
 let checks = 0;

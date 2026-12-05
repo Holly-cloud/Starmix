@@ -11,7 +11,7 @@ import { openDatabase, applyMigrations } from '../../db/migrate.mjs';
 const root = process.cwd();
 mkdirSync(path.join(root, '.tmp'), { recursive: true });
 const scratch = mkdtempSync(path.join(root, '.tmp', 'comfy-electron-'));
-const dbPath = path.join(scratch, 'test.db');
+const dbPath = path.join(scratch, 'db', 'starmix.db');
 const initial = openDatabase(dbPath); applyMigrations(initial);
 initial.prepare('INSERT INTO projects (id,name,created_at,updated_at) VALUES (?,?,?,?)').run('prj_comfy_qa', 'ComfyUI 连接验证', Date.now(), Date.now()); initial.close();
 const requested = [];
@@ -156,7 +156,7 @@ BrowserWindow.prototype.show=function(){};
 dialog.showErrorBox=(title,message)=>{console.error(title,message);app.exit(1)};
 app.on('browser-window-created',(_event,win)=>{win.webContents.setBackgroundThrottling(false);win.webContents.once('did-finish-load',()=>{(${inspectComfy.toString()})(win,${JSON.stringify({ scratch, base, version: metadata.releaseVersion ?? metadata.version })}).then(()=>app.exit(0),error=>{console.error(error);app.exit(1)})})});
 require(${JSON.stringify(path.join(root, 'out/main/index.js'))});`);
-const env = { ...process.env, STARMIX_DB: dbPath, STARMIX_CONFIG_DIR: path.join(scratch, 'config'), STARMIX_MEDIA_DIR: path.join(scratch, 'media'), STARMIX_VIEW: 'settings' };
+const env = { ...process.env, STARMIX_DATA_DIR: scratch, STARMIX_VIEW: 'settings' };
 delete env.ELECTRON_RUN_AS_NODE; delete env.STARMIX_QA; delete env.STARMIX_SHOT;
 try {
   const child = spawn(electron, [scratch], { env, stdio: 'inherit', windowsHide: true });

@@ -12,7 +12,7 @@ const root = process.cwd();
 const tempRoot = path.join(root, '.tmp');
 mkdirSync(tempRoot, { recursive: true });
 const scratch = mkdtempSync(path.join(tempRoot, 'split-electron-'));
-const dbPath = path.join(scratch, 'test.db');
+const dbPath = path.join(scratch, 'db', 'starmix.db');
 const db = openDatabase(dbPath);
 applyMigrations(db); seedDemo(db); db.close();
 const bootstrap = path.join(scratch, 'bootstrap.cjs');
@@ -21,8 +21,7 @@ app.setPath('userData',${JSON.stringify(path.join(scratch, 'profile'))});
 BrowserWindow.prototype.show=function(){};
 dialog.showErrorBox=(title,message)=>{console.error(title,message);app.exit(1)};
 require(${JSON.stringify(path.join(root, 'out/main/index.js'))});`);
-const env = { ...process.env, STARMIX_DB: dbPath, STARMIX_CONFIG_DIR: path.join(scratch, 'config'),
-  STARMIX_MEDIA_DIR: path.join(scratch, 'media'), STARMIX_QA: 'shots-split-apply',
+const env = { ...process.env, STARMIX_DATA_DIR: scratch, STARMIX_QA: 'shots-split-apply',
   STARMIX_QA_ARTIFACT_DIR: path.join(scratch, 'screenshots'), STARMIX_SHOT: path.join(scratch, 'final.png') };
 delete env.ELECTRON_RUN_AS_NODE;
 const child = spawn(electron, [bootstrap], { env, stdio: 'inherit', windowsHide: true });

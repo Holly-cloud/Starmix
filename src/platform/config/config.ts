@@ -25,6 +25,7 @@ import type {
 } from '../contract';
 import { DEFAULT_LAN_PORT, THEME_MODES } from '../contract';
 import { userDataRoot } from '../core/app-paths';
+import { configFile, configDir } from '../core/data-paths';
 import { writeFileAtomic } from '../core/atomic';
 import { skillsOverrideDir } from '../render/skills';
 import { hintKey, loadSecrets, saveSecrets, secretsPath } from './secrets';
@@ -32,6 +33,7 @@ import { normalizeLanUrl } from '../updater/update-url';
 import { publishableFiles } from '../updater/upserver';
 import { normalizeComfyConnection } from '../comfy/comfy-connection';
 import { presetById } from './provider-presets.mjs';
+import { configVersionProblem } from './config-version.mjs';
 
 export interface Provider {
   id: string;
@@ -136,9 +138,11 @@ export const TASK_META: TaskMeta[] = [
 const KINDS: ProviderKind[] = ['llm', 'image', 'video'];
 
 let warnings: string[] = [];
+/** 配置版本高于当前应用时，禁止任何写入，避免降级运行时丢掉新版字段 */
+let writeBlocked: string | null = null;
 
 export function configPath(): string {
-  return path.join(userDataRoot(), 'config.json');
+  return configFile();
 }
 
 function emptyBinding(): Binding {
@@ -318,8 +322,11 @@ function cleanKind(value: unknown): ProviderKind {
 
 /** 旧的单模型配置 → 一条服务 + 三个用途绑定。原文件改名保留，不删除。 */
 function migrateLegacy(): AppConfig | null {
-  const legacy = path.join(userDataRoot(), 'llm.json');
-  if (!existsSync(legacy)) return null;
+  const legacy = [
+    path.join(configDir(), 'llm.json'),
+    path.join(userDataRoot(), 'llm.json'),
+  ].find((file) => existsSync(file));
+  if (!legacy) return null;
 
   try {
     const raw = JSON.parse(readFileSync(legacy, 'utf8')) as {
@@ -522,11 +529,12 @@ export function loadConfig(): AppConfig {
   const file = configPath();
 
   if (existsSync(file)) {
+    let parsed: unknown;
     try {
-      const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
-      return normalize(parsed);
+      parsed = JSON.parse(readFileSync(file, 'utf8'));
     } catch {
       // 损坏时不静默覆盖：备份后重新开始，界面上会有提示
+      writeBlocked = null;
       const backup = `${file}.broken-${Date.now()}`;
       try {
         renameSync(file, backup);
@@ -538,8 +546,18 @@ export function loadConfig(): AppConfig {
       writeConfig(config);
       return config;
     }
+
+    const problem = configVersionProblem(parsed);
+    if (problem.tooNew) {
+      writeBlocked = problem.message;
+      warnings.push(problem.message);
+      return emptyConfig();
+    }
+    writeBlocked = null;
+    return normalize(parsed);
   }
 
+  writeBlocked = null;
   const migrated = migrateLegacy();
   const config = migrated ?? emptyConfig();
   writeConfig(config);
@@ -547,6 +565,7 @@ export function loadConfig(): AppConfig {
 }
 
 export function writeConfig(config: AppConfig): void {
+  if (writeBlocked) throw new Error(writeBlocked);
   writeFileAtomic(configPath(), `${JSON.stringify(config, null, 2)}\n`, 0o600);
 }
 

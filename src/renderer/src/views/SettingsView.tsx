@@ -752,8 +752,8 @@ export function SettingsView({ onBack }: { onBack: () => void }): JSX.Element {
                   </button>
                 </div>
                 <div className="pathrow">
-                  <span className="pathrow__label">数据目录</span>
-                  <span className="pathrow__value pathrow__value--muted">数据库所在目录</span>
+                  <span className="pathrow__label">个人数据目录</span>
+                  <span className="pathrow__value pathrow__value--muted">数据库、素材与配置都在这里</span>
                   <button type="button" className="btn btn--small" onClick={() => reveal('data')}>
                     打开目录
                   </button>

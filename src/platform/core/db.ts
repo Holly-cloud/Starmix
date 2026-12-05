@@ -2,22 +2,20 @@
 // 渲染进程永远不碰 SQL：它只有 IPC 白名单，库结构与密钥都留在这一侧。
 
 import Database from 'better-sqlite3';
-import { app } from 'electron';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { isPackagedRuntime, resourceRoots } from './app-paths';
+import { resourceRoots } from './app-paths';
+import { dataPaths } from './data-paths';
 import { mediaRoot } from './media-paths';
+import { pendingDestructiveMigrations as destructivePending } from './migration-policy.mjs';
 
 let connection: Database.Database | null = null;
 let openedPath = '';
 
-/** 开发期读项目内的 data/starmix.db；打包后落到用户数据目录，可用 STARMIX_DB 覆盖 */
+/** 正式与开发都放各自数据根的 db/starmix.db；STARMIX_DATA_DIR 可覆盖整根 */
 export function resolveDatabasePath(): string {
-  const override = process.env.STARMIX_DB;
-  if (override) return path.resolve(override);
-  if (isPackagedRuntime()) return path.join(app.getPath('userData'), 'starmix.db');
-  return path.join(app.getAppPath(), 'data', 'starmix.db');
+  return dataPaths().database;
 }
 
 function resolveMigrationsDir(): string {
@@ -36,7 +34,19 @@ function resolveMigrationsDir(): string {
  */
 const NO_TRANSACTION = /^--\s*migrate:no-transaction\s*$/m;
 
-function runMigrations(conn: Database.Database): string[] {
+function migrationFiles(): string[] {
+  const dir = resolveMigrationsDir();
+  return readdirSync(dir)
+    .filter((file) => file.endsWith('.sql'))
+    .sort();
+}
+
+function runMigrations(conn: Database.Database, allowDestructive: boolean): string[] {
+  // 表不存在 = 全新库；此时破坏性迁移没有旧数据可删，不需要确认。
+  const hadMigrationsTable = Boolean(
+    conn.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_migrations'").get(),
+  );
+
   conn.exec(`
     CREATE TABLE IF NOT EXISTS _migrations (
       version    TEXT PRIMARY KEY,
@@ -53,11 +63,17 @@ function runMigrations(conn: Database.Database): string[] {
   }>;
   for (const row of rows) applied.set(row.version, row.checksum);
 
-  const dir = resolveMigrationsDir();
-  const files = readdirSync(dir)
-    .filter((file) => file.endsWith('.sql'))
-    .sort();
+  const files = migrationFiles();
+  const pendingDestructive = hadMigrationsTable
+    ? destructivePending(files, new Set(applied.keys()))
+    : [];
+  if (pendingDestructive.length > 0 && !allowDestructive) {
+    throw new Error(
+      `待执行的迁移会删除个人数据：${pendingDestructive.join('、')}。请先在设置里导出备份，再确认继续。`,
+    );
+  }
 
+  const dir = resolveMigrationsDir();
   const executed: string[] = [];
   for (const file of files) {
     const version = file.split('_')[0];
@@ -107,7 +123,22 @@ export interface DatabaseHandle {
   migrated: string[];
 }
 
-export function openDatabase(): DatabaseHandle {
+/** 启动前检查：目标库是否还有会删除个人数据的迁移没执行 */
+export function pendingDestructiveMigrationsForPath(): string[] {
+  const file = resolveDatabasePath();
+  if (!existsSync(file)) return [];
+  const conn = new Database(file, { readonly: true, fileMustExist: true });
+  try {
+    const hasTable = conn.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_migrations'").get();
+    if (!hasTable) return destructivePending(migrationFiles(), new Set());
+    const rows = conn.prepare('SELECT version FROM _migrations').all() as Array<{ version: string }>;
+    return destructivePending(migrationFiles(), new Set(rows.map((row) => row.version)));
+  } finally {
+    conn.close();
+  }
+}
+
+export function openDatabase(options: { allowDestructive?: boolean } = {}): DatabaseHandle {
   if (connection) return { db: connection, path: openedPath, migrated: [] };
 
   const file = resolveDatabasePath();
@@ -118,7 +149,7 @@ export function openDatabase(): DatabaseHandle {
   // 外键是连接级开关，漏了它所有 ON DELETE CASCADE 都会静默失效
   conn.pragma('foreign_keys = ON');
 
-  const migrated = runMigrations(conn);
+  const migrated = runMigrations(conn, options.allowDestructive === true);
   // 0032 是破坏性清空：库记录已删，磁盘视频也一起清掉；被占用时留到下次
   if (migrated.includes('0032_storyboard_format_v2.sql')) {
     try {

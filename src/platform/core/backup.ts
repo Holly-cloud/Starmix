@@ -16,8 +16,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { configPath, loadConfig } from '../config/config';
 import { secretsPath } from '../config/secrets';
-import { closeDatabase, getDatabase, openDatabase, resolveDatabasePath } from './db';
-import { userDataRoot } from './app-paths';
+import { closeDatabase, getDatabase, openDatabase } from './db';
+import { dataPaths } from './data-paths';
 import { mediaRoot } from './media-paths';
 import { skillsOverrideDir } from '../render/skills';
 import { stopTunnel } from '../comfy/comfy-tunnel';
@@ -207,30 +207,37 @@ function validateStagedDatabase(dbFile: string): void {
   }
 }
 
-function copyIfExists(source: string, dest: string): void {
-  if (!existsSync(source)) return;
-  mkdirSync(path.dirname(dest), { recursive: true });
-  cpSync(source, dest, { recursive: true, force: true });
+/** 同卷优先用 rename；跨卷才退回复制，复制成功后删源 */
+function movePath(source: string, target: string): void {
+  mkdirSync(path.dirname(target), { recursive: true });
+  try {
+    renameSync(source, target);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error;
+    cpSync(source, target, { recursive: true, force: true });
+    rmSync(source, { recursive: true, force: true });
+  }
 }
 
-function replaceFileOrRemove(staged: string, target: string): void {
-  if (!existsSync(staged)) {
-    rmSync(target, { force: true });
+/** 把现有数据挪到恢复前副本目录；返回是否真的移动过 */
+function moveAside(source: string, target: string): boolean {
+  if (!existsSync(source)) return false;
+  movePath(source, target);
+  return true;
+}
+
+function placeFileIfPresent(staged: string, target: string): boolean {
+  if (!existsSync(staged)) return false;
+  movePath(staged, target);
+  return true;
+}
+
+function placeDir(staged: string, target: string): void {
+  if (existsSync(staged)) {
+    movePath(staged, target);
     return;
   }
-  mkdirSync(path.dirname(target), { recursive: true });
-  const next = `${target}.restoring`;
-  rmSync(next, { force: true });
-  cpSync(staged, next);
-  rmSync(target, { force: true });
-  renameSync(next, target);
-}
-
-function replaceDirOrRemove(staged: string, target: string): void {
-  rmSync(target, { recursive: true, force: true });
   mkdirSync(target, { recursive: true });
-  if (!existsSync(staged)) return;
-  cpSync(staged, target, { recursive: true, force: true });
 }
 
 /**
@@ -254,7 +261,9 @@ export async function restoreBackup(filePath: string): Promise<void> {
   const reader = new BackupReader(filePath);
   let staging = '';
   try {
-    staging = mkdtempSync(path.join(os.tmpdir(), 'starmix-restore-'));
+    const stagingRoot = dataPaths().root;
+    mkdirSync(stagingRoot, { recursive: true });
+    staging = mkdtempSync(path.join(stagingRoot, '.restore-'));
     for (const file of reader.files() as BackupFileInfo[]) {
       if (!isManagedArchivePath(file.path)) {
         throw new Error(`备份里有不认识的路径，已中止：${file.path}`);
@@ -271,30 +280,49 @@ export async function restoreBackup(filePath: string): Promise<void> {
     }
     validateStagedDatabase(stagedDb);
 
-    const safety = path.join(userDataRoot(), `pre-restore-${stamp()}`);
+    const layout = dataPaths();
+    const safety = path.join(layout.backups, `pre-restore-${stamp()}`);
     mkdirSync(safety, { recursive: true });
-    // 同样用快照，避免只复制主文件而漏掉 WAL 里刚提交的数据
-    const safetyDb = path.join(safety, 'starmix.db');
-    getDatabase().exec(`VACUUM INTO '${safetyDb.replace(/'/g, "''")}'`);
-    copyIfExists(configPath(), path.join(safety, 'config.json'));
-    copyIfExists(secretsPath(), path.join(safety, 'secrets.json'));
-    copyIfExists(skillsOverrideDir(), path.join(safety, 'skills'));
 
-    const dbFile = resolveDatabasePath();
-    const mediaDir = mediaRoot();
+    const dbFile = layout.database;
     closeDatabase();
     stopTunnel();
     shutdownUpdater();
 
+    // 先改名挪走旧数据，再放入备份内容；任何一步失败都能按相反顺序还原。
+    const aside: Array<{ from: string; to: string }> = [];
+    const placed: string[] = [];
+    const moveCurrent = (source: string, target: string): void => {
+      if (moveAside(source, target)) aside.push({ from: source, to: target });
+    };
+
     try {
-      rmSync(`${dbFile}-wal`, { force: true });
-      rmSync(`${dbFile}-shm`, { force: true });
-      replaceFileOrRemove(stagedDb, dbFile);
-      replaceFileOrRemove(path.join(staging, 'config', 'config.json'), configPath());
-      replaceFileOrRemove(path.join(staging, 'config', 'secrets.json'), secretsPath());
-      replaceDirOrRemove(path.join(staging, 'skills'), skillsOverrideDir());
-      replaceDirOrRemove(path.join(staging, 'media'), mediaDir);
+      for (const suffix of ['', '-wal', '-shm']) {
+        moveCurrent(`${dbFile}${suffix}`, path.join(safety, 'db', `starmix.db${suffix}`));
+      }
+      moveCurrent(layout.config, path.join(safety, 'config', 'config.json'));
+      moveCurrent(layout.secrets, path.join(safety, 'config', 'secrets.json'));
+      moveCurrent(layout.skills, path.join(safety, 'skills'));
+      moveCurrent(layout.media, path.join(safety, 'media'));
+
+      movePath(stagedDb, dbFile);
+      placed.push(dbFile);
+      for (const [staged, target] of [
+        [path.join(staging, 'config', 'config.json'), layout.config],
+        [path.join(staging, 'config', 'secrets.json'), layout.secrets],
+      ] as const) {
+        if (placeFileIfPresent(staged, target)) placed.push(target);
+      }
+      for (const [staged, target] of [
+        [path.join(staging, 'skills'), layout.skills],
+        [path.join(staging, 'media'), layout.media],
+      ] as const) {
+        placeDir(staged, target);
+        placed.push(target);
+      }
     } catch (error) {
+      for (const target of placed.reverse()) rmSync(target, { recursive: true, force: true });
+      for (const item of aside.reverse()) movePath(item.to, item.from);
       // 数据可能换到一半；先让主进程还能开库，再把退路告诉用户
       try {
         openDatabase();
@@ -302,7 +330,7 @@ export async function restoreBackup(filePath: string): Promise<void> {
         /* 开不起来就只能让用户重启；安全副本仍在 safety 目录 */
       }
       const message = error instanceof Error ? error.message : String(error);
-      throw new Error(`恢复过程中失败：${message}。替换前的数据库与配置在 ${safety}`);
+      throw new Error(`恢复过程中失败：${message}。替换前的数据在 ${safety}`);
     }
 
     relaunchApp();

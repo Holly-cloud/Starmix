@@ -23,9 +23,7 @@ const modPath = (name) => {
 const tmpRoot = path.join(root, '.tmp');
 mkdirSync(tmpRoot, { recursive: true });
 const scratch = mkdtempSync(path.join(tmpRoot, 'asset-style-test-'));
-process.env.STARMIX_DB = path.join(scratch, 'test.db');
-process.env.STARMIX_CONFIG_DIR = path.join(scratch, 'config');
-process.env.STARMIX_MEDIA_DIR = path.join(scratch, 'media');
+process.env.STARMIX_DATA_DIR = scratch;
 let api;
 let calls = [];
 let onSubmit;
@@ -170,7 +168,7 @@ try {
   for (const task of ['asset-extract', 'asset-prompt', 'scene-four-view']) api.setBinding({ task, providerId: llmId, model: 'test-text', temperature: 0.2 });
   // 模拟已存在的用户技能覆盖：不要求旧模板加入新变量。
   for (const skill of ['asset-prompt', 'asset-extract']) {
-    const dir = path.join(scratch, 'config', 'skills', skill); mkdirSync(dir, { recursive: true });
+    const dir = path.join(scratch, 'skills', skill); mkdirSync(dir, { recursive: true });
     writeFileSync(path.join(dir, 'system.md'), '旧版用户技能：固定使用真人写实风格。');
   }
   await api.regenerateAssetPrompt(versionId);

@@ -1,10 +1,12 @@
 import { app, BrowserWindow, dialog, nativeTheme, net, protocol, shell } from 'electron';
 import { writeFile } from 'node:fs/promises';
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { closeDatabase, openDatabase } from '../platform/core/db';
+import { closeDatabase, openDatabase, pendingDestructiveMigrationsForPath } from '../platform/core/db';
+import { isPackagedRuntime } from '../platform/core/app-paths';
+import { migrateDataLayout } from '../platform/core/data-startup';
 import { pendingResetDelay } from '../platform/core/reset';
 import { stopTunnel } from '../platform/comfy/comfy-tunnel';
 import { registerIpcHandlers } from './ipc';
@@ -19,6 +21,17 @@ import { runThemeQa } from '../qa/qa';
 import { registerTaskCanceller } from '../platform/render/tasks';
 import { cancelSplitJob } from '../features/split';
 import { cancelSegmentVideo } from '../features/compose';
+
+// 开发态用独立 userData，避免 npm run dev 改写正式配置、缓存与会话。
+// 自检已经由启动脚本指定 userData，这里不再覆盖。
+const isolatedRun = Boolean(
+  process.env['STARMIX_QA'] || process.env['STARMIX_SHOT'] || process.env['STARMIX_DATA_DIR'],
+);
+if (!isPackagedRuntime() && !isolatedRun) {
+  const devUserData = path.join(app.getPath('appData'), 'starmix-dev');
+  mkdirSync(devUserData, { recursive: true });
+  app.setPath('userData', devUserData);
+}
 
 // 组合根：业务域把自己的取消函数注册给平台任务队列，平台层不反向 import 域。
 registerTaskCanceller('shot_split', cancelSplitJob);
@@ -297,7 +310,33 @@ app.whenReady().then(async () => {
     await new Promise((resolve) => setTimeout(resolve, settle));
   }
   try {
-    const handle = openDatabase();
+    const migration = migrateDataLayout();
+    if (migration && migration.status !== 'ready' && migration.status !== 'empty') {
+      console.log(`[data] ${migration.status}：${migration.copied.join('、') || '无新增文件'}`);
+      if (migration.legacyFound.length) {
+        console.log(`[data] 旧位置仍保留：${migration.legacyFound.join('、')}`);
+      }
+    }
+    const destructive = pendingDestructiveMigrationsForPath();
+    let allowDestructive = false;
+    if (destructive.length > 0) {
+      const choice = dialog.showMessageBoxSync({
+        type: 'warning',
+        title: '数据格式升级',
+        message: `本次升级会清空旧数据：${destructive.join('、')}`,
+        detail: '建议先在「设置 → 通用」导出备份。继续后这些数据会被永久删除。',
+        buttons: ['退出', '我已备份，继续'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      });
+      if (choice !== 1) {
+        app.quit();
+        return;
+      }
+      allowDestructive = true;
+    }
+    const handle = openDatabase({ allowDestructive });
     for (const file of handle.migrated) console.log(`[db] 已应用迁移 ${file}`);
     console.log(`[db] ${handle.path}`);
     registerIpcHandlers();

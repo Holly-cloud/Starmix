@@ -19,9 +19,7 @@ const modPath = (name) => {
 
 mkdirSync(path.join(root, '.tmp'), { recursive: true });
 const scratch = mkdtempSync(path.join(root, '.tmp', 'comfy-test-'));
-process.env.STARMIX_CONFIG_DIR = path.join(scratch, 'config');
-process.env.STARMIX_DB = path.join(scratch, 'test.db');
-process.env.STARMIX_MEDIA_DIR = path.join(scratch, 'media');
+process.env.STARMIX_DATA_DIR = scratch;
 const entry = '\0comfy-test';
 const bundle = await rolldown({ input: entry, platform: 'node', logLevel: 'silent',
   external: id => id !== 'electron' && !id.startsWith('.') && !id.startsWith('\0') && !path.isAbsolute(id),

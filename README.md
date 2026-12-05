@@ -11,6 +11,6 @@ npm test        # 全部回归
 npm run pack    # 打包到 release/
 ```
 
-配置、密钥、用户改造过的技能在 `userData/`，不在仓库里。自检脚本必须用 `STARMIX_CONFIG_DIR` 指向临时目录。
+程序与个人数据分开：正式版数据在 `%APPDATA%\starmix\data`，开发版在 `%APPDATA%\starmix-dev\data`，都不在仓库里。自检脚本必须用 `STARMIX_DATA_DIR` 指向临时目录。
 
 改代码前先读 `AGENTS.md`；目录职责见 `docs/architecture/README.md`。

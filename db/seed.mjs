@@ -6,10 +6,10 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDatabase, applyMigrations } from './migrate.mjs';
+import { dataLayout, defaultDevDataRoot } from '../src/platform/core/data-layout.mjs';
 import { hashText, assetVersionHash, segmentHash, canonicalKey } from './lib/hash.mjs';
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const DEFAULT_DB = path.join(HERE, '..', 'data', 'starmix.db');
+const DEFAULT_DB = dataLayout(defaultDevDataRoot()).database;
 
 const NOW = Date.now();
 const PRJ = 'prj_demo';

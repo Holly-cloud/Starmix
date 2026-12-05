@@ -77,7 +77,8 @@ import {
 } from '../features/asset';
 import { flaggedMissingNames } from '../features/split';
 import { createAssetUsagePort } from '../features/split/main/shot-assets';
-import { isPackagedRuntime, userDataRoot } from '../platform/core/app-paths';
+import { isPackagedRuntime } from '../platform/core/app-paths';
+import { configDir, dataRoot } from '../platform/core/data-paths';
 import { mediaRoot } from '../platform/core/media-paths';
 import { RESET_WORD, relaunchApp, resetAppData } from '../platform/core/reset';
 import { applyThemeSource, applyWindowBackgrounds } from '../platform/core/theme';
@@ -977,15 +978,15 @@ export function registerIpcHandlers(): void {
     const resolved = asRevealTarget(target);
     const paths: Record<RevealTarget, string> = {
       skills: skillsOverrideDir(),
-      config: userDataRoot(),
-      data: path.dirname(resolveDatabasePath()),
+      config: configDir(),
+      data: dataRoot(),
       media: mediaRoot(),
       // 程序目录：安装版是安装目录，开发态是项目根（__dirname 指到 out/main）
       app: isPackagedRuntime() ? path.dirname(app.getPath('exe')) : app.getAppPath(),
       cache: updaterCache().dir,
     };
     const targetPath = paths[resolved];
-    void shell.openPath(existsSync(targetPath) ? targetPath : userDataRoot());
+    void shell.openPath(existsSync(targetPath) ? targetPath : dataRoot());
   });
 
   // 流式模型输出：不管任务从哪一页发起，都广播给所有窗口的监控按钮。

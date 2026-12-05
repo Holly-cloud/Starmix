@@ -13,7 +13,7 @@ const tmpRoot = path.join(root, '.tmp');
 mkdirSync(tmpRoot, { recursive: true });
 const scratch = mkdtempSync(path.join(tmpRoot, 'theme-qa-'));
 
-const dbPath = path.join(scratch, 'test.db');
+const dbPath = path.join(scratch, 'db', 'starmix.db');
 const db = openDatabase(dbPath);
 applyMigrations(db);
 seedDemo(db);
@@ -28,9 +28,7 @@ writeFileSync(
 const shotDir = path.join(scratch, 'screenshots');
 const env = {
   ...process.env,
-  STARMIX_DB: dbPath,
-  STARMIX_CONFIG_DIR: path.join(scratch, 'config'),
-  STARMIX_MEDIA_DIR: path.join(scratch, 'media'),
+  STARMIX_DATA_DIR: scratch,
   STARMIX_QA: 'theme',
   STARMIX_QA_ARTIFACT_DIR: shotDir,
   STARMIX_SHOT: path.join(shotDir, 'final.png'),

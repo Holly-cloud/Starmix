@@ -3019,6 +3019,20 @@ SQL 里的列名 tsc 看不见。这次把 `ai.visual_brief` 写成 `i.visual_br
 - 参考图查询不再排除 `board`，改为排除旧版切图标签 `front / top / back / back-top`。
 - 迁移不动，既有切图记录仍留在库里，可在界面逐张删除。
 
+## 个人数据与程序分离（2026-12-05）
+
+用户要求：软件的改造、更新不能损坏个人数据，不新增自动备份，靠结构保证安全。方案见 `docs/plans/data-separation.md`。
+
+- 正式数据根固定为 `%APPDATA%\starmix\data`，开发数据根为 `%APPDATA%\starmix-dev\data`；Electron 的缓存与会话留在各自 userData 根，不再和业务数据混在一起。开发启动时自动 `app.setPath('userData', ...starmix-dev)`，自检与临时运行用 `STARMIX_DATA_DIR` 跳过这一步。
+- 数据根内部与备份归档同构：`db/starmix.db`、`media/`、`config/config.json`、`config/secrets.json`、`skills/`、`comfy-workflows/`、`prompts/`。`STARMIX_DB` / `STARMIX_MEDIA_DIR` / `STARMIX_CONFIG_DIR` 三个独立覆盖取消，统一由 `data-layout.mjs` 派生，避免库与素材被拆到两处。
+- 首次启动把旧位置的数据复制进新根：数据库用 `VACUUM INTO` 快照并校验，素材复制后比对文件数与字节数；不合并、不覆盖、不删除旧位置。`.layout.json` 写入后不再回灌，应用内重置后只会建空库。
+- 迁移策略：破坏性迁移登记在 `migration-policy.mjs`；旧库有待执行项时，启动前弹窗要求确认，选「退出」则不执行；`db:migrate` 需显式 `--allow-destructive`。全新库不受影响。
+- 配置加版本闸门：`config.version` 高于当前支持值时只读启动并拒绝保存，防止降级运行时丢掉新版字段。
+- 导入备份改为原子替换：旧 `db` / `config` / `skills` / `media` 先改名到 `data/backups/pre-restore-<时间戳>/`，再放入备份内容；失败按相反顺序还原，不再先删素材。
+- 安装器与卸载器文案改指 `%APPDATA%\starmix\data`；`--updated` 升级路径仍然绝不删数据。
+
+验证：`npm run typecheck`、`npm run test:structure`、`test:data-layout`、`test:reset`、`test:backup`、`test:comfy`、`test:split`、`test:asset-image`、`db:verify` 通过；`test:data-layout` 覆盖根解析、一次性迁移、双库不合并、重置后不回灌、损坏目标库中止、配置版本闸门与破坏性迁移拦截。
+
 ## 画布成为原生模块的宿主契约（2026-12-05）
 
 画布此前是「傍支」：宿主壳住在 `vendor/ai-canvas/starmix/`，类型与 IPC 面由上游目录各自声明。用户要求把画布改造成 Starmix 的原生模块：项目模型保持衔接，同时把宿主壳、契约与类型归属收进仓库自己的结构。

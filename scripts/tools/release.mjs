@@ -260,7 +260,8 @@ async function verifyInstaller(dir) {
     const appExe = readdirSync(stage).find((name) => name.endsWith('.exe'));
     const shotDir = path.join(stage, 'frames');
     mkdirSync(shotDir, { recursive: true });
-    const cfgDir = path.join(stage, 'cfg');
+    const dataRoot = path.join(stage, 'data');
+    const cfgDir = path.join(dataRoot, 'config');
     mkdirSync(cfgDir, { recursive: true });
     writeFileSync(
       path.join(cfgDir, 'config.json'),
@@ -268,19 +269,16 @@ async function verifyInstaller(dir) {
       'utf8',
     );
 
-    const dbPath = path.join(stage, 'test.db');
+    const dbPath = path.join(dataRoot, 'db', 'starmix.db');
     const db = openDatabase(dbPath);
     try { applyMigrations(db); seedDemo(db); } finally { db.close(); }
-    const mediaDir = path.join(stage, 'media');
-    mkdirSync(mediaDir, { recursive: true });
+    mkdirSync(path.join(dataRoot, 'media'), { recursive: true });
 
     const env = {
       ...process.env,
       STARMIX_QA: 'rail-anim',
       STARMIX_SHOT: path.join(shotDir, 'probe.png'),
-      STARMIX_CONFIG_DIR: cfgDir,
-      STARMIX_DB: dbPath,
-      STARMIX_MEDIA_DIR: mediaDir,
+      STARMIX_DATA_DIR: dataRoot,
       STARMIX_QA_ARTIFACT_DIR: shotDir,
     };
     delete env.ELECTRON_RUN_AS_NODE;

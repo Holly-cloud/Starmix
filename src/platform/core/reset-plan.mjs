@@ -3,15 +3,12 @@
 
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
+import { insideRoot } from './data-layout.mjs';
 
 /** 确认词：界面上要原样输入，挡住误点。主进程与界面共用这一个值 */
 export const RESET_WORD = '重置';
 
-/** target 是否在 root 之内（root 自身也算） */
-export function insideRoot(target, root) {
-  const relative = path.relative(path.resolve(root), path.resolve(target));
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
-}
+export { insideRoot };
 
 /**
  * 要清空的全部内容。
@@ -19,17 +16,18 @@ export function insideRoot(target, root) {
  * 数据库的 -wal / -shm 必须一起删：只删主文件，重启后会读到上一次的日志，
  * 出现「库是空的但还报有数据」的怪状态。
  */
-export function planReset({ userData, dbFile, mediaDir, updaterCache }) {
+export function planReset({ dataRoot, dbFile, mediaDir, updaterCache }) {
   return [
     { label: '数据库', path: dbFile, kind: 'file' },
     { label: '数据库日志', path: `${dbFile}-wal`, kind: 'file' },
     { label: '数据库日志', path: `${dbFile}-shm`, kind: 'file' },
     { label: '素材与视频', path: mediaDir, kind: 'dir' },
-    { label: '配置文件', path: path.join(userData, 'config.json'), kind: 'file' },
-    { label: '密钥文件', path: path.join(userData, 'secrets.json'), kind: 'file' },
-    { label: '技能覆盖', path: path.join(userData, 'skills'), kind: 'dir' },
-    { label: '导入的工作流', path: path.join(userData, 'comfy-workflows'), kind: 'dir' },
-    { label: '提示词目录', path: path.join(userData, 'prompts'), kind: 'dir' },
+    { label: '配置文件', path: path.join(dataRoot, 'config', 'config.json'), kind: 'file' },
+    { label: '密钥文件', path: path.join(dataRoot, 'config', 'secrets.json'), kind: 'file' },
+    { label: '技能覆盖', path: path.join(dataRoot, 'skills'), kind: 'dir' },
+    { label: '导入的工作流', path: path.join(dataRoot, 'comfy-workflows'), kind: 'dir' },
+    { label: '提示词目录', path: path.join(dataRoot, 'prompts'), kind: 'dir' },
+    { label: '恢复前副本', path: path.join(dataRoot, 'backups'), kind: 'dir' },
     { label: '更新缓存', path: updaterCache, kind: 'dir' },
   ];
 }

@@ -17,6 +17,7 @@
 |---|---|---|
 | [decisions/adr.md](decisions/adr.md) | 全部架构决策，按编号排列 | 生效中，改动需追加新条目 |
 | [architecture/README.md](architecture/README.md) | 目录属于哪一环、管什么，以及已知债务 | 生效中，目录变动需同步 |
+| [plans/data-separation.md](plans/data-separation.md) | 数据分离结构：程序 / 运行时 / 个人数据三根分离，开发与正式隔离，迁移与恢复的结构安全约束 | 已实施（2026-12-05） |
 | [plans/borrowed-ideas.md](plans/borrowed-ideas.md) | 借鉴可可写作的审批台账，逐条批准才落地 | 生效中 |
 | [plans/canvas-selection.md](plans/canvas-selection.md) | 画布选型：React Flow + 自建注入层 | 已决策，整窗嵌入方案批准后由下条取代 |
 | [plans/ai-canvas-embed.md](plans/ai-canvas-embed.md) | AI Canvas 整窗嵌入：四类节点、Starmix 预设生成桥、保留能力与阶段计划 | 执行中，Phase 0 已通过 |

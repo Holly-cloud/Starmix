@@ -1,14 +1,12 @@
-// 配置类文件的根目录。
-// 默认是 app.getPath('userData')；自检时用 STARMIX_CONFIG_DIR 指到临时目录，
-// 避免测试写坏真实配置与密钥。
+// Electron 运行时根目录（缓存、会话、更新元数据）。
+// 业务数据不放在这里：统一走 data-paths.ts 的数据根。
+// 自检用 STARMIX_DATA_DIR 隔离业务数据；userData 由启动脚本单独指定。
 
 import { app } from 'electron';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 
 export function userDataRoot(): string {
-  const override = process.env['STARMIX_CONFIG_DIR'];
-  if (override && override.trim()) return path.resolve(override.trim());
   return app.getPath('userData');
 }
 

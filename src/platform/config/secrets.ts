@@ -7,8 +7,7 @@
 // 将来若要换成 safeStorage 加密，只改本文件，契约与调用方都不用动。
 
 import { existsSync, readFileSync } from 'node:fs';
-import path from 'node:path';
-import { userDataRoot } from '../core/app-paths';
+import { secretsFile } from '../core/data-paths';
 import { writeFileAtomic } from '../core/atomic';
 
 interface SecretsFile {
@@ -18,7 +17,7 @@ interface SecretsFile {
 }
 
 export function secretsPath(): string {
-  return path.join(userDataRoot(), 'secrets.json');
+  return secretsFile();
 }
 
 export function loadSecrets(): Record<string, string> {

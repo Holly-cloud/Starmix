@@ -21,7 +21,8 @@ import type { SkillFileDetail, SkillSummary } from '../contract';
 import { parseModeSections } from './skill-sections.mjs';
 import { parseExtensionCatalog } from './skill-extensions.mjs';
 import type { SkillExtension } from './skill-extensions.mjs';
-import { resourceRoots, userDataRoot } from '../core/app-paths';
+import { resourceRoots } from '../core/app-paths';
+import { skillsDir } from '../core/data-paths';
 import { KNOWN_CHECKS as CHECK_TYPES } from './skill-checks.mjs';
 import { loadConfig, writeConfig } from '../config/config';
 
@@ -90,7 +91,7 @@ function skillsRoots(): string[] {
 }
 
 function overridesRoot(): string {
-  return path.join(userDataRoot(), 'skills');
+  return skillsDir();
 }
 
 export function skillsOverrideDir(): string {

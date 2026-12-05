@@ -9,9 +9,9 @@
 import { BrowserWindow, app, session } from 'electron';
 import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { closeDatabase, resolveDatabasePath } from './db';
+import { closeDatabase } from './db';
 import { userDataRoot } from './app-paths';
-import { mediaRoot } from './media-paths';
+import { dataPaths } from './data-paths';
 import { updaterCacheDir, shutdownUpdater } from '../updater/updater';
 import { stopTunnel } from '../comfy/comfy-tunnel';
 import { applyPlan, planReset } from './reset-plan.mjs';
@@ -21,24 +21,26 @@ export { RESET_WORD } from './reset-plan.mjs';
 export type { ResetReport, ResetTarget };
 
 export function resetTargets(): ResetTarget[] {
+  const layout = dataPaths();
   return planReset({
-    userData: userDataRoot(),
-    dbFile: resolveDatabasePath(),
-    mediaDir: mediaRoot(),
+    dataRoot: layout.root,
+    dbFile: layout.database,
+    mediaDir: layout.media,
     updaterCache: updaterCacheDir(),
   });
 }
 
-/** 允许删除的根：任何目标都必须落在这几个目录之内，写错路径也不会伤到别处 */
+/** 允许删除的根：数据根与更新缓存；清单外的文件一律不碰 */
 export function resetRoots(): string[] {
-  return [userDataRoot(), path.dirname(resolveDatabasePath()), mediaRoot(), updaterCacheDir()];
+  return [dataPaths().root, updaterCacheDir()];
 }
 
 /** 同步删除（不关库、不重启）；单独拆出来是为了能在测试里直接调用 */
 export function applyReset(): ResetReport {
+  const layout = dataPaths();
   return applyPlan(resetTargets(), {
     roots: resetRoots(),
-    recreate: [path.dirname(resolveDatabasePath()), mediaRoot()],
+    recreate: [layout.dbDir, layout.media],
   });
 }
 

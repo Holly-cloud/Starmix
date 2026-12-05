@@ -30,7 +30,7 @@ const chapterFormat = {
 };
 const chapters = headings.map((match, i) => ({ seq: i + 1, title: match[1].trim(), content: normalized.slice(match.index + match[0].length, headings[i + 1]?.index ?? normalized.length).trim() }));
 const projectId = 'prj_import_qa';
-const dbPath = path.join(scratch, 'test.db');
+const dbPath = path.join(scratch, 'db', 'starmix.db');
 const initial = openDatabase(dbPath); applyMigrations(initial);
 initial.prepare('INSERT INTO projects (id,name,created_at,updated_at) VALUES (?,?,?,?)').run(projectId, '章节切分验证', Date.now(), Date.now());
 initial.close();
@@ -102,7 +102,7 @@ dialog.showOpenDialog=async()=>({canceled:false,filePaths:[${JSON.stringify(sour
 dialog.showErrorBox=(title,message)=>{console.error(title,message);app.exit(1)};
 app.on('browser-window-created',(_event,win)=>{win.webContents.setBackgroundThrottling(false);win.webContents.once('did-finish-load',()=>{(${inspectImport.toString()})(win,${JSON.stringify(options)}).then(()=>app.exit(0),error=>{console.error(error);app.exit(1)})})});
 require(${JSON.stringify(path.join(root, 'out/main/index.js'))});`);
-const env = { ...process.env, STARMIX_DB: dbPath, STARMIX_CONFIG_DIR: path.join(scratch, 'config'), STARMIX_MEDIA_DIR: path.join(scratch, 'media'), STARMIX_QA_CHAPTER_FORMAT: JSON.stringify(chapterFormat) };
+const env = { ...process.env, STARMIX_DATA_DIR: scratch, STARMIX_QA_CHAPTER_FORMAT: JSON.stringify(chapterFormat) };
 delete env.ELECTRON_RUN_AS_NODE; delete env.STARMIX_QA; delete env.STARMIX_SHOT;
 const child = spawn(electron, [scratch], { env, stdio: 'inherit', windowsHide: true });
 let timedOut = false;

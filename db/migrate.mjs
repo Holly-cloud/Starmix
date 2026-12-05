@@ -11,10 +11,12 @@ import { readFileSync, readdirSync, mkdirSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { dataLayout, defaultDevDataRoot } from '../src/platform/core/data-layout.mjs';
+import { pendingDestructiveMigrations } from '../src/platform/core/migration-policy.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = path.join(HERE, 'migrations');
-const DEFAULT_DB = path.join(HERE, '..', 'data', 'starmix.db');
+const DEFAULT_DB = dataLayout(defaultDevDataRoot()).database;
 
 /** 标记：这类迁移要自己关外键重建表，执行器不要外包事务 */
 const NO_TRANSACTION = /^--\s*migrate:no-transaction\s*$/m;
@@ -35,9 +37,15 @@ export function openDatabase(file = DEFAULT_DB) {
 /**
  * 按文件名顺序应用未执行的迁移，每个文件一个事务。
  * @param {DatabaseSync} db
+ * @param {{ allowDestructive?: boolean }} [options]
  * @returns {string[]} 本次实际执行的文件名
  */
-export function applyMigrations(db) {
+export function applyMigrations(db, { allowDestructive = false } = {}) {
+  // 表不存在 = 全新库；破坏性迁移没有旧数据可删，不需要确认。
+  const hadMigrationsTable = Boolean(
+    db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_migrations'").get(),
+  );
+
   db.exec(`
     CREATE TABLE IF NOT EXISTS _migrations (
       version    TEXT PRIMARY KEY,
@@ -54,6 +62,15 @@ export function applyMigrations(db) {
   const files = readdirSync(MIGRATIONS_DIR)
     .filter((f) => f.endsWith('.sql'))
     .sort();
+
+  const destructive = hadMigrationsTable
+    ? pendingDestructiveMigrations(files, new Set(done.keys()))
+    : [];
+  if (destructive.length > 0 && !allowDestructive) {
+    throw new Error(
+      `待执行的迁移会删除个人数据：${destructive.join('、')}。先导出备份，再加 --allow-destructive 重跑。`,
+    );
+  }
 
   const ran = [];
   for (const file of files) {
@@ -124,18 +141,20 @@ export function migrationStatus(db) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const statusOnly = args.includes('--status');
+  const allowDestructive = args.includes('--allow-destructive');
   const dbPath = args.find((a) => !a.startsWith('--')) ?? DEFAULT_DB;
   const db = openDatabase(dbPath);
-  const ran = applyMigrations(db);
+  const ran = applyMigrations(db, { allowDestructive });
   // 0032 是破坏性清空：库记录已删，磁盘视频也一起清掉；被占用时留到下次
   if (ran.includes('0032_storyboard_format_v2.sql') && dbPath !== ':memory:') {
-    const media = process.env.STARMIX_MEDIA_DIR
-      ? path.resolve(process.env.STARMIX_MEDIA_DIR.trim())
-      : path.join(path.dirname(dbPath), 'media');
-    try {
-      rmSync(path.join(media, 'outputs'), { recursive: true, force: true });
-    } catch {
-      /* 文件被占用：库已经清空，残留文件下次再处理 */
+    const layout = dataLayout(defaultDevDataRoot());
+    // 只清理与默认库同根的数据目录；显式传进来的临时库不去碰别处素材
+    if (path.resolve(dbPath) === layout.database) {
+      try {
+        rmSync(path.join(layout.media, 'outputs'), { recursive: true, force: true });
+      } catch {
+        /* 文件被占用：库已经清空，残留文件下次再处理 */
+      }
     }
   }
   if (statusOnly) {

@@ -16,7 +16,7 @@ export interface ResetReport {
 export function insideRoot(target: string, root: string): boolean;
 
 export function planReset(input: {
-  userData: string;
+  dataRoot: string;
   dbFile: string;
   mediaDir: string;
   updaterCache: string;

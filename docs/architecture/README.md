@@ -25,16 +25,16 @@
 | `src/features/asset/extract/` | 图 | 资产档案、别名与提取 |
 | `src/features/asset/generate/` | 图 | 项目全局风格、提示词、出图 |
 | `src/features/compose/` | 画 | 视频提示词拼装、参考图与成片界面（门面 `index.ts`；与 `creation-canvas` 独立窗口区分） |
-| `src/features/creation-canvas/` | 画 | 创作画布独立窗口：AI Canvas 宿主、生成桥、画布目标清单（首页用）、旧画布迁移 |
-| `src/features/creation-canvas/renderer/` | 画 | 画布宿主界面（独立构建）：`host/` 宿主桥、`canvas/` 铺节点与迁移、`ui/` 首页与面板 |
+| `src/features/creation-canvas/` | 画 | 创作画布独立窗口：AI Canvas 宿主、生成桥、分镜画布绑定清单 |
+| `src/features/creation-canvas/renderer/` | 画 | 画布宿主界面（独立构建）：`host/` 宿主桥、`canvas/` 绑定索引与铺节点、`ui/` 首页与面板 |
 | `src/features/project/` | 文 | 项目、集、导入与查询 |
 | `src/features/script/` | 文 | 小说 → 剧本稿转换与解析 |
 | `src/features/split/` | 镜 | 拆镜多引擎（剧本 / 小说）+ 段落/镜头 CRUD、分镜板、资产绑定、审阅 |
 | `src/main/` | 支撑 | Electron 主进程入口与组合根：窗口、IPC 注册、自检调度 |
 | `src/qa/` | 支撑 | 进程内界面自检流程（`qa.ts` 的 `run*Qa`，由 `STARMIX_QA` 触发）；外部驱动在 `scripts/qa/qa-<流程>.mjs` |
 | `src/platform/` | — | 平台容器：跨域复用能力，不承载业务规则 |
-| `src/platform/core/` | 平台 | 路径、数据库、原子写、备份、输入清洗、重置清单 |
-| `src/platform/canvas/` | 平台 | 画布连线结构规则：素材位、类型兼容、存盘校验（界面与主进程共用） |
+| `src/platform/core/` | 平台 | 数据根与布局迁移、数据库、原子写、备份、输入清洗、重置清单 |
+| `src/platform/canvas/` | 平台 | 画布种子节点布局：铺入分镜时的坐标与排布 |
 | `src/platform/config/` | 平台 | 配置与密钥（userData/config.json、secrets.json） |
 | `src/platform/comfy/` | 平台 | ComfyUI 适配层：连接、协议实现与内置工作流 |
 | `src/platform/video/` | 平台 | 视频后端接口、注册表与模型能力档位 |
@@ -55,9 +55,9 @@
 
 <!-- structure:end -->
 
-运行期的 `data/`（starmix.db 与 media/）与构建产物 `out/`、`release*/` 不入库，也不在上面这张表里。
+个人数据根默认在 `%APPDATA%\starmix\data`（开发 `%APPDATA%\starmix-dev\data`），不在仓库里；仓库里的 `data/` 是旧位置，首次启动迁移后不再写入。构建产物 `out/`、`release*/` 不入库，也不在上面这张表里。
 
 ## 已知债务
 
-1. 旧画布渲染层、保存 / 运行 / H3 转化 / 素材下载等 IPC 与 `runCanvasH3Qa` 已删除；`creation-canvas` 主进程只保留新画布需要的只读迁移（`getCreationCanvas`）、资产列表与生成服务解析。下一步可在旧项目迁移完成后移除迁移读取。
-2. `creation-canvas/renderer/` 由 `vendor/ai-canvas` 的独立 `tsc -b` 负责类型检查，根 `npm run typecheck` 明确排除它（两套 React Flow / Tailwind 版本不能合并编译）。画布迁回主构建前，这条检查不会出现在根类型检查里。
+1. `creation-canvas/renderer/` 由 `vendor/ai-canvas` 的独立 `tsc -b` 负责类型检查，根 `npm run typecheck` 明确排除它（两套 React Flow / Tailwind 版本不能合并编译）。画布迁回主构建前，这条检查不会出现在根类型检查里。
+2. `db/migrations/0032_storyboard_format_v2.sql` 是已应用的破坏性迁移（清空旧分镜与 `media/outputs`），不能回改；`migration-policy.mjs` 已把这类迁移登记为启动前需用户确认，后续迁移按「只增不删」执行。
