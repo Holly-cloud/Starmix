@@ -279,7 +279,7 @@ function AITextNode({ id, data, selected }: { id: string; data: BaseNodeData; se
 
 
         {/* 节点内编辑时隐藏手柄，避免遮挡输入（用 opacity 而非卸载，保留 handle 位置不让连线脱锚）*/}
-        <Handle type="source" position={Position.Left} id="left" className="node-handle handle-source handle-text" style={handleHideStyle} >
+        <Handle type="target" position={Position.Left} id="left" className="node-handle handle-source handle-text" style={handleHideStyle} >
           <GooeyBtn className="gooey-btn-left" hue={234} />
         </Handle>
         <Handle type="source" position={Position.Right} id="right" className="node-handle handle-source handle-text" style={handleHideStyle} >

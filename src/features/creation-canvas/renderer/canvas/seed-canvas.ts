@@ -129,7 +129,7 @@ export function applyCanvasSeed(seed: CanvasSeed): CanvasSeedStats {
       if (!existingNodes.has(source) && !seed.assets.some((asset) => asset.key === key)) continue;
       const id = edgeId(segment.segmentId, key);
       if (existingEdges.has(id)) continue;
-      edges.push({ id, source, target, type: 'default' });
+      edges.push({ id, source, sourceHandle: 'right', target, targetHandle: 'left', type: 'default' });
     }
   }
 

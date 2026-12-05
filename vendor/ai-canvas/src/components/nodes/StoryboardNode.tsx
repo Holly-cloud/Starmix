@@ -390,7 +390,7 @@ function StoryboardNode({ id, data, selected }: { id: string; data: BaseNodeData
 
         {data.error && <NodeError nodeId={id} message={data.error} />}
 
-        <Handle type="source" position={Position.Left} id="left" className="node-handle handle-source handle-storyboard">
+        <Handle type="target" position={Position.Left} id="left" className="node-handle handle-source handle-storyboard">
           <GooeyBtn className="gooey-btn-left" hue={330} />
         </Handle>
         <Handle type="source" position={Position.Right} id="right" className="node-handle handle-source handle-storyboard">

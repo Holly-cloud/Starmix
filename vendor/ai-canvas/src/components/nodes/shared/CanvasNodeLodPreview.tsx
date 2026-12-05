@@ -99,7 +99,7 @@ function CanvasNodeLodPreview({ nodeId, data, video, projectId, width, height, c
         }}
       />}
       {!cover && <>
-        <Handle type="source" position={Position.Left} id="left" className="node-handle handle-source" />
+        <Handle type="target" position={Position.Left} id="left" className="node-handle handle-source" />
         <Handle type="source" position={Position.Right} id="right" className="node-handle handle-source" />
       </>}
     </div>

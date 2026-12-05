@@ -187,10 +187,14 @@ export function createConnectedPreviewSelector() {
     });
     if (!sameMembership || edges !== previousEdges || targetId !== previousTargetId) {
       edgeIdsBySource = targetId ? getConnectedPreviewEdgeIds(nodes, edges, targetId) : new Map();
-      memberIndexes = [];
-      nodes.forEach((node, index) => {
-        if (node.id !== targetId && node.type !== 'group' && edgeIdsBySource.has(node.id)) memberIndexes.push(index);
-      });
+      const indexById = new Map(nodes.map((node, index) => [node.id, index]));
+      // 引用顺序跟连线一致：提示词里的 @ 顺序、生成时的参考图顺序都按 edges 数组排。
+      memberIndexes = [...edgeIdsBySource.keys()]
+        .map((sourceId) => {
+          const index = indexById.get(sourceId);
+          return index !== undefined && nodes[index].type !== 'group' ? index : undefined;
+        })
+        .filter((index): index is number => index !== undefined);
     }
     const unchanged = result.length === memberIndexes.length && memberIndexes.every((index, ordinal) => {
       const node = nodes[index], previous = result[ordinal];

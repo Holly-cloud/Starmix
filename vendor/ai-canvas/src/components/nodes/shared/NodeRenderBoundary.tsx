@@ -140,7 +140,7 @@ function NodeCrashCard({ nodeId, typeName, data, error, onRetry }: NodeCrashCard
         </div>
 
         <Handle
-          type="source"
+          type="target"
           position={Position.Left}
           id="left"
           className="node-handle handle-source"

@@ -1087,7 +1087,7 @@ function AIVideoNode({ id, data, selected }: { id: string; data: BaseNodeData; s
           {(data.mediaTaskState || data.videoTaskState === 'paused') && data.status !== 'loading' && <VideoTaskStatus nodeId={id} overlay />}
         </div>
         {data.error && <NodeError nodeId={id} message={data.error} />}
-        <Handle type="source" position={Position.Left} id="left" className="node-handle handle-source handle-video" >
+        <Handle type="target" position={Position.Left} id="left" className="node-handle handle-source handle-video" >
           <GooeyBtn className="gooey-btn-left" hue={217} />
         </Handle>
         <Handle type="source" position={Position.Right} id="right" className="node-handle handle-source handle-video" >

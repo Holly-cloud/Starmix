@@ -487,7 +487,7 @@ function AnimationNode({ id, data, selected }: { id: string; data: BaseNodeData;
         {data.error && <NodeError nodeId={id} message={data.error} />}
         {processingError && <div className="animation-processing-hint" role="status">{processingError}</div>}
         {!processingError && !!preview?.warnings.length && <div className="animation-processing-hint" role="status">{preview.warnings[0]}</div>}
-        <Handle type="source" position={Position.Left} id="left" className="node-handle handle-source handle-animation">
+        <Handle type="target" position={Position.Left} id="left" className="node-handle handle-source handle-animation">
           <GooeyBtn className="gooey-btn-left" hue={292} />
         </Handle>
         <Handle type="source" position={Position.Right} id="right" className="node-handle handle-source handle-animation">

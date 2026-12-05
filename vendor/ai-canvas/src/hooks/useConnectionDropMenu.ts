@@ -220,14 +220,16 @@ export function useConnectionDropMenu(smoothLine: boolean) {
       const hitNodeId = hitNodeElement?.dataset.id;
       if (hitNodeElement && hitNodeId) {
         if (hitNodeId === connectionState.fromNode.id) return;
-        const rect = hitNodeElement.getBoundingClientRect();
-        const targetHandle = resolveNodeBodyHandle(clientPosition.x, rect.left, rect.width);
-        const connection: Connection = {
-          source: connectionState.fromNode.id,
-          sourceHandle: connectionState.fromHandle?.id ?? null,
-          target: hitNodeId,
-          targetHandle,
-        };
+        // 多端口插件与无端口笔记只能命中具体接口，不能按节点主体猜端口。
+        const hitNode = getCanvasNodeById(nodes, hitNodeId);
+        if (!hitNode || hitNode.type === 'group' || hitNode.data.type === 'plugin-node'
+          || !hitNodeElement.querySelector('.node-handle')) return;
+        const fromHandleId = connectionState.fromHandle?.id ?? null;
+        const draggedFromInput = connectionState.fromHandle?.type === 'target';
+        // 输入在左、输出在右：从输出拖出时落点接左输入；从输入拖出时反向，由落点节点喂给起点。
+        const connection: Connection = draggedFromInput
+          ? { source: hitNodeId, sourceHandle: 'right', target: connectionState.fromNode.id, targetHandle: fromHandleId }
+          : { source: connectionState.fromNode.id, sourceHandle: fromHandleId, target: hitNodeId, targetHandle: 'left' };
         if (isCanvasConnectionValid(connection)) connectNodes(connection);
         return;
       }
@@ -266,7 +268,7 @@ export function useConnectionDropMenu(smoothLine: boolean) {
         previewSources: sourcePoint ? [reactFlowInstance.screenToFlowPosition(sourcePoint)] : undefined,
       });
     },
-    [connectNodes, reactFlowInstance],
+    [connectNodes, nodes, reactFlowInstance],
   );
 
   const handleSelect = useCallback(

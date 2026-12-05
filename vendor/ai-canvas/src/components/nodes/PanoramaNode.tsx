@@ -325,7 +325,7 @@ function AIPanoramaNode({ id, data, selected }: { id: string; data: BaseNodeData
 
           {data.error && <NodeError nodeId={id} message={data.error} />}
 
-          <Handle type="source" position={Position.Left} id="left" className="node-handle handle-source handle-panorama">
+          <Handle type="target" position={Position.Left} id="left" className="node-handle handle-source handle-panorama">
             <GooeyBtn className="gooey-btn-left" hue={180} />
           </Handle>
           <Handle type="source" position={Position.Right} id="right" className="node-handle handle-source handle-panorama">

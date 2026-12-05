@@ -381,7 +381,7 @@ function MarkdownNode({ id, data, selected }: { id: string; data: BaseNodeData; 
           {((data.output as string) || '').length.toLocaleString()} {t('字')}
         </span>
 
-        <Handle type="source" position={Position.Left} id="left" className="node-handle handle-source handle-text">
+        <Handle type="target" position={Position.Left} id="left" className="node-handle handle-source handle-text">
           <GooeyBtn className="gooey-btn-left" hue={270} />
         </Handle>
         <Handle type="source" position={Position.Right} id="right" className="node-handle handle-source handle-text">
