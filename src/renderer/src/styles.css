@@ -3726,9 +3726,10 @@ button {
 }
 
 .shotcard {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 10px;
+  align-items: start;
   padding: 12px 14px 13px;
   border: 1px solid var(--line);
   border-radius: 11px;
@@ -3738,23 +3739,67 @@ button {
 .shotcard__head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-bottom: 8px;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 52px 8px 0;
   border-bottom: 1px solid var(--line);
 }
 
 .shotcard__seq {
   font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--ink-3);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
 }
 
+.shotchip {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.shotchip select,
+.shotchip input {
+  width: 100%;
+  height: 26px;
+  min-width: 0;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  outline: none;
+  background: var(--bg-overlay);
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--ink-2);
+}
+
+.shotchip select:focus,
+.shotchip input:focus {
+  border-color: var(--ink-3);
+  background: var(--surface);
+}
+
+.shotchip--dur {
+  flex: none;
+  width: 72px;
+}
+
+.shotchip--size {
+  flex: none;
+  width: 64px;
+}
+
+.shotchip--camera {
+  flex: 1;
+  min-width: 72px;
+}
+
+  position: relative;
 .shotfield {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  min-width: 112px;
+  min-width: 0;
   font-size: 10.5px;
   color: var(--ink-3);
 }
@@ -3779,38 +3824,20 @@ button {
   background: var(--surface);
 }
 
-.shotfield--dur select {
-  width: 80px;
-}
-
-.shotfield--grow {
-  flex: 1;
-  min-width: 180px;
-}
-
 .shotfield--block textarea {
   min-height: 50px;
   resize: vertical;
   line-height: 1.7;
 }
 
-.shotcard__line {
+.shotfield--action textarea {
+  min-height: 76px;
+}
+
+.shotcard__meta {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.shotcard__line .shotfield {
-  min-width: 0;
-}
-
-.shotcard__line--primary {
-  grid-template-columns: 88px minmax(0, 0.8fr) minmax(0, 1.4fr);
-  align-items: end;
-}
-
-.shotcard__line--primary .shotfield--grow {
-  min-width: 0;
+  gap: 8px 10px;
 }
 
 .shotcard__del {
@@ -3838,7 +3865,17 @@ button {
   cursor: pointer;
   color: var(--ink-3);
 }
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  opacity: 0;
 
+  transition: opacity var(--dur-instant) var(--ease-standard);
+}
+
+.shotcard:hover .shotcard__del,
+.shotcard:focus-within .shotcard__del {
+  opacity: 1;
 .shotcard__source[open] summary {
   color: var(--ink-2);
 }

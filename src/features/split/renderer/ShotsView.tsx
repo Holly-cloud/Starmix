@@ -834,6 +834,38 @@ export function ShotsView({
                     <article className="shotcard" key={shot.key} data-shot={shot.key}>
                       <header className="shotcard__head">
                         <span className="shotcard__seq">{String(index + 1).padStart(2, '0')}</span>
+                        <label className="shotchip shotchip--dur" title="时长">
+                          <select
+                            aria-label="时长"
+                            value={shot.durationMs}
+                            data-field="duration"
+                            onChange={(event) => patchShot(shot.key, { durationMs: Number(event.target.value) })}
+                          >
+                            {DURATIONS.map((value) => (
+                              <option key={value} value={value}>
+                                {seconds(value)} 秒
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="shotchip shotchip--size" title="景别">
+                          <input
+                            aria-label="景别"
+                            value={shot.shotSize}
+                            data-field="shotSize"
+                            placeholder="景别"
+                            onChange={(event) => patchShot(shot.key, { shotSize: event.target.value })}
+                          />
+                        </label>
+                        <label className="shotchip shotchip--camera" title="机位 / 运动">
+                          <input
+                            aria-label="机位 / 运动"
+                            value={shot.camera}
+                            data-field="camera"
+                            placeholder="机位"
+                            onChange={(event) => patchShot(shot.key, { camera: event.target.value })}
+                          />
+                        </label>
                         <button
                           type="button"
                           className="btn btn--small btn--ghost shotcard__del"
@@ -847,44 +879,18 @@ export function ShotsView({
                         </button>
                       </header>
 
-                      <div className="shotcard__line shotcard__line--primary">
-                        <label className="shotfield shotfield--dur">
-                          <span>时长</span>
-                          <select
-                            value={shot.durationMs}
-                            data-field="duration"
-                            onChange={(event) => patchShot(shot.key, { durationMs: Number(event.target.value) })}
-                          >
-                            {DURATIONS.map((value) => (
-                              <option key={value} value={value}>
-                                {seconds(value)} 秒
-                              </option>
-                            ))}
-                          </select>
-                        </label>
+                      <label className="shotfield shotfield--block shotfield--action">
+                        <span>画面与动作</span>
+                        <textarea
+                          rows={3}
+                          value={shot.action}
+                          data-field="action"
+                          placeholder="这一镜里发生什么"
+                          onChange={(event) => patchShot(shot.key, { action: event.target.value })}
+                        />
+                      </label>
 
-                        <label className="shotfield">
-                          <span>景别</span>
-                          <input
-                            value={shot.shotSize}
-                            data-field="shotSize"
-                            placeholder="中景"
-                            onChange={(event) => patchShot(shot.key, { shotSize: event.target.value })}
-                          />
-                        </label>
-
-                        <label className="shotfield shotfield--grow">
-                          <span>机位 / 运动</span>
-                          <input
-                            value={shot.camera}
-                            data-field="camera"
-                            placeholder="固定 / 缓推 / 跟拍"
-                            onChange={(event) => patchShot(shot.key, { camera: event.target.value })}
-                          />
-                        </label>
-                      </div>
-
-                      <div className="shotcard__line">
+                      <div className="shotcard__meta">
                         <label className="shotfield">
                           <span>光线</span>
                           <input
@@ -903,20 +909,6 @@ export function ShotsView({
                             onChange={(event) => patchShot(shot.key, { mood: event.target.value })}
                           />
                         </label>
-                      </div>
-
-                      <label className="shotfield shotfield--block">
-                        <span>画面与动作</span>
-                        <textarea
-                          rows={2}
-                          value={shot.action}
-                          data-field="action"
-                          placeholder="这一镜里发生什么"
-                          onChange={(event) => patchShot(shot.key, { action: event.target.value })}
-                        />
-                      </label>
-
-                      <div className="shotcard__line">
                         <label className="shotfield">
                           <span>对白</span>
                           <input
