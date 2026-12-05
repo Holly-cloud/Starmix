@@ -74,7 +74,8 @@ export function validatePlannedDraft(draft, facts, block, plan, assets) {
   if (!Array.isArray(draft.shots) || !draft.shots.length) return ['这一段缺少镜头'];
   const allowedAssetIds = new Set(plan.entities.filter((entity) => facts.entityIds.includes(entity.id)).map((entity) => entity.assetId));
   const storyWords = [block.text, ...plan.entities.filter((entity) => facts.entityIds.includes(entity.id)).flatMap((entity) => [entity.name, ...entity.aliases])].join('\n').normalize('NFKC').toLowerCase();
-  const excludedNames = assets.filter((asset) => !allowedAssetIds.has(asset.id) && !storyWords.includes(asset.name.normalize('NFKC').toLowerCase())).map((asset) => asset.name);
+  // 道具名出现在画面描述里只是正常措辞（如“掏出手机”），不代表绑定或串场；场景与人物被替换才会改变本段事实。
+  const excludedNames = assets.filter((asset) => asset.type !== 'prop' && !allowedAssetIds.has(asset.id) && !storyWords.includes(asset.name.normalize('NFKC').toLowerCase())).map((asset) => asset.name);
   const unrelated = unsupportedSplitAssets(draft, excludedNames);
   if (unrelated.length) errors.push('生成内容引用了本段原文和规划以外的资产：' + unrelated.join('、'));
   const expectedIds = new Set(facts.entityIds);

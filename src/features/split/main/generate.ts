@@ -17,6 +17,7 @@ import {
   composeSplitSystem,
   expectedShots,
   fitDurations,
+  isDraftWritable,
   mergeMissing,
   normalizeCast,
   toMillis,
@@ -252,7 +253,7 @@ function normalizeSegment(
 
 export async function splitSegment(
   input: SplitSegmentInput,
-  options: { signal?: AbortSignal; onUsage?: (usage: LlmUsage) => void } = {},
+  options: { signal?: AbortSignal; onUsage?: (usage: LlmUsage) => void; onAttempt?: (attempt: number) => void } = {},
 ): Promise<SplitSegmentDraft> {
   if (!input.snapshotId) throw new Error('这份旧任务没有固定的剧情依据，请先重新分析剧情');
   const snapshot = loadSplitSnapshot(input.snapshotId, true);
@@ -262,6 +263,7 @@ export async function splitSegment(
   const block = snapshot.blocks.find((item) => item.index === seq);
   const facts = snapshot.facts.blocks.find((item) => item.index === seq);
   if (!block || !facts || !block.sourceSpanIds) throw new Error('这一段不在已确认的剧情规划中');
+  const sourceSpanIds = block.sourceSpanIds;
   const { durationTarget: target, performanceMode, dialogueMode, combat, extraPrompt, skill } = snapshot;
   const text = block.text;
   if (Array.from(text).length > MAX_SCRIPT_CHARS) throw new Error('单段剧本太长，请调整分段后重新分析');
@@ -299,35 +301,53 @@ export async function splitSegment(
   const extensionRule = extensionText
     ? '【本次选中的专项资料】\n以下只取适用于本段的写法；输出仍严格遵守 JSON 字段契约与硬指标，冲突时以硬指标与 JSON 契约为准。\n\n' + extensionText
     : '';
-  const payload = await chatJson({ task: 'shot-split',
-    system: composeSplitSystem([skill.system.trim() || '你是短剧分镜师。只输出 JSON。', extensionRule, SPLIT_GROUNDING_RULES, provenanceRule].filter(Boolean).join('\n\n'), extraPrompt),
-    user, timeoutMs: snapshot.llm.timeoutMs,
-  }, { signal: options.signal, target: snapshot.llm,
-    monitor: { label: '分镜生成', detail: `第 ${snapshot.episodeSeq} 集 · 第 ${seq} 段 · ${target} 秒`, key: `split:${snapshot.id}:${seq}` },
-    onUsage: options.onUsage,
-    onProgress: () => {} });
-  assertSnapshotCurrent(snapshot);
-  const draft = normalizeSegment(payload, {
-    seq, text, target,
-    promptVersion: skill.version
-      + (snapshot.extensions.genre || snapshot.extensions.modules.length
-        ? '+ext@' + [snapshot.extensions.genre, ...snapshot.extensions.modules].filter(Boolean).join(',')
-        : '')
-      + '+plan@' + snapshot.planHash?.slice(-8),
-    performanceMode, dialogueMode, combat, assetNames, checks: (skill.checks as CheckRule[] | null) ?? null,
-  });
-  draft.snapshotId = snapshot.id;
-  draft.sourceIndex = seq;
-  draft.carryIn = facts.openingState;
-  draft.carryOut = facts.closingState;
-  draft.missing = mergeMissing(draft.missing, entities.filter((entity) => !entity.assetId).map((entity) => entity.name));
-  const errors = validatePlannedDraft(draft, facts, { ...block, sourceSpanIds: block.sourceSpanIds }, snapshot.facts, snapshot.assets);
-  for (const error of errors) draft.issues.push({ rule: 'story-provenance', level: 'must', message: error, shotSeq: null });
-  if (!draft.problem) draft.problem = draft.issues.find((issue) => issue.level === 'must')?.message ?? null;
-  // 与实际落库的资产绑定保持一致，不能让模型漏填 cast 导致保存后立即失效。
-  for (const shot of draft.shots) {
-    const assetIds = new Set(entities.filter(entity => shot.entityIds?.includes(entity.id)).map(entity => entity.assetId));
-    shot.cast = snapshot.assets.filter(asset => assetIds.has(asset.id) && asset.versionId && asset.versionHash).map(asset => asset.name);
-  }
-  return draft;
+  const system = composeSplitSystem([skill.system.trim() || '你是短剧分镜师。只输出 JSON。', extensionRule, SPLIT_GROUNDING_RULES, provenanceRule].filter(Boolean).join('\n\n'), extraPrompt);
+  const generate = async (repair?: string): Promise<SplitSegmentDraft> => {
+    const payload = await chatJson({ task: 'shot-split',
+      system,
+      user: repair ? user + '\n\n' + repair : user,
+      timeoutMs: snapshot.llm.timeoutMs,
+    }, { signal: options.signal, target: snapshot.llm,
+      monitor: { label: '分镜生成', detail: `第 ${snapshot.episodeSeq} 集 · 第 ${seq} 段 · ${target} 秒`, key: `split:${snapshot.id}:${seq}` },
+      onUsage: options.onUsage,
+      onProgress: () => {} });
+    assertSnapshotCurrent(snapshot);
+    const draft = normalizeSegment(payload, {
+      seq, text, target,
+      promptVersion: skill.version
+        + (snapshot.extensions.genre || snapshot.extensions.modules.length
+          ? '+ext@' + [snapshot.extensions.genre, ...snapshot.extensions.modules].filter(Boolean).join(',')
+          : '')
+        + '+plan@' + snapshot.planHash?.slice(-8),
+      performanceMode, dialogueMode, combat, assetNames, checks: (skill.checks as CheckRule[] | null) ?? null,
+    });
+    draft.snapshotId = snapshot.id;
+    draft.sourceIndex = seq;
+    draft.carryIn = facts.openingState;
+    draft.carryOut = facts.closingState;
+    draft.missing = mergeMissing(draft.missing, entities.filter((entity) => !entity.assetId).map((entity) => entity.name));
+    const errors = validatePlannedDraft(draft, facts, { ...block, sourceSpanIds }, snapshot.facts, snapshot.assets);
+    for (const error of errors) draft.issues.push({ rule: 'story-provenance', level: 'must', message: error, shotSeq: null });
+    if (!draft.problem) draft.problem = draft.issues.find((issue) => issue.level === 'must')?.message ?? null;
+    // 与实际落库的资产绑定保持一致，不能让模型漏填 cast 导致保存后立即失效。
+    for (const shot of draft.shots) {
+      const assetIds = new Set(entities.filter(entity => shot.entityIds?.includes(entity.id)).map(entity => entity.assetId));
+      shot.cast = snapshot.assets.filter(asset => assetIds.has(asset.id) && asset.versionId && asset.versionHash).map(asset => asset.name);
+    }
+    return draft;
+  };
+
+  // 模型已经给出结果却没过校验时，带着原因自动修正一次；网络、鉴权和解析失败不在这里重试，避免重复扣费。
+  options.onAttempt?.(1);
+  const first = await generate();
+  if (isDraftWritable(first)) return first;
+  const must = first.issues.filter((issue) => issue.level === 'must').map((issue) => issue.message);
+  if (first.problem && !must.includes(first.problem)) must.push(first.problem);
+  if (!must.length) return first;
+  options.onAttempt?.(2);
+  return generate([
+    '【上一次输出未通过校验】',
+    ...must.slice(0, 8).map((message) => `- ${message}`),
+    '请只修正以上问题，其余已正确的内容保持不变，重新输出完整 JSON；不要解释。',
+  ].join('\n'));
 }

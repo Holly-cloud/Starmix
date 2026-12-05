@@ -32,6 +32,7 @@ let analysisOverride = null;
 let checkMatches = null;
 let failShot = false;
 let shotProblemSeq = null;
+let repairOnceSeq = null;
 let stallShot = false;
 let probeReply = 'pong';
 let probeFinish = 'stop';
@@ -121,6 +122,7 @@ globalThis.fetch = async (url, opts) => {
   })) };
   if (beforeShotResponse) { const effect = beforeShotResponse; beforeShotResponse = null; effect(); }
   if (shotProblemSeq === seq) payload.shots = payload.shots.slice(0, -1);
+  if (repairOnceSeq === seq) { payload.shots = payload.shots.slice(0, -1); repairOnceSeq = null; }
   if (shotDelay) await shotDelay(seq);
   inflight -= 1;
   if (streamReasoning) {
@@ -370,6 +372,20 @@ try {
     const refreshed = api.listTasks().tasks.find((item) => item.id === partialJob.id);
     assert.ok(refreshed);
     assert.ok(!refreshed.detail.includes('待处理'), refreshed.detail);
+  });
+  repairOnceSeq = 1;
+  const repairSnap = await prepare();
+  const repairCallsFrom = calls.length;
+  const repairJob = await waitJob(api.startSplitJob({ ...input, snapshotId: repairSnap.id, facts: repairSnap.facts }).jobId);
+  ok('校验没过时自动带原因修正一次，第二次通过后正常写入', () => {
+    assert.equal(repairJob.errors.length, 0);
+    assert.equal(repairJob.drafts.length, repairSnap.blocks.length);
+    assert.ok(repairJob.drafts.every((draft) => draft.problem === null), '修正后不应留问题段');
+    assert.equal(repairJob.runs.find((run) => run.seq === 1).attempts, 2);
+    const repairCall = calls.slice(repairCallsFrom).find((call) => String(call.messages?.[1]?.content).includes('【上一次输出未通过校验】'));
+    assert.ok(repairCall, '自动修正应带上一次的校验原因');
+    assert.match(repairCall.messages[1].content, /模型给了 \d+ 镜/);
+    assert.equal(repairJob.applied, true);
   });
   setSource(original + '\n新的一句。');
   const requestsBeforeStale = calls.length;

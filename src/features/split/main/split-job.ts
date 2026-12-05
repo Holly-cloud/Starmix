@@ -293,9 +293,10 @@ async function runJob(
         if (index >= total) return;
         const block = input.blocks[index];
         const run = runs[index];
+        const priorAttempts = run.attempts;
         run.status = 'running';
         run.startedAt = Date.now();
-        run.attempts += 1;
+        run.attempts = priorAttempts + 1;
         save((done / total) * 100);
         try {
           const draft = await splitSegment(
@@ -313,6 +314,9 @@ async function runJob(
             },
             {
               signal,
+              onAttempt: (attempt) => {
+                run.attempts = priorAttempts + attempt;
+              },
               onUsage: (usage) => {
                 run.contentChars = usage.contentChars;
                 run.reasoningChars = usage.reasoningChars;
@@ -580,15 +584,18 @@ export async function retrySplitJob(jobId: string, seq: number): Promise<SplitJo
   });
   const run = runs.find((item) => item.seq === seq)!;
   const output: JobOutput = { drafts: job.drafts.filter((item) => item.seq !== seq), errors: job.errors.filter((item) => item.seq !== seq), total: snapshot.blocks.length, applied: false, runs, stage: 'generating', concurrency: 1, startedAt: Date.now() };
+  const priorAttempts = run.attempts;
   run.status = 'running';
   run.startedAt = Date.now();
-  run.attempts += 1;
+  run.attempts = priorAttempts + 1;
   run.problem = null;
   db.prepare("UPDATE jobs SET status = 'running', output_json = ?, error_message = NULL, finished_at = NULL WHERE id = ?").run(JSON.stringify(output), jobId);
   try {
     const draft = await splitSegment({ snapshotId: snapshot.id, episodeId: snapshot.episodeId, seq, text: block.text,
       durationTarget: snapshot.durationTarget, carryIn: null, performanceMode: snapshot.performanceMode, dialogueMode: snapshot.dialogueMode, combat: snapshot.combat, extraPrompt: snapshot.extraPrompt,
-    }, { signal: controller.signal, onUsage: (usage) => { run.contentChars = usage.contentChars; run.reasoningChars = usage.reasoningChars; } });
+    }, { signal: controller.signal,
+      onAttempt: (attempt) => { run.attempts = priorAttempts + attempt; },
+      onUsage: (usage) => { run.contentChars = usage.contentChars; run.reasoningChars = usage.reasoningChars; } });
     output.drafts!.push(draft);
     output.drafts!.sort((a, b) => a.seq - b.seq);
     run.status = 'done';

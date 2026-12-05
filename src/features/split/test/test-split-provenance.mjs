@@ -24,7 +24,7 @@ const makePlan = () => ({
   ],
   blocks: mapped.blocks.map(b => ({ index: b.index, sceneIds: ['scene_1'], entityIds: ['person_1', 'place_1'], events: ['陆景行进入教室'], openingState: null, closingState: null })),
 });
-const assets = [{ id: 'hero', name: '陆景行', type: 'character', versionId: 'hero_v1', versionHash: 'hash', description: '学生' }, { id: 'village', name: '上塘村', type: 'scene', versionId: 'village_v1', versionHash: 'old', description: '旧村庄' }];
+const assets = [{ id: 'hero', name: '陆景行', type: 'character', versionId: 'hero_v1', versionHash: 'hash', description: '学生' }, { id: 'village', name: '上塘村', type: 'scene', versionId: 'village_v1', versionHash: 'old', description: '旧村庄' }, { id: 'phone', name: '手机', type: 'prop', versionId: 'phone_v1', versionHash: 'hash', description: '黑色手机' }];
 const makeDraft = (plan = makePlan(), block = mapped.blocks[0]) => ({ shots: [{ sceneId: 'scene_1', entityIds: ['person_1', 'place_1'], sourceSpanIds: block.sourceSpanIds, cast: ['陆景行'] }] });
 
 test('原文坐标准确、重复句按顺序消费，所有正文文字都有且仅有一份来源', () => {
@@ -220,6 +220,14 @@ test('每镜身份与本段依据合法且整体覆盖，才能通过', () => {
     const draft = makeDraft(); mutate(draft);
     assert.ok(validatePlannedDraft(draft, plan.blocks[0], block, plan, assets).length);
   }
+});
+
+test('本段规划外的道具名写进画面描述不算串场，场景和人物仍然拦截', () => {
+  const plan = makePlan(), block = mapped.blocks[0], shot = makeDraft().shots[0];
+  const list = [...assets, { id: 'thug', name: '二虎', type: 'character', versionId: 'thug_v1', versionHash: 'hash', description: '混混' }];
+  assert.deepEqual(validatePlannedDraft({ shots: [{ ...shot, action: '陆景行掏出手机看了一眼' }] }, plan.blocks[0], block, plan, list), []);
+  assert.ok(validatePlannedDraft({ shots: [{ ...shot, action: '陆景行走进上塘村' }] }, plan.blocks[0], block, plan, list).some((error) => error.includes('规划以外的资产')));
+  assert.ok(validatePlannedDraft({ shots: [{ ...shot, action: '二虎冲过来' }] }, plan.blocks[0], block, plan, list).some((error) => error.includes('规划以外的资产')));
 });
 
 test('同段转场按确认顺序进行，不能跳过场景或倒退', () => {
