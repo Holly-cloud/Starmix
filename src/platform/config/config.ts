@@ -627,6 +627,7 @@ export function getConfigView(): ConfigView {
     comfy: config.comfy,
     appearance: config.appearance,
     split: config.split,
+    general: config.general,
     configPath: configPath(),
     secretsPath: secretsPath(),
     skillsPath: skillsOverrideDir(),

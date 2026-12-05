@@ -1886,10 +1886,34 @@ button {
 .assetstats {
   display: flex;
   flex-wrap: wrap;
+  align-items: baseline;
   gap: 8px 14px;
   margin-top: 5px;
   color: var(--ink-3);
   font-size: 11px;
+}
+
+/* 批量出图挂在「待生图」统计旁：有存量时才是可点的入口，进度就地替换 */
+.assetstats__action {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.assetstats__action:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.assetstats__action:disabled {
+  color: var(--ink-3);
+  cursor: not-allowed;
+}
+
+.assetstats__running {
+  color: var(--accent);
 }
 
 /* 左侧资产库：按角色 / 场景 / 道具分组，卡片以图片为主 */
@@ -3720,16 +3744,17 @@ button {
 }
 
 .shotlist {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.shotcard {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   gap: 10px;
   align-items: start;
+}
+
+.shotcard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   padding: 12px 14px 13px;
   border: 1px solid var(--line);
   border-radius: 11px;
@@ -3794,7 +3819,6 @@ button {
   min-width: 72px;
 }
 
-  position: relative;
 .shotfield {
   display: flex;
   flex-direction: column;
@@ -3841,7 +3865,17 @@ button {
 }
 
 .shotcard__del {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  opacity: 0;
   color: var(--ink-3);
+  transition: opacity var(--dur-instant) var(--ease-standard);
+}
+
+.shotcard:hover .shotcard__del,
+.shotcard:focus-within .shotcard__del {
+  opacity: 1;
 }
 
 .shotcard__assets {
@@ -3865,17 +3899,7 @@ button {
   cursor: pointer;
   color: var(--ink-3);
 }
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  opacity: 0;
 
-  transition: opacity var(--dur-instant) var(--ease-standard);
-}
-
-.shotcard:hover .shotcard__del,
-.shotcard:focus-within .shotcard__del {
-  opacity: 1;
 .shotcard__source[open] summary {
   color: var(--ink-2);
 }

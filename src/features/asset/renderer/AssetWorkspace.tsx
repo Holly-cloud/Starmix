@@ -20,7 +20,15 @@ import { AssetPromptDraftDialog } from '../generate/renderer/AssetPromptDraftDia
 import { AssetStylePills } from '../generate/renderer/AssetStylePills';
 import type { AssetStyleField } from '../generate/renderer/AssetStylePills';
 import { Lightbox } from './Lightbox';
-import { clearGeneration, getGeneration, startGeneration, subscribeGeneration } from './generation-state';
+import {
+  clearBatch,
+  clearGenerationTask,
+  getGeneration,
+  startBatch,
+  startGeneration,
+  subscribeGeneration,
+  type GenerationInput,
+} from './generation-state';
 import { ConfirmDialog } from '../../../renderer/src/components/ConfirmDialog';
 import { messageOf } from '../../../renderer/src/lib/errors';
 
@@ -90,10 +98,15 @@ export function AssetWorkspace({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<null | 'extract' | 'extract-missing' | 'save' | 'image' | 'prompt' | 'style' | 'brief'>(null);
   const generation = useSyncExternalStore(subscribeGeneration, getGeneration);
-  const generating = generation?.running === true;
-  /** 正在出图的资产；生成跑在主进程，切页回来仍然有效 */
-  const generatingId = generation?.running ? generation.assetId : '';
-  const busyNow = busy !== null || generating;
+  const batch = generation.batch?.projectId === projectId ? generation.batch : null;
+  /** 当前打开资产的出图任务；生成跑在主进程，切页回来仍然有效 */
+  const selectedTask = generation.tasks.find((task) => task.assetId === selectedId);
+  const selectedGenerating = selectedTask?.status === 'running' || selectedTask?.status === 'queued';
+  const anyGenerating = generation.tasks.some((task) => task.status === 'running' || task.status === 'queued');
+  /** 只挡当前资产的编辑与出图，切到别的资产仍可继续操作 */
+  const assetBusy = busy !== null || selectedGenerating;
+  /** 提取、删除、改全局风格会动整个资产库或全部指纹，任一出图在跑都先挡住 */
+  const pageBusy = busy !== null || anyGenerating;
   const [extractionPreview, setExtractionPreview] = useState<AssetExtractionPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -184,22 +197,42 @@ export function AssetWorkspace({
     [loadDetail, loadMissing, projectId, selectedId],
   );
 
-  // 出图跑在主进程：切走再回来时用这份状态把「正在生成」与结果补回来
+  // 出图跑在主进程：并发任务可能同时结束，逐条消费结果；只有当前资产需要重载详情
   useEffect(() => {
-    if (!generation || generation.running || generation.projectId !== projectId) return;
-    const outcome = generation.outcome;
-    clearGeneration();
-    if (!outcome) return;
-    if (!outcome.ok) {
-      setError(outcome.message);
-      return;
+    const finished = generation.tasks.filter(
+      (task) => task.projectId === projectId && (task.status === 'done' || task.status === 'error'),
+    );
+    if (finished.length === 0) return;
+    const doneSelected = finished.find((task) => task.assetId === selectedId && task.outcome?.ok);
+    const firstFailure = finished.find((task) => task.outcome && !task.outcome.ok);
+    const doneBatch = generation.batch && generation.batch.projectId === projectId && !generation.batch.running
+      ? generation.batch
+      : null;
+    // 先消费再刷新：并发完成时，下一轮 effect 不会重复处理同一批任务
+    for (const task of finished) clearGenerationTask(task.assetId);
+    if (doneSelected?.outcome) {
+      // 新图就是主图，主图台要切到它，不能停在上一张候选
+      setStageImageId('');
+      setBroken([]);
     }
-    // 新图就是主图，主图台要切到它，不能停在上一张候选
-    setStageImageId('');
-    setBroken([]);
-    setToast(outcome.message);
-    void refresh();
-  }, [generation, projectId, refresh]);
+    if (firstFailure?.outcome) setError(firstFailure.outcome.message);
+    void (async () => {
+      try {
+        setAssets(await window.starmix.listAssets(projectId));
+        if (doneSelected?.outcome) {
+          if (!doneBatch) setToast(doneSelected.outcome.message);
+          await loadDetail(selectedId);
+        }
+      } catch (cause) {
+        fail(cause);
+      }
+      if (doneBatch) {
+        const ok = doneBatch.finished - doneBatch.failed;
+        setToast(`批量出图完成：成功 ${ok} 个${doneBatch.failed ? `，失败 ${doneBatch.failed} 个` : ''}`);
+        clearBatch();
+      }
+    })();
+  }, [generation, projectId, selectedId, loadDetail]);
 
   useEffect(() => {
     let cancelled = false;
@@ -488,7 +521,7 @@ export function AssetWorkspace({
 
   const addAlias = async (): Promise<void> => {
     const alias = aliasDraft.trim();
-    if (!detail || !alias || busyNow) return;
+    if (!detail || !alias || assetBusy) return;
     try {
       await window.starmix.addAssetAlias(detail.id, alias);
       setAliasDraft('');
@@ -500,7 +533,7 @@ export function AssetWorkspace({
   };
 
   const removeAlias = async (alias: string): Promise<void> => {
-    if (!detail || busyNow) return;
+    if (!detail || assetBusy) return;
     try {
       await window.starmix.removeAssetAlias(detail.id, alias);
       await refresh(detail.id);
@@ -512,7 +545,7 @@ export function AssetWorkspace({
 
   /** 让模型看一眼这张图，写一句外形描述并绑定在图上 */
   const generateBrief = async (imageId: string): Promise<void> => {
-    if (busyNow) return;
+    if (assetBusy) return;
     setBusy('brief');
     setError(null);
     setBriefTarget(imageId);
@@ -567,7 +600,7 @@ export function AssetWorkspace({
    * 草稿经用户编辑、逐项选择并应用后才进入编辑框，另行保存后用于生图。
    */
   const regeneratePrompt = async (): Promise<void> => {
-    if (!version || busyNow) return;
+    if (!version || assetBusy) return;
     if (dirty || styleDirty) { setError('请先保存造型文字与全局风格，再重新生成提示词'); return; }
     setBusy('prompt');
     setError(null);
@@ -655,7 +688,7 @@ export function AssetWorkspace({
   };
 
   const saveStyleDraft = async (): Promise<void> => {
-    if (!styleState || busyNow) return;
+    if (!styleState || pageBusy) return;
     setBusy('style');
     setStyleError(null);
     try {
@@ -692,16 +725,45 @@ export function AssetWorkspace({
   };
 
   /** 一键出图：交给模块级状态跑，界面切走再回来也不会丢进度 */
-  const generateImage = async (): Promise<void> => {
-    if (!version || !detail || busyNow) return;
+  const generateImage = (): void => {
+    if (!version || !detail || assetBusy) return;
     if (dirty || styleDirty) { setError('请先保存造型文字与全局风格，再生成'); return; }
     setError(null);
-    await startGeneration({ projectId, assetId: detail.id, versionId: version.id, mode: imageMode });
+    startGeneration({ projectId, assetId: detail.id, versionId: version.id, mode: imageMode });
+  };
+
+  /** 批量出图：只处理还没有参考图的资产，按类型选默认模式，并发由队列统一限制 */
+  const generatePendingImages = async (): Promise<void> => {
+    if (busy !== null || generation.batch?.running) return;
+    if (!styleState?.configured) { setError('请先在页面顶部确定项目全局风格，再批量出图'); return; }
+    if (styleDirty) { setError('请先保存全局风格，再批量出图'); return; }
+    const pending = assets.filter((item) => item.imageCount === 0);
+    if (pending.length === 0) return;
+    setError(null);
+    let details: Array<Awaited<ReturnType<typeof window.starmix.getAssetDetail>>>;
+    try {
+      details = await Promise.all(pending.map((item) => window.starmix.getAssetDetail(item.id)));
+    } catch (cause) {
+      fail(cause);
+      return;
+    }
+    const inputs: GenerationInput[] = [];
+    pending.forEach((item, index) => {
+      const versionId = details[index]?.activeVersionId ?? details[index]?.versions[0]?.id ?? '';
+      if (!versionId) return;
+      const mode: AssetImageMode =
+        item.type === 'character'
+          ? item.isGroup ? 'group' : 'sheet'
+          : item.type === 'scene' ? 'four-view' : 'sheet';
+      inputs.push({ projectId, assetId: item.id, versionId, mode });
+    });
+    if (inputs.length === 0) { setError('待生图资产还没有可用造型，请先补资产描述'); return; }
+    startBatch(inputs);
   };
 
   /** 右键候选图 = 设为主图：列表封面、主图台与图片顺序都跟着换 */
   const promoteImage = async (imageId: string): Promise<void> => {
-    if (!detail || busyNow) return;
+    if (!detail || assetBusy) return;
     const image = detail.images.find((item) => item.id === imageId);
     if (!image || image.isPrimary) return;
     setBusy('image');
@@ -777,6 +839,28 @@ export function AssetWorkspace({
           <h2>{assets.length > 0 ? `${assets.length} 个资产` : '还没有资产'}</h2>
           <div className="assetstats" aria-label="资产统计">
             <span>待生图 {pendingImageCount}</span>
+            {batch ? (
+              <span className="assetstats__running">
+                批量出图 {batch.finished}/{batch.total}
+                {batch.failed > 0 ? ` · 失败 ${batch.failed}` : ''}
+              </span>
+            ) : pendingImageCount > 0 ? (
+              <button
+                type="button"
+                className="assetstats__action"
+                disabled={pageBusy || !styleState?.configured || styleDirty}
+                title={
+                  !styleState?.configured
+                    ? '请先在页面顶部确定项目全局风格'
+                    : styleDirty
+                      ? '请先保存全局风格'
+                      : `按项目全局风格为 ${pendingImageCount} 个待生图资产各生成一张参考图`
+                }
+                onClick={() => void generatePendingImages()}
+              >
+                批量出图
+              </button>
+            ) : null}
             {sourceState && <span>依据 {sourceLabel}</span>}
           </div>
         </div>
@@ -793,7 +877,7 @@ export function AssetWorkspace({
           <button
             type="button"
             className="btn btn--primary"
-            disabled={busyNow || styleDirty || !sourceReady}
+            disabled={pageBusy || styleDirty || !sourceReady}
             title={
               !sourceReady
                 ? (sourceState?.reason ?? '这一集还没有原文')
@@ -856,13 +940,13 @@ export function AssetWorkspace({
                     <span>勾选后只从{sourceLabel}抽取这些缺失资产。</span>
                   </div>
                   <div className="assetmissing__actions">
-                    <button type="button" className="btn btn--ghost btn--small" disabled={busyNow} onClick={toggleAllMissing}>
+                    <button type="button" className="btn btn--ghost btn--small" disabled={pageBusy} onClick={toggleAllMissing}>
                       {missingSelected.length === missingAssets.length ? '取消全选' : '全选'}
                     </button>
                     <button
                       type="button"
                       className="btn btn--primary btn--small"
-                      disabled={busyNow || styleDirty || !sourceReady || missingSelected.length === 0}
+                      disabled={pageBusy || styleDirty || !sourceReady || missingSelected.length === 0}
                       title={
                         !sourceReady
                           ? (sourceState?.reason ?? '这一集还没有原文')
@@ -885,7 +969,7 @@ export function AssetWorkspace({
                       <input
                         type="checkbox"
                         checked={missingSelected.includes(name)}
-                        disabled={busyNow}
+                        disabled={pageBusy}
                         onChange={() => toggleMissing(name)}
                       />
                       <span>{name}</span>
@@ -945,6 +1029,8 @@ export function AssetWorkspace({
                     {group.map((item) => {
                       // 按地址记住加载失败的封面：重新生成后地址变了，就该再试一次
                       const cover = item.coverUrl && !brokenCovers.includes(item.coverUrl) ? item.coverUrl : null;
+                      const itemTask = generation.tasks.find((task) => task.assetId === item.id);
+                      const itemActive = itemTask?.status === 'running' || itemTask?.status === 'queued';
                       return (
                       <button
                         key={item.id}
@@ -963,8 +1049,8 @@ export function AssetWorkspace({
                           ) : (
                             <span className="assetitem__ph">{TYPE_LABEL[type].charAt(0)}</span>
                           )}
-                          {generatingId === item.id && (
-                            <span className="assetbusy" aria-label="正在生成参考图">
+                          {itemActive && (
+                            <span className="assetbusy" aria-label={itemTask?.status === 'running' ? '正在生成参考图' : '排队等待生成'}>
                               <span className="assetbusy__ring" />
                             </span>
                           )}
@@ -973,8 +1059,8 @@ export function AssetWorkspace({
                         </span>
                         <span className="assetitem__name">{item.name}</span>
                         <span className="assetitem__meta">
-                          {generatingId === item.id
-                            ? '生成中…'
+                          {itemActive
+                            ? itemTask?.status === 'running' ? '生成中…' : '排队中…'
                             : `${item.versionCount} 造型 · ${item.imageCount > 0 ? `${item.imageCount} 张候选图` : '待生图'}`}
                         </span>
                       </button>
@@ -1037,7 +1123,7 @@ export function AssetWorkspace({
                 <button
                   type="button"
                   className="thumb thumb--add thumb--gen"
-                  disabled={busyNow || dirty || styleDirty || !styleState?.configured}
+                  disabled={assetBusy || dirty || styleDirty || !styleState?.configured}
                   title={
                     dirty || styleDirty
                       ? '请先保存修改'
@@ -1048,7 +1134,7 @@ export function AssetWorkspace({
                   onClick={() => void generateImage()}
                 >
                   <span>
-                    {generatingId === detail.id
+                    {selectedGenerating
                       ? '生成中…'
                       : `✦ 生成${
                           imageMode === 'four-view'
@@ -1064,7 +1150,7 @@ export function AssetWorkspace({
                 <button
                   type="button"
                   className="thumb thumb--add"
-                  disabled={busyNow}
+                  disabled={assetBusy}
                   onClick={() => void addImage()}
                 >
                   <span>+ 上传</span>
@@ -1073,7 +1159,7 @@ export function AssetWorkspace({
                   <button
                     type="button"
                     className="thumb assetrail__delete"
-                    disabled={busyNow}
+                    disabled={assetBusy}
                     title="删除当前参考图"
                     aria-label="删除当前参考图"
                     onClick={() => void removeImage(stageImage.id)}
@@ -1163,7 +1249,7 @@ export function AssetWorkspace({
                 <button
                   type="button"
                   className="btn btn--primary"
-                  disabled={busyNow || !newName.trim() || !newDesc.trim()}
+                  disabled={pageBusy || !newName.trim() || !newDesc.trim()}
                   onClick={() => void createAsset()}
                 >
                   创建
@@ -1220,7 +1306,7 @@ export function AssetWorkspace({
                   </div>
 
                   <div className="assetstagewrap">
-                  <div className={`assetstage${generatingId === detail.id ? ' glow' : ''}`}>
+                  <div className={`assetstage${selectedGenerating ? ' glow' : ''}`}>
                     <div className="glow__halo" aria-hidden="true" />
                     <div className="glow__bloom" aria-hidden="true"><span className="glow__spin" /></div>
                     <div className="glow__ring" aria-hidden="true"><span className="glow__spin" /></div>
@@ -1254,14 +1340,14 @@ export function AssetWorkspace({
                         <button
                           type="button"
                           className="btn btn--primary btn--small"
-                          disabled={busyNow || dirty || styleDirty || !styleState?.configured}
+                          disabled={assetBusy || dirty || styleDirty || !styleState?.configured}
                           onClick={() => void generateImage()}
                         >
-                          {generatingId === detail.id ? '生成中…' : '✦ 生成第一张'}
+                          {selectedGenerating ? '生成中…' : '✦ 生成第一张'}
                         </button>
                       </div>
                     )}
-                    {generatingId === detail.id && stageImage && (
+                    {selectedGenerating && stageImage && (
                       <span className="assetbusy assetbusy--stage" aria-label="正在生成参考图">
                         <span className="assetbusy__ring" />
                       </span>
@@ -1357,13 +1443,13 @@ export function AssetWorkspace({
 
                           <div className="formrow formrow--act assetedit__act">
                             <label className="checkline" title="模型可提出美术补全建议，逐项确认后采用">
-                              <input type="checkbox" aria-label="允许提出美术补全建议" disabled={busyNow} checked={allowDesignDetails} onChange={e => setAllowDesignDetails(e.target.checked)} />
+                              <input type="checkbox" aria-label="允许提出美术补全建议" disabled={assetBusy} checked={allowDesignDetails} onChange={e => setAllowDesignDetails(e.target.checked)} />
                               允许美术补全
                             </label>
                             <button
                               type="button"
                               className="btn btn--small"
-                              disabled={busyNow || !version || dirty || styleDirty}
+                              disabled={assetBusy || !version || dirty || styleDirty}
                               title={dirty || styleDirty ? '请先保存修改' : '结合原文依据与同类资产展开专属视觉细节'}
                               onClick={() => void regeneratePrompt()}
                             >
@@ -1376,11 +1462,11 @@ export function AssetWorkspace({
                               {dirty ? '有未保存的改动' : `当前版本 ${version.contentHash}`}
                             </span>
                             <div className="assetedit__footact">
-                              <button type="button" className="btn btn--ghost btn--small" disabled={busyNow || promptDraft === (version.genPrompt ?? '')} onClick={() => { setPromptDraft(version.genPrompt ?? ''); setPromptSourceFingerprint(null); setError(null); }}>撤销提示词修改</button>
+                              <button type="button" className="btn btn--ghost btn--small" disabled={assetBusy || promptDraft === (version.genPrompt ?? '')} onClick={() => { setPromptDraft(version.genPrompt ?? ''); setPromptSourceFingerprint(null); setError(null); }}>撤销提示词修改</button>
                               <button
                                 type="button"
                                 className="btn btn--primary btn--small"
-                                disabled={!dirty || busyNow}
+                                disabled={!dirty || assetBusy}
                                 onClick={() => void saveVersion()}
                               >
                                 {busy === 'save' ? '保存中…' : '保存'}
@@ -1431,7 +1517,7 @@ export function AssetWorkspace({
                               type="button"
                               aria-label={`删除别名 ${alias}`}
                               title="删除这个别名"
-                              disabled={busyNow}
+                              disabled={assetBusy}
                               onClick={() => void removeAlias(alias)}
                             >
                               ×
@@ -1457,7 +1543,7 @@ export function AssetWorkspace({
                       </label>
                       <div className="formrow formrow--act assetedit__act">
                         <span className="muted">别名只用于按名字绑定资产，不改造型，也不会让旧视频标黄。</span>
-                        <button type="button" className="btn btn--small" disabled={busyNow || !aliasDraft.trim()} onClick={() => void addAlias()}>
+                        <button type="button" className="btn btn--small" disabled={assetBusy || !aliasDraft.trim()} onClick={() => void addAlias()}>
                           添加
                         </button>
                       </div>
@@ -1481,7 +1567,7 @@ export function AssetWorkspace({
                               <button
                                 type="button"
                                 className="btn btn--small"
-                                disabled={busyNow}
+                                disabled={assetBusy}
                                 onClick={() => void generateBrief(briefImage.id)}
                               >
                                 {busy === 'brief' ? '看图生成中…' : briefImage.brief ? '✦ 重新看图生成' : '✦ 看图生成'}

@@ -1310,6 +1310,8 @@ export interface ConfigView {
   appearance: AppearanceSettings;
   /** 拆镜引擎：全局设置，顶栏常驻切换 */
   split: SplitSettings;
+  /** 通用设置：生成并发段数，拆镜与资产出图共用 */
+  general: { concurrency: number };
   configPath: string;
   secretsPath: string;
   /** 用户覆盖提示词的目录；没有覆盖文件时也显示这个路径 */
