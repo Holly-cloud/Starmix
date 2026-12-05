@@ -430,7 +430,7 @@ try {
     assert.equal(fourViewPreview.mode, 'four-view');
     assert.equal(fourViewPreview.aspectRatio, '16:9');
     assert.equal(fourViewPreview.imageRole, 'scene');
-    for (const phrase of ['左上角｜平视全景', '右上角｜俯视视角', '左下角｜反向平视', '右下角｜反向俯视', '2 条白色分隔线', '单张单幅', '纯净底图']) {
+    for (const phrase of ['左上角｜平视全景', '右上角｜俯视视角', '左下角｜反向平视', '右下角｜反向俯视', '2 条白色分隔线', '单张单幅', '纯净底图', '无人空场', '人物不入画面']) {
       assert.ok(fourViewPreview.prompt.includes(phrase), `四视图提示词缺少 ${phrase}`);
     }
     assert.ok(db.prepare('SELECT four_view_prompt FROM asset_versions WHERE id=?').get(sceneVersionId).four_view_prompt.includes('【空间结构】'));

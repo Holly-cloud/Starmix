@@ -31,10 +31,12 @@ for (const phrase of ['完整物件居中展示', '白色或浅灰色隔离背�
   assert.ok(prop.includes(phrase), `道具提示词缺少 ${phrase}`);
 }
 
-const scene = buildAssetImagePrompt('scene', '旧戏院', '入口在南侧，舞台位于北侧', null);
-for (const phrase of ['无人物、无动物', '入口与出口', '主要表演区域', '空间纵深', '遮挡关系', '时代和世界观']) {
+const scene = buildAssetImagePrompt('scene', '旧戏院', '入口在南侧，舞台位于北侧。', null);
+for (const phrase of ['无人空场', '不出现任何人物', '只用来判断空间用途', '无人物、无动物', '入口与出口', '主要表演区域', '空间纵深', '遮挡关系', '时代和世界观']) {
   assert.ok(scene.includes(phrase), `场景提示词缺少 ${phrase}`);
 }
+const sceneWithPeople = buildAssetImagePrompt('scene', '宴会厅', '林深站在厅中央，苏绾跪在他面前，两排保镖列队。', null);
+assert.ok(sceneWithPeople.includes('不得画进画面'), '场景提示词要交代描述里的人不进入画面');
 assert.match(buildAssetImagePrompt('scene', '旧戏院', '空间描述', 'old theater'), /old theater/);
 
 const fourView = buildSceneFourViewPrompt({
@@ -43,7 +45,7 @@ const fourView = buildSceneFourViewPrompt({
   fourViewText: '【空间结构】砖木戏院。\n【左上角｜平视全景】从入口向内平视，左侧是池座，右侧是廊柱。',
   style: { medium: 'anime', world: '民国', visual: '青灰与赭石', avoid: '霓虹灯' },
 });
-for (const phrase of ['场景四视图设定板', '2 行 × 2 列四宫格', '2 条白色分隔线', '单张单幅', '纯净底图', '民国', '青灰与赭石']) {
+for (const phrase of ['场景四视图设定板', '无人空场', '不出现任何人物', '人物不入画面', '四格均为无人空场', '2 行 × 2 列四宫格', '2 条白色分隔线', '单张单幅', '纯净底图', '民国', '青灰与赭石']) {
   assert.ok(fourView.includes(phrase), `四视图提示词缺少 ${phrase}`);
 }
 assert.ok(!fourView.includes('1K') && !fourView.includes('画幅：'));
