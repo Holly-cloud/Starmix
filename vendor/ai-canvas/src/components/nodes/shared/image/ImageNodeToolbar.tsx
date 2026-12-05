@@ -19,6 +19,7 @@ import { useAppStore } from '../../../../store/useAppStore';
 import type { Node } from '@xyflow/react';
 import { hasStarmixHost } from '@starmix-host/host/host';
 import StarmixSaveAssetDialog from '@starmix-host/ui/save-asset-dialog';
+import { canDownloadNode, startNodeOutputDownload } from '../../../../services/nodeOutputDownloadService';
 
 const ImageGenerationHistoryDialog = lazy(() => import('./ImageGenerationHistoryDialog'));
 
@@ -43,7 +44,6 @@ interface ImageNodeToolbarProps {
   onAnnotate?: () => void;
   onUpscale?: () => void;
   onRepaint?: () => void;
-  onCopyFile?: () => void;
   onReversePrompt?: () => void;
   isUpscaling?: boolean;
   isSubjectMattingRunning?: boolean;
@@ -53,11 +53,14 @@ function ImageNodeToolbar({
   nodeId: _nodeId,
   onUpload, onMatting, onSubjectMatting, onCameraStudio, onExpand,
   onMultiGrid, onCustomGrid, onCompose, onFullscreen, onCrop,
-  onAnnotate, onUpscale, onRepaint, onCopyFile, onReversePrompt,
+  onAnnotate, onUpscale, onRepaint, onReversePrompt,
   isUpscaling, isSubjectMattingRunning,
 }: ImageNodeToolbarProps) {
   const t = useT();
   const nodeType = 'ai-image';
+  const liveNodeData = useAppStore((state) => state.nodes.find((node) => node.id === _nodeId)?.data) as
+    | (BaseNodeData & { filePath?: string })
+    | undefined;
   const edit = useToolbarEdit({ nodeType });
   const registry = edit.registry;
   const {
@@ -157,18 +160,18 @@ function ImageNodeToolbar({
     crop:           (e) => { e.stopPropagation(); onCrop?.(); },
     compose:        (e) => { e.stopPropagation(); onCompose?.(); },
     upload:         (e) => { e.stopPropagation(); onUpload?.(); },
-    copyFile:       (e) => { e.stopPropagation(); onCopyFile?.(); },
     reversePrompt:  (e) => { e.stopPropagation(); onReversePrompt?.(); },
     history:        (e) => { e.stopPropagation(); setHistoryOpen(true); },
     starmixSaveAsset: (e) => { e.stopPropagation(); setSaveAssetOpen(true); },
+    download:       (e) => { e.stopPropagation(); void startNodeOutputDownload(_nodeId); },
     fullscreen:     (e) => { e.stopPropagation(); onFullscreen?.(); },
   }), [
+    _nodeId,
     isSubjectMattingRunning,
     isUpscaling,
     onAnnotate,
     onCameraStudio,
     onCompose,
-    onCopyFile,
     onCrop,
     onExpand,
     onFullscreen,
@@ -214,16 +217,17 @@ function ImageNodeToolbar({
 
   // ── 渲染单个按钮 ──
   const renderButton = useCallback((key: string) => {
+    // 资产图 / 上传源图没有提示词、生成历史和可回存的生成结果，工具栏只保留编辑与导出。
+    const isSourceImage = liveNodeData?.type === 'source-image' || liveNodeData?.role === 'source';
     // 上游有一批按钮在 Electron 宿主里没有对应能力；存为资产版本则只在 Starmix 出现。
     if (starmix && STARMIX_HIDDEN_IMAGE_ACTIONS.has(key)) return null;
+    if (isSourceImage && (key === 'repaint' || key === 'history' || key === 'starmixSaveAsset')) return null;
     if (!starmix && key === 'starmixSaveAsset') return null;
+    if (key === 'download' && !canDownloadNode(_nodeId)) return null;
     if (key === 'starmixSaveAsset') {
       // 只有落在 Starmix 媒体目录里的图才能回存；data: 上传图没有目标文件。
-      const live = useAppStore.getState().nodes.find((node) => node.id === _nodeId)?.data as
-        | (BaseNodeData & { filePath?: string })
-        | undefined;
-      const url = typeof live?.imageUrl === 'string' ? live.imageUrl : '';
-      if (!live?.filePath && !/^(starmix-media:|file:)/i.test(url)) return null;
+      const url = typeof liveNodeData?.imageUrl === 'string' ? liveNodeData.imageUrl : '';
+      if (!liveNodeData?.filePath && !/^(starmix-media:|file:)/i.test(url)) return null;
     }
     const pluginButton = renderPluginButton(key);
     if (pluginButton) return pluginButton;
@@ -336,7 +340,7 @@ function ImageNodeToolbar({
         <Icon icon={def.icon} width={14} height={14} />
       </AnimatedButton>
     );
-  }, [registry, actionMap, handleLosslessCompress, isCompressing, isUpscaling, isSubjectMattingRunning, toggleGridMenu, gridMenuOpen, gridMenuBelow, pickGrid, pickCustom, handlePresetClick, renderPluginButton, userPresets, starmix, _nodeId, t]);
+  }, [registry, actionMap, handleLosslessCompress, isCompressing, isUpscaling, isSubjectMattingRunning, toggleGridMenu, gridMenuOpen, gridMenuBelow, pickGrid, pickCustom, handlePresetClick, renderPluginButton, userPresets, starmix, _nodeId, liveNodeData, t]);
 
   // ── 编辑态 ──
   if (edit.isEditing) {

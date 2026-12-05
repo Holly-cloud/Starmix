@@ -13,8 +13,12 @@ import {
   openInJianying,
   openInPhotoshop,
   openInPremiere,
-  saveNodeOutputToFile,
 } from '../services/fileService';
+import {
+  canDownloadNode,
+  cancelNodeOutputDownload,
+  startNodeOutputDownload,
+} from '../services/nodeOutputDownloadService';
 import { copyImage as copyImageToClipboard, copyFile as copyFileToClipboard, copyText } from '../services/clipboardService';
 import { completeCanvasDerivation, isCanvasDerivationFresh, registerCanvasDerivation } from '../services/canvasDerivationGuard';
 import { hasVideoSource, isEditableMediaNode, openVideoEditorForNodes } from '../services/videoEditorService';
@@ -76,22 +80,12 @@ export function useNodeContextMenu() {
   });
   const [characterCaptureNodeId, setCharacterCaptureNodeId] = useState<string | null>(null);
   const [pendingPluginTool, setPendingPluginTool] = useState<PendingPluginTool | null>(null);
-  const saveAsRuntimeRef = useRef<{ controller: AbortController; saving: boolean; lastProgressAt: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   const closePluginToolDialog = useCallback(() => setPendingPluginTool(null), []);
-  const cancelSaveAsDownload = useCallback(() => {
-    if (saveAsRuntimeRef.current?.saving) return;
-    saveAsRuntimeRef.current?.controller.abort();
-    useAppStore.getState().setNodeOutputDownload(null);
-  }, []);
+  const cancelSaveAsDownload = useCallback(() => cancelNodeOutputDownload(), []);
 
-  useEffect(() => () => {
-    if (!saveAsRuntimeRef.current) return;
-    saveAsRuntimeRef.current?.controller.abort();
-    saveAsRuntimeRef.current = null;
-    useAppStore.getState().setNodeOutputDownload(null);
-  }, []);
+  useEffect(() => () => cancelNodeOutputDownload(), []);
 
   const closeMenu = useCallback(() => {
     setMenu({ visible: false, position: { x: 0, y: 0 }, nodeId: null, textSelection: null });
@@ -479,61 +473,14 @@ export function useNodeContextMenu() {
   );
 
   // ── 文件另存为 ──
-  const saveAsTypes: NodeType[] = [
-    'ai-text', 'ai-image', 'ai-video', 'ai-audio',
-    'ai-markdown', 'ai-panorama',
-    'source-image', 'source-video', 'source-audio',
-  ];
-  const showSaveAs = menu.nodeId != null
-    && nodeType != null
-    && saveAsTypes.includes(nodeType)
-    && (!!nodeData?.filePath || !!nodeData?.imageUrl || !!nodeData?.videoUrl || !!nodeData?.audioUrl || !!nodeData?.output);
+  const showSaveAs = menu.visible && menu.nodeId != null && canDownloadNode(menu.nodeId);
 
-  const handleSaveAs = useCallback(async () => {
-    if (!menu.nodeId || saveAsRuntimeRef.current) return;
-    const node = nodes.find((n) => n.id === menu.nodeId);
-    const data = node?.data as BaseNodeData | undefined;
-    if (!data) {
-      useAppStore.getState().showToast(t('无法读取节点数据'));
-      closeMenu();
-      return;
-    }
-
-    const mediaUrl = data.imageUrl || data.videoUrl || data.audioUrl || undefined;
-    const runtime = { controller: new AbortController(), saving: false, lastProgressAt: 0 };
-    saveAsRuntimeRef.current = runtime;
-    const fileName = (data.fileName || data.label || t('节点文件')).split(/[/\\]/).pop() || t('节点文件');
+  const handleSaveAs = useCallback(() => {
+    if (!menu.nodeId) return;
+    const nodeId = menu.nodeId;
     closeMenu();
-    try {
-      const result = await saveNodeOutputToFile({
-        filePath: data.filePath,
-        mediaUrl,
-        textOutput: data.output,
-        nodeType: nodeType!,
-        fileName: data.fileName || data.label,
-        signal: runtime.controller.signal,
-        onProgress: (progress) => {
-          if (saveAsRuntimeRef.current !== runtime || runtime.controller.signal.aborted) return;
-          runtime.saving = progress.phase === 'saving';
-          const now = Date.now();
-          if (progress.transferredBytes === 0 || runtime.saving || now - runtime.lastProgressAt >= 100) {
-            runtime.lastProgressAt = now;
-            useAppStore.getState().setNodeOutputDownload({ ...progress, fileName });
-          }
-        },
-      });
-      if (result && !runtime.controller.signal.aborted) {
-        useAppStore.getState().showToast(t('文件已保存'));
-      }
-    } catch {
-      if (!runtime.controller.signal.aborted) useAppStore.getState().showToast(t('文件保存失败'));
-    } finally {
-      if (saveAsRuntimeRef.current === runtime) {
-        saveAsRuntimeRef.current = null;
-        useAppStore.getState().setNodeOutputDownload(null);
-      }
-    }
-  }, [menu.nodeId, nodeType, nodes, closeMenu, t]);
+    void startNodeOutputDownload(nodeId);
+  }, [menu.nodeId, closeMenu]);
 
   // ── 复制媒体（系统剪贴板）──
   // 图像节点复制位图到剪贴板；视频/音频节点复制文件到剪贴板（CF_HDROP，可在资源管理器粘贴）。

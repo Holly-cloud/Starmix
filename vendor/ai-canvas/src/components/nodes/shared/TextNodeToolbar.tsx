@@ -9,6 +9,7 @@ import AnimatedButton from '../../shared/AnimatedButton';
 import NodeToolbarLayout, { type RenderedToolbarButton } from './toolbar/NodeToolbarLayout';
 import { useAppStore } from '../../../store/useAppStore';
 import { copyText } from '../../../services/clipboardService';
+import { canDownloadNode, startNodeOutputDownload } from '../../../services/nodeOutputDownloadService';
 import { getGenerationNodeType } from '../../../utils/nodeGeneration';
 import { STORYBOARD_GRIDS } from './slashCommands';
 import StoryboardGridDialog, { type StoryboardGrid } from './StoryboardGridDialog';
@@ -132,10 +133,12 @@ function TextNodeToolbar({ nodeId, data, onChangeOutput, onFullscreen }: TextNod
     clearEmptyLines: handleClearEmptyLines,
     showPrompt: handleShowPrompt,
     reversePrompt: handleReversePrompt,
+    download: (e) => { e.stopPropagation(); void startNodeOutputDownload(nodeId); },
     fullscreen: (e) => { e.stopPropagation(); onFullscreen(); },
   };
   const hasText = Boolean(data.output?.trim() || data.prompt?.trim());
   const isButtonVisible = (key: string) => {
+    if (key === 'download') return canDownloadNode(nodeId);
     // 分镜宫格会创建未注册的节点类型，反推提示词没有 Starmix 模型桥，宿主里都不露出。
     if (hasStarmixHost() && (key === 'storyboardGrid' || key === 'reversePrompt')) return false;
     if (key === 'storyboardGrid') return getGenerationNodeType(data.type) === 'ai-text';

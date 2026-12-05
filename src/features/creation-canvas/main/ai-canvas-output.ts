@@ -15,6 +15,13 @@ function sourceFile(input: AiCanvasSaveOutputInput): string | null {
   return input.fileUrl ? fileFromMediaUrl(input.fileUrl) : null;
 }
 
+/** 尚未落盘的粘贴图 / 画布笔记图片只有 data: 地址，直接按原始字节写盘。 */
+function dataUrlBytes(fileUrl: string): Buffer | null {
+  const match = /^data:([^;,]*)(;base64)?,([\s\S]*)$/.exec(fileUrl);
+  if (!match) return null;
+  return match[2] ? Buffer.from(match[3], 'base64') : Buffer.from(decodeURIComponent(match[3]), 'utf8');
+}
+
 /** 把画布生成结果复制进资产媒体目录，登记成目标资产版本的新图。 */
 export async function saveAiCanvasImageToAssetVersion(input: AiCanvasSaveAssetInput): Promise<void> {
   const version = getDatabase()
@@ -55,6 +62,13 @@ export async function saveAiCanvasOutput(
   if (source && existsSync(source)) {
     await copyFile(source, target);
     return target;
+  }
+  if (input.fileUrl?.startsWith('data:')) {
+    const bytes = dataUrlBytes(input.fileUrl);
+    if (bytes) {
+      await writeFile(target, bytes);
+      return target;
+    }
   }
   if (typeof input.textOutput === 'string') {
     await writeFile(target, input.textOutput, 'utf8');

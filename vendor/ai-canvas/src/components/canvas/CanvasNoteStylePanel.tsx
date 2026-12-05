@@ -20,6 +20,7 @@ import {
   Copy,
   CornerDownRight,
   Crop,
+  Download,
   Link2,
   Minus,
   PenLine,
@@ -48,6 +49,7 @@ interface CanvasNoteStylePanelProps {
   onDelete: () => void;
   onMoveLayer: (direction: CanvasNoteLayerDirection) => void;
   onCrop: () => void;
+  onDownload?: () => void;
 }
 
 const STROKE_COLORS = [
@@ -135,6 +137,7 @@ function CanvasNoteStylePanel({
   onDelete,
   onMoveLayer,
   onCrop,
+  onDownload,
 }: CanvasNoteStylePanelProps) {
   const t = useT();
   const [linkEditing, setLinkEditing] = useState(false);
@@ -284,6 +287,9 @@ function CanvasNoteStylePanel({
             >
               <Link2 size={20} />
             </OptionButton>
+            {onDownload && (note.kind === 'image' || note.kind === 'text') && (
+              <OptionButton label={t('下载')} onClick={onDownload}><Download size={20} /></OptionButton>
+            )}
             {note.kind === 'image' && <OptionButton label={t('裁剪')} onClick={onCrop}><Crop size={20} /></OptionButton>}
           </PanelSection>
           {linkEditing && (

@@ -25,7 +25,6 @@ import { useNodeRename } from './shared/useNodeRename';
 import { useSourceFileUpload } from './shared/useSourceFileUpload';
 import { useAppStore, generateId } from '../../store/useAppStore';
 import { saveDataUrlToProjectData, buildNodeFileName } from '../../services/fileService';
-import { copyImage as copyImageToClipboard } from '../../services/clipboardService';
 import { startImageOutpaint } from '../../services/imageOutpaintService';
 import type { OutpaintSettings } from '../../types/media';
 import { useCompletionFlash } from '../../hooks/useCompletionFlash';
@@ -656,21 +655,6 @@ function AIImageNode({ id, data, selected }: { id: string; data: BaseNodeData; s
     }
   }, [id]);
 
-  /** 复制图像到系统剪贴板（位图，可粘贴到 PS / 聊天） */
-  const handleCopyImage = useCallback(async () => {
-    const store = useAppStore.getState();
-    const imageUrl = (data.imageUrl || data.thumbnailUrl) as string | undefined;
-    if (!imageUrl) {
-      store.showToast(t('没有可用的图片'), 'error');
-      return;
-    }
-    const ok = await copyImageToClipboard(imageUrl, {
-      filePath: data.filePath,
-      projectId: store.currentProjectId,
-    });
-    store.showToast(ok ? t('已复制图像到剪贴板') : t('复制失败'), ok ? undefined : 'error');
-  }, [data.imageUrl, data.thumbnailUrl, data.filePath, t]);
-
   const handleReversePrompt = useCallback(() => {
     const store = useAppStore.getState();
     const imageUrl = (data.imageUrl || data.thumbnailUrl) as string | undefined;
@@ -922,7 +906,6 @@ function AIImageNode({ id, data, selected }: { id: string; data: BaseNodeData; s
               onAnnotate={handleOpenAnnotate}
               onUpscale={handleUpscale}
               onRepaint={handleRepaint}
-              onCopyFile={handleCopyImage}
               onReversePrompt={handleReversePrompt}
               isUpscaling={isUpscaling}
               isSubjectMattingRunning={isMattingRunning}

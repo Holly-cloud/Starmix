@@ -7,6 +7,7 @@ import { Icon } from '@iconify/react';
 import AnimatedButton from '../../shared/AnimatedButton';
 import NodeToolbarLayout, { type RenderedToolbarButton } from './toolbar/NodeToolbarLayout';
 import { hasStarmixHost } from '@starmix-host/host/host';
+import { canDownloadNode, startNodeOutputDownload } from '../../../services/nodeOutputDownloadService';
 
 // Electron 宿主里没有 Tauri 的系统剪贴板文件协议，音频提取也依赖原生能力；隐藏而不是报错。
 const STARMIX_HIDDEN_VIDEO_ACTIONS = new Set(['copyFile', 'extractAudio', 'reversePrompt']);
@@ -82,6 +83,7 @@ function VideoNodeToolbar({
     extractAudio: (e) => { e.stopPropagation(); if (!isExtractingAudio) onExtractAudio(); },
     showPrompt: (e) => { e.stopPropagation(); onShowPrompt(); },
     reversePrompt: (e) => { e.stopPropagation(); if (!isReversingPrompt) onReversePrompt(); },
+    download: (e) => { e.stopPropagation(); void startNodeOutputDownload(nodeId); },
     fullscreen: (e) => { e.stopPropagation(); onFullscreen(); },
   };
   const renderActionButton = ({ key, label, icon, isPreset, onClick }: RenderedToolbarButton) => {
@@ -138,9 +140,11 @@ function VideoNodeToolbar({
     );
   };
 
-  const isButtonVisible = hasStarmixHost()
-    ? (key: string) => !STARMIX_HIDDEN_VIDEO_ACTIONS.has(key)
-    : undefined;
+  const isButtonVisible = (key: string) => {
+    if (key === 'download') return canDownloadNode(nodeId);
+    if (hasStarmixHost() && STARMIX_HIDDEN_VIDEO_ACTIONS.has(key)) return false;
+    return true;
+  };
   return (
     <NodeToolbarLayout
       nodeId={nodeId}

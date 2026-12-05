@@ -27,6 +27,7 @@ import { CanvasHandleFilter } from './nodes/shared/GooeyBtn';
 import CanvasNodeLodBoundary from './nodes/shared/CanvasNodeLodBoundary';
 import { CanvasNodeLodContext } from '../hooks/useCanvasNodeLod';
 import { createCanvasNodeLodRuntime } from '../services/canvasNodeLodRuntime';
+import { startNodeOutputDownload } from '../services/nodeOutputDownloadService';
 import { getPerformanceModeEnabled, subscribePerformanceMode } from '../services/performanceModeRuntime';
 import { waitForCanvasFirstPaint } from '../services/canvasReadyService';
 import { isEditableTarget } from '../utils/textSelection';
@@ -1165,6 +1166,7 @@ function CanvasInner({ onReady }: CanvasProps) {
               onDelete={() => { deleteSelectedNote(); }}
               onMoveLayer={(direction) => { moveSelectedNoteLayer(direction); }}
               onCrop={requestCrop}
+              onDownload={selectedNoteNode ? () => { void startNodeOutputDownload(selectedNoteNode.id); } : undefined}
             />
           </Panel>
         )}

@@ -42,6 +42,7 @@ export const TEXT_BUTTONS: ToolbarButtonDef[] = [
   { key: 'showPrompt',     label: '查看提示词',  icon: 'mdi:message-text-outline',      defaultZone: '常用' },
   { key: 'reversePrompt',  label: '反推提示词',  icon: 'mdi:text-search',                defaultZone: '常用' },
   { key: 'storyboardGrid', label: '宫格分镜',    icon: 'mdi:view-grid-outline',          defaultZone: '常用' },
+  { key: 'download',       label: '下载',        icon: 'mdi:download',                   defaultZone: '常用' },
   { key: 'fullscreen',     label: '全屏显示',    icon: 'mdi:fullscreen',                defaultZone: '常用' },
   createMoreButton('常用'),
 ];
@@ -53,6 +54,7 @@ export const VIDEO_BUTTONS: ToolbarButtonDef[] = [
   { key: 'extractAudio',   label: '提取音频',    icon: 'mdi:music-note-plus',           defaultZone: '常用' },
   { key: 'showPrompt',     label: '查看提示词',  icon: 'mdi:message-text-outline',      defaultZone: '常用' },
   { key: 'reversePrompt',  label: '反推提示词',  icon: 'mdi:text-search',               defaultZone: '常用' },
+  { key: 'download',       label: '下载',        icon: 'mdi:download',                   defaultZone: '常用' },
   { key: 'fullscreen',     label: '全屏预览',    icon: 'mdi:fullscreen',                defaultZone: '常用' },
   createMoreButton('常用'),
 ];
@@ -84,7 +86,7 @@ export const IMAGE_BUTTONS: ToolbarButtonDef[] = [
   createMoreButton('Primary'),
   { key: 'upload',         label: '上传图片',    icon: 'mdi:upload',                     defaultZone: 'Primary' },
   { key: 'reversePrompt',  label: '反推提示词',  icon: 'mdi:text-search',                defaultZone: 'Primary' },
-  { key: 'copyFile',       label: '复制图像',    icon: 'mdi:content-copy',               defaultZone: 'Secondary' },
+  { key: 'download',       label: '下载',        icon: 'mdi:download',                   defaultZone: 'Secondary' },
   { key: 'history',        label: '生成历史',    icon: 'mdi:history',                  defaultZone: 'Secondary' },
   { key: 'starmixSaveAsset', label: '存为资产版本', icon: 'mdi:database-plus-outline',   defaultZone: 'Secondary' },
   { key: 'fullscreen',     label: '全屏显示',    icon: 'mdi:fullscreen',                defaultZone: 'Secondary' },
@@ -121,7 +123,7 @@ function buildLayout(buttons: ToolbarButtonDef[], version = 1): ToolbarLayout {
 export const DEFAULT_TEXT_LAYOUT      = buildLayout(TEXT_BUTTONS, 2);
 export const DEFAULT_VIDEO_LAYOUT     = buildLayout(VIDEO_BUTTONS, 2);
 export const DEFAULT_PANORAMA_LAYOUT  = buildLayout(PANORAMA_BUTTONS, 2);
-export const DEFAULT_IMAGE_LAYOUT     = buildLayout(IMAGE_BUTTONS, 8);
+export const DEFAULT_IMAGE_LAYOUT     = buildLayout(IMAGE_BUTTONS, 9);
 export const DEFAULT_AUDIO_LAYOUT     = buildLayout(AUDIO_BUTTONS, 3);
 
 /**
@@ -184,7 +186,7 @@ function migrateImageLayoutToV7(layout: ToolbarLayout): ToolbarLayout {
     });
   }
 
-  // v5 和短暂使用过的 v6 默认布局都迁移到“复制、历史、全屏”右侧分区。
+  // v5 和短暂使用过的 v6 默认布局都迁移到“历史、全屏”右侧分区。
   const legacyDefaultLayouts = [
     [
       ['matting', 'expand', 'multiGrid', 'cameraStudio', 'repaint', 'upscale', 'subjectMatting'],
@@ -239,7 +241,7 @@ function migrateAudioLayout(layout: ToolbarLayout): ToolbarLayout {
 export function migrateToolbarLayout(nodeType: string, layout: ToolbarLayout): ToolbarLayout {
   // 版本号按节点类型各自推进：给音频加按钮不该把文本、视频的布局也重新迁移一遍
   const targetVersion = nodeType === 'ai-image'
-    ? 8
+    ? 9
     : nodeType === 'ai-audio'
       ? 3
       : ['ai-text', 'ai-video', 'ai-panorama'].includes(nodeType)
@@ -258,6 +260,10 @@ export function migrateToolbarLayout(nodeType: string, layout: ToolbarLayout): T
   if (!moreButton) return migrated;
 
   let zones = migrated.zones.map((zone) => ({ ...zone, buttonKeys: [...zone.buttonKeys] }));
+  // v9 起图像工具栏不再提供系统剪贴板复制，下载是唯一的产物出口。
+  if (nodeType === 'ai-image') {
+    zones = zones.map((zone) => ({ ...zone, buttonKeys: zone.buttonKeys.filter((key) => key !== 'copyFile') }));
+  }
   const alreadyAdded = zones.some((zone) => zone.buttonKeys.includes(TOOLBAR_MORE_KEY));
   if (!alreadyAdded) {
     let targetIndex = zones.findIndex((zone) => zone.name === moreButton.defaultZone);
