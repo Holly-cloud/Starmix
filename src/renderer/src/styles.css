@@ -2209,7 +2209,7 @@ button {
   display: flex;
   flex-direction: column;
   gap: 7px;
-  width: 328px;
+  width: 340px;
   min-height: 0;
   overflow: hidden;
 }
@@ -2260,6 +2260,82 @@ button {
   right: 6px;
   width: 6px;
   height: 6px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+
+/* 右栏展开态：顶部一排标签，其余高度全部留给当前面板 */
+.detailpanel {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.detailpanel__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.detailtabs {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+
+.detailtab {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px 2px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-3);
+  font: inherit;
+  font-size: 10.5px;
+  line-height: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.detailtab svg {
+  width: 15px;
+  height: 15px;
+}
+
+.detailtab:hover {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  color: var(--ink-2);
+}
+
+.detailtab--active {
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  color: var(--ink);
+}
+
+.detailtab--active svg {
+  color: var(--accent);
+}
+
+.detailtab__dot {
+  position: absolute;
+  top: 5px;
+  left: calc(50% + 10px);
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background: var(--warn);
 }
@@ -2527,12 +2603,17 @@ button {
 /* 右侧折叠面板：同时只展开一个，详情页始终不滚动 */
 .assetpanel {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
   border: 1px solid var(--line);
   border-radius: 11px;
-  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  background: color-mix(in srgb, var(--ink) 5%, var(--surface));
   overflow: hidden;
+}
+
+.assetpanel--hidden {
+  display: none;
 }
 
 .assetpanel--open {
@@ -2541,21 +2622,29 @@ button {
 
 .assetpanel__head {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 8px;
   width: 100%;
   padding: 9px 11px;
   border: 0;
+  border-bottom: 1px solid var(--line);
   background: transparent;
   color: var(--ink);
   font: inherit;
   font-size: 12px;
   text-align: left;
-  cursor: pointer;
 }
 
-.assetpanel__head:hover {
-  background: color-mix(in srgb, var(--ink) 6%, transparent);
+.assetpanel__foot {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--ink) 5%, var(--surface));
 }
 
 .assetpanel__title {
@@ -2593,17 +2682,19 @@ button {
 }
 
 .assetpanel__body {
-  display: none;
-}
-
-.assetpanel--open .assetpanel__body {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   min-height: 0;
-  padding: 2px 11px 11px;
+  padding: 10px 11px;
   overflow-x: hidden;
   overflow-y: auto;
+}
+
+.assetpanel__body .assetnote,
+.assetpanel__body .aliaslist {
+  flex: 0 0 auto;
 }
 
 /* 窄栏里的编辑区：压成紧凑尺寸，保证单屏放下，不出现页面滚动 */
@@ -2623,6 +2714,48 @@ button {
 
 .assetedit__act .checkline {
   flex: 0 0 auto;
+}
+
+/* 字段标题行：左侧字段名，右侧字数或操作 */
+.formrow__lab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.formrow__count {
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.assetedit__nameacts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.assetedit__name input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* 描述与提示词按内容增高，最高 260px 后内部滚动；提示词用等宽，便于校对 */
+.assetedit__desc,
+.assetedit__prompt {
+  width: 100%;
+  min-height: 96px;
+  max-height: 260px;
+  box-sizing: border-box;
+}
+
+.assetedit__prompt {
+  min-height: 112px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
 }
 
 .assetedit__footact {
@@ -2731,9 +2864,7 @@ button {
 .assetedit {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
+  gap: 12px;
 }
 
 .fieldrow {
@@ -2986,12 +3117,6 @@ button {
   background: var(--surface-2);
 }
 
-@media (max-width: 1180px) {
-  .detail__side:not(.detail__side--rail) {
-    width: 300px;
-  }
-}
-
 @media (max-width: 980px) {
   .assets {
     flex-direction: column;
@@ -3018,7 +3143,7 @@ button {
   }
 
   .detail__side:not(.detail__side--rail) {
-    width: 280px;
+    width: 300px;
   }
 }
 

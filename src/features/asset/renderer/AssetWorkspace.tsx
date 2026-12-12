@@ -58,18 +58,23 @@ function imageLabel(image: { role: string; viewLabel?: string }): string {
 }
 type DetailPanel = 'text' | 'note' | 'alias' | 'brief' | 'source';
 
-const DETAIL_PANELS: { id: DetailPanel; label: string; icon: LucideIcon }[] = [
-  { id: 'text', label: '造型与文字', icon: Type },
-  { id: 'note', label: '用户补充设定', icon: PenLine },
-  { id: 'alias', label: '别名', icon: Tags },
-  { id: 'brief', label: '参考图形象描述', icon: ScanFace },
-  { id: 'source', label: '来源与状态', icon: History },
+const DETAIL_PANELS: { id: DetailPanel; label: string; short: string; icon: LucideIcon }[] = [
+  { id: 'text', label: '造型与文字', short: '造型', icon: Type },
+  { id: 'note', label: '用户补充设定', short: '补充', icon: PenLine },
+  { id: 'alias', label: '别名', short: '别名', icon: Tags },
+  { id: 'brief', label: '参考图形象描述', short: '参考图', icon: ScanFace },
+  { id: 'source', label: '来源与状态', short: '来源', icon: History },
 ];
 
 function formatTime(ms: number): string {
   const date = new Date(ms);
   const pad = (n: number): string => String(n).padStart(2, '0');
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function shortHash(hash: string): string {
+  const bare = hash.replace(/^sha256-/, '');
+  return bare.length > 8 ? `sha256-${bare.slice(0, 8)}…` : hash;
 }
 
 export function AssetWorkspace({
@@ -156,8 +161,18 @@ export function AssetWorkspace({
   const listScrollRef = useRef<HTMLDivElement>(null);
   const groupEls = useRef(new Map<AssetType, HTMLElement>());
   const jumpLock = useRef<{ type: AssetType; until: number } | null>(null);
+  const descRef = useRef<HTMLTextAreaElement>(null);
+  const promptRef = useRef<HTMLTextAreaElement>(null);
   const editorState = useRef({ projectId, versionId, labelDraft, descDraft, promptDraft });
   editorState.current = { projectId, versionId, labelDraft, descDraft, promptDraft };
+
+  useEffect(() => {
+    for (const el of [descRef.current, promptRef.current]) {
+      if (!el) continue;
+      el.style.height = 'auto';
+      el.style.height = `${el.scrollHeight}px`;
+    }
+  }, [descDraft, promptDraft, versionId, openPanel]);
   const moreBtnRef = useRef<HTMLButtonElement>(null);
   const morePopRef = useRef<HTMLDivElement>(null);
   const styleDirty = Boolean(styleState) && JSON.stringify(styleDraft) !== JSON.stringify(styleState?.profile);
@@ -1398,42 +1413,62 @@ export function AssetWorkspace({
                       ))}
                     </nav>
                   ) : (
-                    <>
-                  <section className={`assetpanel${openPanel === 'text' ? ' assetpanel--open' : ''}`}>
-                    <button type="button" className="assetpanel__head" aria-expanded={openPanel === 'text'} onClick={() => togglePanel('text')}>
+                    <div className="detailpanel">
+                      <div className="detailtabs" role="tablist" aria-label="资产详情">
+                        {DETAIL_PANELS.map(({ id, label, short, icon: Icon }) => (
+                          <button
+                            key={id}
+                            type="button"
+                            role="tab"
+                            aria-selected={openPanel === id}
+                            className={`detailtab${openPanel === id ? ' detailtab--active' : ''}`}
+                            title={label}
+                            onClick={() => togglePanel(id)}
+                          >
+                            <Icon aria-hidden="true" />
+                            <span>{short}</span>
+                            {id === 'text' && dirty && <span className="detailtab__dot" />}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="detailpanel__body">
+                  <section className={`assetpanel${openPanel === 'text' ? '' : ' assetpanel--hidden'}`} role="tabpanel">
+                    <div className="assetpanel__head">
                       <span className="assetpanel__title">造型与文字</span>
                       <span className="assetpanel__meta">
                         {version?.label ?? '—'}
                         {dirty && <em className="assetpanel__dirty">有未保存的改动</em>}
                       </span>
-                      <span className="assetpanel__chev">{openPanel === 'text' ? '收起' : '展开'}</span>
-                    </button>
+                    </div>
                     <div className="assetpanel__body">
                       {version && (
                         <div className="assetedit">
-                          <div className="fieldrow">
-                            <label className="formrow formrow--inline">
+                          <div className="formrow assetedit__name">
+                            <div className="formrow__lab">
                               <span>造型名</span>
-                              <input value={labelDraft} onChange={(event) => setLabelDraft(event.target.value)} />
-                            </label>
-                            <label className="checkline" title="改描述不重画图">
-                              <input type="checkbox" checked={version.isLocked} onChange={() => void toggleLock()} />
-                              锁定
-                            </label>
-                            <button type="button" className="btn btn--ghost btn--small" title="删除此造型" onClick={() => void removeVersion()}>
-                              删
-                            </button>
+                              <span className="assetedit__nameacts">
+                                <label className="checkline" title="改描述不重画图">
+                                  <input type="checkbox" checked={version.isLocked} onChange={() => void toggleLock()} />
+                                  锁定
+                                </label>
+                                <button type="button" className="btn btn--ghost btn--small" title="删除此造型" onClick={() => void removeVersion()}>
+                                  删
+                                </button>
+                              </span>
+                            </div>
+                            <input value={labelDraft} onChange={(event) => setLabelDraft(event.target.value)} />
                           </div>
 
                           <label className="formrow">
-                            <span>描述</span>
-                            <textarea aria-label="资产描述" rows={3} value={descDraft} onChange={(event) => setDescDraft(event.target.value)} />
+                            <span className="formrow__lab"><span>描述</span><span className="formrow__count">{descDraft.length} 字</span></span>
+                            <textarea ref={descRef} className="assetedit__desc" aria-label="资产描述" value={descDraft} onChange={(event) => setDescDraft(event.target.value)} />
                           </label>
 
                           <label className="formrow">
-                            <span>生图提示词</span>
+                            <span className="formrow__lab"><span>生图提示词</span><span className="formrow__count">{promptDraft.length} 字</span></span>
                             <textarea
-                              rows={2}
+                              ref={promptRef}
+                              className="assetedit__prompt"
                               aria-label="生图提示词"
                               value={promptDraft}
                               onChange={(event) => setPromptDraft(event.target.value)}
@@ -1456,34 +1491,34 @@ export function AssetWorkspace({
                               {busy === 'prompt' ? '展开中…' : '✦ 展开视觉细节'}
                             </button>
                           </div>
-
-                          <div className="assetedit__foot">
-                            <span className={dirty ? 'warnline' : 'muted'}>
-                              {dirty ? '有未保存的改动' : `当前版本 ${version.contentHash}`}
-                            </span>
-                            <div className="assetedit__footact">
-                              <button type="button" className="btn btn--ghost btn--small" disabled={assetBusy || promptDraft === (version.genPrompt ?? '')} onClick={() => { setPromptDraft(version.genPrompt ?? ''); setPromptSourceFingerprint(null); setError(null); }}>撤销提示词修改</button>
-                              <button
-                                type="button"
-                                className="btn btn--primary btn--small"
-                                disabled={!dirty || assetBusy}
-                                onClick={() => void saveVersion()}
-                              >
-                                {busy === 'save' ? '保存中…' : '保存'}
-                              </button>
-                            </div>
-                          </div>
                         </div>
                       )}
                     </div>
+                    {version && (
+                      <div className="assetpanel__foot">
+                        <span className={dirty ? 'warnline' : 'muted'} title={version.contentHash}>
+                          {dirty ? '有未保存的改动' : shortHash(version.contentHash)}
+                        </span>
+                        <div className="assetedit__footact">
+                          <button type="button" className="btn btn--ghost btn--small" disabled={assetBusy || promptDraft === (version.genPrompt ?? '')} onClick={() => { setPromptDraft(version.genPrompt ?? ''); setPromptSourceFingerprint(null); setError(null); }}>撤销提示词修改</button>
+                          <button
+                            type="button"
+                            className="btn btn--primary btn--small"
+                            disabled={!dirty || assetBusy}
+                            onClick={() => void saveVersion()}
+                          >
+                            {busy === 'save' ? '保存中…' : '保存'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </section>
 
-                  <section className={`assetpanel${openPanel === 'note' ? ' assetpanel--open' : ''}`}>
-                    <button type="button" className="assetpanel__head" aria-expanded={openPanel === 'note'} onClick={() => togglePanel('note')}>
+                  <section className={`assetpanel${openPanel === 'note' ? '' : ' assetpanel--hidden'}`} role="tabpanel">
+                    <div className="assetpanel__head">
                       <span className="assetpanel__title">用户补充设定</span>
                       <span className="assetpanel__meta">{detail.settingNote ? '已填写' : '空'}</span>
-                      <span className="assetpanel__chev">{openPanel === 'note' ? '收起' : '展开'}</span>
-                    </button>
+                    </div>
                     <div className="assetpanel__body">
                       <label className="formrow assetnote">
                         <span>它究竟是什么</span>
@@ -1499,12 +1534,11 @@ export function AssetWorkspace({
                     </div>
                   </section>
 
-                  <section className={`assetpanel${openPanel === 'alias' ? ' assetpanel--open' : ''}`}>
-                    <button type="button" className="assetpanel__head" aria-expanded={openPanel === 'alias'} onClick={() => togglePanel('alias')}>
+                  <section className={`assetpanel${openPanel === 'alias' ? '' : ' assetpanel--hidden'}`} role="tabpanel">
+                    <div className="assetpanel__head">
                       <span className="assetpanel__title">别名</span>
                       <span className="assetpanel__meta">{detail.aliases.length ? `${detail.aliases.length} 个` : '空'}</span>
-                      <span className="assetpanel__chev">{openPanel === 'alias' ? '收起' : '展开'}</span>
-                    </button>
+                    </div>
                     <div className="assetpanel__body">
                       <div className="aliaslist">
                         {detail.aliases.length === 0 && (
@@ -1550,12 +1584,11 @@ export function AssetWorkspace({
                     </div>
                   </section>
 
-                  <section className={`assetpanel${openPanel === 'brief' ? ' assetpanel--open' : ''}`}>
-                    <button type="button" className="assetpanel__head" aria-expanded={openPanel === 'brief'} onClick={() => togglePanel('brief')}>
+                  <section className={`assetpanel${openPanel === 'brief' ? '' : ' assetpanel--hidden'}`} role="tabpanel">
+                    <div className="assetpanel__head">
                       <span className="assetpanel__title">参考图形象描述</span>
                       <span className="assetpanel__meta">{briefImage?.brief ? '已生成' : '未生成'}</span>
-                      <span className="assetpanel__chev">{openPanel === 'brief' ? '收起' : '展开'}</span>
-                    </button>
+                    </div>
                     <div className="assetpanel__body">
                       {briefImage ? (
                         <div className="assetbrief">
@@ -1598,12 +1631,11 @@ export function AssetWorkspace({
                     </div>
                   </section>
 
-                  <section className={`assetpanel${openPanel === 'source' ? ' assetpanel--open' : ''}`}>
-                    <button type="button" className="assetpanel__head" aria-expanded={openPanel === 'source'} onClick={() => togglePanel('source')}>
+                  <section className={`assetpanel${openPanel === 'source' ? '' : ' assetpanel--hidden'}`} role="tabpanel">
+                    <div className="assetpanel__head">
                       <span className="assetpanel__title">来源与状态</span>
                       <span className="assetpanel__meta">{detail.promptVersion ? '剧本抽取' : '手工创建'}</span>
-                      <span className="assetpanel__chev">{openPanel === 'source' ? '收起' : '展开'}</span>
-                    </button>
+                    </div>
                     <div className="assetpanel__body">
                       <div className="provenance">
                         {detail.sourceQuote && <blockquote>“{detail.sourceQuote}”</blockquote>}
@@ -1618,7 +1650,8 @@ export function AssetWorkspace({
                       <p className="assetpanel__hint">点大图可查看原图；全局风格在页面顶部统一维护。</p>
                     </div>
                   </section>
-                    </>
+                      </div>
+                    </div>
                   )}
                 </aside>
               </div>
