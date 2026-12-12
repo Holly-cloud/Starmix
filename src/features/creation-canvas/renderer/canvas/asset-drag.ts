@@ -49,5 +49,5 @@ export async function dropStarmixAsset(raw: string, position: { x: number; y: nu
     position,
     data,
   });
-  useAppStore.getState().showToast('已添加资产图', 'success');
+  useAppStore.getState().showToast('已添加资产节点', 'success');
 }

@@ -76,7 +76,7 @@ export default function StarmixAssetPanel() {
     } as unknown as BaseNodeData;
     const store = useAppStore.getState();
     store.addNode({ id: `node-${generateId()}`, type: 'source-image', position, data });
-    store.showToast('已添加资产图', 'success');
+    store.showToast('已添加资产节点', 'success');
     setOpen(false);
   }, [screenToFlowPosition]);
 
@@ -125,7 +125,7 @@ export default function StarmixAssetPanel() {
                   draggable
                   data-starmix-asset-item
                   className="group flex cursor-grab flex-col overflow-hidden rounded-lg border border-canvas-border bg-canvas-bg text-left transition-colors hover:border-brand active:cursor-grabbing"
-                  title={`${asset.name}${asset.versionLabel ? ` · ${asset.versionLabel}` : ''}（点击插入，或拖到画布）`}
+                  title={`${asset.name}${asset.versionLabel ? ` · ${asset.versionLabel}` : ''}（点击插入资产节点，或拖到画布）`}
                   onDragStart={(event) => startStarmixAssetDrag(event.dataTransfer, asset)}
                   onClick={() => void insert(asset)}
                 >
