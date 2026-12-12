@@ -34,6 +34,26 @@ export function listCreationCanvasAssets(projectId: string): CreationCanvasAsset
   });
 }
 
+/** 资产节点换图用的全集：同一资产所有造型的图片，主图与当前造型优先。 */
+export function listCreationCanvasAssetImages(assetId: string): CreationCanvasAssetOption[] {
+  const db = getDatabase();
+  const asset = db.prepare('SELECT id, name, asset_type, active_version_id FROM assets WHERE id = ?').get(assetId) as
+    | { id: string; name: string; asset_type: CreationCanvasAssetOption['assetType']; active_version_id: string | null }
+    | undefined;
+  if (!asset) throw new Error('资产不存在');
+  const activeVersionId = asset.active_version_id
+    ?? (db.prepare('SELECT id FROM asset_versions WHERE asset_id = ? ORDER BY seq DESC LIMIT 1').get(assetId) as { id: string } | undefined)?.id
+    ?? '';
+  const rows = db.prepare(`SELECT i.id AS image_id, v.id AS version_id, v.label AS version_label, i.file_path
+                              FROM asset_versions v JOIN asset_images i ON i.asset_version_id = v.id
+                             WHERE v.asset_id = ?
+                             ORDER BY i.is_primary DESC, CASE WHEN v.id = ? THEN 0 ELSE 1 END, v.seq DESC, i.created_at`)
+    .all(assetId, activeVersionId) as Array<{ image_id: string; version_id: string; version_label: string; file_path: string }>;
+  return rows.flatMap((row) => (fileExists(row.file_path)
+    ? [{ id: row.image_id, assetId: asset.id, versionId: row.version_id, imageId: row.image_id, name: asset.name, assetType: asset.asset_type, versionLabel: row.version_label, imageUrl: toMediaUrl(row.file_path), filePath: row.file_path }]
+    : []));
+}
+
 export function imageProvider(providerId: string | null): { provider: Provider; apiKey: string } {
   const config = loadConfig();
   const provider = (providerId ? config.providers.find((item) => item.id === providerId) : config.providers.find((item) => item.kind === 'image')) as Provider | undefined;

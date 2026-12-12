@@ -205,6 +205,15 @@ const canvasApi: StarmixCanvasApi = {
   listMediaPresets: () => ipcRenderer.invoke(IPC.aiCanvasMediaPresets),
   listAssets: (projectId: string): Promise<CreationCanvasAssetOption[]> =>
     ipcRenderer.invoke(IPC.creationCanvasAssets, projectId),
+  listAssetImages: (assetId: string): Promise<CreationCanvasAssetOption[]> =>
+    ipcRenderer.invoke(IPC.creationCanvasAssetImages, assetId),
+  onAssetImagesChanged: (handler: (assetId: string) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, assetId: string): void => handler(assetId);
+    ipcRenderer.on(IPC.creationCanvasAssetImagesChanged, listener);
+    return () => {
+      ipcRenderer.removeListener(IPC.creationCanvasAssetImagesChanged, listener);
+    };
+  },
   listTargets: (): Promise<CreationCanvasTargetList> =>
     ipcRenderer.invoke(IPC.creationCanvasTargets),
   clearCanvasMedia: (): Promise<void> => ipcRenderer.invoke(IPC.creationCanvasClearMedia),

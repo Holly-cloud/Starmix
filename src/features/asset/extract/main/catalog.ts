@@ -9,6 +9,7 @@ import path from 'node:path';
 import { getDatabase } from '../../../../platform/core/db';
 import type { ScriptSource } from '../../../../platform/contract';
 import { mediaRoot, toMediaUrl } from '../../../../platform/core/media-paths';
+import { notifyAssetImagesChanged } from '../../../../platform/core/asset-image-events';
 import { assetVersionHash, canonicalKey } from '../../../../../db/lib/hash.mjs';
 import type {
   AssetDetail,
@@ -513,6 +514,7 @@ export function deleteAsset(assetId: string): void {
     throw error;
   }
 
+  notifyAssetImagesChanged(assetId);
   for (const image of images) {
     void rm(path.join(mediaRoot(), image.file_path), { force: true });
   }
@@ -602,6 +604,7 @@ export function updateAssetVersionFacts(
   );
 
   db.prepare('UPDATE assets SET updated_at = ? WHERE id = ?').run(now, row.asset_id);
+  notifyAssetImagesChanged(row.asset_id);
 }
 
 /** 生成域写视觉提示词；内容和版本哈希一起更新。 */
@@ -657,6 +660,7 @@ export function deleteAssetVersion(versionId: string): void {
     throw error;
   }
 
+  notifyAssetImagesChanged(row.asset_id);
   for (const image of images) {
     void rm(path.join(mediaRoot(), image.file_path), { force: true });
   }
@@ -666,6 +670,7 @@ export function setActiveAssetVersion(assetId: string, versionId: string): void 
   getDatabase()
     .prepare('UPDATE assets SET active_version_id = ?, updated_at = ? WHERE id = ?')
     .run(versionId, Date.now(), assetId);
+  notifyAssetImagesChanged(assetId);
 }
 
 export async function addAssetImages(versionId: string): Promise<number> {
@@ -714,6 +719,7 @@ export async function addAssetImages(versionId: string): Promise<number> {
     );
     added += 1;
   }
+  if (added > 0) notifyAssetImagesChanged(version.asset_id);
   return added;
 }
 
@@ -744,6 +750,10 @@ export function addGeneratedAssetImage(input: {
       Date.now(),
     );
   })();
+  const asset = db.prepare('SELECT asset_id FROM asset_versions WHERE id = ?').get(input.versionId) as
+    | { asset_id: string }
+    | undefined;
+  if (asset) notifyAssetImagesChanged(asset.asset_id);
 }
 
 /** 四视图整图登记：2×2 板直接作为场景候选与主图。 */
@@ -776,6 +786,10 @@ export function addGeneratedSceneView(input: {
       now,
     );
   })();
+  const asset = db.prepare('SELECT asset_id FROM asset_versions WHERE id = ?').get(input.versionId) as
+    | { asset_id: string }
+    | undefined;
+  if (asset) notifyAssetImagesChanged(asset.asset_id);
 }
 
 /** 复制创作画布的用户选定结果进资产媒体目录，再走现有生成图登记规则。 */
@@ -816,20 +830,28 @@ export async function addCanvasImageToVersion(input: {
 
 export function removeAssetImage(imageId: string): void {
   const db = getDatabase();
-  const row = db.prepare('SELECT file_path FROM asset_images WHERE id = ?').get(imageId) as
-    | { file_path: string }
-    | undefined;
+  const row = db
+    .prepare(
+      `SELECT i.file_path, v.asset_id FROM asset_images i
+         JOIN asset_versions v ON v.id = i.asset_version_id WHERE i.id = ?`,
+    )
+    .get(imageId) as { file_path: string; asset_id: string } | undefined;
   if (!row) return;
   db.prepare('DELETE FROM asset_images WHERE id = ?').run(imageId);
+  notifyAssetImagesChanged(row.asset_id);
   void rm(path.join(mediaRoot(), row.file_path), { force: true });
 }
 
 export function setPrimaryAssetImage(imageId: string): void {
   const db = getDatabase();
-  const row = db.prepare('SELECT asset_version_id FROM asset_images WHERE id = ?').get(imageId) as
-    | { asset_version_id: string }
-    | undefined;
+  const row = db
+    .prepare(
+      `SELECT i.asset_version_id, v.asset_id FROM asset_images i
+         JOIN asset_versions v ON v.id = i.asset_version_id WHERE i.id = ?`,
+    )
+    .get(imageId) as { asset_version_id: string; asset_id: string } | undefined;
   if (!row) return;
   db.prepare('UPDATE asset_images SET is_primary = 0 WHERE asset_version_id = ?').run(row.asset_version_id);
   db.prepare('UPDATE asset_images SET is_primary = 1 WHERE id = ?').run(imageId);
+  notifyAssetImagesChanged(row.asset_id);
 }

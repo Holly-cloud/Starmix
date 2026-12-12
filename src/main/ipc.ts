@@ -30,6 +30,7 @@ import type {
 import { BACKUP_RESTORE_WORD, IPC } from '../platform/contract';
 import { exportBackup, inspectBackup, restoreBackup } from '../platform/core/backup';
 import { resolveDatabasePath } from '../platform/core/db';
+import { onAssetImagesChanged } from '../platform/core/asset-image-events';
 import {
   applyImport,
   createProject,
@@ -134,6 +135,7 @@ import {
   getAiCanvasGenerationStatus,
   listAiCanvasMediaPresets,
   readAiCanvasGenerationLog,
+  listCreationCanvasAssetImages,
   listCreationCanvasAssets,
   listStoryboardCanvasTargets,
   clearAiCanvasMedia,
@@ -228,6 +230,13 @@ const asRevealTarget = (value: unknown): RevealTarget => {
 };
 
 export function registerIpcHandlers(): void {
+  // 资产图片写入在资产域完成，画布窗口只认这条广播来刷新换图清单与数量。
+  onAssetImagesChanged((assetId) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send(IPC.creationCanvasAssetImagesChanged, assetId);
+    }
+  });
+
   ipcMain.handle(IPC.appInfo, (): AppInfo => {
     const stats = schemaStats();
     return {
@@ -748,6 +757,7 @@ export function registerIpcHandlers(): void {
   });
 
   ipcMain.handle(IPC.creationCanvasAssets, (_event, projectId: unknown) => listCreationCanvasAssets(asString(projectId, 'projectId')));
+  ipcMain.handle(IPC.creationCanvasAssetImages, (_event, assetId: unknown) => listCreationCanvasAssetImages(asString(assetId, 'assetId')));
   ipcMain.handle(IPC.creationCanvasTargets, () => listStoryboardCanvasTargets());
   ipcMain.handle(IPC.creationCanvasClearMedia, () => clearAiCanvasMedia());
   ipcMain.handle(IPC.creationCanvasWindowOpen, (_event, projectId: unknown, options: unknown) => {

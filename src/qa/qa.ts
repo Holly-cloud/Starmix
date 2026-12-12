@@ -4482,6 +4482,46 @@ async function runAiCanvasAssetsQa(target: BrowserWindow): Promise<void> {
       return node ? { id: node.id, type: node.type, label: node.data.label, starmix: node.data.starmix ?? null } : null;
     })()`)) as { id: string; type: string; label: string; starmix: unknown } | null;
     console.log('[qa] 资产节点插入 =', added, JSON.stringify(inserted));
+    if (inserted?.id) {
+      // 换图入口：有资产身份就该出现；资产有多张图时实际点第二张，确认节点数据立即跟着变。
+      const switched = (await target.webContents.executeJavaScript(`(async () => {
+        const nodeId = ${JSON.stringify(inserted.id)};
+        const node = window.__starmixCanvasQa.state().nodes.find((item) => item.id === nodeId);
+        const assetId = node?.data?.starmix?.assetId ?? '';
+        if (!assetId || !window.starmixCanvas?.listAssetImages) return { missing: true };
+        const images = await window.starmixCanvas.listAssetImages(assetId);
+        const root = document.querySelector('.react-flow__node[data-id="' + nodeId + '"]');
+        const controlButton = root?.querySelector('[data-starmix-asset-switch]');
+        const control = Boolean(controlButton);
+        const label = (controlButton?.textContent ?? '').replace(/\\s+/g, ' ').trim();
+        const before = node?.data?.imageUrl ?? '';
+        if (!control || images.length < 2) return { control, label, images: images.length, switched: false, before };
+        root.querySelector('[data-starmix-asset-switch]').click();
+        let items = [];
+        for (let attempt = 0; attempt < 20 && items.length === 0; attempt += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          items = [...document.querySelectorAll('[data-starmix-asset-image-item]')];
+        }
+        const next = items.find((item) => !item.classList.contains('border-brand'));
+        next?.click();
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        const after = window.__starmixCanvasQa.state().nodes.find((item) => item.id === nodeId)?.data;
+        return {
+          control,
+          label,
+          images: images.length,
+          switched: Boolean(after && after.imageUrl !== before),
+          before,
+          after: after?.imageUrl ?? '',
+          imageId: after?.starmix?.imageId ?? '',
+        };
+      })()`)) as { missing?: boolean; control?: boolean; label?: string; images?: number; switched?: boolean; before?: string; after?: string; imageId?: string };
+      console.log('[qa] 资产节点换图 =', JSON.stringify(switched));
+      if (!switched?.missing && !switched?.control) console.log('[qa] 资产节点缺少换图入口');
+      if (!switched?.missing && (switched?.images ?? 0) >= 2 && !switched?.switched) {
+        console.log('[qa] 切换图片后节点数据未更新');
+      }
+    }
     // 自检不把资产节点留在用户项目里：验证完就删掉。
     if (inserted?.id) {
       await target.webContents.executeJavaScript(`window.__starmixCanvasQa.state().deleteNode(${JSON.stringify(inserted.id)})`);

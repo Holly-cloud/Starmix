@@ -15,6 +15,7 @@ const modPath = (name) => {
   if (name.startsWith('split/')) return path.join(root, 'src/features/split/main', name.slice(6) + '.ts');
   if (name === 'render/video-gen') return path.join(root, 'src/features/compose/main/video-gen.ts');
   if (name === 'project/screenplay') return path.join(root, 'src/features/script/main/screenplay.ts');
+  if (name === 'creation-canvas/canvas') return path.join(root, 'src/features/creation-canvas/main/canvas.ts');
   const [head, ...rest] = name.split('/');
   const bases = { core: 'src/platform/core', config: 'src/platform/config', updater: 'src/platform/updater', backend: 'src/platform/comfy', qa: 'src/qa', render: 'src/platform/render', project: 'src/features/project/main' };
   return path.join(root, bases[head], rest.join('/') + '.ts');
@@ -83,7 +84,7 @@ try {
       resolveId(id) { if (id === 'electron') return '\0electron-stub'; if (id === '\0asset-style-test') return id; },
       load(id) {
         if (id === '\0electron-stub') return `export const app={isPackaged:false,getAppPath:()=>${JSON.stringify(root)},getPath:()=>${JSON.stringify(scratch)}}; export const dialog={}; export const shell={}; export const nativeTheme={themeSource:'system',shouldUseDarkColors:false}; export const nativeImage={createFromBuffer:()=>({getSize:()=>({width:0,height:0})})}; export class BrowserWindow {}`;
-        if (id === '\0asset-style-test') return ['core/db', 'config/config', 'asset', 'split/shot-assets', 'split/read', 'project/projects', 'render/video-gen'].map(name => 'export * from ' + JSON.stringify(modPath(name)) + ';').join('\n');
+        if (id === '\0asset-style-test') return ['core/db', 'config/config', 'asset', 'split/shot-assets', 'split/read', 'project/projects', 'render/video-gen', 'creation-canvas/canvas', 'core/asset-image-events'].map(name => 'export * from ' + JSON.stringify(modPath(name)) + ';').join('\n');
       },
     }], logLevel: 'silent',
   });
@@ -108,6 +109,21 @@ try {
   db.prepare("UPDATE episodes SET script_text=?, script_hash=? WHERE id='ep_demo_01'").run(demoScript, hashText(demoScript));
   db.prepare("UPDATE episodes SET screenplay_text=?, screenplay_hash=? WHERE id='ep_demo_01'").run(demoScript, hashText(demoScript));
   const projectId = db.prepare('SELECT id FROM projects LIMIT 1').get().id;
+  // 画布资产节点换图要拿到同一资产的全部可用图片；fileExists 只认素材根里真实存在的文件。
+  const linShenMedia = path.join(scratch, 'media', 'assets', 'lin_shen');
+  mkdirSync(linShenMedia, { recursive: true });
+  for (const name of ['front.png', 'side.png', 'injured_front.png']) writeFileSync(path.join(linShenMedia, name), '');
+  check('画布资产节点按资产取到全部图片', () => {
+    const images = api.listCreationCanvasAssetImages('ast_lin_shen');
+    assert.deepEqual(images.map((image) => image.imageId).sort(), ['img_lin_front', 'img_lin_injured', 'img_lin_side']);
+    assert.equal(images[0].imageId, 'img_lin_front', '主图排在最前');
+    assert.ok(images.every((image) => image.assetId === 'ast_lin_shen' && image.imageUrl.startsWith('starmix-media://local/')));
+    assert.deepEqual([...new Set(images.map((image) => image.versionId))].sort(), ['av_lin_shen_01', 'av_lin_shen_02']);
+    assert.throws(() => api.listCreationCanvasAssetImages('missing'), /资产不存在/);
+    rmSync(path.join(linShenMedia, 'side.png'));
+    assert.equal(api.listCreationCanvasAssetImages('ast_lin_shen').length, 2, '文件缺失的图片不返回');
+    writeFileSync(path.join(linShenMedia, 'side.png'), '');
+  });
   const versionId = 'av_lin_shen_01';
   const styleA = { medium: 'anime', world: '架空古代书院', visual: '青灰与赭石，柔和赛璐璐光影', avoid: '现代建筑，霓虹灯，塑料质感' };
   const styleB = { ...styleA, medium: 'ink', visual: '宣纸肌理，淡墨层次' };
@@ -448,6 +464,14 @@ try {
   check('描述一改，四视图缓存清空，下次重新展开', () => {
     api.updateAssetVersion(sceneVersionId, { description: '木构客栈大堂，主入口在南侧。' });
     assert.equal(db.prepare('SELECT four_view_prompt FROM asset_versions WHERE id=?').get(sceneVersionId).four_view_prompt, null);
+  });
+  check('资产图片变更后发出信号，退订后不再收到', () => {
+    const seen = [];
+    const off = api.onAssetImagesChanged((assetId) => seen.push(assetId));
+    api.updateAssetVersion(sceneVersionId, { label: '测试造型' });
+    off();
+    api.notifyAssetImagesChanged('ast_ignored');
+    assert.deepEqual(seen, [sceneAssetId]);
   });
   console.log(`asset style and detailed prompt workflow: ${checks} checks passed`);
 } finally {

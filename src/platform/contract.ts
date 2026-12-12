@@ -172,6 +172,8 @@ export const IPC = {
   canvasDeleteOutput: 'canvas:delete-output',
   canvasOutputWorkflow: 'canvas:output-workflow',
   creationCanvasAssets: 'creation-canvas:assets',
+  creationCanvasAssetImages: 'creation-canvas:asset-images',
+  creationCanvasAssetImagesChanged: 'creation-canvas:asset-images-changed',
   creationCanvasTargets: 'creation-canvas:targets',
   creationCanvasClearMedia: 'creation-canvas:clear-media',
   creationCanvasWindowOpen: 'creation-canvas:window-open',

@@ -48,6 +48,7 @@
 25. 新增 `src/features/creation-canvas/renderer/canvas/seed-canvas.ts`：把主进程给的分镜清单铺成资产节点 + 视频节点 + 预连线。节点 id 按段 / 图片固定，重复打开只补新段；连线后覆盖一次提示词，清掉 `appendConnectionMentions` 追加的 `@{id:label}`。
 26. `src/features/creation-canvas/renderer/entry.tsx` 支持 `episodeId` / `setId` / `durationTarget` / `seed` / `name` 查询参数：按「集 + 套」建立独立画布项目映射（`starmix.canvasEpisode.*`），并在进入画布后调用 `applyCanvasSeed`；集画布不执行旧画布迁移。
 27. 新增 `src/features/creation-canvas/renderer/host/media-bridge.ts`（宿主内联媒体落盘）、`renderer/canvas/{video-capability,mention-references,asset-drag,canvas-catalog,canvas-summaries}.ts`、`renderer/ui/{canvas-home,save-asset-dialog}.tsx`：按宿主桥 / 画布数据 / 界面三层拆分的实现。
+28. 新增 `src/features/creation-canvas/renderer/ui/asset-image-switcher.tsx`：`ImageNode` 内对带 `starmix.assetId` 的资产节点渲染换图浮层，经 `listAssetImages` 读取同资产全部图片；换图只改当前节点并保留资产身份，下游连线仍按实时节点数据取参考图。资产图片增删、主图或造型名变化由 `creation-canvas:asset-images-changed` 广播，浮层清单与数量实时跟随资产库。
 
 ## 宿主壳迁出（2026-12-05）
 

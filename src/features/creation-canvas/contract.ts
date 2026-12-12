@@ -244,6 +244,10 @@ export interface StarmixCanvasApi {
   readGenerationLog(requestId: string): Promise<AiCanvasGenerationLog>;
   listMediaPresets(): Promise<AiCanvasMediaPresetList>;
   listAssets(projectId: string): Promise<CreationCanvasAssetOption[]>;
+  /** 同一资产的全部图片；资产节点据此在当前造型之外实时换图。 */
+  listAssetImages(assetId: string): Promise<CreationCanvasAssetOption[]>;
+  /** 资产图片增删、排序或造型改名后触发；画布据此保持换图清单实时。 */
+  onAssetImagesChanged(handler: (assetId: string) => void): () => void;
   listTargets(): Promise<CreationCanvasTargetList>;
   /** 一次性清空旧画布媒体根；只在画布存储版本升级时调用 */
   clearCanvasMedia(): Promise<void>;

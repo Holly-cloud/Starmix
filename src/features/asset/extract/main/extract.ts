@@ -6,6 +6,7 @@ import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { getDatabase } from '../../../../platform/core/db';
 import { mediaRoot } from '../../../../platform/core/media-paths';
+import { notifyAssetImagesChanged } from '../../../../platform/core/asset-image-events';
 import { canonicalKey } from '../../../../../db/lib/hash.mjs';
 import { chatJson } from '../../../../platform/render/llm';
 import { renderPrompt, skillForTask } from '../../../../platform/render/skills';
@@ -258,6 +259,7 @@ export function applyAssetExtraction(
 
   run();
   pendingExtractions.delete(token);
+  for (const assetId of toDelete) notifyAssetImagesChanged(assetId);
   for (const filePath of filesToRemove) void rm(path.join(mediaRoot(), filePath), { force: true });
   return { created, removed, kept, skipped };
 }

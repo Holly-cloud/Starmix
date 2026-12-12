@@ -47,6 +47,7 @@ import { getCanvasNodeById } from '../../utils/canvasRenderProjection';
 import { getImageLoadRetryDelay, isRetryableImageSource } from '../../utils/imageLoadRetry';
 import NodeGenerationProgress from './shared/NodeGenerationProgress';
 import MediaTaskStatus from './shared/MediaTaskStatus';
+import StarmixAssetImageSwitcher from '@starmix-host/ui/asset-image-switcher';
 
 const MattingEditor = lazy(() => import('./shared/image/MattingEditor'));
 const CustomGridEditor = lazy(() => import('./shared/image/CustomGridEditor'));
@@ -877,6 +878,9 @@ function AIImageNode({ id, data, selected }: { id: string; data: BaseNodeData; s
             <GooeyBtn className="gooey-btn-right" hue={142} />
           </Handle>
         </div>
+
+        {/* 资产节点的换图入口；普通图像节点没有资产身份，不会渲染 */}
+        <StarmixAssetImageSwitcher nodeId={id} />
 
         {/* Resize handle */}
         <ResizeHandle

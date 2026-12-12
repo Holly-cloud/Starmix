@@ -1,4 +1,4 @@
-export { listCreationCanvasAssets } from './main/canvas';
+export { listCreationCanvasAssets, listCreationCanvasAssetImages } from './main/canvas';
 export { listStoryboardCanvasTargets } from './main/canvas-targets';
 export { clearAiCanvasMedia } from './main/ai-canvas-media';
 export type {
