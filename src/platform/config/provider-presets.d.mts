@@ -1,4 +1,4 @@
-import type { ProviderKind, ProviderParams } from '../contract';
+import type { ProviderKind, ProviderParams } from '../contract.ts';
 
 interface ProviderPreset {
   id: string;

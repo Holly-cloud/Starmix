@@ -27,12 +27,12 @@
 | [plans/config-center.md](plans/config-center.md) | 配置中心 v1（服务、模型、密钥） | 已实现 |
 | [plans/comfyui-integration.md](plans/comfyui-integration.md) | ComfyUI 接入规格与实测报告 | 通道已打通 |
 | [plans/shot-splitting-mechanism.md](plans/shot-splitting-mechanism.md) | 拆镜机制改造计划：来源快照、事实规划、分组建段（语义审阅已于 2026-11-10 移除） | 执行中 |
-| [plans/wuxi-skill.md](plans/wuxi-skill.md) | 武戏技能落地规划（原始资料在 `design/wuxi-src/`） | 已落地，见 `src/features/split/skills/shot-split-wuxi/` |
+| [plans/wuxi-skill.md](plans/wuxi-skill.md) | 武戏技能落地规划（原始资料在 `design/wuxi-src/`） | 已落地，见 `src/features/storyboard/skills/shot-split-wuxi/` |
 | [plans/asset-global-style.md](plans/asset-global-style.md) | 项目全局资产风格 | 已实现，0.1.3 |
 | [plans/asset-prompt-detail.md](plans/asset-prompt-detail.md) | 资产视觉细节与差异化、美术补全草稿 | 已实现，0.1.3 |
 | [plans/ui-redesign.md](plans/ui-redesign.md) | 界面全面重制：逐屏盘点、胶囊形变与光晕落点、分阶段计划 | 待批 |
 | [plans/theme-modes.md](plans/theme-modes.md) | 浅色 / 深色双主题：token 单源、切换机制、浅色色板与回归守卫 | 已实现，0.1.4 |
-| [plans/file-structure.md](plans/file-structure.md) | 文件结构重整：四环五区、环内骨架、契约/自检/装配归位与三期迁移步骤 | 设计稿，未改代码 |
+| [plans/file-structure.md](plans/file-structure.md) | 文件结构重整：四环五区、环内骨架、契约/自检/装配归位与三期迁移步骤 | 已落地五区改名、装配与自检归位；契约下沉与大文件拆件待续 |
 | [plans/novel-split-engine.md](plans/novel-split-engine.md) | 拆镜引擎切换与小说直拆：输入、快照、专项资料与顶栏入口 | 已实现 |
 | [plans/cloud-integration.md](plans/cloud-integration.md) | 云接入规划：生成记录上报字段白名单、统一主键、outbox 上报链路与接口草案、更新分发与密钥托管、30 天保留期、分阶段验收 | 部分已决（保留期、上报不可关），P1 暂缓；未改代码 |
 | [releases/](releases/) | 0.1.3 / 0.1.3.1 / 0.1.3.2 / 0.1.3.4 / 0.1.3.5 | 历史记录 |

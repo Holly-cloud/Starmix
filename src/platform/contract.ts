@@ -14,12 +14,12 @@ import type {
   AssetImageMode,
   ExtractionResult,
   ProjectAssetStyle,
-} from '../features/asset/contract';
-import type { DialogueMode, PerformanceMode } from '../features/split/contract';
-import type { ChapterFormat } from '../features/script/contract';
-import type { CanvasSeedOpenInput, CanvasSeedStats } from '../features/creation-canvas/contract';
+} from '../features/assets/contract';
+import type { DialogueMode, PerformanceMode } from '../features/storyboard/contract';
+import type { ChapterFormat } from '../features/writing/screenplay/contract';
+import type { CanvasSeedOpenInput, CanvasSeedStats } from '../features/canvas/contract';
 
-// 资产域的类型归 features/asset/contract；这里只做全局接口层的转发。
+// 资产域的类型归 features/assets/contract；这里只做全局接口层的转发。
 export type {
   AssetType,
   AssetStyleMedium,
@@ -43,11 +43,11 @@ export type {
   AssetVersionOption,
   AssetVersionFacts,
   BriefSubject,
-} from '../features/asset/contract';
+} from '../features/assets/contract';
 
-export type { ChapterFormat } from '../features/script/contract';
+export type { ChapterFormat } from '../features/writing/screenplay/contract';
 
-// 画布域的类型归 features/creation-canvas/contract；这里只做全局接口层的转发。
+// 画布域的类型归 features/canvas/contract；这里只做全局接口层的转发。
 export type {
   AiCanvasImageInput,
   AiCanvasInlineMediaInput,
@@ -69,7 +69,7 @@ export type {
   CreationCanvasTarget,
   CreationCanvasTargetList,
   StarmixCanvasApi,
-} from '../features/creation-canvas/contract';
+} from '../features/canvas/contract';
 
 export const IPC = {
   appInfo: 'app:info',
@@ -444,7 +444,7 @@ export interface ScreenplayProgress {
 }
 
 // ---------------- 「图」：资产 ----------------
-// 资产实体、提取预览、风格与提示词草稿的类型已迁到 features/asset/contract.ts，
+// 资产实体、提取预览、风格与提示词草稿的类型已迁到 features/assets/contract.ts，
 // 本文件只负责把它们转发给 preload / renderer。
 
 // ---------------- 「镜」：段落与镜头 ----------------

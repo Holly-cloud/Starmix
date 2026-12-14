@@ -1,6 +1,6 @@
 // 结构回归：目录清单与磁盘互相核对。
 //
-// 为什么要有：README 的目录表曾经漏掉 creation-canvas、src/main、scripts/fixtures，
+// 为什么要有：README 的目录表曾经漏掉 canvas 窗口、src/main、scripts/fixtures，
 // 这类漂移 tsc 与功能测试都看不见，只能专门扫一遍（同类问题见 test-paths.mjs）。
 // 名单的唯一事实源是 docs/architecture/README.md 的 structure 区块，测试只解析、不另存一份。
 import assert from 'node:assert/strict';
@@ -61,6 +61,21 @@ const documented = () => structureRows().map((row) => row.dir);
 const RINGS = new Set(['文', '图', '镜', '画', '平台', '支撑', '傍支']);
 const CONTAINERS = new Set(['src/features/', 'src/platform/']);
 
+// 环内的技术位子不单独登记，其余二级目录都算子域
+const TECHNICAL = new Set(['main', 'renderer', 'skills', 'test', 'qa']);
+
+const ringDirs = () => listDirs('src/features');
+const subdomainDirs = () => ringDirs().flatMap((ring) =>
+  listDirs(ring).filter((dir) => !TECHNICAL.has(dir.replace(/\/$/, '').split('/').pop())));
+
+// 依赖检查的节点：环（环根文件）或子域（子域的 main / renderer / test）
+const domainKey = (file) => {
+  const hit = file.match(/^src\/features\/([^/]+)\/([^/]+)/);
+  if (!hit || TECHNICAL.has(hit[2])) return `src/features/${hit?.[1] ?? ''}`;
+  return `src/features/${hit[1]}/${hit[2]}`;
+};
+const ringOf = (file) => file.match(/^src\/features\/([^/]+)/)?.[1] ?? null;
+
 // 运行期目录（git 不入库、由 npm run 生成）不参与空目录检查
 const RUNTIME_DIRS = new Set(['node_modules', '.git', '.tmp', '.screenshots', 'data', 'out']);
 
@@ -88,16 +103,15 @@ ok('清单每行的环字段合法', () => {
   assert.deepEqual(bad, [], '环只允许 文/图/镜/画/平台/支撑/傍支（容器行 src/features/、src/platform/ 用 —）');
 });
 
-ok('features / platform 下的模块都登记了', () => {
+ok('features 的环、子域与 platform 的模块都登记了', () => {
   const listed = new Set(documented());
-  const undeclared = ['src/features', 'src/platform']
-    .flatMap((parent) => listDirs(parent))
+  const undeclared = [...listDirs('src/platform'), ...ringDirs(), ...subdomainDirs()]
     .filter((dir) => !listed.has(dir));
   assert.deepEqual(undeclared, [], '新增了模块但没进 docs/architecture/README.md 的清单');
 });
 
-ok('每个域都有 index.ts 门面', () => {
-  const missing = listDirs('src/features')
+ok('每个环与子域都有 index.ts 门面', () => {
+  const missing = [...ringDirs(), ...subdomainDirs()]
     .filter((dir) => !existsSync(abs(`${dir}index.ts`)));
   assert.deepEqual(missing, [], '域缺 index.ts，域外只能直接 import 它的 main/');
 });
@@ -108,24 +122,29 @@ ok('platform 不依赖 features（src/platform/contract.ts 只转发各域 contr
     for (const spec of specifiersOf(file)) {
       if (!spec.includes('features/')) continue;
       const isContractForward = file === 'src/platform/contract.ts'
-        && /(^|\/)features\/[^/]+\/contract$/.test(spec);
+        && /(^|\/)features\/(?:[^/]+\/)*contract$/.test(spec);
       if (!isContractForward) offenders.push(`${file} → ${spec}`);
     }
   }
   assert.deepEqual(offenders, [], 'platform 只能依赖 platform；跨域类型放各域 contract.ts，由 src/platform/contract.ts 转发');
 });
 
-ok('features 域间依赖不成环', () => {
-  const domains = listDirs('src/features').map((dir) => dir.replace(/^src\/features\//, '').replace(/\/$/, ''));
-  const graph = new Map(domains.map((domain) => [domain, new Set()]));
-  for (const domain of domains) {
-    for (const file of walkFiles(`src/features/${domain}`, ['.ts', '.tsx', '.mjs'])) {
-      for (const spec of specifiersOf(file)) {
-        if (!spec.startsWith('.')) continue;
-        const target = path.relative(root, path.resolve(root, path.dirname(file), spec)).replace(/\\/g, '/');
-        const hit = target.match(/^src\/features\/([^/]+)/);
-        if (hit && hit[1] !== domain) graph.get(domain).add(hit[1]);
-      }
+ok('features 环间依赖不成环（按子域检查，环根转发文件不参与）', () => {
+  const nodes = [...ringDirs(), ...subdomainDirs()]
+    .map((dir) => dir.replace(/\/$/, ''))
+    .filter((dir) => isDir(`${dir}/main`) || isDir(`${dir}/renderer`) || dir.split('/').length === 3);
+  const graph = new Map(nodes.map((node) => [node, new Set()]));
+  const isRingBarrel = (file) => /^src\/features\/[^/]+\/(index|contract|read)\.ts$/.test(file);
+  for (const file of walkFiles('src/features', ['.ts', '.tsx', '.mjs'])) {
+    if (isRingBarrel(file) || file.includes('/qa/')) continue;
+    const from = domainKey(file);
+    if (!graph.has(from)) continue;
+    for (const spec of specifiersOf(file)) {
+      if (!spec.startsWith('.')) continue;
+      const target = path.relative(root, path.resolve(root, path.dirname(file), spec)).replace(/\\/g, '/');
+      if (!target.startsWith('src/features/')) continue;
+      const to = domainKey(target);
+      if (to !== from && graph.has(to)) graph.get(from).add(to);
     }
   }
   const state = new Map();
@@ -145,26 +164,29 @@ ok('features 域间依赖不成环', () => {
     stack.pop();
     state.set(node, 2);
   };
-  for (const domain of domains) if (!state.get(domain)) visit(domain);
+  for (const node of nodes) if (!state.get(node)) visit(node);
   assert.equal(cycle, null, `域间依赖成环：${cycle}。先拆环，不要靠门面掩盖`);
 });
 
-ok('域的 renderer 之间不互相 import', () => {
+ok('环的 renderer 之间不互相 import', () => {
   const offenders = [];
-  for (const domainDir of listDirs('src/features')) {
-    const domain = domainDir.replace(/^src\/features\//, '').replace(/\/$/, '');
-    const renderer = `${domainDir}renderer/`;
-    if (!isDir(renderer)) continue;
-    for (const file of walkFiles(renderer, ['.ts', '.tsx', '.mjs'])) {
-      for (const spec of specifiersOf(file)) {
-        if (!spec.startsWith('.')) continue;
-        const target = path.relative(root, path.resolve(root, path.dirname(file), spec)).replace(/\\/g, '/');
-        const hit = target.match(/^src\/features\/([^/]+)\/renderer/);
-        if (hit && hit[1] !== domain) offenders.push(`${file} → ${spec}`);
-      }
+  for (const file of walkFiles('src/features', ['.ts', '.tsx', '.mjs'])) {
+    const from = ringOf(file);
+    if (!from || !file.includes('/renderer/') || file.includes('/qa/')) continue;
+    for (const spec of specifiersOf(file)) {
+      if (!spec.startsWith('.')) continue;
+      const target = path.relative(root, path.resolve(root, path.dirname(file), spec)).replace(/\\/g, '/');
+      const to = target.match(/^src\/features\/([^/]+)\/.*\/renderer\//)?.[1];
+      if (to && to !== from) offenders.push(`${file} → ${spec}`);
     }
   }
   assert.deepEqual(offenders, [], '域的 renderer 只能经 props / contract 交换，不能直接 import 另一个域的 renderer');
+});
+
+ok('electron-builder 的 extraResources.from 都指向真实路径', () => {
+  const froms = [...read('electron-builder.yml').matchAll(/^\s*-\s*from:\s*(\S+)\s*$/gm)].map((hit) => hit[1]);
+  const missing = froms.filter((dir) => !dir.startsWith('resources/') && !existsSync(abs(dir)));
+  assert.deepEqual(missing, [], 'extraResources 指到了不存在的目录，打包会缺文件');
 });
 
 ok('仓库里没有空目录（运行期 data/out/release*、.tmp、.screenshots 除外）', () => {
@@ -173,12 +195,14 @@ ok('仓库里没有空目录（运行期 data/out/release*、.tmp、.screenshots
 
 ok('每个技能目录都有 skill.json', () => {
   const skillDirs = [...listDirs('skills')];
-  for (const domain of listDirs('src/features')) {
-    if (isDir(`${domain}skills`)) skillDirs.push(...listDirs(`${domain}skills`));
-    for (const sub of listDirs(domain)) {
-      if (isDir(`${sub}skills`)) skillDirs.push(...listDirs(`${sub}skills`));
+  const candidates = [];
+  for (const ring of ringDirs()) {
+    if (isDir(`${ring}skills`)) candidates.push(ring);
+    for (const sub of listDirs(ring)) {
+      if (isDir(`${sub}skills`)) candidates.push(sub);
     }
   }
+  for (const dir of candidates) skillDirs.push(...listDirs(`${dir}skills`));
   const missing = skillDirs.filter((dir) => !existsSync(abs(`${dir}skill.json`)));
   assert.deepEqual(missing, [], '技能目录缺 skill.json，装载器会跳过它');
 });

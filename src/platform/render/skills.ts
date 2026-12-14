@@ -72,10 +72,10 @@ function skillsRoots(): string[] {
   // 打包后是 resources 下的扁平目录；开发态在 src/features 里。两套都列，按存在取。
   const rels = [
     'skills',
-    path.join('src', 'features', 'split', 'skills'),
-    path.join('src', 'features', 'asset', 'extract', 'skills'),
-    path.join('src', 'features', 'asset', 'generate', 'skills'),
-    path.join('src', 'features', 'creation-canvas', 'skills'),
+    path.join('src', 'features', 'storyboard', 'skills'),
+    path.join('src', 'features', 'assets', 'extract', 'skills'),
+    path.join('src', 'features', 'assets', 'generate', 'skills'),
+    path.join('src', 'features', 'canvas', 'skills'),
     'split-skills',
     'asset-extract-skills',
     'asset-generate-skills',
