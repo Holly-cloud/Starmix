@@ -107,7 +107,7 @@ export function initialViewForQa(flow: string | undefined): string | undefined {
   if (flow === 'import' || flow === 'import-apply') return 'import';
   if (flow === 'script-save') return 'script';
   if (flow === 'extract-apply' || flow === 'asset-gen' || flow === 'asset-brief') return 'assets';
-  if (['config-test', 'prompt-edit', 'settings-tab', 'settings-add', 'update-check', 'app-reset', 'app-reset-check', 'reset-live'].includes(flow)) return 'settings';
+  if (['config-test', 'settings-tab', 'settings-add', 'update-check', 'app-reset', 'app-reset-check', 'reset-live'].includes(flow)) return 'settings';
   if (flow.startsWith('screenplay')) return 'script';
   if (flow.startsWith('shots-') && flow !== 'shots-canvas') return 'shots';
   if (['canvas', 'canvas-cancel', 'canvas-brief', 'canvas-empty', 'video-play', 'video-diag', 'video-frames', 'video-stall'].includes(flow)) return 'canvas';
