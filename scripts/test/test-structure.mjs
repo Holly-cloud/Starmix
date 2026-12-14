@@ -214,4 +214,19 @@ ok('.mjs 实现旁都有同名 .d.mts（测试与脚本除外）', () => {
   assert.deepEqual(missing, [], '被 TS import 的 .mjs 要有同名 .d.mts，否则类型解析会退化成 any');
 });
 
+ok('preload 调用的通道都有主进程 handler', () => {
+  const handled = new Set();
+  const ipcFiles = ['src/main', 'src/features'].flatMap((dir) => walkFiles(dir, ['.ts']))
+    .filter((file) => !file.includes('/preload/') && (file.startsWith('src/main/') || file.endsWith('/main/ipc.ts')));
+  for (const file of ipcFiles) {
+    for (const hit of read(file).matchAll(/ipcMain\.handle\(\s*IPC\.(\w+)/g)) handled.add(hit[1]);
+  }
+  const invoked = new Set();
+  for (const file of walkFiles('src/preload', ['.ts'])) {
+    for (const hit of read(file).matchAll(/ipcRenderer\.invoke\(\s*IPC\.(\w+)/g)) invoked.add(hit[1]);
+  }
+  const missing = [...invoked].filter((name) => !handled.has(name)).sort();
+  assert.deepEqual(missing, [], `preload 调用了没有 handler 的通道：${missing.join(', ')}`);
+});
+
 console.log(`结构回归：${checks} 项通过`);

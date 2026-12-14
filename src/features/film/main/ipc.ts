@@ -4,6 +4,7 @@ import {
   cancelSegmentVideo,
   generateSegmentVideo,
   previewSegmentPrompt,
+  recoverVideoJob,
 } from './generate/video';
 import { getCanvasBoard } from './store/board';
 import {
@@ -100,5 +101,9 @@ export function registerFilmIpc(): void {
 
   ipcMain.handle(IPC.canvasDeleteOutput, (_event, outputId: unknown) => {
     return deleteCanvasOutput(asString(outputId, 'outputId'));
+  });
+
+  ipcMain.handle(IPC.taskVideoRecover, (_event, jobId: unknown) => {
+    return recoverVideoJob(asString(jobId, 'jobId'));
   });
 }
