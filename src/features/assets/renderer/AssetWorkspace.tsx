@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { JSX } from 'react';
-import { History, PanelRightClose, PenLine, ScanFace, Tags, Trash2, Type } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
 import type {
   AssetDetail,
   AssetExtractionApplyResult,
@@ -17,7 +15,6 @@ import { normalizeAssetStyle } from '../generate/main/style-core.mjs';
 import type { AssetImageMode } from '../contract';
 import { AssetExtractionDialog } from '../extract/renderer/AssetExtractionDialog';
 import { AssetPromptDraftDialog } from '../generate/renderer/AssetPromptDraftDialog';
-import { AssetStylePills } from '../generate/renderer/AssetStylePills';
 import type { AssetStyleField } from '../generate/renderer/AssetStylePills';
 import { Lightbox } from './Lightbox';
 import {
@@ -31,51 +28,12 @@ import {
 } from './generation-state';
 import { ConfirmDialog } from '../../../renderer/src/components/ui/confirm-dialog';
 import { messageOf } from '../../../renderer/src/lib/errors';
-
-const TYPE_LABEL: Record<AssetType, string> = { character: '角色', prop: '道具', scene: '场景' };
-const TYPE_ORDER: AssetType[] = ['character', 'scene', 'prop'];
-const ROLE_LABEL: Record<string, string> = {
-  sheet: '设定板',
-  front: '单人像',
-  group: '群像',
-  prop: '道具',
-  scene: '场景',
-};
-
-const VIEW_LABEL: Record<string, string> = {
-  front: '平视全景',
-  top: '俯视',
-  back: '反向平视',
-  'back-top': '反向俯视',
-  board: '四视图整图',
-  grid: '整图未切分',
-};
-
-function imageLabel(image: { role: string; viewLabel?: string }): string {
-  const role = ROLE_LABEL[image.role] ?? '参考图';
-  const view = image.viewLabel ? VIEW_LABEL[image.viewLabel] ?? image.viewLabel : '';
-  return view ? `${role} · ${view}` : role;
-}
-type DetailPanel = 'text' | 'note' | 'alias' | 'brief' | 'source';
-
-const DETAIL_PANELS: { id: DetailPanel; label: string; short: string; icon: LucideIcon }[] = [
-  { id: 'text', label: '造型与文字', short: '造型', icon: Type },
-  { id: 'note', label: '用户补充设定', short: '补充', icon: PenLine },
-  { id: 'alias', label: '别名', short: '别名', icon: Tags },
-  { id: 'brief', label: '参考图形象描述', short: '参考图', icon: ScanFace },
-  { id: 'source', label: '来源与状态', short: '来源', icon: History },
-];
-
-function formatTime(ms: number): string {
-  const date = new Date(ms);
-  const pad = (n: number): string => String(n).padStart(2, '0');
-  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-function shortHash(hash: string): string {
-  const bare = hash.replace(/^sha256-/, '');
-  return bare.length > 8 ? `sha256-${bare.slice(0, 8)}…` : hash;
-}
+import type { DetailPanel } from './AssetDetailPanel';
+import { AssetDetailPanel } from './AssetDetailPanel';
+import { AssetImageGrid } from './AssetImageGrid';
+import { AssetList, TYPE_ORDER } from './AssetList';
+import { AssetBriefPanel, AssetTextPanel } from './AssetPromptPanel';
+import { AssetToolBars } from './AssetToolBars';
 
 export function AssetWorkspace({
   projectId,
@@ -926,738 +884,169 @@ export function AssetWorkspace({
         </div>
       )}
 
-      <div className="assetbars">
-        <AssetStylePills
-          draft={styleDraft}
-          active={styleField}
-          dirty={styleDirty}
-          saving={busy === 'style'}
-          error={styleError}
-          onChange={setStyleDraft}
-          onOpen={(field) => {
-            setStyleField(field);
-          }}
-          onClose={closeStyleField}
-          onReload={reloadStyle}
-        />
-
-        {missingAssets.length > 0 && (
-          <section className="assetmissing" aria-label="分镜缺失资产">
-            <button type="button" className="assetmissing__toggle" aria-expanded={missingOpen} onClick={() => setMissingOpen(value => !value)}>
-              <strong>分镜缺失 {missingAssets.length} 个</strong>
-              <span>点开定向补抽</span>
-              <span>{missingOpen ? '收起' : '展开'}</span>
-            </button>
-            {missingOpen && (
-              <>
-                <div className="assetmissing__head">
-                  <div>
-                    <span>勾选后只从{sourceLabel}抽取这些缺失资产。</span>
-                  </div>
-                  <div className="assetmissing__actions">
-                    <button type="button" className="btn btn--ghost btn--small" disabled={pageBusy} onClick={toggleAllMissing}>
-                      {missingSelected.length === missingAssets.length ? '取消全选' : '全选'}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn--primary btn--small"
-                      disabled={pageBusy || styleDirty || !sourceReady || missingSelected.length === 0}
-                      title={
-                        !sourceReady
-                          ? (sourceState?.reason ?? '这一集还没有原文')
-                          : styleDirty
-                            ? '请先保存全局风格'
-                            : `只从${sourceLabel}抽取勾选的缺失资产`
-                      }
-                      onClick={() => void extractMissing(missingSelected)}
-                    >
-                      {busy === 'extract-missing' ? '定向抽取中…' : `定向抽取${missingSelected.length ? ` ${missingSelected.length} 个` : ''}`}
-                    </button>
-                  </div>
-                </div>
-                <div className="assetmissing__list">
-                  {missingAssets.map((name) => (
-                    <label
-                      key={name}
-                      className={`assetmissing__item${missingSelected.includes(name) ? ' assetmissing__item--active' : ''}`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={missingSelected.includes(name)}
-                        disabled={pageBusy}
-                        onChange={() => toggleMissing(name)}
-                      />
-                      <span>{name}</span>
-                    </label>
-                  ))}
-                </div>
-              </>
-            )}
-          </section>
-        )}
-      </div>
+      <AssetToolBars
+        styleDraft={styleDraft}
+        styleField={styleField}
+        styleDirty={styleDirty}
+        styleError={styleError}
+        busy={busy}
+        pageBusy={pageBusy}
+        sourceLabel={sourceLabel}
+        sourceReady={sourceReady}
+        sourceState={sourceState}
+        missingAssets={missingAssets}
+        missingSelected={missingSelected}
+        missingOpen={missingOpen}
+        setStyleDraft={setStyleDraft}
+        setStyleField={setStyleField}
+        setMissingOpen={setMissingOpen}
+        closeStyleField={closeStyleField}
+        reloadStyle={reloadStyle}
+        toggleAllMissing={toggleAllMissing}
+        toggleMissing={toggleMissing}
+        extractMissing={extractMissing}
+      />
 
       <div className={`assets${detailOpen ? ' assets--detail' : ''}`}>
-        <aside className="assetlist" aria-label="资产分类">
-          {groupTypes.length > 1 && (
-            <nav className="assetjump" aria-label="资产分类快速跳转">
-              {groupTypes.map((type) => (
-                <button
-                  key={type}
-                  type="button"
-                  className={`assetjump__btn${activeType === type ? ' assetjump__btn--active' : ''}`}
-                  aria-current={activeType === type ? 'true' : undefined}
-                  onClick={() => jumpToGroup(type)}
-                >
-                  {TYPE_LABEL[type]}
-                </button>
-              ))}
-            </nav>
-          )}
-          <div className="assetlist__scroll" ref={listScrollRef}>
-          {loading ? (
-            <div className="placeholder">读取中…</div>
-          ) : assets.length === 0 ? (
-            <div className="assetlist__empty">
-              还没有资产。
-              <br />
-              点右上角「首次提取」，或手工新增。
-            </div>
-          ) : (
-            TYPE_ORDER.map((type) => {
-              const group = assets.filter((item) => item.type === type);
-              if (group.length === 0) return null;
-              return (
-                <section
-                  className="assetgroup"
-                  key={type}
-                  ref={(el) => {
-                    if (el) groupEls.current.set(type, el);
-                    else groupEls.current.delete(type);
-                  }}
-                >
-                  <div className="assetgroup__label">
-                    <span>{TYPE_LABEL[type]}</span>
-                    <span>{group.length}</span>
-                  </div>
-                  <div className="assetgroup__grid">
-                    {group.map((item) => {
-                      // 按地址记住加载失败的封面：重新生成后地址变了，就该再试一次
-                      const cover = item.coverUrl && !brokenCovers.includes(item.coverUrl) ? item.coverUrl : null;
-                      const itemTask = generation.tasks.find((task) => task.assetId === item.id);
-                      const itemActive = itemTask?.status === 'running' || itemTask?.status === 'queued';
-                      return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className={`assetitem${item.id === selectedId ? ' assetitem--active' : ''}`}
-                        onClick={() => void select(item.id)}
-                      >
-                        <span className="assetitem__cover">
-                          {cover ? (
-                            <img
-                              src={cover}
-                              alt=""
-                              loading="lazy"
-                              onError={() => setBrokenCovers((prev) => (prev.includes(cover) ? prev : [...prev, cover]))}
-                            />
-                          ) : (
-                            <span className="assetitem__ph">{TYPE_LABEL[type].charAt(0)}</span>
-                          )}
-                          {itemActive && (
-                            <span className="assetbusy" aria-label={itemTask?.status === 'running' ? '正在生成参考图' : '排队等待生成'}>
-                              <span className="assetbusy__ring" />
-                            </span>
-                          )}
-                          {item.isGroup && <span className="assetitem__flag">群像</span>}
-                          {item.stale && <span className="assetitem__dot" title="剧本已变，资产需要重抽" />}
-                        </span>
-                        <span className="assetitem__name">{item.name}</span>
-                        <span className="assetitem__meta">
-                          {itemActive
-                            ? itemTask?.status === 'running' ? '生成中…' : '排队中…'
-                            : `${item.versionCount} 造型 · ${item.imageCount > 0 ? `${item.imageCount} 张候选图` : '待生图'}`}
-                        </span>
-                      </button>
-                      );
-                    })}
-                  </div>
-                </section>
-              );
-            })
-          )}
-          </div>
+        <AssetList
+          loading={loading}
+          assets={assets}
+          groupTypes={groupTypes}
+          activeType={activeType}
+          selectedId={selectedId}
+          brokenCovers={brokenCovers}
+          generation={generation}
+          listScrollRef={listScrollRef}
+          groupEls={groupEls}
+          jumpToGroup={jumpToGroup}
+          select={select}
+          setBrokenCovers={setBrokenCovers}
+        >
           {detail && detailOpen && (
-            <div className="assetrail assetrail--inlist">
-              <div className="assetrail__title">{showAllCandidates ? '全部造型参考图' : '当前造型参考图'}</div>
-              <div className="images assetrail__strip">
-                {stripImages.map((image) => (
-                  <button
-                    key={image.id}
-                    type="button"
-                    title={`${image.versionLabel} · ${imageLabel(image)}${image.isPrimary ? '' : ' · 右键设为主图'}`}
-                    className={`thumb assetrail__thumb${image.id === stageImage?.id ? ' assetrail__thumb--active' : ''}${image.stale ? ' thumb--stale' : ''}${image.isPrimary ? ' thumb--primary' : ''}`}
-                    onClick={() => setStageImageId(image.id)}
-                    onContextMenu={(event) => {
-                      event.preventDefault();
-                      void promoteImage(image.id);
-                    }}
-                  >
-                    {broken.includes(image.id) ? (
-                      <span className="thumb__missing">
-                        <span>缺失</span>
-                      </span>
-                    ) : (
-                      <img
-                        src={image.url}
-                        alt={detail.name}
-                        className="thumb__img"
-                        onError={() => setBroken((prev) => (prev.includes(image.id) ? prev : [...prev, image.id]))}
-                      />
-                    )}
-                    {image.isPrimary && <span className="assetrail__primary">主</span>}
-                  </button>
-                ))}
-                {hiddenImages.length > 0 && (
-                  <button
-                    ref={moreBtnRef}
-                    type="button"
-                    className="thumb thumb--add assetmore__thumb"
-                    aria-haspopup="dialog"
-                    aria-expanded={moreOpen}
-                    aria-label={`查看其余 ${hiddenImages.length} 张参考图`}
-                    title={`其余 ${hiddenImages.length} 张参考图`}
-                    onClick={() => setMoreOpen((value) => !value)}
-                  >
-                    <span className="assetmore__face">
-                      <span>更多</span>
-                      <small>+{hiddenImages.length}</small>
-                    </span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="thumb thumb--add thumb--gen"
-                  disabled={assetBusy || dirty || styleDirty || !styleState?.configured}
-                  title={
-                    dirty || styleDirty
-                      ? '请先保存修改'
-                      : styleState?.configured
-                        ? '按当前造型文字与全局风格生成参考图'
-                        : '请先在页面顶部确定项目全局风格'
-                  }
-                  onClick={() => void generateImage()}
-                >
-                  <span>
-                    {selectedGenerating
-                      ? '生成中…'
-                      : `✦ 生成${
-                          imageMode === 'four-view'
-                            ? '四视图'
-                            : imageMode === 'sheet'
-                              ? detail.type === 'scene' ? '场景图' : detail.type === 'prop' ? '道具图' : '设定板'
-                              : imageMode === 'portrait'
-                                ? '单人像'
-                                : '群像'
-                        }`}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className="thumb thumb--add"
-                  disabled={assetBusy}
-                  onClick={() => void addImage()}
-                >
-                  <span>+ 上传</span>
-                </button>
-                {stageImage && (
-                  <button
-                    type="button"
-                    className="thumb assetrail__delete"
-                    disabled={assetBusy}
-                    title="删除当前参考图"
-                    aria-label="删除当前参考图"
-                    onClick={() => void removeImage(stageImage.id)}
-                  >
-                    <Trash2 aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-
-              {moreOpen && hiddenImages.length > 0 && (
-                <div className="assetmorepop" ref={morePopRef} role="dialog" aria-label={`其余 ${hiddenImages.length} 张参考图`}>
-                  {hiddenImages.map((image) => (
-                    <button
-                      key={image.id}
-                      type="button"
-                      title={`${image.versionLabel} · ${imageLabel(image)}${image.isPrimary ? '' : ' · 右键设为主图'}`}
-                      className={`thumb assetmorepop__item${image.id === stageImage?.id ? ' assetmorepop__item--active' : ''}`}
-                      onClick={() => setStageImageId(image.id)}
-                      onContextMenu={(event) => {
-                        event.preventDefault();
-                        void promoteImage(image.id);
-                      }}
-                    >
-                      {broken.includes(image.id) ? (
-                        <span className="thumb__missing">
-                          <span>缺失</span>
-                        </span>
-                      ) : (
-                        <img
-                          src={image.url}
-                          alt={detail.name}
-                          className="thumb__img"
-                          onError={() => setBroken((prev) => (prev.includes(image.id) ? prev : [...prev, image.id]))}
-                        />
-                      )}
-                      {image.isPrimary && <span className="assetrail__primary">主</span>}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+            <AssetImageGrid
+              detail={detail}
+              showAllCandidates={showAllCandidates}
+              stripImages={stripImages}
+              hiddenImages={hiddenImages}
+              stageImage={stageImage}
+              broken={broken}
+              moreOpen={moreOpen}
+              assetBusy={assetBusy}
+              dirty={dirty}
+              styleDirty={styleDirty}
+              styleState={styleState}
+              selectedGenerating={selectedGenerating}
+              imageMode={imageMode}
+              moreBtnRef={moreBtnRef}
+              morePopRef={morePopRef}
+              setStageImageId={setStageImageId}
+              setMoreOpen={setMoreOpen}
+              setBroken={setBroken}
+              promoteImage={promoteImage}
+              generateImage={generateImage}
+              addImage={addImage}
+              removeImage={removeImage}
+            />
           )}
-        </aside>
+        </AssetList>
 
-        <section className={`assetdetail${detailOpen ? '' : ' assetdetail--closed'}`} aria-hidden={!detailOpen}>
-          {creating ? (
-            <div className="createform">
-              <h3 className="createform__title">新增资产</h3>
-              <label className="formrow formrow--inline">
-                <span>类型</span>
-                <select value={newType} onChange={(event) => {
-                  const next = event.target.value as AssetType;
-                  setNewType(next);
-                  if (next !== 'character') setNewIsGroup(false);
-                }}>
-                  {TYPE_ORDER.map((type) => (
-                    <option key={type} value={type}>
-                      {TYPE_LABEL[type]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="checkline">
-                <input type="checkbox" aria-label="群像角色" checked={newIsGroup} disabled={newType !== 'character'} onChange={(event) => setNewIsGroup(event.target.checked)} />
-                群像角色（同一类角色的群体资产）
-              </label>
-              <label className="formrow">
-                <span>名称</span>
-                <input value={newName} onChange={(event) => setNewName(event.target.value)} placeholder="林深" />
-              </label>
-              <label className="formrow">
-                <span>描述</span>
-                <textarea
-                  rows={5}
-                  value={newDesc}
-                  onChange={(event) => setNewDesc(event.target.value)}
-                  placeholder="只写画面上看得见的：年龄、服装、随身物件。"
-                />
-              </label>
-              <div className="createform__foot">
-                <button type="button" className="btn" onClick={() => {
-                  setCreating(false);
-                  if (!detail) setDetailOpen(false);
-                }}>
-                  取消
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--primary"
-                  disabled={pageBusy || !newName.trim() || !newDesc.trim()}
-                  onClick={() => void createAsset()}
-                >
-                  创建
-                </button>
-              </div>
-            </div>
-          ) : !detail ? (
-            <div className="placeholder">从左侧选一个资产</div>
-          ) : (
-            <>
-              <div className="assethead">
-                <input
-                  className="assetname"
-                  value={nameDraft}
-                  onChange={(event) => setNameDraft(event.target.value)}
-                  onBlur={() => void rename()}
-                  spellCheck={false}
-                />
-                <span className="tag">{TYPE_LABEL[detail.type]}</span>
-                {detail.isGroup && <span className="badge badge--group">群像角色</span>}
-                {detail.isLocked && <span className="badge badge--done">形象已锁定</span>}
-                {detail.stale && <span className="badge badge--stale">剧本已变</span>}
-                <button type="button" className="btn btn--ghost assethead__del" onClick={() => void removeAsset()}>
-                  删除资产
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--small assethead__collapse"
-                  title="收起详情，让资产铺满"
-                  onClick={closeDetail}
-                >
-                  <PanelRightClose aria-hidden="true" />
-                  收起详情
-                </button>
-              </div>
-
-              <div className="detail__body">
-                <div className="detail__main">
-                  <div className="versionbar">
-                    {detail.versions.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className={`vchip${item.id === versionId ? ' vchip--active' : ''}`}
-                        onClick={() => setVersionId(item.id)}
-                      >
-                        {item.label}
-                        {item.isLocked && <span className="vchip__lock">锁</span>}
-                      </button>
-                    ))}
-                    <button type="button" className="vchip vchip--add" onClick={() => void addVersion()}>
-                      + 新造型
-                    </button>
-                  </div>
-
-                  <div className="assetstagewrap">
-                  <div className={`assetstage${selectedGenerating ? ' glow' : ''}`}>
-                    <div className="glow__halo" aria-hidden="true" />
-                    <div className="glow__bloom" aria-hidden="true"><span className="glow__spin" /></div>
-                    <div className="glow__ring" aria-hidden="true"><span className="glow__spin" /></div>
-                    <div className="assetstage__surface">
-                    {stageImage ? (
-                      broken.includes(stageImage.id) ? (
-                        <div className="assetstage__missing">
-                          <span>文件缺失</span>
-                          <small>{stageImage.filePath}</small>
-                        </div>
-                      ) : (
-                        <img
-                          className="assetstage__img thumb__img"
-                          src={stageImage.url}
-                          alt={detail.name}
-                          onContextMenu={(event) => {
-                            event.preventDefault();
-                            void promoteImage(stageImage.id);
-                          }}
-                          onClick={() => {
-                            const index = images.findIndex((item) => item.id === stageImage.id);
-                            if (index >= 0) setLightbox(index);
-                          }}
-                          onError={() => setBroken((prev) => (prev.includes(stageImage.id) ? prev : [...prev, stageImage.id]))}
-                        />
-                      )
-                    ) : (
-                      <div className="assetstage__empty">
-                        <strong>{showAllCandidates ? '还没有参考图' : '当前造型还没有参考图'}</strong>
-                        <span>确认造型文字与全局风格后，生成第一张定妆图。</span>
-                        <button
-                          type="button"
-                          className="btn btn--primary btn--small"
-                          disabled={assetBusy || dirty || styleDirty || !styleState?.configured}
-                          onClick={() => void generateImage()}
-                        >
-                          {selectedGenerating ? '生成中…' : '✦ 生成第一张'}
-                        </button>
-                      </div>
-                    )}
-                    {selectedGenerating && stageImage && (
-                      <span className="assetbusy assetbusy--stage" aria-label="正在生成参考图">
-                        <span className="assetbusy__ring" />
-                      </span>
-                    )}
-                    </div>
-                  </div>
-                  </div>
-
-                  <div className="assetrailbar">
-                    <span className="muted">
-                      {images.length} 张 · {showAllCandidates ? '全部造型' : `当前造型 ${version?.label ?? ''}`}
-                    </span>
-                    <button type="button" className="btn btn--ghost btn--small" onClick={() => setShowAllCandidates((value) => !value)}>
-                      {showAllCandidates ? '只看当前造型' : '查看全部候选图'}
-                    </button>
-                    {detail.type === 'scene' && (
-                      <div className="assetimage__mode" role="group" aria-label="场景生图模式">
-                        <button type="button" className={sceneImageMode === 'sheet' ? 'assetimage__mode-active' : ''} aria-pressed={sceneImageMode === 'sheet'} onClick={() => setSceneImageMode('sheet')}>单图 16:9</button>
-                        <button type="button" className={sceneImageMode === 'four-view' ? 'assetimage__mode-active' : ''} aria-pressed={sceneImageMode === 'four-view'} onClick={() => setSceneImageMode('four-view')}>四视图 16:9</button>
-                      </div>
-                    )}
-                    {detail.type === 'character' && (
-                      <div className="assetimage__mode" role="group" aria-label="角色生图模式">
-                        <button type="button" className={characterImageMode === 'sheet' ? 'assetimage__mode-active' : ''} aria-pressed={characterImageMode === 'sheet'} onClick={() => setCharacterImageMode('sheet')}>设定板 16:9</button>
-                        <button type="button" className={characterImageMode === 'portrait' ? 'assetimage__mode-active' : ''} aria-pressed={characterImageMode === 'portrait'} onClick={() => setCharacterImageMode('portrait')}>单人像 3:4</button>
-                        <button type="button" className={characterImageMode === 'group' ? 'assetimage__mode-active' : ''} aria-pressed={characterImageMode === 'group'} onClick={() => setCharacterImageMode('group')}>群像 16:9</button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <aside className={`detail__side${openPanel ? '' : ' detail__side--rail'}`}>
-                  {openPanel === null ? (
-                    <nav className="detailrail" aria-label="资产详情">
-                      {DETAIL_PANELS.map(({ id, label, icon: Icon }) => (
-                        <button
-                          key={id}
-                          type="button"
-                          className="detailrail__btn"
-                          aria-label={label}
-                          title={label}
-                          aria-expanded={false}
-                          onClick={() => setOpenPanel(id)}
-                        >
-                          <Icon aria-hidden="true" />
-                          {id === 'text' && dirty && <span className="detailrail__dot" />}
-                        </button>
-                      ))}
-                    </nav>
-                  ) : (
-                    <div className="detailpanel">
-                      <div className="detailtabs" role="tablist" aria-label="资产详情">
-                        {DETAIL_PANELS.map(({ id, label, short, icon: Icon }) => (
-                          <button
-                            key={id}
-                            type="button"
-                            role="tab"
-                            aria-selected={openPanel === id}
-                            className={`detailtab${openPanel === id ? ' detailtab--active' : ''}`}
-                            title={label}
-                            onClick={() => togglePanel(id)}
-                          >
-                            <Icon aria-hidden="true" />
-                            <span>{short}</span>
-                            {id === 'text' && dirty && <span className="detailtab__dot" />}
-                          </button>
-                        ))}
-                      </div>
-                      <div className="detailpanel__body">
-                  <section className={`assetpanel${openPanel === 'text' ? '' : ' assetpanel--hidden'}`} role="tabpanel">
-                    <div className="assetpanel__head">
-                      <span className="assetpanel__title">造型与文字</span>
-                      <span className="assetpanel__meta">
-                        {version?.label ?? '—'}
-                        {dirty && <em className="assetpanel__dirty">有未保存的改动</em>}
-                      </span>
-                    </div>
-                    <div className="assetpanel__body">
-                      {version && (
-                        <div className="assetedit">
-                          <div className="formrow assetedit__name">
-                            <div className="formrow__lab">
-                              <span>造型名</span>
-                              <span className="assetedit__nameacts">
-                                <label className="checkline" title="改描述不重画图">
-                                  <input type="checkbox" checked={version.isLocked} onChange={() => void toggleLock()} />
-                                  锁定
-                                </label>
-                                <button type="button" className="btn btn--ghost btn--small" title="删除此造型" onClick={() => void removeVersion()}>
-                                  删
-                                </button>
-                              </span>
-                            </div>
-                            <input value={labelDraft} onChange={(event) => setLabelDraft(event.target.value)} />
-                          </div>
-
-                          <label className="formrow">
-                            <span className="formrow__lab"><span>描述</span><span className="formrow__count">{descDraft.length} 字</span></span>
-                            <textarea ref={descRef} className="assetedit__desc" aria-label="资产描述" value={descDraft} onChange={(event) => setDescDraft(event.target.value)} />
-                          </label>
-
-                          <label className="formrow">
-                            <span className="formrow__lab"><span>生图提示词</span><span className="formrow__count">{promptDraft.length} 字</span></span>
-                            <textarea
-                              ref={promptRef}
-                              className="assetedit__prompt"
-                              aria-label="生图提示词"
-                              value={promptDraft}
-                              onChange={(event) => setPromptDraft(event.target.value)}
-                              placeholder="写清轮廓、结构、材质与辨识点，可按视觉维度分段描述"
-                            />
-                          </label>
-
-                          <div className="formrow formrow--act assetedit__act">
-                            <label className="checkline" title="模型可提出美术补全建议，逐项确认后采用">
-                              <input type="checkbox" aria-label="允许提出美术补全建议" disabled={assetBusy} checked={allowDesignDetails} onChange={e => setAllowDesignDetails(e.target.checked)} />
-                              允许美术补全
-                            </label>
-                            <button
-                              type="button"
-                              className="btn btn--small"
-                              disabled={assetBusy || !version || dirty || styleDirty}
-                              title={dirty || styleDirty ? '请先保存修改' : '结合原文依据与同类资产展开专属视觉细节'}
-                              onClick={() => void regeneratePrompt()}
-                            >
-                              {busy === 'prompt' ? '展开中…' : '✦ 展开视觉细节'}
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                    {version && (
-                      <div className="assetpanel__foot">
-                        <span className={dirty ? 'warnline' : 'muted'} title={version.contentHash}>
-                          {dirty ? '有未保存的改动' : shortHash(version.contentHash)}
-                        </span>
-                        <div className="assetedit__footact">
-                          <button type="button" className="btn btn--ghost btn--small" disabled={assetBusy || promptDraft === (version.genPrompt ?? '')} onClick={() => { setPromptDraft(version.genPrompt ?? ''); setPromptSourceFingerprint(null); setError(null); }}>撤销提示词修改</button>
-                          <button
-                            type="button"
-                            className="btn btn--primary btn--small"
-                            disabled={!dirty || assetBusy}
-                            onClick={() => void saveVersion()}
-                          >
-                            {busy === 'save' ? '保存中…' : '保存'}
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </section>
-
-                  <section className={`assetpanel${openPanel === 'note' ? '' : ' assetpanel--hidden'}`} role="tabpanel">
-                    <div className="assetpanel__head">
-                      <span className="assetpanel__title">用户补充设定</span>
-                      <span className="assetpanel__meta">{detail.settingNote ? '已填写' : '空'}</span>
-                    </div>
-                    <div className="assetpanel__body">
-                      <label className="formrow assetnote">
-                        <span>它究竟是什么</span>
-                        <textarea
-                          rows={3}
-                          aria-label="用户补充设定"
-                          value={settingNoteDraft}
-                          onChange={(event) => setSettingNoteDraft(event.target.value)}
-                          onBlur={() => void saveSettingNote()}
-                          placeholder="例如「身上缠的是铁链，不是蛇」"
-                        />
-                      </label>
-                    </div>
-                  </section>
-
-                  <section className={`assetpanel${openPanel === 'alias' ? '' : ' assetpanel--hidden'}`} role="tabpanel">
-                    <div className="assetpanel__head">
-                      <span className="assetpanel__title">别名</span>
-                      <span className="assetpanel__meta">{detail.aliases.length ? `${detail.aliases.length} 个` : '空'}</span>
-                    </div>
-                    <div className="assetpanel__body">
-                      <div className="aliaslist">
-                        {detail.aliases.length === 0 && (
-                          <span className="muted">还没有别名。拆镜检查层命中后会按需补充。</span>
-                        )}
-                        {detail.aliases.map((alias) => (
-                          <span className="aliaschip" key={alias}>
-                            {alias}
-                            <button
-                              type="button"
-                              aria-label={`删除别名 ${alias}`}
-                              title="删除这个别名"
-                              disabled={assetBusy}
-                              onClick={() => void removeAlias(alias)}
-                            >
-                              ×
-                            </button>
-                          </span>
-                        ))}
-                      </div>
-                      <label className="formrow">
-                        <span>新增别名</span>
-                        <input
-                          value={aliasDraft}
-                          maxLength={30}
-                          aria-label="新增别名"
-                          placeholder="同一事物的另一个叫法"
-                          onChange={(event) => setAliasDraft(event.target.value)}
-                          onKeyDown={(event) => {
-                            if (event.key === 'Enter') {
-                              event.preventDefault();
-                              void addAlias();
-                            }
-                          }}
-                        />
-                      </label>
-                      <div className="formrow formrow--act assetedit__act">
-                        <span className="muted">别名只用于按名字绑定资产，不改造型，也不会让旧视频标黄。</span>
-                        <button type="button" className="btn btn--small" disabled={assetBusy || !aliasDraft.trim()} onClick={() => void addAlias()}>
-                          添加
-                        </button>
-                      </div>
-                    </div>
-                  </section>
-
-                  <section className={`assetpanel${openPanel === 'brief' ? '' : ' assetpanel--hidden'}`} role="tabpanel">
-                    <div className="assetpanel__head">
-                      <span className="assetpanel__title">参考图形象描述</span>
-                      <span className="assetpanel__meta">{briefImage?.brief ? '已生成' : '未生成'}</span>
-                    </div>
-                    <div className="assetpanel__body">
-                      {briefImage ? (
-                        <div className="assetbrief">
-                          <div className="assetbrief__head">
-                            <span>
-                              形象描述 · {briefImage.isPrimary ? '主图' : '备选图'}
-                            </span>
-                            <div className="assetbrief__act">
-                              <button
-                                type="button"
-                                className="btn btn--small"
-                                disabled={assetBusy}
-                                onClick={() => void generateBrief(briefImage.id)}
-                              >
-                                {busy === 'brief' ? '看图生成中…' : briefImage.brief ? '✦ 重新看图生成' : '✦ 看图生成'}
-                              </button>
-                              {briefTarget !== (detail.images.find((image) => image.isPrimary) ?? detail.images[0])?.id && (
-                                <button
-                                  type="button"
-                                  className="btn btn--small btn--ghost"
-                                  onClick={() => setBriefTarget((detail.images.find((image) => image.isPrimary) ?? detail.images[0])?.id ?? null)}
-                                >
-                                  回到主图
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                          <textarea
-                            rows={3}
-                            aria-label="形象描述"
-                            value={briefDraft}
-                            onChange={(event) => setBriefDraft(event.target.value)}
-                            onBlur={() => void saveBrief()}
-                            placeholder="一句话说清这张图里长什么样；生成视频时随参考图一起交给模型"
-                          />
-                        </div>
-                      ) : (
-                        <p className="muted">先在下方候选图里选一张，再让模型看图写描述。</p>
-                      )}
-                    </div>
-                  </section>
-
-                  <section className={`assetpanel${openPanel === 'source' ? '' : ' assetpanel--hidden'}`} role="tabpanel">
-                    <div className="assetpanel__head">
-                      <span className="assetpanel__title">来源与状态</span>
-                      <span className="assetpanel__meta">{detail.promptVersion ? '剧本抽取' : '手工创建'}</span>
-                    </div>
-                    <div className="assetpanel__body">
-                      <div className="provenance">
-                        {detail.sourceQuote && <blockquote>“{detail.sourceQuote}”</blockquote>}
-                        <div className="muted">
-                          {detail.promptVersion ? `抽取自 ${detail.promptVersion}` : '手工创建'} · 更新于{' '}
-                          {formatTime(detail.updatedAt)}
-                        </div>
-                      </div>
-                      {version && version.staleImages > 0 && (
-                        <p className="warnline">{version.staleImages} 张图的文字或风格需要复核，复用前请查看大图确认。</p>
-                      )}
-                      <p className="assetpanel__hint">点大图可查看原图；全局风格在页面顶部统一维护。</p>
-                    </div>
-                  </section>
-                      </div>
-                    </div>
-                  )}
-                </aside>
-              </div>
-            </>
-          )}
-        </section>
+        <AssetDetailPanel
+          textPanel={
+            <AssetTextPanel
+              openPanel={openPanel}
+              version={version}
+              dirty={dirty}
+              toggleLock={toggleLock}
+              removeVersion={removeVersion}
+              labelDraft={labelDraft}
+              setLabelDraft={setLabelDraft}
+              descDraft={descDraft}
+              setDescDraft={setDescDraft}
+              descRef={descRef}
+              promptDraft={promptDraft}
+              setPromptDraft={setPromptDraft}
+              promptRef={promptRef}
+              allowDesignDetails={allowDesignDetails}
+              setAllowDesignDetails={setAllowDesignDetails}
+              assetBusy={assetBusy}
+              styleDirty={styleDirty}
+              regeneratePrompt={regeneratePrompt}
+              busy={busy}
+              saveVersion={saveVersion}
+              setPromptSourceFingerprint={setPromptSourceFingerprint}
+              setError={setError}
+            />
+          }
+          briefPanel={
+            detail ? (
+            <AssetBriefPanel
+              openPanel={openPanel}
+              detail={detail}
+              briefImage={briefImage}
+              briefTarget={briefTarget}
+              briefDraft={briefDraft}
+              assetBusy={assetBusy}
+              busy={busy}
+              setBriefTarget={setBriefTarget}
+              setBriefDraft={setBriefDraft}
+              generateBrief={generateBrief}
+              saveBrief={saveBrief}
+            />
+            ) : null
+          }
+          detailOpen={detailOpen}
+          creating={creating}
+          newType={newType}
+          newIsGroup={newIsGroup}
+          newName={newName}
+          newDesc={newDesc}
+          detail={detail}
+          nameDraft={nameDraft}
+          version={version}
+          versionId={versionId}
+          stageImage={stageImage}
+          images={images}
+          broken={broken}
+          showAllCandidates={showAllCandidates}
+          sceneImageMode={sceneImageMode}
+          characterImageMode={characterImageMode}
+          openPanel={openPanel}
+          dirty={dirty}
+          styleDirty={styleDirty}
+          styleState={styleState}
+          assetBusy={assetBusy}
+          pageBusy={pageBusy}
+          selectedGenerating={selectedGenerating}
+          settingNoteDraft={settingNoteDraft}
+          aliasDraft={aliasDraft}
+          setCreating={setCreating}
+          setDetailOpen={setDetailOpen}
+          setNewType={setNewType}
+          setNewIsGroup={setNewIsGroup}
+          setNewName={setNewName}
+          setNewDesc={setNewDesc}
+          setNameDraft={setNameDraft}
+          setVersionId={setVersionId}
+          setLightbox={setLightbox}
+          setBroken={setBroken}
+          setShowAllCandidates={setShowAllCandidates}
+          setSceneImageMode={setSceneImageMode}
+          setCharacterImageMode={setCharacterImageMode}
+          setOpenPanel={setOpenPanel}
+          setSettingNoteDraft={setSettingNoteDraft}
+          setAliasDraft={setAliasDraft}
+          createAsset={createAsset}
+          rename={rename}
+          removeAsset={removeAsset}
+          closeDetail={closeDetail}
+          addVersion={addVersion}
+          promoteImage={promoteImage}
+          generateImage={generateImage}
+          togglePanel={togglePanel}
+          saveSettingNote={saveSettingNote}
+          removeAlias={removeAlias}
+          addAlias={addAlias}
+        />
       </div>
 
       {extractionPreview && (

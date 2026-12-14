@@ -2,16 +2,20 @@ import { ipcMain } from 'electron';
 import { IPC } from '../../../platform/contract';
 import {
   cancelSegmentVideo,
-  deleteCanvasOutput,
   generateSegmentVideo,
-  getCanvasBoard,
   previewSegmentPrompt,
-  previewSegmentReferences,
+} from './generate/video';
+import { getCanvasBoard } from './store/board';
+import {
+  deleteCanvasOutput,
   readOutputWorkflow,
-  saveSegmentReferenceSelection,
   selectCanvasOutput,
+} from './store/outputs';
+import {
+  previewSegmentReferences,
+  saveSegmentReferenceSelection,
   setSegmentReferenceSkip,
-} from './video-gen';
+} from './store/references';
 
 const asString = (value: unknown, field: string): string => {
   if (typeof value !== 'string') throw new Error(`${field} 必须是字符串`);

@@ -25,7 +25,8 @@ const modPath = (name) => {
     if (layer) return path.join(root, 'src/features/storyboard/main', layer, file + '.ts');
     return path.join(root, 'src/features/storyboard/main', file + '.ts');
   }
-  if (name === 'render/video-gen') return path.join(root, 'src/features/film/main/video-gen.ts');
+  if (name === 'render/video-gen') return path.join(root, 'src/features/film/main/generate/video.ts');
+  if (name === 'film/board') return path.join(root, 'src/features/film/main/store/board.ts');
   if (name === 'project/screenplay') return path.join(root, 'src/features/writing/screenplay/main/screenplay.ts');
   const [head, ...rest] = name.split('/');
   const bases = { core: 'src/platform/core', config: 'src/platform/config', updater: 'src/platform/updater', backend: 'src/platform/comfy', qa: 'src/qa', render: 'src/platform/render', project: 'src/features/writing/project/main' };
@@ -152,7 +153,7 @@ try {
       resolveId(id) { if (id === 'electron') return '\0fake-electron'; if (id === '\0split-test-entry') return id; },
       load(id) {
         if (id === '\0fake-electron') return `export const app={isPackaged:false,getAppPath:()=>${JSON.stringify(root)},getPath:()=>${JSON.stringify(scratch)}};export const dialog={};export const shell={};export const ipcMain={handle(){},on(){}};export const nativeImage={createFromBuffer:()=>({getSize:()=>({width:0,height:0})}),createFromDataURL:()=>({isEmpty:()=>false,getSize:()=>({width:1,height:1})})};export class BrowserWindow {}`;
-        if (id === '\0split-test-entry') return ['core/db', 'config/config', 'render/skills', 'split/preparation', 'split/split-plan', 'split/split-snapshots', 'split/split-job', 'split/split-check', 'split/apply', 'split/shots', 'render/video-gen', 'project/queries', 'project/episodes', 'split/prior-context', 'render/providers', 'render/tasks', 'render/llm-streams', 'asset'].map(name => 'export * from ' + JSON.stringify(modPath(name)) + ';').join('\n');
+        if (id === '\0split-test-entry') return ['core/db', 'config/config', 'render/skills', 'split/preparation', 'split/split-plan', 'split/split-snapshots', 'split/split-job', 'split/split-check', 'split/apply', 'split/shots', 'render/video-gen', 'film/board', 'project/queries', 'project/episodes', 'split/prior-context', 'render/providers', 'render/tasks', 'render/llm-streams', 'asset'].map(name => 'export * from ' + JSON.stringify(modPath(name)) + ';').join('\n');
       },
     }], logLevel: 'silent',
   });

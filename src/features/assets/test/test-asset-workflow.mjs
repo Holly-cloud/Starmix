@@ -13,7 +13,7 @@ const modPath = (name) => {
   if (name === 'asset') return path.join(root, 'src/features/assets/index.ts');
   if (name === 'split/read') return path.join(root, 'src/features/storyboard/read.ts');
   if (name.startsWith('split/')) return path.join(root, 'src/features/storyboard/main', ({ 'shot-assets': 'store/shot-assets', apply: 'store/apply', shots: 'store/shots', 'split-check': 'check/split-check', 'split-plan': 'plan/split-plan', preparation: 'plan/preparation', 'prior-context': 'source/prior-context' }[name.slice(6)] ?? name.slice(6)) + '.ts');
-  if (name === 'render/video-gen') return path.join(root, 'src/features/film/main/video-gen.ts');
+  if (name === 'render/video-gen') return path.join(root, 'src/features/film/main/store/references.ts');
   if (name === 'project/screenplay') return path.join(root, 'src/features/writing/screenplay/main/screenplay.ts');
   if (name === 'creation-canvas/canvas') return path.join(root, 'src/features/canvas/main/canvas.ts');
   const [head, ...rest] = name.split('/');

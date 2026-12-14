@@ -29,17 +29,19 @@
 | `src/features/assets/` | 图 | 资产域组合根：contract 与门面 index |
 | `src/features/assets/extract/` | 图 | 资产档案、别名与提取 |
 | `src/features/assets/generate/` | 图 | 项目全局风格、提示词、出图 |
-| `src/features/assets/renderer/` | 图 | 资产工作区（AssetWorkspace / 生成态 / Lightbox） |
+| `src/features/assets/renderer/` | 图 | 资产工作区：AssetWorkspace 父组件与展示块（工具条 / 左栏列表 / 版本图墙 / 详情 / 提示词面板）、生成态、Lightbox |
 | `src/features/assets/qa/` | 支撑 | 「图」环界面自检：抽取、定妆图、形象描述、提示词重写 |
 | `src/features/storyboard/` | 镜 | 拆镜多引擎（剧本 / 小说）+ 段落/镜头 CRUD、分镜板、资产绑定、审阅 |
 | `src/features/storyboard/main/` | 镜 | 取稿、规划、逐段生成、校验、段落与镜头读写 |
 | `src/features/storyboard/renderer/` | 镜 | 分镜板、拆镜对话框、资产绑定 |
+| `src/features/storyboard/renderer/dialog/` | 镜 | 自动拆分对话框：SplitDialog 父组件与展示块（计划表单 / 错误提示 / 复核提示与列表 / 运行胶囊 / 底栏） |
 | `src/features/storyboard/qa/` | 支撑 | 「镜」环界面自检：分镜编辑、资产绑定、导出、自动拆分与多套分镜 |
 | `src/features/film/` | 画 | 视频提示词拼装、参考图、成片界面与画布种子（门面 `index.ts`） |
 | `src/features/film/main/` | 画 | 提示词、生成、成片存取、画布种子 |
 | `src/features/film/main/seed/` | 画 | 画布种子节点布局：铺入分镜时的坐标与排布 |
 | `src/features/film/main/prompt/` | 画 | 视频提示词与参考图拼装（纯文本，可离线测） |
 | `src/features/film/renderer/` | 画 | 成片界面：镜头列表、预览与生成控制 |
+| `src/features/film/renderer/canvas/` | 画 | 成片界面：CanvasView 父组件与展示块（页头、段列表、参考图、播放器与版本、生成面板、确认/工作流弹窗） |
 | `src/features/film/test/` | 支撑 | 成片域回归（画布种子布局等） |
 | `src/features/film/qa/` | 支撑 | 「画」环界面自检：成片生成/取消/空态、播放与抓帧诊断 |
 | `src/features/canvas/` | 傍支 | 创作画布独立窗口：AI Canvas 宿主、生成桥、分镜画布绑定清单 |
