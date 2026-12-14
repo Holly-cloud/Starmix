@@ -25,8 +25,8 @@ const modPath = (name) => {
     if (layer) return path.join(root, 'src/features/storyboard/main', layer, file + '.ts');
     return path.join(root, 'src/features/storyboard/main', file + '.ts');
   }
-  if (name === 'render/video-gen') return path.join(root, 'src/features/film/main/video-gen.ts');
-  if (name === 'film/board') return path.join(root, 'src/features/film/main/video-gen.ts');
+  if (name === 'render/video-gen') return path.join(root, 'src/features/film/main/generate/video.ts');
+  if (name === 'film/board') return path.join(root, 'src/features/film/main/store/board.ts');
   if (name === 'project/screenplay') return path.join(root, 'src/features/writing/screenplay/main/screenplay.ts');
   const [head, ...rest] = name.split('/');
   const bases = { core: 'src/platform/core', config: 'src/platform/config', updater: 'src/platform/updater', backend: 'src/platform/comfy', qa: 'src/qa', render: 'src/platform/render', project: 'src/features/writing/project/main' };
