@@ -5,7 +5,7 @@
 // 表现为 "Cannot read properties of undefined (reading 'whenReady')"。
 // 这里在子进程环境里删掉它，保证 npm run dev / start 在任何终端下行为一致。
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 
@@ -19,6 +19,22 @@ if (!existsSync(bin)) {
 
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
+
+// 画布是独立构建（vendor/ai-canvas 的 Vite，见 canvas:build），dev 只编 out/，
+// 刚 clone 时 resources/canvas 一定不存在。缺产物就先补建，免得点「创作画布」才报错。
+function ensureCanvasBuilt() {
+  if (existsSync(path.resolve('resources', 'canvas', 'index.html'))) return;
+  console.log('缺少画布产物 resources/canvas，先构建一次（首次会安装 vendor/ai-canvas 依赖）');
+  const result = spawnSync(process.execPath, [path.resolve('scripts', 'tools', 'build-canvas.mjs')], {
+    stdio: 'inherit',
+    env,
+  });
+  if (result.status !== 0) {
+    console.error('画布构建失败，创作画布窗口将打不开；排查后重跑 npm run canvas:build');
+  }
+}
+
+if (mode === 'dev') ensureCanvasBuilt();
 
 const child = spawn(process.execPath, [bin, mode], { stdio: 'inherit', env });
 child.on('exit', (code, signal) => {

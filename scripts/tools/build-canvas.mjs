@@ -23,7 +23,9 @@ function run(args) {
   }
 }
 
-if (!existsSync(path.join(vendor, 'node_modules'))) {
+// npm 装完会在 node_modules 里写 .package-lock.json；只看目录在不在，会把中断的安装
+// 当成功，随后 tsc 落到根仓库的 5.9 上，报一堆与画布无关的类型错误。
+if (!existsSync(path.join(vendor, 'node_modules', '.package-lock.json'))) {
   run(['ci', '--ignore-scripts', '--no-audit', '--no-fund']);
 }
 
