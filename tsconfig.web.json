@@ -30,11 +30,11 @@
     "src/renderer/src/**/*.ts",
     "src/renderer/src/**/*.tsx",
     "src/platform/**/*.ts",
-    "src/features/*/renderer/**/*.ts",
-    "src/features/*/renderer/**/*.tsx",
-    "src/features/*/contract.ts"
+    "src/features/**/renderer/**/*.ts",
+    "src/features/**/renderer/**/*.tsx",
+    "src/features/**/contract.ts"
   ],
   "exclude": [
-    "src/features/creation-canvas/renderer/**"
+    "src/features/canvas/renderer/**"
   ]
 }

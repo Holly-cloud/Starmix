@@ -1,1 +1,1 @@
-import '../../../src/features/creation-canvas/renderer/entry';
+import '../../../src/features/canvas/renderer/entry';

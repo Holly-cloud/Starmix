@@ -7,10 +7,11 @@
 
 | 环 | 产出 | 主进程 | 界面 |
 |---|---|---|---|
-| 文 | 原文 / 剧本稿 | `src/features/project/` `src/features/script/` `src/features/split/` | `ProjectsView` `ImportView` `ScriptView` |
-| 图 | 资产 | `src/features/asset/extract/` `src/features/asset/generate/` | `AssetWorkspace` |
-| 镜 | 分镜 | `src/features/split/` | `ShotsView` `SplitDialog` |
-| 画 | 成片 | `src/features/compose/` `src/features/creation-canvas/` `src/platform/render/` `src/platform/video/` `src/platform/comfy/` | `CanvasView` |
+| 文 | 原文 / 剧本稿 | `src/features/writing/project/` `src/features/writing/screenplay/` | `ProjectsView` `ImportView` `ScriptView` |
+| 图 | 资产 | `src/features/assets/extract/` `src/features/assets/generate/` | `AssetWorkspace` |
+| 镜 | 分镜 | `src/features/storyboard/` | `ShotsView` `SplitDialog` |
+| 画 | 成片 | `src/features/film/` `src/platform/render/` `src/platform/video/` `src/platform/comfy/` | `CanvasView` |
+| 傍支 | AI Canvas 独立窗口 | `src/features/canvas/` | 画布宿主界面 |
 
 ## 目录清单
 
@@ -20,21 +21,35 @@
 
 | 目录 | 环 | 管什么 |
 |---|---|---|
-| `src/features/` | — | 环容器：业务域，每个域自带 main / renderer，skills / test / contract / index 按需存在 |
-| `src/features/asset/` | 图 | 资产域组合根：contract 与门面 index |
-| `src/features/asset/extract/` | 图 | 资产档案、别名与提取 |
-| `src/features/asset/generate/` | 图 | 项目全局风格、提示词、出图 |
-| `src/features/compose/` | 画 | 视频提示词拼装、参考图与成片界面（门面 `index.ts`；与 `creation-canvas` 独立窗口区分） |
-| `src/features/creation-canvas/` | 画 | 创作画布独立窗口：AI Canvas 宿主、生成桥、分镜画布绑定清单 |
-| `src/features/creation-canvas/renderer/` | 画 | 画布宿主界面（独立构建）：`host/` 宿主桥、`canvas/` 绑定索引与铺节点、`ui/` 首页与面板 |
-| `src/features/project/` | 文 | 项目、集、导入与查询 |
-| `src/features/script/` | 文 | 小说 → 剧本稿转换与解析 |
-| `src/features/split/` | 镜 | 拆镜多引擎（剧本 / 小说）+ 段落/镜头 CRUD、分镜板、资产绑定、审阅 |
+| `src/features/` | — | 环容器：四环 + 画布傍支，每个环自带 main / renderer，skills / test / qa 按需存在 |
+| `src/features/writing/` | 文 | 文的环根：项目/集与剧本稿两个子域 |
+| `src/features/writing/project/` | 文 | 项目、集、导入与查询 |
+| `src/features/writing/screenplay/` | 文 | 小说 → 剧本稿转换与解析 |
+| `src/features/writing/qa/` | 支撑 | 「文」环界面自检：小说导入、剧本编辑与转剧本、项目列表 |
+| `src/features/assets/` | 图 | 资产域组合根：contract 与门面 index |
+| `src/features/assets/extract/` | 图 | 资产档案、别名与提取 |
+| `src/features/assets/generate/` | 图 | 项目全局风格、提示词、出图 |
+| `src/features/assets/renderer/` | 图 | 资产工作区：AssetWorkspace、生成态、Lightbox |
+| `src/features/assets/qa/` | 支撑 | 「图」环界面自检：抽取、定妆图、形象描述、提示词重写 |
+| `src/features/storyboard/` | 镜 | 拆镜多引擎（剧本 / 小说）+ 段落/镜头 CRUD、分镜板、资产绑定、审阅 |
+| `src/features/storyboard/main/` | 镜 | 取稿、规划、逐段生成、校验、段落与镜头读写 |
+| `src/features/storyboard/renderer/` | 镜 | 分镜板、拆镜对话框、资产绑定 |
+| `src/features/storyboard/qa/` | 支撑 | 「镜」环界面自检：分镜编辑、资产绑定、导出、自动拆分与多套分镜 |
+| `src/features/film/` | 画 | 视频提示词拼装、参考图、成片界面与画布种子（门面 `index.ts`） |
+| `src/features/film/main/` | 画 | 提示词、生成、成片存取、画布种子 |
+| `src/features/film/main/seed/` | 画 | 画布种子节点布局：铺入分镜时的坐标与排布 |
+| `src/features/film/main/prompt/` | 画 | 视频提示词与参考图拼装（纯文本，可离线测） |
+| `src/features/film/renderer/` | 画 | 成片界面：镜头列表、预览与生成控制 |
+| `src/features/film/test/` | 支撑 | 成片域回归（画布种子布局等） |
+| `src/features/film/qa/` | 支撑 | 「画」环界面自检：成片生成/取消/空态、播放与抓帧诊断 |
+| `src/features/canvas/` | 傍支 | 创作画布独立窗口：AI Canvas 宿主、生成桥、分镜画布绑定清单 |
+| `src/features/canvas/renderer/` | 傍支 | 画布宿主界面（独立构建）：`host/` 宿主桥、`canvas/` 绑定索引与铺节点、`ui/` 首页与面板 |
+| `src/features/canvas/qa/` | 支撑 | 画布傍支自检：AI Canvas 宿主各模式与分镜铺入集级画布 |
 | `src/main/` | 支撑 | Electron 主进程入口与组合根：窗口、IPC 注册、自检调度 |
-| `src/qa/` | 支撑 | 进程内界面自检流程（`qa.ts` 的 `run*Qa`，由 `STARMIX_QA` 触发）；外部驱动在 `scripts/qa/qa-<流程>.mjs` |
+| `src/qa/` | 支撑 | 进程内界面自检流程（由 `STARMIX_QA` 触发）：流程表、公共原语；外部驱动在 `scripts/qa/qa-<流程>.mjs` |
+| `src/qa/flows/` | 支撑 | 不随环走的自检流程：`shell.ts` 外壳与设置、`platform.ts` 配置/更新/重置/ComfyUI |
 | `src/platform/` | — | 平台容器：跨域复用能力，不承载业务规则 |
 | `src/platform/core/` | 平台 | 数据根与布局迁移、数据库、原子写、备份、输入清洗、重置清单 |
-| `src/platform/canvas/` | 平台 | 画布种子节点布局：铺入分镜时的坐标与排布 |
 | `src/platform/config/` | 平台 | 配置与密钥（userData/config.json、secrets.json） |
 | `src/platform/comfy/` | 平台 | ComfyUI 适配层：连接、协议实现与内置工作流 |
 | `src/platform/video/` | 平台 | 视频后端接口、注册表与模型能力档位 |
@@ -59,5 +74,6 @@
 
 ## 已知债务
 
-1. `creation-canvas/renderer/` 由 `vendor/ai-canvas` 的独立 `tsc -b` 负责类型检查，根 `npm run typecheck` 明确排除它（两套 React Flow / Tailwind 版本不能合并编译）。画布迁回主构建前，这条检查不会出现在根类型检查里。
+1. `canvas/renderer/` 由 `vendor/ai-canvas` 的独立 `tsc -b` 负责类型检查，根 `npm run typecheck` 明确排除它（两套 React Flow / Tailwind 版本不能合并编译）。画布迁回主构建前，这条检查不会出现在根类型检查里。
 2. `db/migrations/0032_storyboard_format_v2.sql` 是已应用的破坏性迁移（清空旧分镜与 `media/outputs`），不能回改；`migration-policy.mjs` 已把这类迁移登记为启动前需用户确认，后续迁移按「只增不删」执行。
+3. 文与镜合并成 `writing/` 后，`writing/project → storyboard` 与 `storyboard → writing/screenplay` 同时存在：环是阅读单位，依赖仍按子域检查，结构回归的成环检查不能升到环粒度。

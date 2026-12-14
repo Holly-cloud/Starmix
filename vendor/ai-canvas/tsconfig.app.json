@@ -16,7 +16,7 @@
     "jsx": "react-jsx",
     "paths": {
       "@canvas/*": ["./src/*"],
-      "@starmix-host/*": ["../../src/features/creation-canvas/renderer/*"],
+      "@starmix-host/*": ["../../src/features/canvas/renderer/*"],
       "@xyflow/react": ["./node_modules/@xyflow/react"]
     },
 
@@ -26,5 +26,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "starmix/entry.ts", "../../src/features/creation-canvas/renderer"]
+  "include": ["src", "starmix/entry.ts", "../../src/features/canvas/renderer"]
 }

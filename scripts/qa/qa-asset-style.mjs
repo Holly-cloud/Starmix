@@ -12,9 +12,9 @@ const file = name => path.join(scratch, name);
 const src = name => path.join(root, name).replaceAll('\\', '/');
 writeFileSync(file('entry.tsx'), `
 import React from 'react';import{createRoot}from'react-dom/client';
-import{AssetWorkspace}from${JSON.stringify(src('src/features/asset/renderer/AssetWorkspace.tsx'))};
-import{normalizeAssetStyle,composeAssetStyle,isAssetStyleConfigured,assetPromptContent}from${JSON.stringify(src('src/features/asset/generate/main/style-core.mjs'))};
-import{buildAssetImagePrompt}from${JSON.stringify(src('src/features/asset/generate/main/image-prompt.mjs'))};
+import{AssetWorkspace}from${JSON.stringify(src('src/features/assets/renderer/AssetWorkspace.tsx'))};
+import{normalizeAssetStyle,composeAssetStyle,isAssetStyleConfigured,assetPromptContent}from${JSON.stringify(src('src/features/assets/generate/main/style-core.mjs'))};
+import{buildAssetImagePrompt}from${JSON.stringify(src('src/features/assets/generate/main/image-prompt.mjs'))};
 import${JSON.stringify(src('src/renderer/src/theme.css'))};
 import${JSON.stringify(src('src/renderer/src/styles.css'))};
 let profile=normalizeAssetStyle(),hash='';

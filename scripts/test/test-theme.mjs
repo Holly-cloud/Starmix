@@ -188,7 +188,6 @@ ok('CSS 里没有绕过 token 的色值（theme.css 与遮罩除外）', () => {
 ok('TS/TSX 里没有绕过调色板的十六进制色值', () => {
   const allowed = new Set([
     path.join(root, 'src/platform/core/theme.ts'),
-    path.join(root, 'src/features/creation-canvas/renderer/theme-colors.ts'),
   ]);
   const hits = [];
   for (const file of files) {

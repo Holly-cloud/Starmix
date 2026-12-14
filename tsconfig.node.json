@@ -27,10 +27,13 @@
   },
   "include": [
     "electron.vite.config.ts",
-    "src/main/index.ts",
+    "src/main/**/*.ts",
     "src/preload/**/*.ts",
+    "src/qa/**/*.ts",
     "src/platform/**/*.ts",
-    "src/features/*/main/**/*.ts",
-    "src/features/*/contract.ts"
+    "src/features/**/main/**/*.ts",
+    "src/features/**/contract.ts",
+    "src/features/**/index.ts",
+    "src/features/**/read.ts"
   ]
 }

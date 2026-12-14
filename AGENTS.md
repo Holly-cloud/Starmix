@@ -26,7 +26,7 @@
 - 职责：算（解析、计算、提示词拼装）、存（数据库读写）、说（IPC 契约与门面）、画（界面）。一个文件只担一个。
 
 落点由职责决定，不由习惯决定（见"结构落点"）。
-域内子目录按需存在，不建空壳：main 与 renderer 是默认，skills / test / contract / index 只有该域真的有时才出现。
+域内子目录按需存在，不建空壳：main 与 renderer 是默认，skills / test / qa / contract / index 只有该子域真的有时才出现。环是阅读单位，不是依赖单位：文、镜合并到 `writing/` 与 `storyboard/` 后，依赖仍按子域检查（`writing/project → storyboard`、`storyboard → writing/screenplay` 同时存在不算成环）。
 拆分门槛：一个目录里出现两种职责才拆；拆完不留空目录。每个目录属于哪个环、管什么，见 `docs/architecture/README.md`；这份文件只定义怎么归类，不维护名单。
 
 **4. 文件树即文档。**
@@ -93,16 +93,17 @@
 | 某域的业务逻辑（算 / 存） | `src/features/<域>/main/` | 不 import 其他域的实现 |
 | 该域的界面 | `src/features/<域>/renderer/` | 只经 preload 走 IPC |
 | 提示词与技能 | `src/features/<域>/skills/<技能名>/` | 跨域复用才放根 `skills/` |
-| 两侧共用的类型与通道名 | 该域 `contract.ts`；全局面在 `src/platform/contract.ts` 转发 | 不各自手写字符串 |
+| 两侧共用的类型与通道名 | 该环 `contract.ts`；全局面在 `src/platform/contract.ts` 转发 | 不各自手写字符串 |
+| 本环 IPC 的入参校验与处理 | 该环 `main/ipc.ts` | 只调本环门面与 platform，不 import 别的环 |
 | 被两个以上域用的非业务能力 | `src/platform/<能力>/` | platform 不 import 任何 features |
-| 只服务界面的通用组件 | `src/renderer/src/components/` | 不放业务规则；只服务单一域的放该域 `renderer/` |
-| 域内回归 / 跨域回归 / 外部驱动的界面自检 | 该域 `test/` / `scripts/test/` / `scripts/qa/qa-<流程>.mjs` | 新测试要进 package.json |
+| 只服务界面的通用组件 | `src/renderer/src/components/` | 不放业务规则；只服务单一环的放该环 `renderer/` |
+| 域内回归 / 跨域回归 / 外部驱动的界面自检 | 该环 `test/` / `scripts/test/` / `scripts/qa/qa-<流程>.mjs` | 新测试要进 package.json |
 | 库结构 | `db/migrations/NNNN_<动词>_<对象>.sql` | 只增不改 |
 | 给 `db:verify` 直跑的查询 | `db/lib/queries/<领域>.mjs` | 只放 SQL 与说明，不放业务规则 |
 | 设计记录 | 按 `docs/README.md` 的分工 | 不新增 docs 子目录 |
 | 面向 agent 的规则文件 | 根 `agent-rules/` | 与 `AGENTS.md` 同级；一条规则一份文件，AGENTS.md 里留指引 |
-| 组合根（IPC 注册、窗口创建、自检调度） | `src/main/` | 唯一允许同时认识所有域的地方 |
-| 界面自检流程（进程内） | `src/qa/qa.ts` 的 `run<流程>Qa` | 外部驱动脚本另放 `scripts/qa/qa-<流程>.mjs`，两边不混用 |
+| 组合根（装配顺序、窗口创建、自检调度） | `src/main/` | 唯一允许同时认识所有环的地方；只调用各环 `register<环>Ipc()` |
+| 界面自检流程（进程内） | 该环 `qa/` 的 `run<流程>Qa`；壳与平台验收放 `src/qa/flows/` | 外部驱动脚本另放 `scripts/qa/qa-<流程>.mjs`，两边不混用 |
 
 默认不做：新增顶层目录；建空目录占位；同一个能力在两个域各存一份；把业务规则放进 platform。
 
@@ -118,13 +119,14 @@
 依赖方向固定为：
 
 ```
-renderer → preload → platform/contract（仅类型）→ 域门面 features/<域>/index.ts → 域内实现
-features/<域>/main → platform/*（允许）
-src/main → platform/* 与各域 index.ts（组合根）
+renderer → preload → platform/contract（仅类型）→ 环门面 features/<环>/index.ts → 环内实现
+features/<环>/main → platform/*（允许）
+src/main → platform/* 与各环 index.ts（组合根，只决定注册顺序）
 ```
 
 - `platform/*` 不 import 任何 `features/*`；唯一例外是 `platform/contract.ts` 的类型转发。
-- 组合根（IPC 注册、窗口创建、自检调度）只能住在 `src/main/`，不许住进 `platform/`。
+- 组合根（装配顺序、窗口创建、自检调度）只能住在 `src/main/`，不许住进 `platform/`。
+- 环 `main/ipc.ts` 只认识本环门面与 platform，不直接 import 别的环门面；需要别的环的数据时，由组合根注入函数或开 Port。
 - 跨域只经对方 `index.ts`，不直接 import 别人的 `main/`。
 - 域间依赖不得成环；出现环先拆环，不要靠门面掩盖。
 - 界面组合：`renderer/src` 可以 import 各域 `renderer/`；域 `renderer/` 之间不许互相 import，只能经 props 或 contract 交换。

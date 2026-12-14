@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const ASSET = path.join(ROOT, 'src', 'features', 'asset');
+const ASSET = path.join(ROOT, 'src', 'features', 'assets');
 const EXTRACT = path.join(ASSET, 'extract');
 const GENERATE = path.join(ASSET, 'generate');
 
@@ -41,14 +41,14 @@ assertNoImport(walk(GENERATE), [/['"][^'"]*\/extract(?:\/|['"])/, /features\/ass
 
 const outside = [
   path.join(ROOT, 'src', 'platform'),
-  path.join(ROOT, 'src', 'features', 'split'),
-  path.join(ROOT, 'src', 'features', 'compose'),
-  path.join(ROOT, 'src', 'features', 'project'),
-  path.join(ROOT, 'src', 'features', 'script'),
+  path.join(ROOT, 'src', 'features', 'storyboard'),
+  path.join(ROOT, 'src', 'features', 'film'),
+  path.join(ROOT, 'src', 'features', 'writing', 'project'),
+  path.join(ROOT, 'src', 'features', 'writing', 'screenplay'),
 ].flatMap(walk);
 
-const deepAsset = /features\/asset\/(?:extract|generate|main)\//;
-const allowedPublicAsset = /features\/asset\/(?:contract|renderer\/AssetBindDialog)(?:['"]|$)/;
+const deepAsset = /features\/assets\/(?:extract|generate|main)\//;
+const allowedPublicAsset = /features\/assets\/(?:contract|renderer\/AssetBindDialog)(?:['"]|$)/;
 for (const file of outside) {
   const text = readFileSync(file, 'utf8');
   for (const match of text.matchAll(/from\s+['"]([^'"]*features\/asset[^'"]*)['"]/g)) {

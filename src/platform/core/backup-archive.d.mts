@@ -1,4 +1,4 @@
-import type { BackupContents, BackupStats } from '../contract';
+import type { BackupContents, BackupStats } from '../contract.ts';
 
 export const BACKUP_FORMAT: 'starmix-backup';
 export const BACKUP_FORMAT_VERSION: number;
