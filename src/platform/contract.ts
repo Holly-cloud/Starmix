@@ -5,19 +5,65 @@ import type {
   AssetDetail,
   AssetExtractionApplyResult,
   AssetExtractionPreview,
+  AssetImageMode,
   AssetImagePreview,
   AssetListItem,
   AssetPromptDraft,
+  AssetSourceState,
   AssetStyleProfile,
   AssetType,
   AssetVersionOption,
-  AssetImageMode,
   ExtractionResult,
   ProjectAssetStyle,
 } from '../features/assets/contract';
-import type { DialogueMode, PerformanceMode } from '../features/storyboard/contract';
-import type { ChapterFormat } from '../features/writing/screenplay/contract';
-import type { CanvasSeedOpenInput, CanvasSeedStats } from '../features/canvas/contract';
+import type {
+  SegmentDetail,
+  SegmentSaveInput,
+  ShotsBoard,
+  ShotsExportResult,
+  ShotAssetInput,
+  SplitAnalysisProgress,
+  SplitApplyInput,
+  SplitApplyResult,
+  SplitEngineId,
+  SplitEngineState,
+  SplitJobDetail,
+  SplitJobRun,
+  SplitPreparation,
+  SplitSegmentDraft,
+  SplitSegmentInput,
+  SplitSettings,
+  SplitSnapshotView,
+  StartSplitJobInput,
+} from '../features/storyboard/contract';
+import type {
+  EpisodeDetail,
+  EpisodeSummary,
+  ImportMode,
+  ImportResult,
+  ImportSummary,
+  ParsedNovelInfo,
+  ProjectCreateInput,
+  ProjectDeleteResult,
+  ProjectSummary,
+  SaveScriptResult,
+  ScreenplayConvertResult,
+  ScreenplayProgress,
+  ScreenplaySaveResult,
+  ScreenplayView,
+} from '../features/writing/contract';
+import type {
+  CanvasBoard,
+  CanvasProgress,
+  CanvasReferencePreview,
+  CanvasWorkflowSnapshot,
+} from '../features/film/contract';
+import type { CanvasSeedOpenInput, CanvasSeedStats, CreationCanvasOpenOptions } from '../features/canvas/contract';
+import { WRITING_IPC } from '../features/writing/contract';
+import { ASSETS_IPC } from '../features/assets/contract';
+import { STORYBOARD_IPC } from '../features/storyboard/contract';
+import { FILM_IPC } from '../features/film/contract';
+import { CANVAS_IPC } from '../features/canvas/contract';
 
 // 资产域的类型归 features/assets/contract；这里只做全局接口层的转发。
 export type {
@@ -43,9 +89,98 @@ export type {
   AssetVersionOption,
   AssetVersionFacts,
   BriefSubject,
+  AssetSourceState,
 } from '../features/assets/contract';
 
-export type { ChapterFormat } from '../features/writing/screenplay/contract';
+// 「文」域的类型归 features/writing/contract（含剧本稿子域）；这里只做全局接口层的转发。
+export type {
+  ChapterFormat,
+  LineMark,
+  ScreenplayStats,
+  ScreenplayView,
+  ScreenplaySaveResult,
+  ScreenplayConvertResult,
+  ScreenplayProgress,
+  EpisodeStage,
+  ProjectSummary,
+  ProjectCreateInput,
+  ProjectDeleteResult,
+  EpisodeSummary,
+  ImportMode,
+  ParsedNovelInfo,
+  ImportSummary,
+  ImportResult,
+  EpisodeDetail,
+  SaveScriptResult,
+  ScriptSource,
+} from '../features/writing/contract';
+
+// 拆镜域的类型归 features/storyboard/contract；这里只做全局接口层的转发。
+export type {
+  SplitEngineId,
+  SplitEngineState,
+  SplitExtensionOption,
+  SplitExtensionSelection,
+  SplitSourceStats,
+  SplitSettings,
+  ShotAssetRole,
+  ShotAssetView,
+  ShotProvenanceView,
+  ShotView,
+  SegmentSummary,
+  SegmentDetail,
+  ShotsBoard,
+  PendingSegmentView,
+  DurationSetView,
+  ShotInput,
+  SegmentSaveInput,
+  ShotAssetInput,
+  ShotsExportResult,
+  SplitSourceSpan,
+  SplitPriorFact,
+  SplitPriorContext,
+  SplitStoryEntity,
+  SplitStoryScene,
+  SplitBlockFacts,
+  SplitStoryBeat,
+  SplitGrouping,
+  SplitFactPlan,
+  SplitSnapshotAsset,
+  SplitAnalysisProgress,
+  SplitLlmSelection,
+  SplitSnapshotView,
+  SplitBlock,
+  SplitPreparation,
+  SplitSegmentInput,
+  SplitShotDraft,
+  SplitIssue,
+  SplitSegmentDraft,
+  SplitItemInput,
+  SplitApplyInput,
+  SplitCheckResult,
+  SplitApplyResult,
+  SegmentSetView,
+  StartSplitJobInput,
+  SplitRunStage,
+  SplitSegmentRun,
+  SplitJobRun,
+  SplitJobDetail,
+} from '../features/storyboard/contract';
+
+// 成片域的类型归 features/film/contract；这里只做全局接口层的转发。
+export type {
+  CanvasOutputView,
+  CanvasOutputReferenceView,
+  CanvasWorkflowSnapshot,
+  CanvasReferenceImageView,
+  CanvasReferenceGroupView,
+  CanvasMissingAssetVersionView,
+  CanvasReferencePreview,
+  CanvasSegmentView,
+  CanvasVideoService,
+  CanvasBoard,
+  CanvasProgress,
+} from '../features/film/contract';
 
 // 画布域的类型归 features/canvas/contract；这里只做全局接口层的转发。
 export type {
@@ -66,12 +201,14 @@ export type {
   CanvasSeedSegment,
   CanvasSeedStats,
   CreationCanvasAssetOption,
+  CreationCanvasOpenOptions,
   CreationCanvasTarget,
   CreationCanvasTargetList,
   StarmixCanvasApi,
 } from '../features/canvas/contract';
 
-export const IPC = {
+// 平台自己的通道：应用信息、备份与重置、更新、后台任务账本、模型流、配置中心。
+export const SYSTEM_IPC = {
   appInfo: 'app:info',
   appReset: 'app:reset',
   backupExport: 'backup:export',
@@ -87,110 +224,11 @@ export const IPC = {
   updatePickDir: 'update:pick-dir',
   updateMakeLatest: 'update:make-latest',
   updateTestSource: 'update:test-source',
-  projectsList: 'projects:list',
-  projectsCreate: 'projects:create',
-  projectsRename: 'projects:rename',
-  projectsDelete: 'projects:delete',
-  projectAssetStyle: 'projects:asset-style',
-  projectAssetStyleUpdate: 'projects:asset-style-update',
-  episodesList: 'episodes:list',
-  pickTextFile: 'dialog:pick-text',
-  importParse: 'import:parse',
-  importPlan: 'import:plan',
-  importApply: 'import:apply',
-  episodeDetail: 'episode:detail',
-  episodeSaveScript: 'episode:save-script',
-  episodeSetAspect: 'episode:set-aspect',
-  assetsList: 'assets:list',
-  assetsMissing: 'assets:missing',
-  assetDetail: 'assets:detail',
-  assetCreate: 'assets:create',
-  assetRename: 'assets:rename',
-  assetAliasAdd: 'assets:alias-add',
-  assetAliasRemove: 'assets:alias-remove',
-  assetDelete: 'assets:delete',
-  assetVersionCreate: 'assets:version-create',
-  assetVersionUpdate: 'assets:version-update',
-  assetVersionDelete: 'assets:version-delete',
-  assetSetActiveVersion: 'assets:set-active-version',
-  assetImageAdd: 'assets:image-add',
-  assetImageGenerate: 'assets:image-generate',
-  assetImagePreview: 'assets:image-preview',
-  assetImageStyleConfirm: 'assets:image-style-confirm',
-  assetImageRemove: 'assets:image-remove',
-  assetImagePrimary: 'assets:image-primary',
-  assetPromptRegenerate: 'assets:prompt-regenerate',
-  assetSettingNote: 'assets:setting-note',
-  assetBriefGenerate: 'assets:brief-generate',
-  assetBriefSave: 'assets:brief-save',
-  assetPromptPrepare: 'assets:prompt-prepare',
-  assetExtract: 'assets:extract',
-  assetExtractionPreview: 'assets:extraction-preview',
-  assetExtractionApply: 'assets:extraction-apply',
-  assetSourceState: 'assets:source-state',
-  assetVersions: 'assets:versions',
-  shotsBoard: 'shots:board',
-  segmentDetail: 'shots:segment-detail',
-  segmentCreate: 'shots:segment-create',
-  segmentSave: 'shots:segment-save',
-  segmentDelete: 'shots:segment-delete',
-  shotAssetsSet: 'shots:set-assets',
-  shotsExport: 'shots:export',
-  splitPreparation: 'shots:split-preparation',
-  splitSnapshotPrepare: 'shots:split-snapshot-prepare',
-  splitSnapshotCancel: 'shots:split-snapshot-cancel',
-  splitSnapshotProgress: 'shots:split-snapshot-progress',
-  splitJobRetry: 'tasks:split-retry',
-  splitSegment: 'shots:split-segment',
-  splitApply: 'shots:split-apply',
-  splitRegenerateSet: 'shots:split-regenerate',
-  segmentSetActivate: 'shots:set-activate',
-  segmentSetDelete: 'shots:set-delete',
   tasksList: 'tasks:list',
   taskCancel: 'tasks:cancel',
   taskVideoRecover: 'tasks:video-recover',
   llmStreams: 'llm:streams',
   llmStreamEvent: 'llm:stream-event',
-  splitJobStart: 'tasks:split-start',
-  splitJobGet: 'tasks:split-get',
-  splitJobRun: 'tasks:split-run',
-  splitJobApplied: 'tasks:split-applied',
-  screenplayGet: 'screenplay:get',
-  screenplaySave: 'screenplay:save',
-  screenplayConvert: 'screenplay:convert',
-  screenplayCancel: 'screenplay:cancel',
-  screenplayProgress: 'screenplay:progress',
-  canvasBoard: 'canvas:board',
-  canvasGenerate: 'canvas:generate',
-  canvasCancel: 'canvas:cancel',
-  canvasProgress: 'canvas:progress',
-  canvasPrompt: 'canvas:prompt',
-  canvasReferences: 'canvas:references',
-  canvasReferencesSave: 'canvas:references-save',
-  canvasReferenceSkip: 'canvas:reference-skip',
-  canvasSelectOutput: 'canvas:select-output',
-  canvasDeleteOutput: 'canvas:delete-output',
-  canvasOutputWorkflow: 'canvas:output-workflow',
-  creationCanvasAssets: 'creation-canvas:assets',
-  creationCanvasAssetImages: 'creation-canvas:asset-images',
-  creationCanvasAssetImagesChanged: 'creation-canvas:asset-images-changed',
-  creationCanvasTargets: 'creation-canvas:targets',
-  creationCanvasClearMedia: 'creation-canvas:clear-media',
-  creationCanvasWindowOpen: 'creation-canvas:window-open',
-  creationCanvasSeed: 'creation-canvas:seed',
-  creationCanvasSeedOpen: 'creation-canvas:seed-open',
-  creationCanvasSeedRefresh: 'creation-canvas:seed-refresh',
-  aiCanvasGenerateImage: 'ai-canvas:generate-image',
-  aiCanvasGenerateVideo: 'ai-canvas:generate-video',
-  aiCanvasCancelGeneration: 'ai-canvas:cancel-generation',
-  aiCanvasGenerationStatus: 'ai-canvas:generation-status',
-  aiCanvasAwaitGeneration: 'ai-canvas:await-generation',
-  aiCanvasGenerationLog: 'ai-canvas:generation-log',
-  aiCanvasMediaPresets: 'ai-canvas:media-presets',
-  aiCanvasSaveOutput: 'ai-canvas:save-output',
-  aiCanvasSaveAsset: 'ai-canvas:save-asset',
-  aiCanvasSaveInlineMedia: 'ai-canvas:save-inline-media',
-  aiCanvasTransformPrompt: 'ai-canvas:transform-prompt',
   configGet: 'config:get',
   configAddProviderPreset: 'config:add-provider-preset',
   configUpdateProvider: 'config:update-provider',
@@ -201,72 +239,16 @@ export const IPC = {
   configSaveComfy: 'config:save-comfy',
   configSaveAppearance: 'config:save-appearance',
   configReveal: 'config:reveal',
-  splitSettingsGet: 'split:settings-get',
-  splitSettingsSet: 'split:settings-set',
-  splitSourceState: 'split:source-state',
 } as const;
 
-export type EpisodeStage = 'empty' | 'scripted' | 'storyboarded' | 'rendered';
-
-export interface ProjectSummary {
-  id: string;
-  name: string;
-  /** 这个项目下有几集，给项目列表显示 */
-  episodeCount: number;
-  /** 资产是项目级的，删项目前要让人知道会带走多少个 */
-  assetCount: number;
-  createdAt: number;
-  /** 最近一次改动（改名、导入新集）；项目列表按它倒序 */
-  updatedAt: number;
-}
-
-export interface ProjectCreateInput {
-  name: string;
-}
-
-export interface ProjectDeleteResult {
-  episodes: number;
-  assets: number;
-  /** 实际删掉的媒体文件数（定妆图、视频） */
-  files: number;
-  /** 删不掉的目录数：文件被别的程序占着时会出现 */
-  stuck: number;
-}
-
-export interface EpisodeSummary {
-  id: string;
-  projectId: string;
-  seq: number;
-  title: string;
-  durationTarget: number;
-  aspectRatio: string;
-  resolution: string;
-  /** 由数据推导，不存状态机（ADR #1） */
-  stage: EpisodeStage;
-  has: {
-    /** 有原文（小说导入或手写），仅作为改编来源 */
-    script: boolean;
-    /** 有剧本稿：图 / 镜 / 画的生产前提，原文不能直接进入后续环节 */
-    screenplay: boolean;
-    assets: boolean;
-    segments: boolean;
-    video: boolean;
-  };
-  counts: {
-    segments: number;
-    shots: number;
-    assets: number;
-    videos: number;
-  };
-  /** 标黄计数（ADR #2）：上游变过、下游尚未重做 */
-  stale: {
-    assets: number;
-    images: number;
-    segments: number;
-    shots: number;
-    outputs: number;
-  };
-}
+export const IPC = {
+  ...WRITING_IPC,
+  ...ASSETS_IPC,
+  ...STORYBOARD_IPC,
+  ...FILM_IPC,
+  ...CANVAS_IPC,
+  ...SYSTEM_IPC,
+} as const;
 
 export interface AppInfo {
   appVersion: string;
@@ -278,681 +260,9 @@ export interface AppInfo {
   views: number;
 }
 
-// ---------------- 「文」：导入与剧本 ----------------
-
-export type ImportMode = 'append' | 'overwrite';
-
-export interface ParsedNovelInfo {
-  /** 主进程里的草稿句柄：正文不来回传，避免几 MB 文本走 IPC */
-  token: string;
-  fileName: string;
-  charCount: number;
-  chapterCount: number;
-  chapters: Array<{ seq: number; title: string; charCount: number; preview: string }>;
-  /** 这次切章用的格式：模型判断出的标题模板与首章行号 */
-  detection: ChapterFormat;
-}
-
-export interface ImportSummary {
-  added: number;
-  replaced: number;
-  deleted: number;
-  manualEditsLost: number;
-  segmentsAffected: number;
-  videosAffected: number;
-}
-
-export interface ImportResult {
-  batchId: string;
-  summary: ImportSummary;
-}
-
-export interface EpisodeDetail {
-  id: string;
-  seq: number;
-  title: string;
-  scriptText: string;
-  charCount: number;
-  updatedAt: number;
-  durationTarget: number;
-  aspectRatio: string;
-  resolution: string;
-  chapterFrom: number;
-  chapterTo: number;
-  chapters: Array<{ seq: number; title: string; charCount: number }>;
-  counts: { segments: number; shots: number; assets: number; videos: number };
-  stale: { assets: number; images: number; segments: number; outputs: number };
-  /** 剧本与「原文按章拼装」不一致 = 手工改过，覆盖导入会冲掉 */
-  manualEdits: boolean;
-}
-
-export interface SaveScriptResult {
-  hash: string;
-  charCount: number;
-  changed: boolean;
-}
-
-// ---------------- 「文」：剧本稿（小说 → 剧本） ----------------
-//
-// 剧本稿是派生物：原文永远保留，剧本稿只负责两件事——
-// 1. 让台词以「角色：台词」的形式存在，段数才有得算（台词容量 55/73/110）。
-// 2. 让分镜拿到场景与动作，而不是一段散文。
-//
-// 台词来源标记（COCO-23，已批准）：保留 / 改写 / 新增。
-// 保留不标记；改写与新增在行尾写 ※改写 / ※新增，便于逐条核对。
-// ※切分 已停用（2026-11-02 用户裁定：长台词改为改写），旧稿里出现的按改写计。
-
-export type ScriptSource = 'novel' | 'screenplay';
-
-/** 拆镜引擎：classic = 剧本稿；novel = 小说原文直拆 */
-export type SplitEngineId = 'classic' | 'novel';
-
-export interface SplitEngineState {
-  engine: SplitEngineId;
-  label: string;
-  ready: boolean;
-  reason: string | null;
-  sourceKind: ScriptSource;
-  targets: number[];
-}
-
-/** 资产提取的取稿状态：当前引擎首选哪份稿、是否可提取 */
-export interface AssetSourceState {
-  sourceKind: ScriptSource | null;
-  ready: boolean;
-  reason: string | null;
-  label: string | null;
-}
-
-export interface SplitExtensionOption {
-  id: string;
-  label: string;
-  kind: 'genre' | 'module';
-  group: string;
-  hint: string;
-  parentId: string | null;
-}
-
-export interface SplitExtensionSelection {
-  genre: string | null;
-  modules: string[];
-}
-
-/** 准备页的来源统计：剧本给场数，小说给章节数 */
-export interface SplitSourceStats {
-  source: ScriptSource;
-  chars: number;
-  dialogueChars: number;
-  narrationChars: number;
-  dialogueRatio: number;
-  longLines: number;
-  scenes?: number;
-  chapters?: number;
-  actionChars?: number;
-}
-
-export interface SplitSettings {
-  engine: SplitEngineId;
-}
-
-export type LineMark = 'kept' | 'rewritten' | 'added';
-
-export interface ScreenplayStats {
-  scenes: number;
-  dialogueLines: number;
-  dialogueChars: number;
-  actionChars: number;
-  /** 台词占全部可见字的比例，0–1 */
-  dialogueRatio: number;
-  avgLineChars: number;
-  longestLineChars: number;
-  /** 超过一镜预算（16 字，4 秒）的台词句数 */
-  longLines: number;
-  marks: Record<LineMark, number>;
-}
-
-export interface ScreenplayView {
-  episodeId: string;
-  text: string;
-  hash: string | null;
-  promptVersion: string | null;
-  updatedAt: number | null;
-  /** 剧本稿基于旧原文：原文改过但没重转 */
-  outdated: boolean;
-  stats: ScreenplayStats;
-}
-
-export interface ScreenplaySaveResult {
-  hash: string;
-  changed: boolean;
-  stats: ScreenplayStats;
-}
-
-export interface ScreenplayConvertResult {
-  text: string;
-  hash: string;
-  promptVersion: string;
-  elapsedMs: number;
-  stats: ScreenplayStats;
-}
-
-/** 转换过程中的心跳：只报「已经生成多少字」，正文等结束后一次给全 */
-export interface ScreenplayProgress {
-  episodeId: string;
-  chars: number;
-  elapsedMs: number;
-}
-
 // ---------------- 「图」：资产 ----------------
 // 资产实体、提取预览、风格与提示词草稿的类型已迁到 features/assets/contract.ts，
 // 本文件只负责把它们转发给 preload / renderer。
-
-// ---------------- 「镜」：段落与镜头 ----------------
-
-export type ShotAssetRole = 'subject' | 'prop' | 'scene';
-
-export interface ShotAssetView {
-  assetId: string;
-  assetName: string;
-  assetType: AssetType;
-  versionId: string;
-  versionLabel: string;
-  role: ShotAssetRole;
-  /** 绑定时快照与当前资产版本不一致 */
-  stale: boolean;
-}
-
-/** 每镜的来源依据：ID 给追溯，名字/地点/事件给界面与导出直接读 */
-export interface ShotProvenanceView {
-  sceneId: string | null;
-  /** 场景地点；原文没确定地点时为 null */
-  scene: string | null;
-  entityIds: string[];
-  entities: string[];
-  sourceSpanIds: string[];
-  /** 来源片段拼回的原文；快照缺失时为 null */
-  sourceText: string | null;
-  beatIds: string[];
-  beats: Array<{ id: string; event: string }>;
-}
-
-export interface ShotView {
-  id: string;
-  seq: number;
-  durationMs: number;
-  shotSize: string | null;
-  camera: string | null;
-  /** 本镜可见的光源、方向、色温与明暗关系 */
-  lighting: string | null;
-  /** 本镜表演与画面要传达的情绪基调 */
-  mood: string | null;
-  action: string;
-  dialogue: string | null;
-  sfx: string | null;
-  /** 手工新增的镜头没有来源记录 */
-  provenance: ShotProvenanceView | null;
-  updatedAt: number;
-  assets: ShotAssetView[];
-  stale: boolean;
-}
-
-export interface SegmentSummary {
-  id: string;
-  seq: number;
-  title: string;
-  durationTarget: number;
-  /** 拆镜时选的表演模式（COCO-30），决定镜头里表情写到什么程度 */
-  performanceMode: PerformanceMode;
-  /** 拆镜时选的台词模式（COCO-32） */
-  dialogueMode: DialogueMode;
-  /** 武戏增强（COCO-31）：只影响打斗段的写法 */
-  combat: boolean;
-  expectedShots: number;
-  shotCount: number;
-  totalMs: number;
-  isValid: boolean;
-  violation: 'shot_count' | 'duration_sum' | null;
-  stale: boolean;
-  assetCount: number;
-  /** 拆镜时要用、但资产库里没有的名字（提示补建） */
-  missingAssets: string[];
-}
-
-export interface SegmentDetail extends SegmentSummary {
-  provenance?: {
-    snapshotId: string;
-    sourceIndex: number;
-    sourceText: string;
-    locations: string[];
-    entities: string[];
-    sourceIssue: string | null;
-    priorContext?: SplitPriorContext;
-  } | null;
-  episodeId: string;
-  carryIn: string | null;
-  carryOut: string | null;
-  /**
-   * 段级武戏设定：能量锁定、技能表、群体结构、全局朝向句（COCO-39）。
-   * 它管整段的规矩，不属于任何一镜；文戏段落为空。
-   */
-  combatBible: string | null;
-  /**
-   * 整段音景（MiniMax H3 用）：环境音、拟音、非语言人声。
-   * 它铺在整段下面，不属于任何一镜；其他分镜技能不产出，为空。
-   */
-  soundscape: string | null;
-  /** 画外配乐（MiniMax H3 用）：角色听不到、只有观众听到的那一层 */
-  music: string | null;
-  promptVersion: string | null;
-  updatedAt: number;
-  shots: ShotView[];
-}
-
-export interface ShotsBoard {
-  episodeId: string;
-  episodeSeq: number;
-  episodeTitle: string;
-  /** 当前打开的是哪一档（8 / 10 / 12 / 15 / 20 / 30） */
-  durationTarget: number;
-  /** 各时长档的存量：切档时靠它显示「有几段、几条片子」 */
-  durationSets: DurationSetView[];
-  /** 当前这一档里的所有套，界面按它给切换条 */
-  segmentSets: SegmentSetView[];
-  /** 当前打开的是哪一套；这一档还没有任何套时为 null */
-  activeSetId: string | null;
-  /** 这一集的默认段长（新建段落、没选过档时用） */
-  defaultDuration: number;
-  segments: SegmentSummary[];
-  /** 当前这套里还没写进来的段落（后台拆镜时失败或不合格），可在分镜页逐段重新生成 */
-  pending: PendingSegmentView[];
-}
-
-export interface PendingSegmentView {
-  /** 在本次剧情规划里的段号，也是重新生成时要传的 seq */
-  sourceIndex: number;
-  /** 开头几十字，用来在列表里辨认是哪一段 */
-  preview: string;
-  /** 上次失败或不合格的原因；查不到记录时为 null */
-  reason: string | null;
-}
-
-/** 同一集、同一个段长的一份分镜。三档各存各的，互不覆盖（2026-11-02 用户要求）。 */
-export interface DurationSetView {
-  durationTarget: number;
-  /** 当前在用那一套的段数（一档可以有多套，这里只报默认打开的那套） */
-  segmentCount: number;
-  /** 这一档所有套加起来的片子数 */
-  videoCount: number;
-  /** 这一档存了几套 */
-  setCount: number;
-}
-
-export interface ShotInput {
-  /** 没有 id 表示新增 */
-  id?: string;
-  durationMs: number;
-  shotSize: string | null;
-  camera: string | null;
-  lighting?: string | null;
-  mood?: string | null;
-  action: string;
-  dialogue: string | null;
-  sfx: string | null;
-  /** 这一镜画面里的资产名（自动拆分时由模型给出，手动保存时原样带回） */
-  cast?: string[];
-  /** 模型点名但资产库当时没有的名字；检查层命中别名后补绑定 */
-  wanted?: string[];
-}
-
-export interface SegmentSaveInput {
-  title: string;
-  durationTarget: number;
-  carryIn: string | null;
-  carryOut: string | null;
-  combatBible?: string | null;
-  /** H3 的两条音轨；不填表示这一段没有（其他分镜技能不产出） */
-  soundscape?: string | null;
-  music?: string | null;
-  shots: ShotInput[];
-}
-
-export interface ShotAssetInput {
-  versionId: string;
-  role: ShotAssetRole;
-}
-
-export interface ShotsExportResult {
-  filePath: string | null;
-  segmentCount: number;
-  charCount: number;
-}
-
-// ---------------- 「镜」：自动拆分 ----------------
-//
-// 三步：切块（本地）→ 逐块调模型（一次一段）→ 预览确认后写入。
-// 切成几段由段长决定，不让人手填段数——段长是硬约束，段数是它的结果。
-//
-// 写入一律是「整档替换」：同一集、同一个段长的旧分镜连同它的视频全部删掉，
-// 换成本次的结果。不同段长各存一份，互不影响（2026-11-02 用户要求）。
-
-/** 切好的一块剧本，还没花 token */
-export interface SplitSourceSpan {
-  id: string;
-  start: number;
-  end: number;
-  text: string;
-  kind: 'body' | 'heading';
-}
-
-export interface SplitPriorFact {
-  id: string; kind: 'location' | 'time'; value: string;
-  episodeId: string; episodeSeq: number; episodeTitle: string; source: ScriptSource; spans: SplitSourceSpan[];
-}
-export interface SplitPriorContext {
-  enabled: boolean; note: string; facts: SplitPriorFact[];
-  dependency?: {
-    episodeId: string; episodeSeq: number; episodeTitle: string; setId: string; setLabel: string; snapshotId: string;
-    segments: Array<{ id: string; sourceIndex: number; hash: string }>;
-  };
-}
-
-export interface SplitStoryEntity {
-  priorFactIds?: string[];
-  id: string;
-  name: string;
-  aliases: string[];
-  type: 'character' | 'scene' | 'prop';
-  sourceSpanIds: string[];
-  assetId: string | null;
-  userEdited?: boolean;
-}
-
-export interface SplitStoryScene {
-  inheritedFrom?: { location?: string; time?: string };
-  id: string;
-  entityId?: string;
-  location: string | null;
-  time: string | null;
-  sourceSpanIds: string[];
-  /** 无证据的地点保持待确定；用户改写单独记录。 */
-  status: 'source' | 'inherited' | 'unknown' | 'user';
-}
-
-export interface SplitBlockFacts {
-  beatIds?: string[];
-  index: number;
-  sceneIds: string[];
-  entityIds: string[];
-  events: string[];
-  openingState: string | null;
-  closingState: string | null;
-  userEdited?: boolean;
-}
-
-export interface SplitStoryBeat {
-  id: string; sceneId: string; kind: 'action' | 'dialogue' | 'inner' | 'memory' | 'background';
-  sourceSpanIds: string[]; entityIds: string[]; event: string; openingState: string | null; closingState: string | null;
-}
-export interface SplitGrouping {
-  version: string; requestedCount: number | null; recommendedCount: number; actualCount: number;
-  sceneCount: number; eventCount: number; warnings: string[];
-}
-export interface SplitFactPlan {
-  beats?: SplitStoryBeat[];
-  scenes: SplitStoryScene[];
-  entities: SplitStoryEntity[];
-  blocks: SplitBlockFacts[];
-}
-
-export interface SplitSnapshotAsset {
-  id: string;
-  name: string;
-  type: 'character' | 'scene' | 'prop';
-  description: string;
-  /** 规划时已有的别名；旧快照没有这个字段，按空数组处理 */
-  aliases?: string[];
-  versionId: string | null;
-  versionHash: string | null;
-}
-
-/** 本次拆镜使用的服务及模型，不修改全局用途绑定。 */
-export interface SplitAnalysisProgress {
-  requestId: string;
-  stage: 'requesting' | 'receiving' | 'checking';
-  receivedChars: number;
-}
-
-export interface SplitLlmSelection {
-  providerId: string;
-  model: string;
-}
-
-export interface SplitSnapshotView {
-  llm?: SplitLlmSelection;
-  priorContext?: SplitPriorContext;
-  grouping?: SplitGrouping;
-  id: string;
-  episodeId: string;
-  engine: SplitEngineId;
-  engineLabel: string;
-  extensions: SplitExtensionSelection;
-  source: ScriptSource;
-  sourceHash: string;
-  sourceText: string;
-  spans: SplitSourceSpan[];
-  blocks: SplitBlock[];
-  facts: SplitFactPlan;
-  assets: SplitSnapshotAsset[];
-  modelLabel: string;
-  skillLabel: string;
-  sealed: boolean;
-  warnings: string[];
-}
-
-export interface SplitBlock {
-  beatIds?: string[];
-  dialogueChars?: number;
-  index: number;
-  sourceSpanIds?: string[];
-  chars: number;
-  estimateMs: number;
-  /** 开头几十字，用来在预览里辨认边界 */
-  preview: string;
-  text: string;
-}
-
-export interface SplitPreparation {
-  episodeId: string;
-  episodeSeq: number;
-  episodeTitle: string;
-  durationTarget: number;
-  aspectRatio: string;
-  engine: SplitEngineId;
-  source: ScriptSource;
-  sourceStats: SplitSourceStats;
-  skillLabel: string;
-  provides: string[];
-  extensions: SplitExtensionOption[];
-  /** 这一档（同一集、同段长）现在默认打开那一套的段落数：覆盖会删的就是这些 */
-  existingSegments: number;
-  /** 这一档已有的视频条数：覆盖会把它们一起删掉，界面上要先说清 */
-  existingVideos: number;
-  /** 这一档已经存了几套分镜 */
-  existingSets: number;
-  /** 默认打开的那一套；这一档还没有套时为 null（写入时只能另存一套） */
-  activeSetId: string | null;
-  activeSetLabel: string | null;
-}
-
-export interface SplitSegmentInput {
-  snapshotId?: string;
-  episodeId: string;
-  seq: number;
-  text: string;
-  durationTarget: number;
-  carryIn: string | null;
-  /** 三个模式维度（COCO-30 / 31 / 32）：决定这次拼哪几段规则进提示词 */
-  performanceMode: PerformanceMode;
-  dialogueMode: DialogueMode;
-  combat: boolean;
-  /** 准备页手写的系统提示词：放在所有规则之前，优先级最高 */
-  extraPrompt: string | null;
-}
-
-export interface SplitShotDraft {
-  beatIds?: string[];
-  sceneId?: string;
-  entityIds?: string[];
-  sourceSpanIds?: string[];
-  durationMs: number;
-  shotSize: string | null;
-  camera: string | null;
-  /** 可选；旧技能或旧分镜可以为空 */
-  lighting?: string | null;
-  /** 可选；旧技能或旧分镜可以为空 */
-  mood?: string | null;
-  action: string;
-  dialogue: string | null;
-  sfx: string | null;
-  /** 这一镜画面里的资产名，已按资产库过滤，只可能是库里存在的名字 */
-  cast: string[];
-  /**
-   * 模型在这一镜点名的原始名字（含资产库没有的）。
-   * 检查层用它把「别名命中」的资产精确绑回这一镜；旧草稿没有这个字段。
-   */
-  wanted?: string[];
-}
-
-/**
- * 检查器给出的一条问题。
- * must = 必须在写入前改掉（例如镜数不对）；warn = 可以写入，但值得看一眼（例如写了代词）。
- */
-export interface SplitIssue {
-  rule: string;
-  level: 'must' | 'warn';
-  message: string;
-  /** 出在第几镜；段级问题为空 */
-  shotSeq: number | null;
-}
-
-export interface SplitSegmentDraft {
-  snapshotId?: string;
-  sourceIndex?: number;
-  seq: number;
-  title: string;
-  carryIn: string | null;
-  carryOut: string | null;
-  durationTarget: number;
-  /** 生成这一段时用的模式，原样带回，写入时不用再猜 */
-  performanceMode: PerformanceMode;
-  dialogueMode: DialogueMode;
-  combat: boolean;
-  expectedShots: number;
-  totalMs: number;
-  /** 模型给的时长被修正过（加起来不等于段长） */
-  repaired: boolean;
-  /** 格式或来源问题；有问题就不能写入 */
-  problem: string | null;
-  promptVersion: string;
-  /** 这一段要用、但资产库里没有的名字；提示补建，不写进任何镜头 */
-  missing: string[];
-  /** 段级武戏设定；文戏段落为 null */
-  combatBible: string | null;
-  /** 整段音景（H3 版产出）；其他技能为 null */
-  soundscape: string | null;
-  /** 画外配乐（H3 版产出）；其他技能为 null */
-  music: string | null;
-  /** 检查器结果；must 问题阻断写入 */
-  issues: SplitIssue[];
-  shots: SplitShotDraft[];
-}
-
-export interface SplitItemInput {
-  snapshotId?: string;
-  sourceIndex?: number;
-  title: string;
-  durationTarget: number;
-  carryIn: string | null;
-  carryOut: string | null;
-  performanceMode: PerformanceMode;
-  dialogueMode: DialogueMode;
-  combat: boolean;
-  promptVersion: string | null;
-  missing?: string[];
-  combatBible?: string | null;
-  /** H3 的两条音轨；不传表示这一段没有 */
-  soundscape?: string | null;
-  music?: string | null;
-  shots: SplitShotDraft[];
-}
-
-export interface SplitApplyInput {
-  snapshotId?: string;
-  episodeId: string;
-  /** 写到哪一档：只影响这个段长的分镜，其他档不动 */
-  durationTarget: number;
-  /**
-   * new：另存一套（旧套原样留着，可切回去比）
-   * replace：覆盖指定那一套（不传 setId 时覆盖当前在用的那套）
-   * 不传按 new 处理——默认不该毁掉用户已有的分镜。
-   */
-  mode?: 'new' | 'replace';
-  /** replace 时要覆盖哪一套；省略表示当前在用的那套 */
-  setId?: string | null;
-  /** new 时可给这一套起个名字，不传按「第 N 套」自动编号 */
-  label?: string | null;
-  /** 明确允许只保存已成功生成的来源段；部分草稿不能覆盖已有套。 */
-  allowPartial?: boolean;
-  items: SplitItemInput[];
-  /** 检查层判定出的「名字 → 资产」别名；只能由主进程内部传入，渲染层不填 */
-  aliasAssignments?: Array<{ assetId: string; alias: string }>;
-  /** 检查层结果摘要；由 applySplitChecked 传入，applySplit 原样带回 */
-  check?: SplitCheckResult;
-}
-
-/** 落库前「检查层」的结果：只影响资产绑定，不影响分镜是否写入 */
-export interface SplitCheckResult {
-  /** ok=判定完成；skipped=没有待判名字；failed=模型失败，已降级 */
-  status: 'ok' | 'skipped' | 'failed';
-  matched: Array<{ name: string; assetId: string; assetName: string }>;
-  /** 仍然没有对应资产的名字，原样保留在缺失提醒里 */
-  unresolved: string[];
-  /** 模型失败或别名冲突时的一句话说明 */
-  warning: string | null;
-}
-
-export interface SplitApplyResult {
-  durationTarget: number;
-  created: number;
-  /** 这一批写进了哪一套（new 时是新套，replace 时是被覆盖的那套） */
-  setId: string;
-  setLabel: string;
-  setSeq: number;
-  /** 被覆盖掉的旧段落数 */
-  deleted: number;
-  /** 随旧段落一起删掉的视频条数（文件也删了） */
-  deletedVideos: number;
-  /** 检查层的别名判定结果；没有待判名字时 status=skipped */
-  check: SplitCheckResult;
-}
-
-/**
- * 同一集、同一段长下的一套分镜。
- * 以前一档只有一套，重拆即覆盖；现在每次重拆默认另存一套，靠它切换查看（2026-11-06）。
- */
-export interface SegmentSetView {
-  id: string;
-  /** 这一档里的第几套，从 1 开始 */
-  seq: number;
-  label: string;
-  durationTarget: number;
-  segmentCount: number;
-  videoCount: number;
-  /** 这一档现在默认打开的是不是它 */
-  isActive: boolean;
-  promptVersion: string | null;
-  createdAt: number;
-}
 
 // ---------------- 任务：放到后台的生成 ----------------
 //
@@ -994,94 +304,6 @@ export interface TaskView {
 export interface TaskBoard {
   tasks: TaskView[];
   running: number;
-}
-
-export interface StartSplitJobInput {
-  llm?: SplitLlmSelection | null;
-  inheritPrevious?: boolean;
-  snapshotId?: string;
-  facts?: SplitFactPlan;
-  /** true = 连剧情规划一起在后台跑：调用方立即拿到 jobId，不必等规划 */
-  analyze?: boolean;
-  episodeId: string;
-  engine?: SplitEngineId;
-  extensions?: SplitExtensionSelection;
-  durationTarget: number;
-  count: number | null;
-  performanceMode: PerformanceMode;
-  dialogueMode: DialogueMode;
-  combat: boolean;
-  extraPrompt: string | null;
-}
-
-/** 后台拆镜的完整结果：断点重试要原文，写入要段落与段长 */
-/** 拆镜运行阶段：planning 为后台任务里的剧情规划步 */
-export type SplitRunStage = 'planning' | 'generating' | 'checking' | 'done';
-
-/** 一段的运行留痕；跑完仍可回看慢在哪 */
-export interface SplitSegmentRun {
-  seq: number;
-  /** 段预览；面板在规划期拿不到 blocks，靠它渲染格子 */
-  preview: string;
-  status: 'queued' | 'running' | 'done' | 'failed';
-  startedAt: number | null;
-  finishedAt: number | null;
-  durationMs: number | null;
-  /** 模型吐出的正文字数 */
-  contentChars: number;
-  /** 模型吐出的思考字数；这段时间界面以前完全看不见 */
-  reasoningChars: number;
-  /** 含重试的累计请求次数 */
-  attempts: number;
-  /** 校验不通过的原因；null 表示这一段可落库 */
-  problem: string | null;
-}
-
-/** 轻量运行态：面板轮询用，不带快照与草稿全文 */
-export interface SplitJobRun {
-  jobId: string;
-  /** 剧情规划密封后的快照 id；规划阶段为 null，实时输出按它对齐 */
-  snapshotId: string | null;
-  status: TaskStatus;
-  stage: SplitRunStage;
-  progress: number;
-  total: number;
-  done: number;
-  /** 本次实际并发段数 */
-  concurrency: number;
-  startedAt: number;
-  finishedAt: number | null;
-  runs: SplitSegmentRun[];
-  /** 规划步的实时进度；仅 stage=planning 时有意义 */
-  planning: { stage: 'requesting' | 'receiving' | 'checking'; receivedChars: number; startedAt: number } | null;
-}
-
-export interface SplitJobDetail {
-  snapshot: SplitSnapshotView | null;
-  sourceIssue: string | null;
-  id: string;
-  status: TaskStatus;
-  progress: number;
-  episodeId: string;
-  episodeSeq: number;
-  episodeTitle: string;
-  engine: SplitEngineId;
-  extensions: SplitExtensionSelection;
-  durationTarget: number;
-  blocks: SplitBlock[];
-  drafts: SplitSegmentDraft[];
-  errors: Array<{ seq: number; message: string }>;
-  /** 每段运行留痕；旧任务没有这一项，按空数组处理 */
-  runs: SplitSegmentRun[];
-  performanceMode: PerformanceMode;
-  dialogueMode: DialogueMode;
-  combat: boolean;
-  extraPrompt: string | null;
-  applied: boolean;
-  /** 生成完成后自动写进了哪一套；null 表示这次没有落库 */
-  applyResult: SplitApplyResult | null;
-  /** 自动落库失败的原因；草稿仍在，可在确认页手动写入 */
-  applyError: string | null;
 }
 
 /** 更新状态机：界面只认这几种相，不关心底层是哪个 updater */
@@ -1425,190 +647,6 @@ export interface BackupPickResult {
 export const BACKUP_RESTORE_WORD = '导入';
 
 /** preload 暴露给渲染进程的白名单接口 */
-
-// ---------------- 「画」：段落视频 ----------------
-
-export interface CanvasOutputView {
-  id: string;
-  /** starmix-media:// 地址；文件缺失时为空字符串 */
-  url: string;
-  /** 媒体库相对路径 */
-  filePath: string | null;
-  /** 文件被手工删掉时为 true，界面显示「文件缺失」而不是坏播放器 */
-  missing: boolean;
-  /** 目标是段长；实际时长以文件为准，这里不假装知道 */
-  durationMs: number | null;
-  width: number | null;
-  height: number | null;
-  sizeBytes: number | null;
-  provider: string | null;
-  isSelected: boolean;
-  /** 段落内容变了（或上游标黄），这条片子已作废 */
-  stale: boolean;
-  createdAt: number;
-  /** 生成它时用的工作流；线上 API 没有这一项 */
-  workflow: { id: string | null; name: string | null; hasSnapshot: boolean } | null;
-  /** 生成这条片子时实际确认并带入的资产候选图。 */
-  references: CanvasOutputReferenceView[];
-}
-
-export interface CanvasOutputReferenceView {
-  id: string;
-  assetVersionId: string;
-  assetName: string;
-  versionLabel: string;
-  assetType: AssetType;
-  role: string;
-  url: string | null;
-  filePath: string;
-  available: boolean;
-  stale: boolean;
-}
-
-/**
- * 一条片子的工作流快照。
- *
- * 存的是「当时真正提交出去的那份」，不是现在的工作流——
- * 工作流会被重新导入、参数会被改，事后要看的是他生成时的那一版。
- */
-export interface CanvasWorkflowSnapshot {
-  generatedAt: string;
-  provider: string;
-  workflowId: string;
-  workflowName: string;
-  prompt: string;
-  durationSeconds: number;
-  aspectRatio: string;
-  resolution: string;
-  /** 传进去的参考图（ComfyUI 是它那边的文件名） */
-  referenceImages: string[];
-  /** 生成前确认的本地资产候选图 id；老快照没有此字段。 */
-  referenceImageIds?: string[];
-  /** 在工作流面板里改过的参数：`节点id.字段名` → 值 */
-  overrides: Record<string, unknown>;
-  /** 提交出去的完整工作流（API 格式） */
-  workflow: Record<string, unknown>;
-  /** 这条片子依据的是哪一套分镜（一档可以有多套）；线上 API 的老快照没有这两项 */
-  setLabel?: string | null;
-  setSeq?: number | null;
-}
-
-export interface CanvasReferenceImageView {
-  stale: boolean;
-  /** 这张图的形象描述（可能为空）；视频提示词只带这一句 */
-  brief: string;
-  staleReason: string | null;
-  id: string;
-  assetVersionId: string;
-  assetName: string;
-  versionLabel: string;
-  role: ShotAssetRole;
-  url: string | null;
-  filePath: string;
-  available: boolean;
-  isPrimary: boolean;
-  createdAt: number;
-  selected: boolean;
-}
-
-export interface CanvasReferenceGroupView {
-  assetVersionId: string;
-  assetName: string;
-  versionLabel: string;
-  role: ShotAssetRole;
-  firstShot: number;
-  selectedImageId: string | null;
-  images: CanvasReferenceImageView[];
-}
-
-/** 已绑定到本段、但该资产版本一张图都还没有 */
-export interface CanvasMissingAssetVersionView {
-  assetVersionId: string;
-  assetName: string;
-  versionLabel: string;
-  role: ShotAssetRole;
-  firstShot: number;
-}
-
-export interface CanvasReferencePreview {
-  segmentId: string;
-  groups: CanvasReferenceGroupView[];
-  defaultImageIds: string[];
-  selectedImageIds: string[];
-  /** true = 当前段落已有用户确认的候选图选择；false = 使用主图默认值 */
-  selectionConfirmed: boolean;
-  /** 已绑定但还没生成图、且还没被设为暂不绑定的资产版本 */
-  missingVersions: CanvasMissingAssetVersionView[];
-  /** 用户点过「暂不绑定」的缺失资产版本；补齐图后会自动不再提醒 */
-  skippedVersions: CanvasMissingAssetVersionView[];
-}
-
-export interface CanvasSegmentView {
-  id: string;
-  seq: number;
-  title: string;
-  durationTarget: number;
-  /** 表演模式：视频提示词末尾会带同款风格尾（COCO-30） */
-  performanceMode: PerformanceMode;
-  shotCount: number;
-  valid: boolean;
-  violation: 'shot_count' | 'duration_sum' | null;
-  /** 段落自身标黄（剧本或资产变了） */
-  stale: boolean;
-  outputs: CanvasOutputView[];
-  selected: CanvasOutputView | null;
-  /** 不能生成的原因；null = 可以点 */
-  blocked: string | null;
-}
-
-export interface CanvasVideoService {
-  providerId: string;
-  providerName: string;
-  model: string;
-  /** 单次能出的最长秒数，由模型档位或服务设置决定 */
-  maxSeconds: number;
-  resolution: string;
-  /** 模型只认 landscape / portrait 时，界面要提示「1:1 会按 16:9 出」 */
-  ratioNote: string | null;
-}
-
-export interface CanvasBoard {
-  episodeId: string;
-  episodeSeq: number;
-  episodeTitle: string;
-  aspectRatio: string;
-  /** 当前打开的是哪一档（8 / 10 / 12 / 15 / 20 / 30） */
-  durationTarget: number;
-  /** 各时长档的段落与片子数 */
-  durationSets: DurationSetView[];
-  /** 当前这一档里的所有套 */
-  segmentSets: SegmentSetView[];
-  /** 当前打开的是哪一套；这一档还没有任何套时为 null */
-  activeSetId: string | null;
-  service: CanvasVideoService | null;
-  segments: CanvasSegmentView[];
-  runningSegmentId: string | null;
-}
-
-export interface CanvasProgress {
-  segmentId: string;
-  phase: 'submit' | 'render' | 'download';
-  percent: number;
-  elapsedMs: number;
-  note: string | null;
-}
-
-export interface CreationCanvasOpenOptions {
-  /** 有值时打开分镜画布，否则打开普通画布 */
-  episodeId?: string | null;
-  setId?: string | null;
-  durationTarget?: number | null;
-  /** 画布项目名；只在新画布首次创建时用 */
-  name?: string | null;
-  /** 打开画布首页：先看已有画布，再挑一份进去 */
-  home?: boolean;
-}
-
 export interface StarmixApi {
   getAppInfo(): Promise<AppInfo>;
   listProjects(): Promise<ProjectSummary[]>;

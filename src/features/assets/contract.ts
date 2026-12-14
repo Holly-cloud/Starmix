@@ -1,6 +1,41 @@
 // 资产域公共契约：两个子域（提取 / 生成）与域外只经这里取类型和接口。
 // 实体类型集中在这里，避免 platform/contract 反向依赖某个子域实现。
 
+import type { ScriptSource } from '../writing/contract';
+
+export const ASSETS_IPC = {
+  projectAssetStyle: 'projects:asset-style',
+  projectAssetStyleUpdate: 'projects:asset-style-update',
+  assetsList: 'assets:list',
+  assetsMissing: 'assets:missing',
+  assetDetail: 'assets:detail',
+  assetCreate: 'assets:create',
+  assetRename: 'assets:rename',
+  assetAliasAdd: 'assets:alias-add',
+  assetAliasRemove: 'assets:alias-remove',
+  assetDelete: 'assets:delete',
+  assetVersionCreate: 'assets:version-create',
+  assetVersionUpdate: 'assets:version-update',
+  assetVersionDelete: 'assets:version-delete',
+  assetSetActiveVersion: 'assets:set-active-version',
+  assetImageAdd: 'assets:image-add',
+  assetImageGenerate: 'assets:image-generate',
+  assetImagePreview: 'assets:image-preview',
+  assetImageStyleConfirm: 'assets:image-style-confirm',
+  assetImageRemove: 'assets:image-remove',
+  assetImagePrimary: 'assets:image-primary',
+  assetPromptRegenerate: 'assets:prompt-regenerate',
+  assetSettingNote: 'assets:setting-note',
+  assetBriefGenerate: 'assets:brief-generate',
+  assetBriefSave: 'assets:brief-save',
+  assetPromptPrepare: 'assets:prompt-prepare',
+  assetExtract: 'assets:extract',
+  assetExtractionPreview: 'assets:extraction-preview',
+  assetExtractionApply: 'assets:extraction-apply',
+  assetSourceState: 'assets:source-state',
+  assetVersions: 'assets:versions',
+} as const;
+
 export type AssetType = 'character' | 'prop' | 'scene';
 
 export type AssetStyleMedium = 'unset' | 'live-action' | 'anime' | '3d' | 'ink' | 'custom';
@@ -185,6 +220,14 @@ export interface AssetExtractionApplyResult {
   removed: number;
   kept: number;
   skipped: Array<{ name: string; reason: string }>;
+}
+
+/** 资产提取的取稿状态：当前引擎首选哪份稿、是否可提取 */
+export interface AssetSourceState {
+  sourceKind: ScriptSource | null;
+  ready: boolean;
+  reason: string | null;
+  label: string | null;
 }
 
 /** 绑定资产时可选的一条造型 */

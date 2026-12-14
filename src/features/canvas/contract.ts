@@ -1,6 +1,29 @@
 import type { CanvasVideoCapability } from '../../platform/video/canvas-capability.mjs';
 import type { AssetType } from '../assets/contract';
 
+export const CANVAS_IPC = {
+  creationCanvasAssets: 'creation-canvas:assets',
+  creationCanvasAssetImages: 'creation-canvas:asset-images',
+  creationCanvasAssetImagesChanged: 'creation-canvas:asset-images-changed',
+  creationCanvasTargets: 'creation-canvas:targets',
+  creationCanvasClearMedia: 'creation-canvas:clear-media',
+  creationCanvasWindowOpen: 'creation-canvas:window-open',
+  creationCanvasSeed: 'creation-canvas:seed',
+  creationCanvasSeedOpen: 'creation-canvas:seed-open',
+  creationCanvasSeedRefresh: 'creation-canvas:seed-refresh',
+  aiCanvasGenerateImage: 'ai-canvas:generate-image',
+  aiCanvasGenerateVideo: 'ai-canvas:generate-video',
+  aiCanvasCancelGeneration: 'ai-canvas:cancel-generation',
+  aiCanvasGenerationStatus: 'ai-canvas:generation-status',
+  aiCanvasAwaitGeneration: 'ai-canvas:await-generation',
+  aiCanvasGenerationLog: 'ai-canvas:generation-log',
+  aiCanvasMediaPresets: 'ai-canvas:media-presets',
+  aiCanvasSaveOutput: 'ai-canvas:save-output',
+  aiCanvasSaveAsset: 'ai-canvas:save-asset',
+  aiCanvasSaveInlineMedia: 'ai-canvas:save-inline-media',
+  aiCanvasTransformPrompt: 'ai-canvas:transform-prompt',
+} as const;
+
 export type AiCanvasFrameRole = 'first_frame' | 'last_frame';
 
 /** 画布参数面板要显示的服务能力；与提交时的校验共用 platform/video 的判据 */
@@ -231,6 +254,17 @@ export interface AiCanvasProjectIdentity {
   canvasProjectId: string;
   episodeId?: string;
   setId?: string;
+}
+
+export interface CreationCanvasOpenOptions {
+  /** 有值时打开分镜画布，否则打开普通画布 */
+  episodeId?: string | null;
+  setId?: string | null;
+  durationTarget?: number | null;
+  /** 画布项目名；只在新画布首次创建时用 */
+  name?: string | null;
+  /** 打开画布首页：先看已有画布，再挑一份进去 */
+  home?: boolean;
 }
 
 /** preload 暴露给画布窗口的宿主能力；画布侧只经这一个接口访问 Starmix。 */
