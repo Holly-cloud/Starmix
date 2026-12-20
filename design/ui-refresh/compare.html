@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>织星 Starmix · 界面重构改前改后对照</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#17151f;color:#ece8f6;font:14px/1.6 "PingFang SC","Microsoft YaHei UI","Segoe UI",sans-serif}
+header{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:12px 22px;background:rgba(23,21,31,.94);border-bottom:1px solid rgba(255,255,255,.1);backdrop-filter:blur(12px)}
+header strong{font-size:15px}header span{color:#a9a2bf;font-size:12.5px}header a{color:#c9bcf7;text-decoration:none;border-bottom:1px dotted}
+main{padding:20px 22px 50px;display:grid;gap:26px}
+.pair{border:1px solid rgba(255,255,255,.1);border-radius:16px;background:rgba(255,255,255,.03);padding:14px 16px 16px}
+.pair h2{margin:0 0 2px;font-size:16px}
+.pair p{margin:0 0 12px;color:#a9a2bf;font-size:12.5px}
+.shots{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+figure{margin:0;min-width:0}
+figcaption{display:flex;justify-content:space-between;margin-bottom:6px;font-size:12px;color:#a9a2bf}
+figcaption b{color:#fff}figcaption i{font-style:normal;font-variant-numeric:tabular-nums}
+img{display:block;width:100%;height:auto;border-radius:10px;box-shadow:0 16px 44px rgba(0,0,0,.42);border:1px solid rgba(255,255,255,.08)}
+.one{grid-template-columns:1fr}
+@media (max-width:900px){.shots{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><strong>织星 Starmix · 界面风格重构：改前 / 改后对照</strong><span>每组同页面、同尺寸（1600×900；创作画布独立窗口为 1920×1009）</span><a href="preview.html">打开可交互预览 →</a><a href="plan.md">方案文档</a></header>
+<main>
+<div class="pair" data-pair="home"><h2>01 · 首页（我的剧目）</h2><p>保留无侧栏 + 卡片进项目；顶栏改居中玻璃胶囊，卡补齐封面、当前徽标与底部进度。</p><div class="shots"><figure><figcaption><b>改前</b><i>1600×900</i></figcaption><img src="shots/before/01-home.png" alt="改前首页"></figure><figure><figcaption><b>改后</b><i>1600×900</i></figcaption><img src="shots/after/home.png" alt="改后首页"></figure></div></div>
+<div class="pair" data-pair="script"><h2>02 · 文 · 剧本（原文）</h2><p>保留左编辑右分析；去掉返回按钮与重复切换，右栏改为玻璃统计卡，稿纸改衬线正文。</p><div class="shots"><figure><figcaption><b>改前</b><i>1600×900</i></figcaption><img src="shots/before/02-script-novel.png" alt="改前剧本页"></figure><figure><figcaption><b>改后</b><i>1600×900</i></figcaption><img src="shots/after/script.png" alt="改后剧本页"></figure></div></div>
+<div class="pair" data-pair="assets"><h2>03 · 图 · 资产</h2><p>保留三栏业务；四风格下拉收成一条风格卡，分类改分段控件，列表带缩略图，默认展开选中资产的三栏。</p><div class="shots"><figure><figcaption><b>改前</b><i>1600×900</i></figcaption><img src="shots/before/04-assets.png" alt="改前资产页"></figure><figure><figcaption><b>改后</b><i>1600×900</i></figcaption><img src="shots/after/assets.png" alt="改后资产页"></figure></div></div>
+<div class="pair" data-pair="shots"><h2>04 · 镜 · 分镜</h2><p>保留左段落右编辑；拆镜引擎并入本页，页头从 5 个按钮收到 3 个 + 引擎切换，去掉返回。</p><div class="shots"><figure><figcaption><b>改前</b><i>1600×900</i></figcaption><img src="shots/before/05-shots.png" alt="改前分镜页"></figure><figure><figcaption><b>改后</b><i>1600×900</i></figcaption><img src="shots/after/shots.png" alt="改后分镜页"></figure></div></div>
+<div class="pair" data-pair="film"><h2>05 · 画 · 成片</h2><p>保留左段落右参考图 + 视频舞台；参考图改 3 等分栅格不再横向裁切，重新生成只留段落标题旁。</p><div class="shots"><figure><figcaption><b>改前</b><i>1600×900</i></figcaption><img src="shots/before/06-canvas.png" alt="改前成片页"></figure><figure><figcaption><b>改后</b><i>1600×900</i></figcaption><img src="shots/after/film.png" alt="改后成片页"></figure></div></div>
+<div class="pair" data-pair="tasks"><h2>06 · 任务</h2><p>保留单行任务 + 去画页；内容收进居中列，类型色块图标，顶栏隐藏「导入小说」。</p><div class="shots"><figure><figcaption><b>改前</b><i>1600×900</i></figcaption><img src="shots/before/07-tasks.png" alt="改前任务页"></figure><figure><figcaption><b>改后</b><i>1600×900</i></figcaption><img src="shots/after/tasks.png" alt="改后任务页"></figure></div></div>
+<div class="pair" data-pair="settings"><h2>07 · 配置中心</h2><p>保留五入口两列瓦片；去掉重复返回，瓦片改为图标方块 + 标题 + 说明 + 胶囊摘要。</p><div class="shots"><figure><figcaption><b>改前</b><i>1600×900</i></figcaption><img src="shots/before/08-settings.png" alt="改前配置中心"></figure><figure><figcaption><b>改后</b><i>1600×900</i></figcaption><img src="shots/after/settings.png" alt="改后配置中心"></figure></div></div>
+<div class="pair" data-pair="board"><h2>08 · 创作画布（独立窗口首页）</h2><p>保留两个分区与空态；由暗色页 + 紫色按钮并入同一套渐变玻璃体系（独立窗口 1920×1009）。</p><div class="shots"><figure><figcaption><b>改前</b><i>1920×1009</i></figcaption><img src="shots/before/09-board.png" alt="改前创作画布"></figure><figure><figcaption><b>改后</b><i>1920×1009</i></figcaption><img src="shots/after/board.png" alt="改后创作画布"></figure></div></div>
+<div class="pair" data-pair="kit"><h2>09 · 规范一览（新增，无改前）</h2><p>渐变与卡片配方、主色与语义色、按钮输入、标签状态、列表选中、字号圆角。深色（墨夜）变体另见 <code>shots/after/dark/</code>。</p><div class="shots one"><figure><figcaption><b>改后 · 规范一览（含浅色 / 深色 token）</b><i>1600×900</i></figcaption><img src="shots/after/kit.png" alt="规范一览"></figure></div></div>
+</main>
+</body>
+</html>

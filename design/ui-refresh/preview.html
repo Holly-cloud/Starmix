@@ -1,0 +1,1578 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>织星 Starmix · 界面风格重构预览（对齐纸间 Inkstone）</title>
+<style>
+/* ============================================================
+   1) 预览外壳（不进截图）
+   ============================================================ */
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:#15131d;color:#e9e4f2;font:14px/1.55 "PingFang SC","Microsoft YaHei UI","Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;cursor:pointer}
+[hidden]{display:none!important}
+.pv-bar{position:sticky;top:0;z-index:50;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:10px 18px;background:rgba(21,19,29,.92);backdrop-filter:blur(14px);border-bottom:1px solid rgba(255,255,255,.08)}
+.pv-brand{display:flex;align-items:center;gap:9px;font-weight:700;letter-spacing:.02em;white-space:nowrap}
+.pv-brand small{font-weight:500;color:#a59fbc;letter-spacing:0;margin-left:2px}
+.pv-brand .mark{display:grid;place-items:center;width:28px;height:28px;border-radius:9px;background:linear-gradient(135deg,#8b78d8,#50428b);color:#fff}
+.pv-brand .mark svg{width:17px;height:17px}
+.pv-group{display:inline-flex;padding:3px;border:1px solid rgba(255,255,255,.12);border-radius:11px;background:rgba(255,255,255,.04)}
+.pv-group button{min-height:28px;padding:0 11px;border:0;border-radius:8px;background:transparent;color:#b8b1cc;font-size:12.5px}
+.pv-group button.on{background:#e9e2fb;color:#3a2f68;font-weight:700}
+.pv-tabs{display:flex;gap:4px;flex-wrap:wrap;margin-left:auto}
+.pv-tabs button{min-height:30px;padding:0 11px;border:1px solid transparent;border-radius:9px;background:transparent;color:#b8b1cc;font-size:12.5px}
+.pv-tabs button:hover{background:rgba(255,255,255,.07);color:#fff}
+.pv-tabs button.on{background:rgba(138,120,216,.26);border-color:rgba(176,160,240,.5);color:#fff;font-weight:700}
+.pv-main{display:grid;grid-template-columns:minmax(0,1fr) 312px;gap:0;min-height:calc(100vh - 51px)}
+.pv-stage-area{min-width:0;padding:18px 18px 26px;display:flex;flex-direction:column;gap:10px}
+.pv-caption{display:flex;align-items:center;justify-content:space-between;gap:10px;color:#a59fbc;font-size:12px;flex-wrap:wrap}
+.pv-caption b{color:#fff;font-weight:600}
+.pv-caption a{color:#c9bcf7;text-decoration:none;border-bottom:1px dotted rgba(201,188,247,.5)}
+.pv-fit{position:relative;margin:0 auto}
+#pvScaler{transform-origin:top left;width:1600px;height:900px}
+.pv-split{display:grid;grid-template-columns:1fr 1fr;gap:14px;width:100%}
+.pv-split figure{margin:0;min-width:0}
+.pv-split figcaption{display:flex;justify-content:space-between;margin-bottom:6px;color:#b8b1cc;font-size:12px}
+.pv-split figcaption b{color:#fff}
+.pv-split img{display:block;width:100%;height:auto;border-radius:10px;box-shadow:0 18px 50px rgba(0,0,0,.4)}
+.pv-notes{padding:18px 18px 26px;border-left:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.025)}
+.pv-notes h2{margin:0 0 4px;font-size:16px}
+.pv-notes .pv-sub{color:#a59fbc;font-size:12px;margin-bottom:14px}
+.pv-notes section{margin:0 0 14px;padding:12px 13px;border:1px solid rgba(255,255,255,.09);border-radius:12px;background:rgba(255,255,255,.03)}
+.pv-notes h3{margin:0 0 6px;font-size:12px;letter-spacing:.08em;color:#c9bcf7}
+.pv-notes ul{margin:0;padding-left:16px;color:#d9d4e8;font-size:12.5px;line-height:1.6}
+.pv-notes li{margin:0 0 4px}
+.pv-notes p{margin:0;color:#d9d4e8;font-size:12.5px;line-height:1.65}
+.pv-notes kbd{font:inherit;font-size:11.5px;padding:1px 5px;border-radius:5px;background:rgba(255,255,255,.1);color:#fff}
+
+/* 截图模式：只有 1600×900 的 stage */
+body.shot{background:#fff}
+body.shot .pv-bar, body.shot .pv-notes, body.shot .pv-split, body.shot .pv-caption{display:none!important}
+body.shot .pv-main{display:block;min-height:0}
+body.shot .pv-stage-area{padding:0;display:block}
+body.shot .pv-fit{margin:0}
+body.shot #pvScaler{transform:none!important}
+body.shot #pvStageWrap{width:auto!important;height:auto!important}
+
+/* ============================================================
+   2) 新主题：与纸间 Inkstone 同一套语言（只作用于 .stage 内）
+   ============================================================ */
+.stage{
+  --sans:"PingFang SC","Microsoft YaHei UI","Segoe UI",sans-serif;
+  --serif:"Songti SC","Noto Serif CJK SC","Source Han Serif SC","SimSun",serif;
+  --bg-canvas:#eeecec;
+  --mesh:
+    radial-gradient(ellipse at 8% 22%, #f7e2df 0%, transparent 49%),
+    radial-gradient(ellipse at 86% -12%, #d8eae3 0%, transparent 53%),
+    radial-gradient(ellipse at 104% 85%, #e2d9ef 0%, transparent 53%),
+    radial-gradient(ellipse at 38% 105%, #dcebe8 0%, transparent 56%),
+    linear-gradient(135deg, #f0e6e2, #eeedf0 50%, #e6e9ee);
+  --ink:#262a3b; --muted:#565e70; --quiet:#626a7d;
+  --accent:#50428b; --accent-strong:#412f7e; --accent-fill:#eadffb;
+  --accent-grad:linear-gradient(120deg,#6652a8,#50428b 55%,#46387d);
+  --accent-grad-hover:linear-gradient(120deg,#574694,#412f7e);
+  --card:rgba(255,255,255,.45); --card-strong:rgba(255,255,255,.57); --paper:rgba(255,250,250,.88);
+  --bar:rgba(255,255,255,.45);
+  --edge:rgba(255,255,255,.87); --rule:rgba(77,73,92,.125); --hover:rgba(255,255,255,.72);
+  --solid:#ffffff; --input:rgba(255,255,255,.62);
+  --shadow:0 12px 40px rgba(53,48,74,.04), 0 1px 3px rgba(53,48,74,.04);
+  --shadow-float:0 20px 70px rgba(48,39,65,.2), 0 3px 12px rgba(48,39,65,.1);
+  --sel-grad:linear-gradient(117deg,#e4d7f5,#ede0f7 65%,#dee6f9);
+  --ok:#3f7d5c; --ok-soft:#e2eee7; --ok-ink:#416959;
+  --warn:#b4802c; --warn-soft:#fff2de; --warn-ink:#694826;
+  --danger:#a5443a; --danger-soft:#f5e8df; --danger-ink:#862e2c;
+  --kind-image:#2f7a58; --kind-video:#7a4fa0; --kind-asset:#8a5a2b; --kind-local:#3f6f96;
+  --kind-image-soft:#e3f0ea; --kind-video-soft:#ece4f3; --kind-asset-soft:#f4eadf; --kind-local-soft:#e3edf4;
+  --media:#1d1a26; --media-ink:#cfc8dd;
+  --dot:rgba(80,66,139,.16);
+  position:relative;width:1600px;height:900px;overflow:hidden;color:var(--ink);
+  font:14px/1.5 var(--sans);background:var(--bg-canvas);-webkit-font-smoothing:antialiased;
+}
+.stage::before{content:"";position:absolute;inset:0;background:var(--mesh);z-index:0;pointer-events:none}
+.stage[data-theme="dark"]{
+  --bg-canvas:#12101a;
+  --mesh:
+    radial-gradient(ellipse at 8% 22%, rgba(122,84,116,.44) 0%, transparent 50%),
+    radial-gradient(ellipse at 86% -10%, rgba(54,102,104,.36) 0%, transparent 54%),
+    radial-gradient(ellipse at 104% 85%, rgba(94,72,150,.46) 0%, transparent 55%),
+    radial-gradient(ellipse at 34% 108%, rgba(48,86,126,.34) 0%, transparent 56%),
+    linear-gradient(135deg,#1b1724,#161623 52%,#121827);
+  --ink:#efeaf7; --muted:#b6aec8; --quiet:#938ca8;
+  --accent:#b9a6f0; --accent-strong:#d6c9ff; --accent-fill:rgba(185,166,240,.17);
+  --accent-grad:linear-gradient(120deg,#8070d4,#6653b8 55%,#5847a6);
+  --accent-grad-hover:linear-gradient(120deg,#8f80e0,#7561c8);
+  --card:rgba(40,36,58,.60); --card-strong:rgba(46,41,66,.72); --paper:rgba(30,27,44,.82);
+  --bar:rgba(38,34,56,.62);
+  --edge:rgba(255,255,255,.10); --rule:rgba(255,255,255,.085); --hover:rgba(255,255,255,.08);
+  --solid:#2c2740; --input:rgba(255,255,255,.06);
+  --shadow:0 14px 40px rgba(4,3,12,.34), 0 1px 3px rgba(4,3,12,.4);
+  --shadow-float:0 24px 70px rgba(4,3,12,.6), 0 3px 12px rgba(4,3,12,.45);
+  --sel-grad:linear-gradient(117deg,rgba(128,110,212,.42),rgba(146,118,214,.32) 65%,rgba(98,120,200,.36));
+  --ok:#7fc7a1; --ok-soft:rgba(127,199,161,.15); --ok-ink:#a9e0c2;
+  --warn:#e0b25c; --warn-soft:rgba(224,178,92,.15); --warn-ink:#f0cf95;
+  --danger:#e08a82; --danger-soft:rgba(224,138,130,.16); --danger-ink:#f3b3ac;
+  --kind-image:#7fc7a1; --kind-video:#b79be0; --kind-asset:#dcb47f; --kind-local:#8cb8da;
+  --kind-image-soft:rgba(127,199,161,.16); --kind-video-soft:rgba(183,155,224,.18); --kind-asset-soft:rgba(220,180,127,.16); --kind-local-soft:rgba(140,184,218,.16);
+  --media:#0e0c16; --media-ink:#b9b2cc;
+  --dot:rgba(210,200,255,.14);
+}
+.stage *,.stage *::before,.stage *::after{box-sizing:border-box}
+.stage button{font:inherit;color:inherit;cursor:pointer}
+.stage svg{display:block}
+.ic{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.ic.sm{width:14px;height:14px}
+.ic.lg{width:22px;height:22px}
+.screen{position:absolute;inset:0;z-index:1;display:none}
+.screen.on{display:block}
+.stage [data-toast]{cursor:pointer}
+.stage .toast{position:absolute;left:50%;bottom:26px;z-index:40;transform:translate(-50%,12px);opacity:0;pointer-events:none;padding:9px 16px;border-radius:999px;background:rgba(38,34,56,.92);color:#fff;font-size:12.5px;box-shadow:var(--shadow-float);transition:opacity .18s,transform .18s;white-space:nowrap}
+.stage .toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* ---------- 通用控件 ---------- */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:0 13px;border:1px solid transparent;border-radius:11px;background:transparent;color:var(--ink);font-size:13px;line-height:1.3;white-space:nowrap;transition:background .15s,border-color .15s,box-shadow .15s,color .15s}
+.btn:hover{background:var(--hover)}
+.btn.secondary{border-color:var(--edge);background:var(--card)}
+.btn.secondary:hover{background:var(--solid)}
+.btn.primary{border-color:#5b4593;background:var(--accent-grad);color:#fff;font-weight:700;box-shadow:0 8px 18px -10px rgba(64,48,126,.65)}
+.btn.primary:hover{background:var(--accent-grad-hover)}
+.btn.ghost{color:var(--muted)}
+.btn.ghost:hover{color:var(--ink)}
+.btn.danger{background:var(--danger);border-color:var(--danger);color:#fff;font-weight:700}
+.btn.soft-danger{background:var(--danger-soft);color:var(--danger-ink)}
+.btn.small{min-height:30px;padding:0 10px;font-size:12.5px;border-radius:9px;gap:5px}
+.btn.icon{width:36px;min-height:36px;padding:0;color:var(--muted)}
+.btn.icon.small{width:30px;min-height:30px}
+.btn:disabled,.btn[disabled]{opacity:.45;cursor:not-allowed;box-shadow:none}
+.btn kbd{font:inherit;font-size:11px;font-weight:600;padding:1px 5px;border-radius:5px;background:rgba(255,255,255,.22)}
+.pill{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;background:var(--accent-fill);color:var(--accent-strong);font-size:11.5px;font-weight:700;white-space:nowrap;line-height:1.55}
+.pill.neutral{background:var(--card);border:1px solid var(--edge);color:var(--muted);font-weight:500}
+.pill.ok{background:var(--ok-soft);color:var(--ok-ink)}
+.pill.warn{background:var(--warn-soft);color:var(--warn-ink)}
+.pill.danger{background:var(--danger-soft);color:var(--danger-ink)}
+.pill.line{background:transparent;border:1px solid var(--rule);color:var(--muted);font-weight:500}
+.dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--accent);flex:none}
+.dot.ok{background:var(--ok)} .dot.warn{background:var(--warn)} .dot.danger{background:var(--danger)}
+.card{border:1px solid var(--edge);border-radius:18px;background:var(--card);box-shadow:var(--shadow);backdrop-filter:blur(16px) saturate(120%);-webkit-backdrop-filter:blur(16px) saturate(120%)}
+.card.strong{background:var(--card-strong)}
+.card.paper{background:var(--paper)}
+.input,.select,.area{width:100%;min-height:36px;padding:0 11px;border:1px solid var(--rule);border-radius:10px;background:var(--input);color:var(--ink);font:inherit;font-size:13px;outline:none}
+.select{appearance:none;padding-right:28px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23565e70' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center}
+.area{padding:9px 11px;line-height:1.65;resize:none;display:block}
+.input:focus,.select:focus,.area:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}
+.seg{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--rule);border-radius:12px;background:var(--card)}
+.seg button{min-height:28px;padding:0 12px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--muted);font-size:12.5px;white-space:nowrap}
+.seg button:hover{color:var(--ink)}
+.seg button.on{background:var(--accent-fill);border-color:var(--edge);color:var(--accent-strong);font-weight:700;box-shadow:0 2px 5px rgba(61,52,80,.08)}
+.seg.pills{border:0;background:transparent;padding:0;gap:5px}
+.seg.pills button{min-height:30px;padding:0 13px;border:1px solid var(--edge);border-radius:999px;background:var(--card)}
+.seg.pills button.on{background:var(--accent-grad);color:#fff;border-color:#5b4593;font-weight:700}
+
+/* ---------- 首页 ---------- */
+.home-top{width:min(calc(100% - 60px),1328px);min-height:58px;margin:18px auto 0;padding:7px 10px 7px 13px;display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid var(--edge);border-radius:21px;background:var(--bar);box-shadow:var(--shadow);backdrop-filter:blur(18px) saturate(130%)}
+.home-brand{display:inline-flex;align-items:center;gap:10px;min-width:0;background:none;border:0;padding:0 6px 0 0;border-radius:11px}
+.brand-tile{display:grid;place-items:center;width:36px;height:36px;flex:none;border:1px solid var(--edge);border-radius:11px;background:linear-gradient(140deg,#efe7f8,#e2d5f2);color:#4b3b86}
+.brand-tile svg{width:21px;height:21px}
+.home-brand strong{font-size:15px;letter-spacing:.13em;color:var(--ink)}
+.home-brand .brand-alt{font-size:10.5px;font-weight:600;letter-spacing:.04em;color:var(--quiet)}
+.home-top-actions{display:flex;align-items:center;gap:5px}
+.home-main{width:min(calc(100% - 80px),1160px);margin:0 auto;padding-top:46px}
+.home-intro{display:flex;align-items:flex-end;justify-content:space-between;gap:16px}
+.kicker{margin:0;color:var(--accent);font-weight:700;font-size:13px;letter-spacing:.12em}
+.home-intro h1{margin:6px 0 6px;font-size:34px;line-height:1.25;font-weight:700;letter-spacing:.01em}
+.home-sub{margin:0;color:var(--muted);font-size:14px}
+.shelf{list-style:none;margin:30px 0 0;padding:18px 0 0;border-top:1px solid var(--rule);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.projcard2{position:relative;display:flex;flex-direction:column;gap:12px;min-width:0;padding:16px 16px 14px;text-align:left;transition:background .15s,border-color .15s,box-shadow .15s;cursor:pointer}
+.projcard2:hover{background:var(--card-strong);border-color:var(--accent);box-shadow:0 16px 44px rgba(64,52,110,.10)}
+.proj-cover{position:relative;height:138px;border-radius:12px;overflow:hidden;display:flex;align-items:center;justify-content:center;border:1px solid var(--edge);background:linear-gradient(135deg,#f3e2e4 0%,#e7e0f3 52%,#dcebe6 100%)}
+.proj-cover::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 82% 18%,rgba(255,255,255,.7),transparent 52%)}
+.proj-monogram{position:relative;z-index:1;font-family:var(--serif);font-size:52px;font-weight:700;color:rgba(65,47,126,.56);letter-spacing:.04em}
+.proj-card-top{display:flex;align-items:center;gap:8px;justify-content:space-between;min-width:0}
+.proj-kind{color:var(--muted);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.proj-name{margin:0;font-size:18px;line-height:1.4;font-weight:700;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.proj-meta{color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
+.proj-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto;padding-top:11px;border-top:1px solid var(--rule);color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
+.proj-acts{display:flex;gap:3px;opacity:0;transition:opacity .15s}
+.projcard2:hover .proj-acts,.projcard2:focus-within .proj-acts{opacity:1}
+.projcard2:hover .proj-foottime{opacity:0}
+.proj-foottime{transition:opacity .15s}
+.proj-acts{position:absolute;right:14px;bottom:11px;background:var(--card-strong);border-radius:10px}
+.newproj{display:flex;align-items:flex-end;gap:12px;padding:16px 18px;margin-bottom:16px}
+.newproj label{flex:1;display:grid;gap:6px;font-size:12.5px;color:var(--muted)}
+.newproj .input{min-height:40px;background:var(--solid)}
+.home-empty{display:flex;flex-direction:column;align-items:center;text-align:center;padding:64px 24px 66px;margin-top:28px}
+.home-empty .brand-tile{width:52px;height:52px;border-radius:15px;margin-bottom:14px}
+.home-empty h2{margin:0 0 6px;font-size:20px}
+.home-empty p{margin:0 0 18px;color:var(--muted)}
+
+/* ---------- 工作区外壳（侧栏 + 顶栏 + 内容） ---------- */
+.work-wrap{display:flex;gap:18px;padding:18px;height:100%}
+.rail{width:216px;flex:none;display:flex;flex-direction:column;gap:4px;padding:14px 12px 12px;border:1px solid var(--edge);border-radius:20px;background:var(--card);box-shadow:var(--shadow);backdrop-filter:blur(18px) saturate(125%);overflow:hidden;transition:width .24s cubic-bezier(.4,0,.2,1),padding .24s}
+.rail-brand{display:flex;align-items:center;gap:9px;width:100%;padding:2px 4px 10px;border:0;background:none;text-align:left;border-radius:12px}
+.rail-brand-text{display:grid;min-width:0;flex:1}
+.rail-brand-text strong{font-size:14px;letter-spacing:.08em;line-height:1.3;white-space:nowrap}
+.rail-brand-text small{font-size:10.5px;color:var(--quiet);letter-spacing:.04em;white-space:nowrap}
+.rail-brand .brand-tile{width:34px;height:34px;border-radius:10px}
+.rail-brand .brand-tile svg{width:20px;height:20px}
+.rail-collapse{display:grid;place-items:center;width:24px;height:24px;flex:none;border-radius:8px;color:var(--quiet);font-size:13px;line-height:1}
+.rail-brand:hover .rail-collapse{background:var(--hover);color:var(--ink)}
+.rail-context{display:grid;gap:2px;padding:10px 11px;margin:2px 0 10px;border:1px solid var(--edge);border-radius:13px;background:var(--card-strong);min-width:0}
+.rail-context-label{font-size:10.5px;letter-spacing:.08em;color:var(--quiet)}
+.rail-context strong{font-size:13px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rail-episode{display:flex;align-items:center;justify-content:space-between;gap:4px;margin-top:4px;padding:4px 7px;border:1px solid var(--rule);border-radius:8px;background:var(--input);font-size:12px;color:var(--muted);text-align:left;min-width:0}
+.rail-episode span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rail-episode:hover{border-color:var(--accent);color:var(--accent-strong)}
+.rail-label{padding:8px 10px 4px;font-size:10.5px;letter-spacing:.14em;color:var(--quiet)}
+.rail-nav{display:grid;gap:2px}
+.rail-item{display:flex;align-items:center;gap:9px;width:100%;min-height:38px;padding:0 10px;border:1px solid transparent;border-radius:11px;background:transparent;color:var(--muted);font-size:13.5px;text-align:left;white-space:nowrap;transition:background .15s,border-color .15s,color .15s}
+.rail-item .ic{color:var(--quiet)}
+.rail-item:hover{background:var(--hover);color:var(--ink)}
+.rail-item.on{background:var(--sel-grad);border-color:var(--edge);color:var(--accent-strong);font-weight:700;box-shadow:inset 0 0 0 1px rgba(96,67,154,.08),0 4px 9px rgba(76,61,98,.08)}
+.rail-item.on .ic{color:var(--accent)}
+.rail-item em{margin-left:auto;font-style:normal;font-size:12px;color:var(--quiet)}
+.rail-item .item-tag{margin-left:auto;font-size:10.5px;color:var(--quiet);font-weight:500}
+.rail-spacer{flex:1;min-height:8px}
+.rail-sep{height:1px;margin:6px 4px 8px;background:var(--rule)}
+.rail.collapsed{width:64px;padding:14px 10px 12px}
+.rail.collapsed .rail-brand-text,.rail.collapsed .rail-collapse,.rail.collapsed .rail-context,.rail.collapsed .rail-label,.rail.collapsed .rail-item span,.rail.collapsed .rail-item em,.rail.collapsed .rail-item .item-tag{display:none}
+.rail.collapsed .rail-brand{justify-content:center;padding:2px 0 10px}
+.rail.collapsed .rail-item{justify-content:center;padding:0}
+.main{flex:1;min-width:0;display:flex;flex-direction:column;gap:14px;min-height:0}
+.topbar{flex:none;min-height:56px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 10px 6px 12px;border:1px solid var(--edge);border-radius:21px;background:var(--bar);box-shadow:var(--shadow);backdrop-filter:blur(18px) saturate(130%)}
+.crumbs{display:flex;align-items:center;gap:7px;min-width:0;font-size:12.5px;color:var(--quiet)}
+.crumbs .crumb{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crumbs .crumb-sep{color:var(--quiet);opacity:.65}
+.crumbs .crumb-strong{color:var(--accent-strong);font-weight:700;white-space:nowrap}
+.crumbs .btn.icon{margin-right:2px}
+.top-actions{display:flex;align-items:center;gap:5px;flex:none}
+.llm-chip{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 11px;border:1px solid var(--edge);border-radius:999px;background:var(--card);color:var(--muted);font-size:12px;white-space:nowrap}
+.llm-chip .dot{background:var(--ok)}
+.content{flex:1;min-height:0;display:flex;flex-direction:column}
+.page{display:none;flex:1;min-height:0;flex-direction:column;gap:12px}
+.page.on{display:flex}
+.page-head{flex:none;display:flex;align-items:flex-end;justify-content:space-between;gap:16px;padding:4px 6px 0}
+.eyebrow{font-size:11.5px;font-weight:700;letter-spacing:.14em;color:var(--accent)}
+.page-title-row{display:flex;align-items:baseline;flex-wrap:wrap;gap:8px 10px;margin-top:4px}
+.page-head h1{margin:0;font-size:24px;line-height:1.3;font-weight:700;letter-spacing:.01em}
+.page-meta{color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
+.page-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.saved-note{color:var(--quiet);font-size:12px;margin-right:4px;font-variant-numeric:tabular-nums}
+.panel-title{margin:0;font-size:14px;font-weight:700}
+.panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:0 16px;border-bottom:1px solid var(--rule)}
+.panel-head .hint{color:var(--quiet);font-size:12px;font-variant-numeric:tabular-nums}
+.kv{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:36px;font-size:12.5px}
+.kv + .kv{border-top:1px dashed var(--rule)}
+.kv span:first-child{color:var(--muted)}
+.kv span:last-child{color:var(--ink);font-variant-numeric:tabular-nums}
+.alert{display:flex;align-items:center;gap:10px;padding:9px 12px 9px 14px;border:1px solid var(--edge);border-radius:14px;background:var(--card);box-shadow:var(--shadow);font-size:12.5px;flex:none}
+.alert .alert-text{flex:1;min-width:0;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.alert b{font-weight:700;white-space:nowrap}
+.alert.warn{background:var(--warn-soft);border-color:rgba(255,255,255,.7)}
+.alert.warn b{color:var(--warn-ink)}
+.alert.danger{background:var(--danger-soft);border-color:rgba(255,255,255,.7)}
+.alert.danger b{color:var(--danger-ink)}
+.alert.ok{background:var(--ok-soft);border-color:rgba(255,255,255,.7)}
+.alert.ok b{color:var(--ok-ink)}
+
+/* ---------- 文 · 剧本 ---------- */
+.editor-grid{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 286px;gap:12px}
+.editor-card{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.editor-body{flex:1;min-height:0;display:flex}
+.editor-area{flex:1;width:100%;border:0;outline:none;resize:none;background:transparent;color:var(--ink);font:400 15px/1.95 var(--serif);padding:24px 28px;letter-spacing:.01em}
+.editor-area::placeholder{color:var(--quiet)}
+.editor-foot{flex:none;display:flex;align-items:center;gap:14px;min-height:38px;padding:0 20px;border-top:1px solid var(--rule);color:var(--quiet);font-size:12px;font-variant-numeric:tabular-nums}
+.editor-foot .foot-note{margin-left:auto}
+.side-col{display:flex;flex-direction:column;gap:12px;min-height:0;overflow:hidden}
+.side-card{padding:0 0 8px;flex:none}
+.side-card .panel-body{padding:4px 16px 4px}
+.side-card .btn{width:100%;margin-top:6px}
+.side-set{display:flex;flex-direction:column;gap:12px}
+.chapter-line{display:flex;align-items:center;gap:9px;min-height:34px;font-size:12.5px}
+.chapter-line + .chapter-line{border-top:1px dashed var(--rule)}
+.chapter-seq{color:var(--quiet);font-variant-numeric:tabular-nums;font-size:11.5px;width:18px;flex:none}
+.chapter-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chapter-len{color:var(--quiet);font-variant-numeric:tabular-nums}
+
+/* ---------- 图 · 资产 ---------- */
+.stylebar{flex:none;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:9px 10px 9px 16px;border-radius:16px}
+.stylebar-main{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
+.stylebar-title{font-weight:700;font-size:13px;white-space:nowrap}
+.style-sum{color:var(--muted);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.style-chip{display:inline-flex;align-items:center;gap:5px;min-height:26px;padding:0 9px;border:1px solid var(--edge);border-radius:999px;background:var(--card-strong);font-size:11.5px;color:var(--muted);white-space:nowrap}
+.style-chip b{color:var(--warn-ink);font-weight:700}
+.stylebar-right{display:flex;align-items:center;gap:6px;flex:none}
+.assets-grid{flex:1;min-height:0;display:grid;grid-template-columns:246px minmax(0,1fr) 264px;gap:12px}
+.asset-list{display:flex;flex-direction:column;min-height:0;overflow:hidden;padding:10px}
+.cat-tabs{display:flex;flex-wrap:wrap;gap:4px;padding:2px 2px 10px;border-bottom:1px solid var(--rule);margin-bottom:8px}
+.cat-tabs .seg{width:100%}
+.cat-tabs .seg button{flex:1;padding:0 6px;font-size:12px}
+.cat-tabs .seg button b{font-weight:600;opacity:.72;margin-left:2px}
+.asset-rows{display:flex;flex-direction:column;gap:4px;overflow:hidden;min-height:0}
+.asset-row{display:flex;align-items:center;gap:10px;width:100%;padding:7px 8px;border:1px solid transparent;border-radius:12px;background:transparent;text-align:left;transition:background .15s,border-color .15s}
+.asset-row:hover{background:var(--hover)}
+.asset-row.on{background:var(--sel-grad);border-color:var(--edge);box-shadow:inset 0 0 0 1px rgba(96,67,154,.08),0 4px 9px rgba(76,61,98,.08)}
+.asset-thumb{width:46px;height:46px;flex:none;border-radius:10px;overflow:hidden;border:1px solid var(--edge);background:var(--media)}
+.asset-thumb svg,.art svg{width:100%;height:100%;display:block}
+.asset-info{display:grid;gap:1px;min-width:0}
+.asset-info strong{font-size:13.5px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.asset-info small{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.asset-row.on .asset-info small{color:var(--accent-strong);opacity:.8}
+.asset-cat-label{padding:9px 6px 3px;font-size:10.5px;letter-spacing:.1em;color:var(--quiet)}
+.asset-stage{display:flex;flex-direction:column;min-height:0;overflow:hidden;padding:12px 14px 10px;gap:9px}
+.asset-stage-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:30px}
+.asset-stage-head .title-group{display:flex;align-items:center;gap:8px;min-width:0}
+.asset-stage-head h2{margin:0;font-size:17px;font-weight:700}
+.asset-hero{position:relative;flex:1;min-height:0;border-radius:14px;overflow:hidden;border:1px solid var(--edge);background:linear-gradient(160deg,#cfd9de, #55606e 45%, #1d2430)}
+.asset-hero .art{position:absolute;inset:0}
+.hero-tags{position:absolute;left:12px;top:12px;display:flex;gap:6px;z-index:2}
+.hero-tags .tag{padding:2px 9px;border-radius:999px;background:rgba(255,255,255,.86);color:#2c3346;font-size:11.5px;font-weight:600}
+.asset-strip{flex:none;display:flex;align-items:center;gap:8px}
+.strip-thumbs{display:flex;gap:8px}
+.strip-thumb{position:relative;width:62px;height:52px;border-radius:10px;overflow:hidden;border:2px solid transparent;background:var(--media);padding:0}
+.strip-thumb.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-fill)}
+.strip-thumb .art{position:absolute;inset:0}
+.strip-thumb .mini-tag{position:absolute;left:0;right:0;bottom:0;padding:1px 0;background:rgba(22,20,32,.62);color:#fff;font-size:9.5px;text-align:center;letter-spacing:.02em}
+.strip-add{display:grid;place-items:center;width:62px;height:52px;border:1px dashed var(--rule);border-radius:10px;background:var(--input);color:var(--muted);font-size:11px;gap:1px}
+.strip-add .ic{width:13px;height:13px;margin:0 auto}
+.asset-stage-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--muted);font-size:12px}
+.asset-stage-foot .seg button{min-height:24px;padding:0 9px;font-size:11.5px}
+.asset-side{display:flex;flex-direction:column;min-height:0;gap:8px;padding:10px}
+.side-fold{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:42px;padding:0 12px;border:1px solid var(--rule);border-radius:12px;background:var(--paper);color:var(--muted);font-size:12.5px}
+.side-fold strong{color:var(--ink);font-size:12.5px;font-weight:600}
+.side-fold .fold-r{display:flex;align-items:center;gap:6px;color:var(--quiet)}
+.side-fold .fold-r b{font-weight:600;color:var(--muted)}
+
+/* ---------- 镜 · 分镜 ---------- */
+.shots-grid{flex:1;min-height:0;display:grid;grid-template-columns:228px minmax(0,1fr);gap:12px}
+.seg-list{display:flex;flex-direction:column;min-height:0;overflow:hidden;padding:10px}
+.seg-item{display:grid;gap:3px;width:100%;padding:10px 11px;border:1px solid transparent;border-radius:12px;background:transparent;text-align:left}
+.seg-item:hover{background:var(--hover)}
+.seg-item.on{background:var(--sel-grad);border-color:var(--edge);box-shadow:inset 0 0 0 1px rgba(96,67,154,.08),0 4px 9px rgba(76,61,98,.08)}
+.seg-item .seg-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.seg-item strong{font-size:13px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.seg-item small{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.seg-item.on strong{color:var(--accent-strong)}
+.seg-item.on small{color:var(--accent-strong);opacity:.78}
+.seg-empty{margin:10px 4px;padding:14px 10px;border:1px dashed var(--rule);border-radius:12px;color:var(--quiet);font-size:12px;text-align:center}
+.editor-panel{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.editor-panel-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px 6px}
+.editor-panel-head h2{margin:0;font-size:17px;font-weight:700}
+.editor-panel-head .meta{display:flex;align-items:center;gap:8px;flex:none}
+.editor-scroll{flex:1;min-height:0;overflow:hidden;padding:2px 16px 12px;display:flex;flex-direction:column;gap:10px}
+.field-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.field{display:grid;gap:4px;min-width:0}
+.field > span{font-size:11.5px;color:var(--quiet)}
+.chain-row{display:flex;align-items:center;gap:8px;min-height:30px;color:var(--muted);font-size:12.5px}
+.chain-row .ic{width:13px;height:13px;color:var(--quiet)}
+.verify-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 8px 7px 14px;border:1px solid var(--edge);border-radius:13px;background:var(--ok-soft);font-size:12.5px;flex:none}
+.verify-bar .v-text{display:flex;align-items:center;gap:8px;color:var(--ok-ink);font-weight:600;font-variant-numeric:tabular-nums}
+.shot-cards{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.shot-card{display:flex;flex-direction:column;gap:8px;padding:11px 12px 12px;border:1px solid var(--edge);border-radius:14px;background:var(--paper);min-width:0}
+.shot-top{display:flex;align-items:center;gap:6px}
+.shot-num{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:8px;background:var(--accent-fill);color:var(--accent-strong);font-size:11.5px;font-weight:700;font-variant-numeric:tabular-nums;flex:none}
+.shot-top .select{min-height:30px;font-size:12px;flex:0 0 64px;width:64px;padding-left:8px;padding-right:22px;background-position:right 6px center}
+.shot-top .input{flex:1;min-width:0}
+.shot-card .field > span{font-size:11px}
+.shot-card .area{font-size:12.5px;line-height:1.6;background:var(--solid)}
+.shot-card .input{min-height:32px;font-size:12.5px;background:var(--solid)}
+.shot-card .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+
+/* ---------- 画 · 成片 ---------- */
+.film-grid{flex:1;min-height:0;display:grid;grid-template-columns:228px minmax(0,1fr);gap:12px}
+.film-panel{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.film-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px 8px}
+.film-head .ttl{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;min-width:0}
+.film-head h2{margin:0;font-size:16px;font-weight:700}
+.film-head .meta{color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
+.film-body{flex:1;min-height:0;overflow:hidden;padding:0 16px 14px;display:flex;flex-direction:column;gap:10px}
+.ref-block{flex:none;display:flex;flex-direction:column;gap:7px}
+.ref-title{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted)}
+.ref-title b{color:var(--ink);font-size:13px}
+.ref-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.ref-card{display:flex;flex-direction:column;gap:7px;padding:9px 10px 10px;border:1px solid var(--edge);border-radius:13px;background:var(--paper);min-width:0}
+.ref-card-head{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}
+.ref-card-head .who{display:flex;align-items:baseline;gap:5px;min-width:0;white-space:nowrap;overflow:hidden}
+.ref-card-head strong{font-size:12.5px}
+.ref-card-head small{font-size:11px;color:var(--quiet);overflow:hidden;text-overflow:ellipsis}
+.ref-card-head .acts{display:flex;gap:2px;flex:none}
+.ref-card-head .mini{padding:1px 6px;min-height:22px;font-size:11px;border-radius:7px}
+.ref-thumbs{display:flex;gap:7px}
+.ref-thumb{position:relative;display:flex;flex-direction:column;width:66px;border:0;background:none;padding:0;gap:3px;text-align:center}
+.ref-thumb .art{display:block;width:66px;height:56px;border-radius:9px;overflow:hidden;border:2px solid transparent;background:var(--media)}
+.ref-thumb.on .art{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-fill)}
+.ref-thumb small{font-size:10.5px;color:var(--quiet);white-space:nowrap}
+.ref-thumb.on small{color:var(--accent-strong);font-weight:700}
+.video-stage{flex:1;min-height:130px;position:relative;border-radius:15px;overflow:hidden;border:1px solid var(--edge);background:radial-gradient(ellipse at 50% 0%,#2b2740,#14121d 70%);display:grid;place-items:center;text-align:center}
+.video-stage .v-empty{display:grid;justify-items:center;gap:8px;color:var(--media-ink);padding:10px}
+.video-stage .v-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);color:#d9d2ee}
+.video-stage strong{font-size:13.5px;color:#f1edf9}
+.video-stage small{font-size:11.5px;color:#a9a2c0}
+
+/* ---------- 任务 / 配置中心 ---------- */
+.center-col{width:min(100%,1000px);padding:0 6px;display:flex;flex-direction:column;gap:12px;min-height:0}
+.task-list{overflow:hidden}
+.task-row{display:flex;align-items:center;gap:12px;padding:12px 16px}
+.task-ico{display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:11px;border:1px solid var(--edge);background:var(--kind-video-soft);color:var(--kind-video)}
+.task-main{flex:1;min-width:0;display:grid;gap:2px}
+.task-main strong{font-size:13.5px}
+.task-main small{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums}
+.task-main small b{font-weight:600;color:var(--ok-ink)}
+.task-time{color:var(--quiet);font-size:12px;font-variant-numeric:tabular-nums}
+.settings-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;width:min(100%,860px)}
+.set-tile{display:flex;align-items:center;gap:12px;padding:14px 14px 14px 16px;text-align:left;min-height:74px;transition:background .15s,border-color .15s,box-shadow .15s}
+.set-tile:hover{background:var(--card-strong);border-color:var(--accent);box-shadow:0 14px 36px rgba(64,52,110,.10)}
+.set-ico{display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:11px;border:1px solid var(--edge);background:var(--accent-fill);color:var(--accent)}
+.set-txt{flex:1;min-width:0;display:grid;gap:1px}
+.set-txt strong{font-size:14px}
+.set-txt small{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.set-tile .chev{color:var(--quiet)}
+
+/* ---------- 创作画布窗口（首页态） ---------- */
+.boardwrap{position:relative;height:100%;display:flex;flex-direction:column}
+.board-top{width:min(calc(100% - 60px),1328px);min-height:58px;margin:18px auto 0;padding:7px 10px 7px 13px;display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid var(--edge);border-radius:21px;background:var(--bar);box-shadow:var(--shadow);backdrop-filter:blur(18px) saturate(130%);flex:none}
+.board-top .ctx{display:flex;align-items:center;gap:10px;min-width:0}
+.board-top .ctx .sep{width:1px;height:18px;background:var(--rule)}
+.board-top .ctx strong{font-size:14px;letter-spacing:.08em;white-space:nowrap}
+.board-top .ctx .win-tag{font-size:12px;color:var(--muted);white-space:nowrap}
+.board-main{width:min(calc(100% - 80px),1160px);margin:0 auto;padding:42px 0 0;flex:1;min-height:0}
+.board-main .kicker{margin-bottom:6px}
+.board-main h1{margin:0 0 6px;font-size:32px;line-height:1.3}
+.board-main .lead{margin:0 0 26px;color:var(--muted);font-size:14px}
+.board-section-label{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:12.5px;font-weight:700;letter-spacing:.08em;color:var(--muted)}
+.board-section-label .count{font-weight:500;color:var(--quiet);letter-spacing:0}
+.board-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:150px;padding:20px;border:1px dashed var(--rule);border-radius:16px;background:var(--card);text-align:center;margin-bottom:24px}
+.board-empty .be-ico{display:grid;place-items:center;width:42px;height:42px;border-radius:12px;background:var(--accent-fill);color:var(--accent);margin-bottom:2px}
+.board-empty strong{font-size:14px}
+.board-empty small{color:var(--muted);font-size:12.5px}
+.board-empty .btn{margin-top:6px}
+.board-empty.muted{background:rgba(255,255,255,.24);border-color:var(--rule)}
+.board-empty.muted strong{font-weight:500;color:var(--muted)}
+[data-theme="dark"] .board-empty.muted{background:rgba(255,255,255,.03)}
+
+/* ---------- 设计规范一览（kit） ---------- */
+.kitwrap{height:100%;overflow:hidden;padding:22px 30px;display:flex;flex-direction:column;gap:16px}
+.kit-head{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex:none}
+.kit-head h1{margin:4px 0 0;font-size:26px}
+.kit-head p{margin:4px 0 0;color:var(--muted);font-size:13px}
+.kit-grid{flex:1;min-height:0;display:grid;grid-template-columns:1.05fr 1fr 1fr;grid-template-rows:1fr 1fr;gap:14px}
+.kit-card{padding:14px 16px 16px;display:flex;flex-direction:column;gap:10px;min-height:0;overflow:hidden}
+.kit-card h3{margin:0;font-size:12px;letter-spacing:.1em;color:var(--accent);font-weight:700}
+.kit-card h4{margin:0 0 2px;font-size:14px}
+.kit-swatches{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.swatch{display:grid;gap:4px;font-size:11px;color:var(--muted)}
+.swatch i{display:block;height:34px;border-radius:9px;border:1px solid var(--edge);box-shadow:var(--shadow)}
+.swatch b{color:var(--ink);font-weight:600;font-size:11.5px}
+.swatch code{font:11px/1.2 Consolas,monospace;color:var(--quiet)}
+.kit-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.kit-mesh{height:78px;border-radius:14px;position:relative;overflow:hidden;border:1px solid var(--edge);background:var(--mesh);display:grid;place-items:center}
+.kit-mesh span{position:relative;padding:7px 14px;border-radius:11px;border:1px solid var(--edge);background:var(--card);font-size:12.5px;box-shadow:var(--shadow)}
+.kit-note{font-size:11.5px;color:var(--muted);line-height:1.6;margin:0}
+.kit-list{display:grid;gap:6px;font-size:12px;color:var(--muted)}
+.kit-list div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.kit-type{display:grid;gap:4px}
+.kit-type div{display:flex;align-items:baseline;justify-content:space-between;gap:10px;color:var(--muted);font-size:11px}
+.kit-selrow{padding:8px 10px;border-radius:10px;background:var(--sel-grad);border:1px solid var(--edge);color:var(--accent-strong);font-weight:700;font-size:12.5px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<!-- 图标与插画符号（内联，离线可用） -->
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="i-star" viewBox="0 0 32 32"><path d="M16 3.2 18.7 12.9 28.4 15.4 18.7 18 16 27.8 13.3 18 3.6 15.4 13.3 12.9Z" fill="currentColor" stroke="none"/><circle cx="25.4" cy="25" r="2" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3.5 11 12 3.8 20.5 11"/><path d="M5.8 9.6V20h12.4V9.6"/><path d="M10 20v-5.4h4V20"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M13.5 3.8H6.2v16.4h11.6V8.1z"/><path d="M13.5 3.8v4.4h4.3"/><path d="M9 12.6h6M9 16h4.4"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.6" y="4.4" width="16.8" height="15.2" rx="2.6"/><circle cx="9" cy="9.6" r="1.6"/><path d="m4.6 17.4 4.6-4.3 3.1 2.8 2.6-2.4 4.6 4.2"/></symbol>
+  <symbol id="i-aperture" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2"/><circle cx="12" cy="12" r="3"/><path d="M12 3.8v5.2M20.2 12H15M16 19.4l-2.6-4.5M8 19.4l2.6-4.5M3.8 12H9M8 4.6l2.6 4.5"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><rect x="3.4" y="5" width="17.2" height="14" rx="2.4"/><path d="m10.2 9 4.8 3-4.8 3z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M11 4.2 12.5 8.5 16.8 10 12.5 11.5 11 15.8 9.5 11.5 5.2 10 9.5 8.5z"/><path d="m18 14.4.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></symbol>
+  <symbol id="i-tasks" viewBox="0 0 24 24"><rect x="4" y="5.4" width="16" height="3.6" rx="1.6"/><path d="M4 12.6h11M4 17.4h7"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 8.4h16M4 15.6h16"/><circle cx="15.2" cy="8.4" r="2.5" fill="var(--solid, #fff)"/><circle cx="8.8" cy="15.6" r="2.5" fill="var(--solid, #fff)"/></symbol>
+  <symbol id="i-chev-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-chev-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-chev-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4.6v4.6h-4.6"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15.6V4.8M7.4 9.2 12 4.6l4.6 4.6"/><path d="M4.4 15.6v3a1.6 1.6 0 0 0 1.6 1.6h12a1.6 1.6 0 0 0 1.6-1.6v-3"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3.6a8.4 8.4 0 1 0 0 16.8c1.3 0 2-.8 2-1.8 0-1.4-1.1-1.7-1.1-2.9 0-.9.7-1.5 1.7-1.5h1.8a4 4 0 0 0 4-4c0-3.7-3.6-6.6-8.4-6.6Z"/><circle cx="8.2" cy="11" r="1"/><circle cx="11.2" cy="7.6" r="1"/><circle cx="15.2" cy="8.8" r="1"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="m4.4 19.6.9-4 10.4-10.4 3.1 3.1L8.4 18.7z"/><path d="m13.9 6.9 3.1 3.1"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.6 7h14.8M9.4 7V4.8h5.2V7M6.6 7l.9 12.2h9l.9-12.2"/><path d="M10.2 10.6v5.4M13.8 10.6v5.4"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4.4v10.8M7.4 10.8 12 15.4l4.6-4.6"/><path d="M4.4 18.4h15.2"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M20.4 3.6 3.8 10.2l6.2 2.4 2.4 6.2z"/><path d="M10 12.6 20.4 3.6"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6.4 6.4 11.2 11.2M17.6 6.4 6.4 17.6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.6 4.6 4.4L19 6.8"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4.6 9.4V4.8h4.6M19.4 9.4V4.8h-4.6M4.6 14.6v4.6h4.6M19.4 14.6v4.6h-4.6"/></symbol>
+  <symbol id="i-zoom-in" viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></symbol>
+  <symbol id="i-zoom-out" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+  <symbol id="i-board" viewBox="0 0 24 24"><rect x="3.4" y="4.4" width="7" height="6.2" rx="1.6"/><rect x="13.6" y="13.4" width="7" height="6.2" rx="1.6"/><path d="M10.4 7.5h3.4a1.8 1.8 0 0 1 1.8 1.8v4.1"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="4.4" width="16" height="6" rx="2"/><rect x="4" y="13.6" width="16" height="6" rx="2"/><path d="M7.6 7.4h.01M7.6 16.6h.01"/></symbol>
+  <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6.6" y="6.6" width="10.8" height="10.8" rx="2"/><path d="M9.6 3.6v3M14.4 3.6v3M9.6 17.4v3M14.4 17.4v3M3.6 9.6h3M3.6 14.4h3M17.4 9.6h3M17.4 14.4h3"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7.2h9M17 7.2h3M4 16.8h3M11 16.8h9"/><circle cx="15" cy="7.2" r="2.2"/><circle cx="9" cy="16.8" r="2.2"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.4"/><path d="M12 11v5.2M12 7.8h.01"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10.2 13.8a3.8 3.8 0 0 0 5.4 0l2.8-2.8a3.8 3.8 0 0 0-5.4-5.4l-1.4 1.4"/><path d="M13.8 10.2a3.8 3.8 0 0 0-5.4 0l-2.8 2.8a3.8 3.8 0 0 0 5.4 5.4l1.4-1.4"/></symbol>
+  <!-- 示例插画：林深 / 旧仓库 / 怀表 / 画布节点 -->
+  <symbol id="art-linshen" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice">
+    <defs><radialGradient id="g-ls" cx="50%" cy="38%" r="72%"><stop offset="0" stop-color="#5f8794"/><stop offset=".45" stop-color="#2c4656"/><stop offset="1" stop-color="#0f1722"/></radialGradient></defs>
+    <rect width="400" height="300" fill="url(#g-ls)"/>
+    <path d="M118 300c2-78 32-128 82-128s80 50 82 128z" fill="#101823"/>
+    <path d="M160 300c2-50 18-92 40-92s38 42 40 92z" fill="#1b2632"/>
+    <circle cx="200" cy="138" r="34" fill="#1a232e"/>
+    <path d="M166 126c8-20 24-30 46-26 12 2 20 10 24 22-14-8-28-10-44-6-10 3-18 7-26 10z" fill="#0f161f"/>
+    <path d="M178 248c12 16 32 16 44 0" fill="none" stroke="#44586a" stroke-width="4" opacity=".55"/>
+  </symbol>
+  <symbol id="art-warehouse" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice">
+    <defs><linearGradient id="g-wh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6f8277"/><stop offset=".5" stop-color="#3a4a44"/><stop offset="1" stop-color="#141b19"/></linearGradient><radialGradient id="g-wh2" cx="50%" cy="45%" r="60%"><stop offset="0" stop-color="#b7c6b4" stop-opacity=".55"/><stop offset="1" stop-color="#1a2220" stop-opacity="0"/></radialGradient></defs>
+    <rect width="400" height="300" fill="url(#g-wh)"/><rect width="400" height="300" fill="url(#g-wh2)"/>
+    <rect x="34" y="18" width="46" height="282" fill="#0f1514" opacity=".82"/><rect x="320" y="18" width="46" height="282" fill="#0f1514" opacity=".82"/>
+    <rect x="104" y="54" width="26" height="246" fill="#16201d" opacity=".6"/><rect x="270" y="54" width="26" height="246" fill="#16201d" opacity=".6"/>
+    <rect x="0" y="252" width="400" height="48" fill="#0c1211" opacity=".72"/>
+  </symbol>
+  <symbol id="art-watch" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice">
+    <defs><radialGradient id="g-wt" cx="50%" cy="50%" r="65%"><stop offset="0" stop-color="#5c4524"/><stop offset=".55" stop-color="#2c2010"/><stop offset="1" stop-color="#0e0b07"/></radialGradient></defs>
+    <rect width="400" height="300" fill="url(#g-wt)"/>
+    <circle cx="200" cy="150" r="78" fill="none" stroke="#d8b17a" stroke-width="13"/><circle cx="200" cy="150" r="62" fill="#efe3c8"/>
+    <path d="M200 150V100M200 150l40 24" stroke="#3a2c16" stroke-width="6" stroke-linecap="round"/>
+    <path d="M152 96 240 204" stroke="#7d3b2a" stroke-width="2.4" opacity=".85"/>
+    <circle cx="200" cy="150" r="6" fill="#3a2c16"/>
+  </symbol>
+  <symbol id="art-silhouette" viewBox="0 0 200 160" preserveAspectRatio="xMidYMid slice">
+    <defs><radialGradient id="g-sil" cx="50%" cy="34%" r="78%"><stop offset="0" stop-color="#6c7f8b"/><stop offset=".55" stop-color="#2b3844"/><stop offset="1" stop-color="#10161f"/></radialGradient></defs>
+    <rect width="200" height="160" fill="url(#g-sil)"/><circle cx="100" cy="62" r="26" fill="#161e28"/><path d="M56 160c6-40 22-62 44-62s38 22 44 62z" fill="#121922"/>
+  </symbol>
+</svg>
+<!-- ============ 预览外壳 ============ -->
+<div class="pv-bar">
+  <div class="pv-brand">
+    <span class="mark"><svg viewBox="0 0 32 32"><use href="#i-star"/></svg></span>
+    织星 Starmix <small>界面风格重构 · 可交互预览</small>
+  </div>
+  <div class="pv-group" id="pvModes" role="group" aria-label="对比模式">
+    <button type="button" data-mode="after" class="on">改后</button>
+    <button type="button" data-mode="before">改前</button>
+    <button type="button" data-mode="split">并排对比</button>
+  </div>
+  <div class="pv-group" id="pvThemes" role="group" aria-label="改后外观">
+    <button type="button" data-pv-theme="light" class="on">浅色</button>
+    <button type="button" data-pv-theme="dark">深色</button>
+  </div>
+  <div class="pv-tabs" id="pvTabs" role="tablist" aria-label="页面">
+    <button type="button" data-view="home" class="on">首页</button>
+    <button type="button" data-view="script">文 · 剧本</button>
+    <button type="button" data-view="assets">图 · 资产</button>
+    <button type="button" data-view="shots">镜 · 分镜</button>
+    <button type="button" data-view="film">画 · 成片</button>
+    <button type="button" data-view="tasks">任务</button>
+    <button type="button" data-view="settings">配置中心</button>
+    <button type="button" data-view="board">创作画布</button>
+    <button type="button" data-view="kit">规范一览</button>
+  </div>
+</div>
+
+<div class="pv-main">
+  <div class="pv-stage-area">
+    <div class="pv-caption">
+      <span id="pvCaption"><b>改后 · 首页</b>　1600×900 画布内可直接点击（侧栏切页、收起侧栏、切换原文/剧本稿、资产条目、参考图、按钮提示）</span>
+      <span><a id="lnkBefore" href="#" target="_blank" rel="noopener">改前原图</a>　<a id="lnkAfter" href="#" target="_blank" rel="noopener">改后原图</a></span>
+    </div>
+    <div class="pv-fit" id="pvFit">
+      <div id="pvStageWrap">
+        <div id="pvScaler">
+          <div class="stage" id="stage" data-theme="light">
+
+<!-- ============ 1. 首页 ============ -->
+<section class="screen on" data-screen="home">
+  <header class="home-top">
+    <div class="home-brand">
+      <span class="brand-tile"><svg viewBox="0 0 32 32"><use href="#i-star"/></svg></span>
+      <strong>织星 Starmix</strong>
+      <span class="brand-alt">短剧生产工作台</span>
+    </div>
+    <div class="home-top-actions">
+      <button type="button" class="btn secondary small" data-nav="tasks"><svg class="ic sm"><use href="#i-tasks"/></svg>任务</button>
+      <button type="button" class="btn secondary small" data-nav="settings"><svg class="ic sm"><use href="#i-sliders"/></svg>配置中心</button>
+      <button type="button" class="btn icon small" title="切换浅色 / 深色" data-theme-toggle><svg class="ic sm"><use href="#i-palette"/></svg></button>
+    </div>
+  </header>
+  <main class="home-main">
+    <header class="home-intro">
+      <div>
+        <p class="kicker">本机剧目库</p>
+        <h1>我的剧目</h1>
+        <p class="home-sub">一部剧一个项目，从小说原文一路做到成片。所有项目都保存在本机。</p>
+      </div>
+      <button type="button" class="btn primary" id="newProjectBtn"><svg class="ic sm"><use href="#i-plus"/></svg>新建项目</button>
+    </header>
+    <div class="newproj card strong" id="newProjectForm" hidden>
+      <label>项目名称
+        <input class="input" id="newProjectName" maxlength="40" placeholder="长夜难明" value="长夜难明">
+      </label>
+      <button type="button" class="btn ghost" id="cancelProject">取消</button>
+      <button type="button" class="btn primary" data-toast="已创建「长夜难明」，点卡片导入小说">创建项目</button>
+    </div>
+    <ul class="shelf" id="shelf">
+      <li>
+        <article class="projcard2 card" data-nav="script" tabindex="0" aria-label="进入 织星演示项目 · 雨夜">
+          <div class="proj-cover"><span class="proj-monogram">织</span></div>
+          <div class="proj-card-top"><span class="pill">当前</span><span class="proj-kind">都市悬疑 · 16:9 横屏</span></div>
+          <h2 class="proj-name">织星演示项目 · 雨夜</h2>
+          <div class="proj-meta">1 集 · 3 个资产 · 30 秒 / 段</div>
+          <div class="proj-foot">
+            <span class="proj-foottime">编辑于 5 分钟前</span>
+            <span class="pill neutral">画 0 / 1 段</span>
+          </div>
+          <div class="proj-acts">
+            <button type="button" class="btn small secondary" data-stop="改名（就地展开）">改名</button>
+            <button type="button" class="btn small secondary" data-stop="删除需二次确认">删除</button>
+          </div>
+        </article>
+      </li>
+      <li>
+        <article class="projcard2 card" data-stop="进入项目（示例卡片）" tabindex="0">
+          <div class="proj-cover" style="background:linear-gradient(135deg,#f5e4d6 0%,#eedff1 52%,#d7e8ec 100%)"><span class="proj-monogram">长</span></div>
+          <div class="proj-card-top"><span class="proj-kind">古装 · 竖屏</span></div>
+          <h2 class="proj-name">长夜难明</h2>
+          <div class="proj-meta">12 集 · 8 个资产 · 20 秒 / 段</div>
+          <div class="proj-foot">
+            <span class="proj-foottime">编辑于 2 天前</span>
+            <span class="pill neutral">镜 3 / 12 集</span>
+          </div>
+          <div class="proj-acts">
+            <button type="button" class="btn small secondary" data-stop="改名（就地展开）">改名</button>
+            <button type="button" class="btn small secondary" data-stop="删除需二次确认">删除</button>
+          </div>
+        </article>
+      </li>
+    </ul>
+  </main>
+</section>
+
+<!-- ============ 工作区外壳（文 / 图 / 镜 / 画 / 任务 / 配置共用） ============ -->
+<section class="screen" data-screen="work">
+  <div class="work-wrap">
+    <aside class="rail" id="rail">
+      <button type="button" class="rail-brand" data-nav="home" title="回到首页">
+        <span class="brand-tile"><svg viewBox="0 0 32 32"><use href="#i-star"/></svg></span>
+        <span class="rail-brand-text"><strong>织星 Starmix</strong><small>短剧生产工作台</small></span>
+        <span class="rail-collapse" id="railToggle" role="button" title="收起 / 展开侧栏" aria-label="收起或展开侧栏">‹</span>
+      </button>
+      <div class="rail-context">
+        <span class="rail-context-label">当前项目</span>
+        <strong title="织星演示项目 · 雨夜">织星演示项目 · 雨夜</strong>
+        <button type="button" class="rail-episode" data-toast="切换分集（当前 1 集）"><span>第 1 集 · 雨夜</span><svg class="ic sm"><use href="#i-chev-down"/></svg></button>
+      </div>
+      <div class="rail-label">生产</div>
+      <nav class="rail-nav" aria-label="生产">
+        <button type="button" class="rail-item" data-nav="script"><svg class="ic"><use href="#i-file"/></svg><span>文 · 剧本</span></button>
+        <button type="button" class="rail-item" data-nav="assets"><svg class="ic"><use href="#i-image"/></svg><span>图 · 资产</span></button>
+        <button type="button" class="rail-item" data-nav="shots"><svg class="ic"><use href="#i-aperture"/></svg><span>镜 · 分镜</span></button>
+        <button type="button" class="rail-item" data-nav="film"><svg class="ic"><use href="#i-film"/></svg><span>画 · 成片</span></button>
+      </nav>
+      <div class="rail-spacer"></div>
+      <div class="rail-label">工具</div>
+      <nav class="rail-nav" aria-label="工具">
+        <button type="button" class="rail-item" data-nav="board"><svg class="ic"><use href="#i-board"/></svg><span>创作画布</span><em>↗</em></button>
+        <button type="button" class="rail-item" data-nav="tasks"><svg class="ic"><use href="#i-tasks"/></svg><span>任务</span></button>
+        <button type="button" class="rail-item" data-nav="settings"><svg class="ic"><use href="#i-sliders"/></svg><span>配置中心</span></button>
+      </nav>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <div class="crumbs">
+          <button type="button" class="btn icon small" data-nav="home" title="首页"><svg class="ic sm"><use href="#i-home"/></svg></button>
+          <span class="crumb">织星演示项目 · 雨夜</span>
+          <span class="crumb-sep">/</span>
+          <span class="crumb">第 1 集 · 雨夜</span>
+          <span class="crumb-sep">/</span>
+          <strong class="crumb-strong" id="crumbPage">文 · 剧本</strong>
+        </div>
+        <div class="top-actions">
+          <span class="llm-chip" title="当前模型输出流"><i class="dot"></i>LLM 输出</span>
+          <button type="button" class="btn secondary small" id="btnImport" data-toast="导入小说（盖在当前页上的浮层）"><svg class="ic sm"><use href="#i-upload"/></svg>导入小说</button>
+          <button type="button" class="btn icon small" title="刷新" data-toast="已刷新当前页"><svg class="ic sm"><use href="#i-refresh"/></svg></button>
+          <button type="button" class="btn icon small" title="切换浅色 / 深色外观" data-theme-toggle><svg class="ic sm"><use href="#i-palette"/></svg></button>
+        </div>
+      </header>
+
+      <div class="content">
+
+        <!-- ---------- 文 · 剧本 ---------- -->
+        <div class="page" data-page="script">
+          <div class="page-head">
+            <div>
+              <div class="eyebrow">文 · 剧本</div>
+              <div class="page-title-row"><h1>雨夜</h1><span class="page-meta">第 1 集 · 原文第 1–3 章</span></div>
+            </div>
+            <div class="page-actions">
+              <span class="saved-note" id="savedNote">已保存 · 19:42</span>
+              <div class="seg" id="scriptSeg" role="tablist" aria-label="稿件类型">
+                <button type="button" class="on" data-tab="novel">原文</button>
+                <button type="button" data-tab="screenplay">剧本稿</button>
+              </div>
+              <button type="button" class="btn ghost" data-toast="重新转换会先确认是否覆盖剧本稿">重新转换</button>
+              <button type="button" class="btn primary" data-toast="已保存（Ctrl + S）">保存 <kbd>Ctrl S</kbd></button>
+            </div>
+          </div>
+          <div class="editor-grid">
+            <section class="card paper editor-card">
+              <div class="editor-body">
+                <textarea class="editor-area" id="scriptArea" spellcheck="false" aria-label="剧本编辑区">第一章 雨夜来客
+
+雨下了一整夜。林深把风衣领子立起来，站在旧仓库的铁门前。
+门上的漆已经剥落，露出底下暗红的锈。他抬手看表，表盘上裂着一道细纹，指针停在二十三点四十七分。
+“又停了。”他低声说，把表揣回内袋。
+
+---
+
+第二章 货架之间
+
+仓库里堆着废弃的木箱，传送带锈成了暗褐色。林深推门进去，手电的光扫过一排排货架。
+光停在半空——头顶传来金属摩擦的声音，像有人在铁架上挪动。
+他没有抬头，只是把手电调暗了一格。
+
+---
+
+第三章 照片
+
+地面积水里浮着一张照片。林深弯腰把它拾起来，光打在他的半张脸上。
+照片上的人是他自己，穿的是同一件风衣。背面用铅笔写着一行日期：二十三点四十七分。
+灯忽然全灭了。黑暗里只剩怀表走动的指针声。</textarea>
+              </div>
+              <div class="editor-foot"><span id="footA">320 字</span><span id="footB">21 行</span><span class="foot-note" id="footNote">保存后下游段落与成片会按新稿标黄</span></div>
+            </section>
+            <aside class="side-col">
+              <div class="side-set" data-sideset="novel">
+                <section class="card side-card">
+                  <div class="panel-head"><h3 class="panel-title">原文构成</h3><span class="hint">3 章 · 第 1–3 章</span></div>
+                  <div class="panel-body">
+                    <div class="chapter-line"><span class="chapter-seq">01</span><span class="chapter-name">第一章 雨夜来客</span><span class="chapter-len">95</span></div>
+                    <div class="chapter-line"><span class="chapter-seq">02</span><span class="chapter-name">第二章 货架之间</span><span class="chapter-len">88</span></div>
+                    <div class="chapter-line"><span class="chapter-seq">03</span><span class="chapter-name">第三章 照片</span><span class="chapter-len">95</span></div>
+                  </div>
+                </section>
+                <section class="card side-card">
+                  <div class="panel-head"><h3 class="panel-title">保存的影响</h3><span class="hint">下游 1 段 · 1 片</span></div>
+                  <div class="panel-body">
+                    <div class="kv"><span>下游段落 / 视频</span><span>1 / 1</span></div>
+                    <div class="kv"><span>保存后已过期</span><span>0 / 0</span></div>
+                    <button type="button" class="btn secondary small" data-toast="重新导入小说 / 切换分集"><svg class="ic sm"><use href="#i-upload"/></svg>重新导入小说 / 切集</button>
+                  </div>
+                </section>
+              </div>
+              <div class="side-set" data-sideset="screenplay" hidden>
+                <section class="card side-card">
+                  <div class="panel-head"><h3 class="panel-title">台词与动作</h3><span class="hint">3 场</span></div>
+                  <div class="panel-body">
+                    <div class="kv"><span>台词</span><span>25 字 · 15%</span></div>
+                    <div class="kv"><span>动作</span><span>147 字</span></div>
+                    <div class="kv"><span>平均每句</span><span>5 字</span></div>
+                    <div class="kv"><span>最长一句</span><span>8 字</span></div>
+                    <div class="kv"><span>超 16 字的句子</span><span>0 句</span></div>
+                  </div>
+                </section>
+                <section class="card side-card">
+                  <div class="panel-head"><h3 class="panel-title">台词来源</h3><span class="hint">示例</span></div>
+                  <div class="panel-body">
+                    <div class="kv"><span>保留原话</span><span>5 句</span></div>
+                    <div class="kv"><span>※改写</span><span>0 句</span></div>
+                    <div class="kv"><span>※新增</span><span>0 句</span></div>
+                  </div>
+                </section>
+                <section class="card side-card">
+                  <div class="panel-head"><h3 class="panel-title">段数</h3><span class="hint">30 秒 / 段</span></div>
+                  <div class="panel-body">
+                    <div class="kv"><span>每段台词容量</span><span>110 字</span></div>
+                    <div class="kv"><span>按台词推荐</span><span>1 段</span></div>
+                  </div>
+                </section>
+              </div>
+            </aside>
+          </div>
+        </div>
+
+        <!-- ---------- 图 · 资产 ---------- -->
+        <div class="page" data-page="assets">
+          <div class="page-head">
+            <div>
+              <div class="eyebrow">图 · 资产</div>
+              <div class="page-title-row">
+                <h1>3 个资产</h1>
+                <span class="pill neutral">待生图 0</span>
+                <span class="pill neutral">依据 小说原文</span>
+              </div>
+            </div>
+            <div class="page-actions">
+              <button type="button" class="btn secondary" data-toast="新增资产（打开空白详情）"><svg class="ic sm"><use href="#i-plus"/></svg>新增资产</button>
+              <button type="button" class="btn primary" data-toast="再次提取会先列出要覆盖的资产">再次提取</button>
+            </div>
+          </div>
+          <div class="stylebar card">
+            <div class="stylebar-main">
+              <span class="stylebar-title">项目全局风格</span>
+              <span class="style-sum">真人影视 · 夜色雨景，冷暖对比，胶片颗粒</span>
+              <span class="style-chip">画风 <b>待确定</b></span>
+              <span class="style-chip">时代 <b>未填写</b></span>
+            </div>
+            <div class="stylebar-right">
+              <span class="pill warn"><i class="dot warn"></i>分镜缺失 2 个</span>
+              <button type="button" class="btn small secondary" data-toast="展开缺失项：雨夜旅人、铁门">展开</button>
+              <button type="button" class="btn small ghost" data-toast="编辑项目全局风格字段"><svg class="ic sm"><use href="#i-edit"/></svg>编辑</button>
+            </div>
+          </div>
+          <div class="assets-grid">
+            <section class="card asset-list">
+              <div class="cat-tabs">
+                <div class="seg" id="assetCats">
+                  <button type="button" class="on" data-cat="all">全部 <b>3</b></button>
+                  <button type="button" data-cat="character">角色 <b>1</b></button>
+                  <button type="button" data-cat="scene">场景 <b>1</b></button>
+                  <button type="button" data-cat="prop">道具 <b>1</b></button>
+                </div>
+              </div>
+              <div class="asset-rows" id="assetRows">
+                <button type="button" class="asset-row on" data-asset="lin" data-kind="character">
+                  <span class="asset-thumb"><svg viewBox="0 0 100 100"><use href="#art-linshen"/></svg></span>
+                  <span class="asset-info"><strong>林深</strong><small>角色 · 2 造型 · 3 张候选图</small></span>
+                </button>
+                <button type="button" class="asset-row" data-asset="wh" data-kind="scene">
+                  <span class="asset-thumb"><svg viewBox="0 0 100 100"><use href="#art-warehouse"/></svg></span>
+                  <span class="asset-info"><strong>旧仓库</strong><small>场景 · 1 造型 · 1 张候选图</small></span>
+                </button>
+                <button type="button" class="asset-row" data-asset="watch" data-kind="prop">
+                  <span class="asset-thumb"><svg viewBox="0 0 100 100"><use href="#art-watch"/></svg></span>
+                  <span class="asset-info"><strong>怀表</strong><small>道具 · 1 造型 · 1 张候选图</small></span>
+                </button>
+              </div>
+            </section>
+            <section class="card asset-stage">
+              <div class="asset-stage-head">
+                <div class="title-group">
+                  <h2 id="assetTitle">林深</h2>
+                  <span class="pill" id="assetKind">角色</span>
+                  <span class="pill ok" id="assetLock">形象已锁定</span>
+                </div>
+                <button type="button" class="btn small ghost" data-toast="删除资产前会先确认影响范围"><svg class="ic sm"><use href="#i-trash"/></svg>删除资产</button>
+              </div>
+              <div class="seg" id="assetVersions">
+                <button type="button" class="on">常态</button>
+                <button type="button">受伤态</button>
+                <button type="button" data-toast="新建造型版本">＋ 新造型</button>
+              </div>
+              <div class="asset-hero">
+                <div class="art" id="assetHeroArt"><svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice"><use id="assetHeroUse" href="#art-linshen"/></svg></div>
+                <div class="hero-tags" id="heroTags"><span class="tag">单人像</span><span class="tag">常态</span></div>
+              </div>
+              <div class="asset-strip">
+                <div class="strip-thumbs" id="stripThumbs">
+                  <button type="button" class="strip-thumb on" title="主图"><span class="art"><svg viewBox="0 0 200 160" preserveAspectRatio="xMidYMid slice"><use href="#art-linshen"/></svg></span><span class="mini-tag">主图</span></button>
+                  <button type="button" class="strip-thumb" title="候选"><span class="art"><svg viewBox="0 0 200 160" preserveAspectRatio="xMidYMid slice"><use href="#art-linshen"/></svg></span><span class="mini-tag">候选</span></button>
+                  <button type="button" class="strip-thumb" title="候选"><span class="art"><svg viewBox="0 0 200 160" preserveAspectRatio="xMidYMid slice"><use href="#art-linshen"/></svg></span><span class="mini-tag">候选</span></button>
+                </div>
+                <button type="button" class="btn small secondary" data-toast="预览设定板（按当前造型生成）"><svg class="ic sm"><use href="#i-sparkles"/></svg>预览设定板</button>
+                <button type="button" class="strip-add" data-toast="上传本地图片"><svg class="ic"><use href="#i-upload"/></svg>上传</button>
+              </div>
+              <div class="asset-stage-foot">
+                <span id="assetCount">3 张 · 全部造型</span>
+                <div class="seg"><button type="button" class="on">只看当前造型</button><button type="button">设定板 16:9</button><button type="button">单人像 3:4</button></div>
+              </div>
+            </section>
+            <aside class="card asset-side">
+              <button type="button" class="side-fold" data-toast="展开：造型与文字"><span><strong>造型与文字</strong></span><span class="fold-r"><b>常态</b>展开<svg class="ic sm"><use href="#i-chev-down"/></svg></span></button>
+              <button type="button" class="side-fold" data-toast="展开：用户补充设定"><span><strong>用户补充设定</strong></span><span class="fold-r"><b>空</b>展开<svg class="ic sm"><use href="#i-chev-down"/></svg></span></button>
+              <button type="button" class="side-fold" data-toast="展开：别名"><span><strong>别名</strong></span><span class="fold-r"><b>空</b>展开<svg class="ic sm"><use href="#i-chev-down"/></svg></span></button>
+              <button type="button" class="side-fold" data-toast="展开：参考图形象描述"><span><strong>参考图形象描述</strong></span><span class="fold-r"><b>未生成</b>展开<svg class="ic sm"><use href="#i-chev-down"/></svg></span></button>
+              <button type="button" class="side-fold" data-toast="展开：来源与状态"><span><strong>来源与状态</strong></span><span class="fold-r"><b>剧本抽取</b>展开<svg class="ic sm"><use href="#i-chev-down"/></svg></span></button>
+            </aside>
+          </div>
+        </div>
+
+        <!-- ---------- 镜 · 分镜 ---------- -->
+        <div class="page" data-page="shots">
+          <div class="page-head">
+            <div>
+              <div class="eyebrow">镜 · 分镜</div>
+              <div class="page-title-row"><h1>雨夜</h1><span class="page-meta">第 1 集 · 1 段 · 10 镜</span></div>
+            </div>
+            <div class="page-actions">
+              <div class="seg" id="engineSeg" aria-label="拆镜引擎">
+                <button type="button" class="on" data-engine="classic" title="先把小说转成剧本稿，再按剧本拆镜">剧本引擎</button>
+                <button type="button" data-engine="novel" title="直接读小说原文拆分镜">小说引擎</button>
+              </div>
+              <button type="button" class="btn secondary" data-toast="导出 Markdown"><svg class="ic sm"><use href="#i-download"/></svg>导出</button>
+              <button type="button" class="btn secondary" data-toast="新增一个空段落"><svg class="ic sm"><use href="#i-plus"/></svg>新增段落</button>
+              <button type="button" class="btn primary" data-toast="自动拆分（剧本引擎需要先有剧本稿）">自动拆分</button>
+            </div>
+          </div>
+          <div class="alert warn">
+            <span class="alert-text"><b>剧本引擎还不能拆</b><span>这一集还没有剧本稿，先到「文」里把小说原文转成剧本再拆镜；也可以改切上方的小说引擎。</span></span>
+            <button type="button" class="btn small secondary" data-nav="script">去「文」转剧本</button>
+          </div>
+          <div class="seg pills" id="shotSets">
+            <button type="button" class="on">30 秒 · 1 段</button>
+            <button type="button" data-toast="切换到 15 秒 · 第 1 套">15 秒 · 0 段</button>
+            <button type="button" data-toast="切换到 20 秒 · 第 1 套">20 秒 · 0 段</button>
+          </div>
+          <div class="shots-grid">
+            <section class="card seg-list">
+              <div class="family-tag" style="padding:2px 6px 8px;color:var(--quiet);font-size:11px;letter-spacing:.08em">第 1 套 · 1 段</div>
+              <div class="seg-item on">
+                <div class="seg-top"><strong>01 · 雨夜仓库 · 拾起照片</strong></div>
+                <small>10 / 10 镜 · 30 秒 · 15 资产</small>
+              </div>
+              <div class="seg-empty">下一段会在拆镜后出现在这里</div>
+            </section>
+            <section class="card editor-panel">
+              <div class="editor-panel-head">
+                <h2>雨夜仓库 · 拾起照片</h2>
+                <div class="meta">
+                  <span class="pill neutral">30 秒 · 10 镜</span>
+                  <button type="button" class="btn small ghost" data-toast="删除段落前会先确认">删除段落</button>
+                </div>
+              </div>
+              <div class="editor-scroll">
+                <div class="field-row">
+                  <label class="field"><span>承上</span><textarea class="area" rows="2" spellcheck="false">开场：夜色，雨。林深站在旧仓库铁门前，表停在二十三点四十七分。</textarea></label>
+                  <label class="field"><span>衔接下一段</span><textarea class="area" rows="2" spellcheck="false">衔接至视频编号 02：林深在黑暗中握紧怀表，手电重新亮起，光柱照向货架深处。</textarea></label>
+                </div>
+                <div class="chain-row"><svg class="ic"><use href="#i-chev-right"/></svg>整段音景</div>
+                <div class="chain-row"><svg class="ic"><use href="#i-chev-right"/></svg>画外配乐</div>
+                <div class="verify-bar">
+                  <span class="v-text"><svg class="ic sm"><use href="#i-check"/></svg>10 / 10 镜 · 30 秒 · 校验通过</span>
+                  <span style="display:flex;gap:6px"><button type="button" class="btn small secondary" disabled>撤销</button><button type="button" class="btn small primary" data-toast="保存本段分镜">保存本段</button></span>
+                </div>
+                <div class="shot-cards">
+                  <article class="shot-card">
+                    <div class="shot-top">
+                      <span class="shot-num">01</span>
+                      <select class="select" aria-label="时长"><option>3 秒</option></select>
+                      <select class="select" aria-label="景别"><option>中景</option></select>
+                      <input class="input" value="固定" aria-label="机位运动">
+                    </div>
+                    <label class="field"><span>画面与动作</span><textarea class="area" rows="2" spellcheck="false">雨夜，林深站在旧仓库铁门前，雨水顺着檐口成线落下。</textarea></label>
+                    <div class="two">
+                      <label class="field"><span>光线</span><input class="input" value="窗侧柔光 / 顶部冷光"></label>
+                      <label class="field"><span>情绪</span><input class="input" value="克制、警觉 / 轻松"></label>
+                    </div>
+                    <div class="two">
+                      <label class="field"><span>对白</span><input class="input" placeholder="没有就留空"></label>
+                      <label class="field"><span>音效</span><input class="input" value="雨声、远处闷雷"></label>
+                    </div>
+                  </article>
+                  <article class="shot-card">
+                    <div class="shot-top">
+                      <span class="shot-num">02</span>
+                      <select class="select" aria-label="时长"><option>3 秒</option></select>
+                      <select class="select" aria-label="景别"><option>近景</option></select>
+                      <input class="input" value="手持轻晃" aria-label="机位运动">
+                    </div>
+                    <label class="field"><span>画面与动作</span><textarea class="area" rows="2" spellcheck="false">林深抬手看表，拇指擦过表盘上的裂纹。</textarea></label>
+                    <div class="two">
+                      <label class="field"><span>光线</span><input class="input" value="窗侧柔光 / 顶部冷光"></label>
+                      <label class="field"><span>情绪</span><input class="input" value="克制、警觉 / 轻松"></label>
+                    </div>
+                    <div class="two">
+                      <label class="field"><span>对白</span><input class="input" value="又停了。"></label>
+                      <label class="field"><span>音效</span><input class="input" value="雨声减弱"></label>
+                    </div>
+                  </article>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <!-- ---------- 画 · 成片 ---------- -->
+        <div class="page" data-page="film">
+          <div class="page-head">
+            <div>
+              <div class="eyebrow">画 · 成片</div>
+              <div class="page-title-row"><h1>雨夜</h1><span class="page-meta">第 1 集 · 1 段 · 已出片 0 段</span></div>
+            </div>
+            <div class="page-actions">
+              <button type="button" class="btn ghost" data-toast="刷新成片状态"><svg class="ic sm"><use href="#i-refresh"/></svg>刷新</button>
+              <button type="button" class="btn primary" data-toast="生成全部前会先确认参考图与服务">生成全部</button>
+            </div>
+          </div>
+          <div class="alert danger">
+            <span class="alert-text"><b>还没有视频服务</b><span>打开「配置中心 → 模型服务」添加一个类型为「视频」的服务，再回来生成。</span></span>
+            <button type="button" class="btn small secondary" data-nav="settings">去配置</button>
+          </div>
+          <div class="film-grid">
+            <section class="card seg-list">
+              <div style="padding:2px 6px 8px;color:var(--quiet);font-size:11px;letter-spacing:.08em">30 秒 · 1 段</div>
+              <button type="button" class="seg-item on">
+                <div class="seg-top"><strong>01 · 雨夜仓库 · 拾起照片</strong><span class="pill neutral">1 版</span></div>
+                <small>30 秒 · 10 镜 · 16:9</small>
+              </button>
+            </section>
+            <section class="card film-panel">
+              <div class="film-head">
+                <div class="ttl"><h2>01 · 雨夜仓库 · 拾起照片</h2><span class="meta">30 秒 · 10 镜 · 16:9</span></div>
+                <button type="button" class="btn small primary" data-toast="重新生成前会先确认参考图与提示词"><svg class="ic sm"><use href="#i-refresh"/></svg>重新生成</button>
+              </div>
+              <div class="film-body">
+                <div class="ref-block">
+                  <div class="ref-title"><b>生成前确认参考图</b><span>3 张 · 3 个资产版本</span></div>
+                  <div class="ref-grid">
+                    <article class="ref-card" data-ref="lin">
+                      <div class="ref-card-head">
+                        <span class="who"><strong>林深</strong><small>角色 · 常态</small></span>
+                        <span class="acts"><button type="button" class="btn small secondary mini" data-toast="写参考图描述">✦ 写描述</button><button type="button" class="btn small ghost mini" data-ref-toggle>不带入</button></span>
+                      </div>
+                      <div class="ref-thumbs">
+                        <button type="button" class="ref-thumb on" data-pick><span class="art"><svg viewBox="0 0 66 56" preserveAspectRatio="xMidYMid slice"><use href="#art-linshen"/></svg></span><small>主图 · 已选</small></button>
+                        <button type="button" class="ref-thumb" data-pick><span class="art"><svg viewBox="0 0 66 56" preserveAspectRatio="xMidYMid slice"><use href="#art-linshen"/></svg></span><small>备选</small></button>
+                      </div>
+                    </article>
+                    <article class="ref-card" data-ref="wh">
+                      <div class="ref-card-head">
+                        <span class="who"><strong>旧仓库</strong><small>场景 · 雨夜</small></span>
+                        <span class="acts"><button type="button" class="btn small secondary mini" data-toast="写参考图描述">✦ 写描述</button><button type="button" class="btn small ghost mini" data-ref-toggle>不带入</button></span>
+                      </div>
+                      <div class="ref-thumbs">
+                        <button type="button" class="ref-thumb on" data-pick><span class="art"><svg viewBox="0 0 66 56" preserveAspectRatio="xMidYMid slice"><use href="#art-warehouse"/></svg></span><small>备选 · 已选</small></button>
+                      </div>
+                    </article>
+                    <article class="ref-card" data-ref="watch">
+                      <div class="ref-card-head">
+                        <span class="who"><strong>怀表</strong><small>道具 · 常态</small></span>
+                        <span class="acts"><button type="button" class="btn small secondary mini" data-toast="写参考图描述">✦ 写描述</button><button type="button" class="btn small ghost mini" data-ref-toggle>不带入</button></span>
+                      </div>
+                      <div class="ref-thumbs">
+                        <button type="button" class="ref-thumb on" data-pick><span class="art"><svg viewBox="0 0 66 56" preserveAspectRatio="xMidYMid slice"><use href="#art-watch"/></svg></span><small>备选 · 已选</small></button>
+                      </div>
+                    </article>
+                  </div>
+                </div>
+                <div class="video-stage">
+                  <div class="v-empty">
+                    <span class="v-icon"><svg class="ic lg"><use href="#i-film"/></svg></span>
+                    <strong>这一段还没有视频</strong>
+                    <small>确认上方参考图后生成；缺视频服务时先到配置中心添加</small>
+                    <button type="button" class="btn primary small" style="margin-top:4px" data-toast="预览生成（先生成前确认，再提交）">生成这一段</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <!-- ---------- 任务 ---------- -->
+        <div class="page" data-page="tasks">
+          <div class="page-head">
+            <div>
+              <div class="eyebrow">后台</div>
+              <div class="page-title-row"><h1>任务</h1><span class="page-meta">已结束 1 · 进行中 0</span></div>
+            </div>
+            <div class="page-actions">
+              <button type="button" class="btn ghost" data-toast="刷新任务列表"><svg class="ic sm"><use href="#i-refresh"/></svg>刷新</button>
+            </div>
+          </div>
+          <div class="center-col">
+            <section class="card task-list">
+              <div class="task-row">
+                <span class="task-ico"><svg class="ic"><use href="#i-film"/></svg></span>
+                <div class="task-main">
+                  <strong>第 1 集 · 第 1 段视频</strong>
+                  <small><b>已完成</b><span>·</span>视频已生成<span>·</span>今天 19:32</small>
+                </div>
+                <span class="task-time">30 秒 · 16:9</span>
+                <button type="button" class="btn small secondary" data-nav="film">去画页</button>
+              </div>
+            </section>
+            <p class="kit-note" style="padding:0 6px">拆镜、定妆图、视频生成开始后都会出现在这里，关掉页面也会继续跑。</p>
+          </div>
+        </div>
+
+        <!-- ---------- 配置中心 ---------- -->
+        <div class="page" data-page="settings">
+          <div class="page-head">
+            <div>
+              <div class="eyebrow">设置</div>
+              <div class="page-title-row"><h1>配置中心</h1></div>
+            </div>
+          </div>
+          <div class="center-col">
+            <div class="settings-grid">
+              <button type="button" class="card set-tile" data-toast="打开：模型服务（3 个服务）">
+                <span class="set-ico"><svg class="ic"><use href="#i-server"/></svg></span>
+                <span class="set-txt"><strong>模型服务</strong><small>文本 / 图片 / 视频服务的地址、密钥与绑定</small></span>
+                <span class="pill neutral">3 个服务</span><svg class="ic sm chev"><use href="#i-chev-right"/></svg>
+              </button>
+              <button type="button" class="card set-tile" data-toast="打开：本地模型">
+                <span class="set-ico"><svg class="ic"><use href="#i-cpu"/></svg></span>
+                <span class="set-txt"><strong>本地模型</strong><small>本机运行的小模型与会话参数</small></span>
+                <span class="pill neutral">1 个本地服务</span><svg class="ic sm chev"><use href="#i-chev-right"/></svg>
+              </button>
+              <button type="button" class="card set-tile" data-toast="打开：视频工作流">
+                <span class="set-ico"><svg class="ic"><use href="#i-film"/></svg></span>
+                <span class="set-txt"><strong>视频工作流</strong><small>工作流文件、加速开关与默认推理步数</small></span>
+                <span class="pill neutral">加速开 · 8 步</span><svg class="ic sm chev"><use href="#i-chev-right"/></svg>
+              </button>
+              <button type="button" class="card set-tile" data-toast="打开：通用（外观 / 备份 / 清除数据）">
+                <span class="set-ico"><svg class="ic"><use href="#i-sliders"/></svg></span>
+                <span class="set-txt"><strong>通用</strong><small>外观、拆镜默认引擎、项目备份与数据</small></span>
+                <span class="pill neutral">通用</span><svg class="ic sm chev"><use href="#i-chev-right"/></svg>
+              </button>
+              <button type="button" class="card set-tile" data-toast="打开：关于">
+                <span class="set-ico"><svg class="ic"><use href="#i-info"/></svg></span>
+                <span class="set-txt"><strong>关于</strong><small>版本、更新检查与本地数据位置</small></span>
+                <span class="pill neutral">v0.1.4</span><svg class="ic sm chev"><use href="#i-chev-right"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 创作画布窗口（首页态） ============ -->
+<section class="screen" data-screen="board">
+  <div class="boardwrap">
+    <header class="board-top">
+      <div class="ctx">
+        <span class="brand-tile"><svg viewBox="0 0 32 32"><use href="#i-star"/></svg></span>
+        <strong>创作画布</strong>
+        <span class="sep"></span>
+        <span class="win-tag">独立窗口 · 与主窗口同一套外观</span>
+      </div>
+      <div class="home-top-actions">
+        <button type="button" class="btn secondary small" data-nav="script"><svg class="ic sm"><use href="#i-chev-left"/></svg>回到工作台</button>
+        <button type="button" class="btn icon small" data-theme-toggle title="切换浅色 / 深色"><svg class="ic sm"><use href="#i-palette"/></svg></button>
+      </div>
+    </header>
+    <main class="board-main">
+      <p class="kicker">画布</p>
+      <h1>创作画布</h1>
+      <p class="lead">画布可随意新建；分镜画布由分镜页「送入画布」生成。</p>
+      <div class="board-section-label">画布 <span class="count">0</span></div>
+      <div class="board-empty">
+        <span class="be-ico"><svg class="ic lg"><use href="#i-sparkles"/></svg></span>
+        <strong>还没有画布</strong>
+        <small>点「新建画布」开始，节点自动保存在本机。</small>
+        <button type="button" class="btn primary" data-toast="新建画布（打开空白画布，自动保存）"><svg class="ic sm"><use href="#i-plus"/></svg>新建画布</button>
+      </div>
+      <div class="board-section-label">分镜画布 <span class="count">0</span></div>
+      <div class="board-empty muted">
+        <strong>还没有分镜画布</strong>
+        <small>到分镜页点「送入画布」新建。</small>
+      </div>
+    </main>
+  </div>
+</section>
+
+<!-- ============ 规范一览（kit） ============ -->
+<section class="screen" data-screen="kit">
+  <div class="kitwrap">
+    <div class="kit-head">
+      <div>
+        <div class="eyebrow">设计语言</div>
+        <h1>与纸间 Inkstone 对齐的视觉基线</h1>
+        <p>渐变底、半透明卡片、白边缘、柔和投影与紫靛强调色来自 Inkstone 现有 token；布局骨架仍按 Starmix 的四环生产流程组织。</p>
+      </div>
+      <span class="pill">浅色 / 深色两套</span>
+    </div>
+    <div class="kit-grid">
+      <section class="card kit-card">
+        <h3>01 · 渐变底与卡片质感</h3>
+        <div class="kit-mesh"><span>卡片 = 45% 白 + 1px 白边 + 两层柔影</span></div>
+        <h4>背景五层渐变（与 Inkstone 同源）</h4>
+        <p class="kit-note">桃粉 8%/22% · 薄荷 86%/-12% · 淡紫 104%/85% · 青绿 38%/105%，加 135° 线性底。深色为同色系「墨夜」变体，保留同一渐变关系。</p>
+        <div class="kit-row">
+          <span class="card" style="padding:8px 12px;border-radius:12px;font-size:12px">普通卡片 .card</span>
+          <span class="card strong" style="padding:8px 12px;border-radius:12px;font-size:12px">强调卡片</span>
+          <span class="card paper" style="padding:8px 12px;border-radius:12px;font-size:12px;font-family:var(--serif)">稿纸 .paper</span>
+        </div>
+      </section>
+      <section class="card kit-card">
+        <h3>02 · 主色与语义色</h3>
+        <div class="kit-swatches">
+          <span class="swatch"><i style="background:#50428b"></i><b>accent</b><code>#50428b</code></span>
+          <span class="swatch"><i style="background:#412f7e"></i><b>strong</b><code>#412f7e</code></span>
+          <span class="swatch"><i style="background:#eadffb"></i><b>fill</b><code>#eadffb</code></span>
+          <span class="swatch"><i style="background:linear-gradient(120deg,#6652a8,#50428b 55%,#46387d)"></i><b>主按钮渐变</b><code>120deg</code></span>
+          <span class="swatch"><i style="background:#3f7d5c"></i><b>成功</b><code>#3f7d5c</code></span>
+          <span class="swatch"><i style="background:#b4802c"></i><b>提醒</b><code>#b4802c</code></span>
+          <span class="swatch"><i style="background:#a5443a"></i><b>危险</b><code>#a5443a</code></span>
+          <span class="swatch"><i style="background:#262a3b"></i><b>正文</b><code>#262a3b</code></span>
+        </div>
+        <p class="kit-note">棕色/金色主色全部退役；旧金只保留为「道具 / 资产」类型色（#8a5a2b），与图片=绿、视频=紫、本地图=蓝同一组。</p>
+      </section>
+      <section class="card kit-card">
+        <h3>03 · 按钮与输入</h3>
+        <div class="kit-row">
+          <button type="button" class="btn primary">主操作</button>
+          <button type="button" class="btn secondary">次操作</button>
+          <button type="button" class="btn ghost">文字按钮</button>
+          <button type="button" class="btn icon secondary"><svg class="ic"><use href="#i-refresh"/></svg></button>
+          <button type="button" class="btn primary" disabled>禁用</button>
+        </div>
+        <div class="kit-row">
+          <button type="button" class="btn small primary">小号主操作</button>
+          <button type="button" class="btn small secondary">小号次操作</button>
+          <div class="seg"><button type="button" class="on">原文</button><button type="button">剧本稿</button></div>
+        </div>
+        <div class="kit-row">
+          <input class="input" style="width:150px" value="单行输入" aria-label="示例输入">
+          <select class="select" style="width:120px" aria-label="示例下拉"><option>30 秒</option></select>
+        </div>
+        <p class="kit-note">圆角：控件 11 / 卡片 18–20 / 顶栏 21 / 胶囊 999。一屏一个主按钮；次操作用半透明白 + 白边，不再用描边色块堆叠。</p>
+      </section>
+      <section class="card kit-card">
+        <h3>04 · 标签与状态</h3>
+        <div class="kit-row">
+          <span class="pill">当前</span><span class="pill ok">已完成</span><span class="pill warn">待确定</span><span class="pill danger">失败</span><span class="pill neutral">1 版</span><span class="pill line">草稿</span>
+        </div>
+        <div class="alert ok" style="box-shadow:none"><span class="alert-text"><b>10 / 10 镜 · 校验通过</b></span></div>
+        <div class="alert warn" style="box-shadow:none"><span class="alert-text"><b>分镜缺失 2 个</b><span>点开定向补抽</span></span></div>
+        <div class="alert danger" style="box-shadow:none"><span class="alert-text"><b>还没有视频服务</b><span>去配置中心添加</span></span></div>
+        <p class="kit-note">浅底语义色只铺在提示条、徽标、选中行；不整卡上色。状态同时给文字/图标，不单靠颜色。</p>
+      </section>
+      <section class="card kit-card">
+        <h3>05 · 列表与选中</h3>
+        <div class="kit-selrow">01 · 雨夜仓库 · 拾起照片　<span style="font-weight:500;opacity:.75">10/10 镜 · 30 秒</span></div>
+        <div class="kit-list">
+          <div style="padding:7px 10px;border-radius:10px;background:var(--paper);border:1px solid var(--rule)"><span>02 · 普通列表行</span><span>悬停变白</span></div>
+          <div><span>卡片描边</span><span>1px 白边 + 12px 柔影</span></div>
+          <div><span>当前章节 / 当前段落 / 当前资产</span><span>淡紫三段渐变 #e4d7f5 → #ede0f7 → #dee6f9</span></div>
+        </div>
+        <p class="kit-note">选中态统一用纸间章节标签的淡紫渐变 + 白色描边；不用左侧竖条、不用整行深色。</p>
+      </section>
+      <section class="card kit-card">
+        <h3>06 · 字号、间距与层级</h3>
+        <div class="kit-type">
+          <div><span style="font-size:24px;font-weight:700;color:var(--ink)">页面标题 24</span><span>700</span></div>
+          <div><span style="font-size:18px;font-weight:700;color:var(--ink)">卡片 / 集标题 18</span><span>700</span></div>
+          <div><span style="font-size:14px;color:var(--ink)">面板标题 14</span><span>700</span></div>
+          <div><span style="font-size:13px;color:var(--ink)">控件与正文 13</span><span>400–500</span></div>
+          <div><span style="font-size:12px;color:var(--muted)">辅助与元信息 11.5–12.5</span><span>tabular-nums</span></div>
+          <div><span style="font-family:var(--serif);font-size:15px;color:var(--ink)">稿纸正文 15 / 1.95 衬线</span><span>Songti / SimSun</span></div>
+        </div>
+        <p class="kit-note">间距阶梯 4 / 8 / 12 / 16 / 24 / 32；页面对齐由顶栏与卡片栅格统一，正文区与卡片左缘对齐到同一条线。</p>
+      </section>
+    </div>
+  </div>
+</section>
+
+            <div class="toast" id="stageToast" role="status" aria-live="polite"></div>
+          </div>
+        </div>
+      </div>
+      <div class="pv-split" id="pvSplit" hidden>
+        <figure><figcaption><b>改前</b><span>当前实际界面</span></figcaption><img id="imgBefore" alt="改前截图"></figure>
+        <figure><figcaption><b>改后</b><span>重构方案（同一台 1600×900）</span></figcaption><img id="imgAfter" alt="改后截图"></figure>
+      </div>
+    </div>
+  </div>
+  <aside class="pv-notes" id="pvNotes"></aside>
+</div>
+<script>
+(function () {
+  'use strict';
+  var VIEWS = ['home','script','assets','shots','film','tasks','settings','board','kit'];
+  var BEFORE = { home:'shots/before/01-home.png', script:'shots/before/02-script-novel.png', assets:'shots/before/04-assets.png', shots:'shots/before/05-shots.png', film:'shots/before/06-canvas.png', tasks:'shots/before/07-tasks.png', settings:'shots/before/08-settings.png', board:'shots/before/09-board.png', kit:null };
+  var AFTER = {}; VIEWS.forEach(function (v) { AFTER[v] = 'shots/after/' + v + '.png'; });
+  var PAGE_META = {
+    script: { label: '文 · 剧本', page: 'script' },
+    assets: { label: '图 · 资产', page: 'assets' },
+    shots: { label: '镜 · 分镜', page: 'shots' },
+    film: { label: '画 · 成片', page: 'film' },
+    tasks: { label: '任务', page: 'tasks' },
+    settings: { label: '配置中心', page: 'settings' }
+  };
+  var NOTES = {
+    home: {
+      title: '首页 · 我的剧目', sub: '保留「无侧栏 + 轻顶栏 + 卡片进项目」，对齐纸间首页的渐变底与作品卡。',
+      keep: ['首页不显示侧栏，一张卡一个项目，点整张卡进入', '新建项目、改名、删除都就地完成，不弹独立窗口'],
+      reorder: ['顶栏由通栏细条改为居中的毛玻璃胶囊（与 Inkstone 首页一致），只留 任务 / 配置中心 / 外观', '页头左对齐标题 + 右侧唯一主操作「新建项目」，与下方卡片栅格同宽对齐', '卡片补封面渐变块与「当前」徽标，进度与编辑时间收进卡片底部；改名 / 删除悬停浮出，不再占常驻行'],
+      align: ['五层渐变背景、半透明白卡 + 1px 白边 + 两层柔影', '紫色 kicker、18px 粗体书名、999 胶囊徽标与 11px 圆角控件']
+    },
+    script: {
+      title: '文 · 剧本', sub: '保留「左编辑、右分析」两栏；去掉顶栏与页头重复的返回、集选择。',
+      keep: ['左稿纸编辑 + 右侧分析卡的两栏结构（本来就是整齐的）', '原文 / 剧本稿切换、重新转换、保存（Ctrl+S）与保存时间', '原文构成、保存的影响 / 台词与动作、台词来源、段数三张统计卡'],
+      reorder: ['删除页头的「← 项目」，返回首页交给顶栏面包屑与品牌按钮', '「原文 / 剧本稿」做成玻璃分段控件；「重新转换」降为文字按钮，主按钮只留「保存」', '右侧统计卡由描边小框改为与稿纸同高的独立玻璃卡，行距与数值右对齐', '拆镜引擎、当前集选择移出全局顶栏：引擎归「镜」页，分集归侧栏上下文卡'],
+      align: ['稿纸用 #fffafae0 实底卡 + 衬线正文 15 / 1.95（与纸间正文纸一致）', '分段选中用 #eadffb 淡紫，主按钮用紫靛渐变']
+    },
+    assets: {
+      title: '图 · 资产', sub: '保留三栏业务（资产列表 / 主图与候选 / 详情折叠），重排成 3 列玻璃卡栅格。',
+      keep: ['资产分组（角色 / 场景 / 道具）、造型版本、候选图设主图、上传、设定板入口', '右侧详情折叠项：造型与文字、用户补充设定、别名、参考图形象描述、来源与状态'],
+      reorder: ['四个横排风格下拉收进一条「项目全局风格」卡：摘要 + 待定徽标在左，缺失项与编辑在右', '分类切换改为列表卡顶部的分段控件（全部 / 角色 / 场景 / 道具，带数量），不再挤成竖排窄条', '资产列表改成「缩略图 + 名称 + 造型/候选数」的条目，选中态用淡紫渐变', '默认选中第一个资产并展开中间主图与右侧详情，不再出现右半屏空白；页头移除重复的「配置中心」入口'],
+      align: ['三列统一 18px 圆角玻璃卡、12px 间距；候选缩略图 10px 圆角 + 紫色选中环', '「形象已锁定 / 待生图 / 缺失」用胶囊徽标，语义浅底由 token 混出']
+    },
+    shots: {
+      title: '镜 · 分镜', sub: '保留左侧段落列表 + 右侧段落编辑与 2 列镜头卡；页头按钮从 5 个减到 3 个。',
+      keep: ['左侧段落列表、右侧「承上 / 衔接下一段」、音景与配乐折叠、镜头 2 列卡', '校验条（撤销 / 保存本段）、生图缺失提示与「去『文』转剧本」出口'],
+      reorder: ['拆镜引擎从全局顶栏搬到本页页头（只影响拆镜），与页内重复的「剧本引擎」标签合并为一个分段控件', '「← 返回」删除（面包屑回首页），「导出 Markdown」缩短为「导出」，「送入画布」下沉到段落操作，页头只留 引擎 / 导出 / 新增段落 / 自动拆分（唯一主按钮）', '段长套数标签改为胶囊按钮组；警告条改为浅琥珀玻璃条'],
+      align: ['段落选中 = 淡紫三段渐变 + 白边；镜头卡 = #fffafa 实底 + 12px 圆角', '校验条用成功浅底 #e2eee7；数字统一等宽数字']
+    },
+    film: {
+      title: '画 · 成片', sub: '保留左侧段落列表与右侧「参考图 → 视频」两段；修掉参考图卡被横向裁切。',
+      keep: ['左侧段落列表（含版本徽标）与右侧生成前确认参考图、主图 / 备选 / 不带入', '深色媒体舞台：视频区域保持深底，内容优先', '红色服务缺失提示与「去配置」入口'],
+      reorder: ['「重新生成」只留在段落标题右侧；页头只保留 刷新 + 生成全部（唯一主按钮），去掉「← 返回」', '参考图由横向滚动条改为 3 等分栅格，三张卡（林深 / 旧仓库 / 怀表）完整可见', '服务提示做成浅红玻璃条；段落元信息收进标题旁胶囊，不再漂浮在右上角'],
+      align: ['参考图卡 #fffafa 实底 + 紫色选中环；视频舞台用墨紫径向深底', '主操作统一紫靛渐变；徽标用胶囊 + 语义浅底']
+    },
+    tasks: {
+      title: '任务', sub: '保留单行任务列表与「去画页」出口；补齐居中列宽与状态层级。',
+      keep: ['一行一个任务：类型、标题、状态说明、时间、去向按钮', '空态说明与后台继续执行的提示'],
+      reorder: ['内容收进与分镜 / 成片一致的居中列（最大 1000px），不再贴左铺满', '类型图标做成类型色方块（视频 = 紫），标题 + 状态一行两层；「去画页」只在可跳转时出现', '顶栏在本页隐藏「导入小说」，只留全局状态与外观'],
+      align: ['列表卡 18px 圆角 + 玻璃底；已完成用成功色文字 + 圆点', '按钮层级一致：跳转用次按钮，刷新用文字按钮']
+    },
+    settings: {
+      title: '配置中心', sub: '保留 5 个设置入口的瓦片网格；去掉重复的「← 返回」。',
+      keep: ['模型服务、本地模型、视频工作流、通用、关于五个入口与各自摘要', '两列瓦片布局与点击进入下一层'],
+      reorder: ['去掉页头「← 返回」，由侧栏当前项与面包屑承担返回', '每个瓦片统一「图标方块 + 标题 + 一句说明 + 右侧摘要徽标 + 箭头」', '摘要从裸文字改为胶囊徽标；网格限宽 860px 居中偏左，避免右侧大片留白显得空'],
+      align: ['图标方块 = 淡紫底 + 紫色图标（Inkstone .brand-mark / .set-ico 语言）', '瓦片悬停变实白并出现紫色边框']
+    },
+    board: {
+      title: '创作画布（窗口首页）', sub: '保留独立窗口与「画布 / 分镜画布」两段空态；把当前暗色页拉回同一套渐变体系。',
+      keep: ['独立窗口定位、两个分区（画布 / 分镜画布）、空态一句话 + 新建画布主按钮', '画布可随意新建、分镜画布由分镜页「送入画布」生成'],
+      reorder: ['窗口顶栏改为与主窗口一致的玻璃胶囊：品牌标 + 创作画布 +「回到工作台」次按钮 + 外观切换', '两段空态分别做成主 / 次两张玻璃卡：新建画布用紫靛主按钮，分镜画布为弱化虚线卡', '新增左侧紫色 kicker 与标题说明，层级与首页同一读法'],
+      align: ['当前画布窗口是深色紫按钮，与主窗口奶油金完全不同；改后与主窗口共用同一套渐变、卡片、主按钮', '深色模式下窗口自然跟随同一套「墨夜」token']
+    },
+    kit: {
+      title: '规范一览', sub: '把对齐纸间用到的 token 与控件放在同一屏，供实现时逐项对照。',
+      keep: [], reorder: [],
+      align: ['渐变底、卡片配方、紫色强调来自 Inkstone tokens.css / reset.css / surface.css / page-shell.css / manuscript.css', '类型色沿用 Inkstone 的 kind-image / kind-video / kind-asset / kind-local', '深色为 Starmix 现有「外观」功能保留，用同色系墨夜变体实现']
+    }
+  };
+  var ASSETS = {
+    lin: { name: '林深', kind: '角色', lock: '形象已锁定', art: '#art-linshen', tags: ['单人像', '常态'], count: '3 张 · 全部造型', versions: ['常态', '受伤态'], thumbs: 3 },
+    wh: { name: '旧仓库', kind: '场景', lock: '形象已锁定', art: '#art-warehouse', tags: ['场景图', '雨夜'], count: '1 张 · 全部造型', versions: ['雨夜'], thumbs: 1 },
+    watch: { name: '怀表', kind: '道具', lock: '形象已锁定', art: '#art-watch', tags: ['道具图', '常态'], count: '1 张 · 全部造型', versions: ['常态'], thumbs: 1 }
+  };
+  var NOVEL = document.getElementById('scriptArea').value;
+  var SCREENPLAY = '【场景1】旧仓库 · 铁门外 · 夜 · 外\n雨下了一整夜，檐口的水连成线。\n林深：又停了。\n△ 他抬手看表，表盘上裂着一道细纹，指针停在二十三点四十七分。\n林深（低声）：一分不差。\n【场景2】旧仓库 · 货架之间 · 夜 · 内\n△ 手电光扫过一排排货架，浮尘在光柱里滚动。\n头顶传来金属摩擦的声音。\n林深：别抬头。\n△ 他把手电调暗了一格，继续向深处走。\n【场景3】旧仓库 · 积水边 · 夜 · 内\n△ 地面积水里浮着一张照片。\n林深：这是谁放进来的？\n△ 他弯腰把照片拾起来，光打在他的半张脸上。';
+
+  var stage = document.getElementById('stage');
+  var pvNotes = document.getElementById('pvNotes');
+  var pvSplit = document.getElementById('pvSplit');
+  var pvStageWrap = document.getElementById('pvStageWrap');
+  var pvScaler = document.getElementById('pvScaler');
+  var toastEl = document.getElementById('stageToast');
+  var toastTimer = null;
+  var state = { view: 'home', mode: 'after', theme: 'light' };
+  var stageTheme = 'light';
+
+  function qs(sel, root) { return (root || document).querySelector(sel); }
+  function qsa(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function toast(text) {
+    if (!text) return;
+    toastEl.textContent = text;
+    toastEl.classList.add('show');
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(function () { toastEl.classList.remove('show'); }, 1900);
+  }
+
+  /* ---------- 页面切换 ---------- */
+  function setView(view) {
+    if (VIEWS.indexOf(view) < 0) view = 'home';
+    state.view = view;
+    qsa('#pvTabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.view === view); });
+    var screens = qsa('.screen', stage);
+    screens.forEach(function (s) { s.classList.remove('on'); });
+    if (view === 'home') { qs('[data-screen="home"]', stage).classList.add('on'); }
+    else if (view === 'board') { qs('[data-screen="board"]', stage).classList.add('on'); }
+    else if (view === 'kit') { qs('[data-screen="kit"]', stage).classList.add('on'); }
+    else {
+      qs('[data-screen="work"]', stage).classList.add('on');
+      qsa('.page', stage).forEach(function (p) { p.classList.toggle('on', p.dataset.page === view); });
+      var meta = PAGE_META[view];
+      qs('#crumbPage').textContent = meta.label;
+      qsa('.rail-item', stage).forEach(function (item) { item.classList.toggle('on', item.dataset.nav === view); });
+      qs('#btnImport').hidden = (view === 'tasks' || view === 'settings');
+    }
+    renderNotes(); renderLinks(); layout();
+    if (state.mode !== 'after') {
+      if (!BEFORE[view]) { setMode('after'); } else { setMode(state.mode); }
+    }
+  }
+
+  function renderNotes() {
+    var n = NOTES[state.view];
+    var html = '<h2>' + n.title + '</h2><div class="pv-sub">' + n.sub + '</div>';
+    if (n.keep.length) html += '<section><h3>保留（本来就整齐）</h3><ul>' + n.keep.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul></section>';
+    if (n.reorder.length) html += '<section><h3>重排（改了什么、为什么）</h3><ul>' + n.reorder.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul></section>';
+    html += '<section><h3>对齐纸间 Inkstone</h3><ul>' + n.align.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul></section>';
+    if (state.view !== 'kit') html += '<section><h3>怎么看</h3><p>顶部切「改前 / 并排对比」看真实界面对照；「深色」查看墨夜变体。画布内可直接点：侧栏切页、收起侧栏、原文 / 剧本稿、资产条目、候选主图与参考图选择、按钮提示。示例数据来自 <kbd>db/seed.mjs</kbd>。</p></section>';
+    pvNotes.innerHTML = html;
+  }
+  function renderLinks() {
+    var b = BEFORE[state.view], a = AFTER[state.view];
+    var lb = document.getElementById('lnkBefore'), la = document.getElementById('lnkAfter');
+    if (b) { lb.href = b; lb.hidden = false; } else { lb.hidden = true; }
+    if (a) { la.href = a; la.hidden = false; } else { la.hidden = true; }
+    var cap = document.getElementById('pvCaption');
+    var modeName = state.mode === 'after' ? '改后' : state.mode === 'before' ? '改前（真实截图）' : '并排对比';
+    cap.innerHTML = '<b>' + modeName + ' · ' + (NOTES[state.view] ? NOTES[state.view].title : '') + '</b>　1600×900 画布内可直接点击（侧栏切页、收起侧栏、原文 / 剧本稿、资产条目、参考图、按钮提示）';
+  }
+
+  /* ---------- 外观 ---------- */
+  function setTheme(theme) {
+    stageTheme = theme === 'dark' ? 'dark' : 'light';
+    stage.setAttribute('data-theme', stageTheme);
+    if (!document.body.classList.contains('shot')) state.theme = stageTheme;
+    qsa('#pvThemes button').forEach(function (b) { b.classList.toggle('on', b.dataset.pvTheme === stageTheme); });
+  }
+
+  /* ---------- 改前 / 改后 / 并排 ---------- */
+  function setMode(mode) {
+    if (['after', 'before', 'split'].indexOf(mode) < 0) mode = 'after';
+    state.mode = mode;
+    qsa('#pvModes button').forEach(function (b) { b.classList.toggle('on', b.dataset.mode === mode); });
+    var b = BEFORE[state.view], a = AFTER[state.view];
+    if (mode === 'after') {
+      pvStageWrap.hidden = false; pvSplit.hidden = true;
+    } else {
+      pvStageWrap.hidden = true; pvSplit.hidden = false;
+      var hasBefore = Boolean(b && mode !== 'after');
+      qs('#imgBefore').src = b || '';
+      qs('#imgBefore').parentNode.hidden = !hasBefore;
+      qs('#imgAfter').src = a || '';
+      pvSplit.classList.toggle('single', !hasBefore);
+      if (mode === 'before' && !hasBefore) { /* kit 没有改前图，退回改后 */ state.mode = 'after'; return setMode('after'); }
+    }
+    renderLinks(); layout();
+  }
+
+  function layout() {
+    if (document.body.classList.contains('shot')) return;
+    if (state.mode !== 'after') { pvStageWrap.style.width = ''; pvStageWrap.style.height = ''; return; }
+    var area = document.querySelector('.pv-stage-area');
+    var availW = area.clientWidth - 36;
+    var availH = window.innerHeight - (document.querySelector('.pv-bar').offsetHeight || 50) - 110;
+    var sc = Math.min(availW / 1600, Math.max(availH, 360) / 900);
+    sc = Math.max(0.3, Math.floor(sc * 1000) / 1000);
+    pvScaler.style.transform = 'scale(' + sc + ')';
+    pvStageWrap.style.width = (1600 * sc) + 'px';
+    pvStageWrap.style.height = (900 * sc) + 'px';
+    pvStageWrap.style.overflow = 'hidden';
+  }
+
+  /* ---------- 画布内交互 ---------- */
+  stage.addEventListener('click', function (event) {
+    var t = event.target;
+    var toggle = t.closest('#railToggle');
+    if (toggle) { event.stopPropagation(); qs('#rail', stage).classList.toggle('collapsed'); return; }
+    var themeBtn = t.closest('[data-theme-toggle]');
+    if (themeBtn) { setTheme(stageTheme === 'dark' ? 'light' : 'dark'); return; }
+    var projActs = t.closest('.proj-acts');
+    if (projActs) { event.stopPropagation(); }
+    var stop = t.closest('[data-stop]');
+    if (stop) { event.stopPropagation(); toast(stop.getAttribute('data-stop')); return; }
+    var nav = t.closest('[data-nav]');
+    if (nav) { setView(nav.getAttribute('data-nav')); return; }
+    var tabBtn = t.closest('#scriptSeg button');
+    if (tabBtn) {
+      var tab = tabBtn.dataset.tab;
+      qsa('#scriptSeg button', stage).forEach(function (b) { b.classList.toggle('on', b === tabBtn); });
+      qsa('[data-sideset]', stage).forEach(function (s) { s.hidden = s.dataset.sideset !== tab; });
+      var area = qs('#scriptArea', stage);
+      area.value = tab === 'novel' ? NOVEL : SCREENPLAY;
+      area.style.fontFamily = tab === 'novel' ? 'var(--serif)' : 'var(--serif)';
+      if (tab === 'novel') { qs('#footA').textContent = '320 字'; qs('#footB').textContent = '21 行'; qs('#footNote').textContent = '保存后下游段落与成片会按新稿标黄'; }
+      else { qs('#footA').textContent = '3 场'; qs('#footB').textContent = '5 句台词 · 25 字台词'; qs('#footNote').textContent = '0 句超 16 字 · 台词占比 15%'; }
+      return;
+    }
+    var catBtn = t.closest('#assetCats button');
+    if (catBtn) {
+      var cat = catBtn.dataset.cat;
+      qsa('#assetCats button', stage).forEach(function (b) { b.classList.toggle('on', b === catBtn); });
+      qsa('#assetRows .asset-row', stage).forEach(function (row) { row.hidden = !(cat === 'all' || row.dataset.kind === cat); });
+      return;
+    }
+    var assetRow = t.closest('#assetRows .asset-row');
+    if (assetRow) { selectAsset(assetRow.dataset.asset); return; }
+    var pv = t.closest('#assetVersions button');
+    if (pv) { if (!pv.dataset.toast) { qsa('#assetVersions button', stage).forEach(function (b) { if (!b.dataset.toast) b.classList.toggle('on', b === pv); }); } return; }
+    var strip = t.closest('.strip-thumb');
+    if (strip) { qsa('.strip-thumb', stage).forEach(function (b) { b.classList.toggle('on', b === strip); }); return; }
+    var eng = t.closest('#engineSeg button');
+    if (eng) { qsa('#engineSeg button', stage).forEach(function (b) { b.classList.toggle('on', b === eng); }); return; }
+    var setBtn = t.closest('#shotSets button');
+    if (setBtn) { qsa('#shotSets button', stage).forEach(function (b) { b.classList.toggle('on', b === setBtn); }); return; }
+    var refToggle = t.closest('[data-ref-toggle]');
+    if (refToggle) {
+      var card = refToggle.closest('.ref-card');
+      var off = card.classList.toggle('off');
+      card.style.opacity = off ? '.55' : '';
+      refToggle.textContent = off ? '带入' : '不带入';
+      return;
+    }
+    var pick = t.closest('.ref-thumb[data-pick]');
+    if (pick) {
+      var box = pick.closest('.ref-thumbs');
+      qsa('.ref-thumb', box).forEach(function (b) {
+        var on = b === pick;
+        b.classList.toggle('on', on);
+        var base = b.dataset.base || b.querySelector('small').textContent.replace(' · 已选', '');
+        b.dataset.base = base;
+        b.querySelector('small').textContent = on ? base + ' · 已选' : base;
+      });
+      return;
+    }
+    var np = t.closest('#newProjectBtn');
+    if (np) { qs('#newProjectForm', stage).hidden = false; np.hidden = true; return; }
+    var cp = t.closest('#cancelProject');
+    if (cp) { qs('#newProjectForm', stage).hidden = true; qs('#newProjectBtn', stage).hidden = false; return; }
+    var tst = t.closest('[data-toast]');
+    if (tst) { toast(tst.getAttribute('data-toast')); }
+  });
+  qsa('.ref-thumb', stage).forEach(function (b) { b.dataset.base = b.querySelector('small').textContent.replace(' · 已选', ''); });
+
+  function selectAsset(key) {
+    var a = ASSETS[key]; if (!a) return;
+    qsa('#assetRows .asset-row', stage).forEach(function (r) { r.classList.toggle('on', r.dataset.asset === key); });
+    qs('#assetTitle', stage).textContent = a.name;
+    qs('#assetKind', stage).textContent = a.kind;
+    qs('#assetLock', stage).textContent = a.lock;
+    qs('#assetHeroUse', stage).setAttribute('href', a.art);
+    qs('#heroTags', stage).innerHTML = a.tags.map(function (t) { return '<span class="tag">' + t + '</span>'; }).join('');
+    qs('#assetCount', stage).textContent = a.count;
+    var vbox = qs('#assetVersions', stage);
+    vbox.innerHTML = '';
+    a.versions.forEach(function (v, i) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.textContent = v; if (i === 0) b.className = 'on';
+      vbox.appendChild(b);
+    });
+    var add = document.createElement('button');
+    add.type = 'button'; add.textContent = '＋ 新造型'; add.setAttribute('data-toast', '新建造型版本');
+    vbox.appendChild(add);
+    var stripBox = qs('#stripThumbs', stage);
+    stripBox.innerHTML = '';
+    for (var i = 0; i < a.thumbs; i++) {
+      var b2 = document.createElement('button');
+      b2.type = 'button'; b2.className = 'strip-thumb' + (i === 0 ? ' on' : ''); b2.title = i === 0 ? '主图' : '候选';
+      b2.innerHTML = '<span class="art"><svg viewBox="0 0 200 160" preserveAspectRatio="xMidYMid slice"><use href="' + a.art + '"/></svg></span><span class="mini-tag">' + (i === 0 ? '主图' : '候选') + '</span>';
+      stripBox.appendChild(b2);
+    }
+  }
+
+  /* ---------- 预览外壳事件 ---------- */
+  qsa('#pvTabs button').forEach(function (b) { b.addEventListener('click', function () { setView(b.dataset.view); }); });
+  qsa('#pvModes button').forEach(function (b) { b.addEventListener('click', function () { setMode(b.dataset.mode); }); });
+  qsa('#pvThemes button').forEach(function (b) { b.addEventListener('click', function () { setTheme(b.dataset.pvTheme); }); });
+  window.addEventListener('resize', layout);
+
+  /* ---------- 启动 / 截图模式 ---------- */
+  var params = new URLSearchParams(location.search);
+  var shot = params.get('shot');
+  if (shot) {
+    document.body.classList.add('shot');
+    var w = parseInt(params.get('w') || '1600', 10), h = parseInt(params.get('h') || '900', 10);
+    stage.style.width = w + 'px'; stage.style.height = h + 'px';
+    pvScaler.style.width = w + 'px'; pvScaler.style.height = h + 'px';
+    setTheme(params.get('theme') === 'dark' ? 'dark' : 'light');
+    state.mode = 'after';
+    setView(shot);
+  } else {
+    setTheme(params.get('theme') === 'dark' ? 'dark' : 'light');
+    setView(params.get('view') || 'home');
+    setMode(params.get('mode') || 'after');
+  }
+})();
+</script>
+</body>
+</html>
